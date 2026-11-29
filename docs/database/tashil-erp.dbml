@@ -1,4 +1,5 @@
-// Tashil ERP - multi-tenant logical data model (rev 2, 2026-11-26)
+// Tashil ERP - multi-tenant logical data model (rev 3, 2026-11-29)
+// rev 3: Core tables locked, see docs/database/core-schema.md (it wins on shared tables).
 // Import into https://dbdiagram.io (Import > DBML) to get the full ER diagram.
 //
 // Storage
@@ -92,6 +93,7 @@ Table user_companies {
   Note: 'writer: function. Mirror of members at /users/{uid}/companies/{company_id}, so "my companies" is one query'
   uid varchar [ref: > users.uid]
   company_id varchar [ref: > companies.id]
+  member_id varchar [not null, ref: > members.id]
   company_name varchar [not null, note: 'snapshot for the company switcher']
   role_name varchar
   status varchar [not null, note: 'active | disabled']
@@ -121,7 +123,8 @@ TableGroup core {
 
 Table companies {
   Note: 'writer: admin (create, status) + client owner (profile fields). /companies/{id}'
-  id varchar [pk, note: 'tenant id, short slug or ULID']
+  id varchar [pk, note: 'tenant id, ULID (never changes; used in paths and the Drift file name)']
+  code varchar [not null, note: 'short human code for support, unique on the platform']
   legal_name varchar [not null]
   trade_name varchar
   tax_registration_no varchar [note: 'RIN, used by ETA']
@@ -135,6 +138,10 @@ Table companies {
   created_at timestamp [not null]
   updated_at timestamp [not null]
   max_offline_hours int [not null, default: 24]
+  prices_include_vat boolean [not null, default: true, note: 'rounding rule: core-schema.md 1.4']
+  default_vat_rate_bp int [not null, default: 1400, note: 'merchant setting (admin.settings); lines snapshot vat_rate_bp so changes affect new sales only']
+  receipt_header varchar
+  receipt_footer varchar
 }
 
 Table subscriptions {
@@ -168,7 +175,9 @@ Table branches {
   id varchar [pk]
   company_id varchar [not null, ref: > companies.id]
   name varchar [not null]
-  code varchar [not null, note: 'used in invoice numbers, unique per company (checked by the function)']
+  code varchar [not null, note: 'unique per company (checked by the function)']
+  kind varchar [not null, default: 'store', note: 'store (has POS) | warehouse (stock location, no selling). Stock lives per branch']
+  phone varchar
   address json [note: 'ETA branch address']
   eta_branch_id varchar [note: 'ETA issuer branch id']
   is_active boolean [not null, default: true]
@@ -191,12 +200,15 @@ Table roles {
 }
 
 Table members {
-  Note: 'writer: function (inviteMember, setMemberRole). /companies/{cid}/members/{uid}'
-  company_id varchar [ref: > companies.id]
-  uid varchar [ref: > users.uid]
+  Note: 'writer: function (inviteMember, setMemberRole, upsertMaster). /companies/{cid}/members/{member_id}. A cashier may have no Firebase account (PIN only)'
+  id varchar [pk, note: 'member id, ULID; claim mid']
+  company_id varchar [not null, ref: > companies.id]
+  uid varchar [ref: > users.uid, note: 'optional: only members who sign in to the dashboard or activate devices']
+  display_name varchar [not null, note: 'printed on receipts and reports']
+  phone varchar
   role_id varchar [not null, ref: > roles.id]
   branch_ids "varchar[]" [note: 'empty = all branches']
-  pin_hash varchar [note: 'argon2/bcrypt hash for fast cashier switch on the POS (offline)']
+  pin_hash varchar [note: 'pbkdf2-sha256$iter$salt$hash, 4-6 digits, synced only to devices of the member branches']
   status varchar [not null, note: 'invited | active | disabled']
   invited_by varchar
   created_at timestamp [not null]
@@ -204,7 +216,7 @@ Table members {
   revision bigint [not null, note: 'incremented by upsertMaster on every change']
   deleted_at timestamp [note: 'tombstone; never hard-deleted']
   indexes {
-    (company_id, uid) [pk]
+    (company_id, uid) [unique, note: 'when uid is set']
   }
 }
 
@@ -300,17 +312,19 @@ Table products {
   category_id varchar [ref: > categories.id]
   base_unit_id varchar [not null, ref: > units.id]
   sku varchar
-  name varchar [not null]
-  name_ar varchar
+  name varchar [not null, note: 'main name (usually Arabic)']
+  name_en varchar
   cost_price bigint [not null, default: 0, note: 'piasters per base unit, moving average (function)']
   selling_price bigint [not null, default: 0, note: 'piasters per base unit, company default']
-  vat_rate_bp int [not null, default: 1400, note: '1400 = 14%']
+  vat_rate_bp int [note: '1400 = 14%; null = companies.default_vat_rate_bp']
   eta_tax_type varchar [note: 'e.g. T1']
   eta_tax_subtype varchar [note: 'e.g. V009']
   eta_item_type varchar [note: 'GS1 | EGS']
   eta_item_code varchar
   min_stock_milli bigint [default: 0]
   track_stock boolean [not null, default: true]
+  allow_negative_stock boolean [not null, default: true, note: 'false = POS warns the cashier; sale is never blocked offline']
+  is_weighed boolean [not null, default: false, note: 'scale barcodes, see core-schema.md 3.5']
   is_active boolean [not null, default: true]
   created_at timestamp [not null]
   updated_at timestamp [not null]
@@ -384,19 +398,22 @@ Table stock_levels {
 }
 
 Table stock_movements {
-  Note: 'writer: client (POS writes them with the sale, same batch) or function. Append-only. Doc id = {source_type}_{source_id}_{line_no}'
+  Note: 'writer: function only (the in-order projector derives them from documents). Append-only. Doc id = {source_type}_{source_id}_{line_no}. The device keeps its own local_stock_movements in Drift'
   id varchar [pk, note: 'deterministic, see table note']
   company_id varchar [not null, ref: > companies.id]
   branch_id varchar [not null, ref: > branches.id]
   product_id varchar [not null, ref: > products.id]
   quantity_milli bigint [not null, note: 'signed, base units x1000: + in, - out. No separate IN/OUT type']
   unit_cost bigint [note: 'piasters per base unit']
-  source_type varchar [not null, note: 'SALE | SALE_RETURN | PURCHASE | TRANSFER_OUT | TRANSFER_IN | COUNT | OPENING']
+  source_type varchar [not null, note: 'OPENING | PURCHASE | PURCHASE_RETURN | SALE | SALE_RETURN | TRANSFER_OUT | TRANSFER_IN | COUNT | WASTE']
   source_id varchar [not null]
   line_no int [not null]
   device_id varchar [ref: > devices.id]
-  created_by varchar
-  created_at timestamp [not null]
+  device_seq bigint
+  occurred_at timestamp [not null, note: 'device_time of the source document (business time)']
+  business_day varchar [not null, note: 'yyyyMMdd in companies.timezone']
+  created_by varchar [note: 'member id']
+  created_at timestamp [not null, note: 'server time']
 }
 
 Table stock_transfers {
@@ -470,10 +487,22 @@ Table stock_count_items {
 TableGroup parties_module {
   customers
   suppliers
+  party_balances
+}
+
+Table party_balances {
+  Note: 'writer: function only. Doc id = customer_{id} | supplier_{id}. Kept apart from the profile so profile edits never race balance updates'
+  id varchar [pk]
+  company_id varchar [not null, ref: > companies.id]
+  customer_id varchar [ref: > customers.id]
+  supplier_id varchar [ref: > suppliers.id]
+  balance bigint [not null, default: 0, note: 'piasters, sum of account_entries (+ = they owe us)']
+  updated_at timestamp [not null]
+  revision bigint [not null]
 }
 
 Table customers {
-  Note: 'writer: client (profile) + function (balance)'
+  Note: 'writer: client via upsertMaster (customer_create may come from a device outbox). Balance lives in party_balances'
   id varchar [pk]
   company_id varchar [not null, ref: > companies.id]
   name varchar [not null]
@@ -483,7 +512,6 @@ Table customers {
   national_id varchar
   address json [note: 'country, governorate, region_city, street, building_number']
   credit_limit bigint [default: 0]
-  balance bigint [not null, default: 0, note: 'piasters, function only, sum of account_entries']
   is_active boolean [not null, default: true]
   created_at timestamp [not null]
   updated_at timestamp [not null]
@@ -492,14 +520,13 @@ Table customers {
 }
 
 Table suppliers {
-  Note: 'writer: client (profile) + function (balance)'
+  Note: 'writer: client via upsertMaster (customer_create may come from a device outbox). Balance lives in party_balances'
   id varchar [pk]
   company_id varchar [not null, ref: > companies.id]
   name varchar [not null]
   phone varchar
   tax_id varchar
   address json
-  balance bigint [not null, default: 0, note: 'piasters, function only, sum of account_entries']
   is_active boolean [not null, default: true]
   created_at timestamp [not null]
   updated_at timestamp [not null]
@@ -590,7 +617,7 @@ Table sales {
   discount bigint [not null, default: 0]
   tax bigint [not null, default: 0]
   total bigint [not null]
-  cashier_uid varchar [not null]
+  cashier_member_id varchar [not null, ref: > members.id]
   returned_total bigint [default: 0, note: 'function only, sum of sale_returns']
   created_at timestamp [not null]
   device_seq bigint [note: 'outbox sequence of the device that created it']
@@ -652,7 +679,7 @@ Table sale_returns {
   reason varchar
   total bigint [not null]
   refund_method varchar [not null, note: 'cash | card | wallet | credit (reduces customer balance)']
-  approved_by varchar [note: 'manager uid when the cashier lacks pos.refund']
+  approved_by varchar [note: 'manager member id when the cashier lacks pos.refund']
   created_by varchar [not null]
   created_at timestamp [not null]
   device_seq bigint [note: 'outbox sequence of the device that created it']
@@ -692,7 +719,7 @@ Table shifts {
   company_id varchar [not null, ref: > companies.id]
   branch_id varchar [not null, ref: > branches.id]
   device_id varchar [not null, ref: > devices.id]
-  cashier_uid varchar [not null]
+  cashier_member_id varchar [not null, ref: > members.id]
   opened_at timestamp [not null]
   closed_at timestamp
   opening_cash bigint [not null]

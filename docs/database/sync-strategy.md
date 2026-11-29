@@ -1,6 +1,6 @@
 # استراتيجية المزامنة — Tashil ERP (SUNMI ⇄ Firestore)
 
-> الحالة: مقترح للمراجعة · التاريخ: 2026-11-26
+> الحالة: مقترح للمراجعة · التاريخ: 2026-11-26 · الأعمدة وجدول الـ outbox النهائيين في [`core-schema.md`](./core-schema.md) (القسم 1.6 و1.7 و6.3)
 > مرتبطة بـ: [`multi-tenant-plan.md`](./multi-tenant-plan.md) و[`tashil-erp.dbml`](./tashil-erp.dbml)
 
 ## 0. المبدأ في سطرين
