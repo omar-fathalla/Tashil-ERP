@@ -139,7 +139,7 @@ Table companies {
   updated_at timestamp [not null]
   max_offline_hours int [not null, default: 24]
   prices_include_vat boolean [not null, default: true, note: 'rounding rule: core-schema.md 1.4']
-  default_vat_rate_bp int [not null, default: 1400]
+  default_vat_rate_bp int [not null, default: 1400, note: 'merchant setting (admin.settings); lines snapshot vat_rate_bp so changes affect new sales only']
   receipt_header varchar
   receipt_footer varchar
 }
