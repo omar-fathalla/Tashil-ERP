@@ -22,12 +22,13 @@ lib/
 ```
 
 ## قواعد البيانات
-- **الفلوس بالقرش** (أعداد صحيحة)، والكميات أرقام عشرية عشان الأصناف بالكيلو.
-- كل جدول أساسي فيه `localUuid` و`syncStatus` و`createdAt/updatedAt` و`syncedAt`.
-- أي تغيير في الرصيد = تحديث `currentStock` + حركة في `StockMovements` + سطر في `SyncOutbox` **في Transaction واحدة**.
-- بنود الفاتورة بتحفظ نسخة (Snapshot) من الاسم والسعر والتكلفة وقت البيع.
-- مفيش حذف: الفاتورة بتتلغي (`cancelled`) مع حركة `RETURN` عكسية.
-- رقم الفاتورة: `POS1-20261125-0001` (كود الجهاز + التاريخ + مسلسل يومي).
+المرجع: [الـ Core schema النهائي](docs/database/core-schema.md) و[القرارات المقفولة](docs/decisions.md). أهم القواعد:
+- **الفلوس بالقرش** (integer)، و**الكميات × 1000** (`*Milli` integer)، والنسب basis points. ممنوع `double`.
+- كل id هو **ULID** بيتولّد مرة واحدة، وهو نفسه رقم المستند في Firestore.
+- المستندات (فواتير، مرتجعات، ورديات…) **ثابتة**: الإلغاء والمرتجع مستند جديد، والمسودة مبتتزامنش.
+- المخزون **دفتر حركات** بإشارة، والرصيد projection من السحابة + الحركات المحلية اللي لسه مترفعتش. مفيش `currentStock` على الصنف.
+- أي مستند = صفوفه + حركاته المحلية + صف في `sync_outbox` **في Transaction واحدة** في Drift، وبعدين الطباعة.
+- رقم الفاتورة: `{prefix الجهاز}-{yyyyMMdd}-{seq}`، والـ seq **مبيرجعش لصفر**.
 
 ## التشغيل
 ```bash
@@ -42,4 +43,4 @@ flutter run
 
 ## Docs
 
-- [Multi-tenant database plan](docs/database/multi-tenant-plan.md) · [Sync strategy](docs/database/sync-strategy.md) · [ER diagram (DBML)](docs/database/tashil-erp.dbml)
+- [Core schema (final)](docs/database/core-schema.md) · [Decisions](docs/decisions.md) · [Multi-tenant database plan](docs/database/multi-tenant-plan.md) · [Sync strategy](docs/database/sync-strategy.md) · [ER diagram (DBML)](docs/database/tashil-erp.dbml)
