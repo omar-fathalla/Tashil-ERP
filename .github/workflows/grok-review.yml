@@ -1,12 +1,17 @@
 # Second reviewer: Grok (xAI) reviews every PR and posts a signed verdict.
 # Needs repository secret XAI_API_KEY; with LINEAR_API_KEY the verdict is
 # also posted on the TAS2 ticket. Optional repository variable GROK_MODEL.
-# Coding agents must not edit this file or .github/scripts/grok_review.py
+#
+# Security: pull_request_target runs this workflow as it is on the BASE
+# branch and we check out the BASE commit, so the PR cannot change the
+# script that holds the secrets. The PR is only fetched and read as a diff;
+# none of its code is executed.
+# Coding agents must not edit this file or .github/scripts/
 # (see docs/plan/review-protocol.md).
 name: Grok review
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
@@ -24,13 +29,18 @@ concurrency:
 
 jobs:
   review:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha || github.ref }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Check secret
         id: key
         env:

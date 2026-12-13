@@ -84,7 +84,7 @@ docs/                decisions, database docs, design system, plan
 ## Workflow for every step
 The full handshake is in **`docs/plan/review-protocol.md`** — read it first.
 You talk to the reviewer (Claude) through the Linear ticket, using the
-Linear MCP server. Claude checks TAS2 every 20 minutes.
+Linear MCP server. Claude checks TAS2 every hour (and on demand).
 
 1. Pick the next unblocked `Roadmap` ticket in team TAS2 (`next-step` skill).
    Read the ticket, its sub-issues, its comments, the step file and the

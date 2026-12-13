@@ -5,7 +5,7 @@ owner merges. Everything happens in the **Tashil ERP (TAS2)**
 Linear team and on GitHub. Nothing is ever created or changed in another
 Linear team.
 
-Claude checks TAS2 every 20 minutes for tickets labelled `Plan review` or
+Claude checks TAS2 every hour (and whenever the owner asks) for tickets labelled `Plan review` or
 `Code review`, so the agent never needs the owner to relay a message.
 Grok runs as two GitHub Actions: `Grok plan review` (every 20 minutes, posts
 on TAS2 tickets labelled `Plan review`) and `Grok review` (on every PR push,
@@ -112,13 +112,24 @@ A verdict covers only the commit it names. A push after approval needs a
 new verdict.
 
 ## Guarding the Grok actions
-The PR's own copy of `.github/workflows/grok-review.yml` runs, so a PR that
-edits it or `.github/scripts/` could fake a verdict. Antigravity must never
+`Grok review` uses `pull_request_target` and checks out the base commit,
+so a PR cannot change the code that holds the secrets; a PR that touches
+`.github/workflows/grok-*` or `.github/scripts/` gets
+`GROK: CHANGES REQUESTED` without calling the model. Antigravity must never
 edit these files, and Claude rejects any PR that touches them unless the
 owner asked for it.
+
+Each push gets a new Grok comment on the PR and the ticket on purpose: a
+verdict covers only the commit it names.
 
 ## Done rule
 A ticket moves to Done only when the PR has `REVIEW: APPROVED` from Claude
 **and** `GROK: APPROVED` from Grok for the head commit, and the owner has
-merged it. If the Grok secrets are not set yet (no Grok comment appears),
-Claude's verdict alone counts and Claude says so in its comment.
+merged it. Plans likewise need `GROK: PLAN APPROVED` for the same version
+before Claude approves (or Claude answers Grok's points explicitly).
+
+`GROK: ERROR` is **never** a sign-off: it means the call failed. The plan
+action retries it on its next run; for a PR, re-run the `Grok review`
+action. Only when the Grok secrets are not set at all (no Grok comment of
+any kind appears) does Claude's verdict stand alone, and Claude says so in
+its comment.

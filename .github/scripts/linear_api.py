@@ -42,11 +42,36 @@ def comment(issue_uuid: str, body: str) -> None:
 
 
 def issues_with_label(label: str) -> list[dict]:
-    data = gql(
-        """query($team:String!,$label:String!){
-          issues(first:50, filter:{team:{key:{eq:$team}}, labels:{name:{eq:$label}}}){
-            nodes{ id identifier title description
-              comments(first:100){ nodes{ body createdAt } } } } }""",
-        {"team": TEAM_KEY, "label": label},
-    )
-    return data["issues"]["nodes"]
+    """Open (not done/canceled) TAS2 issues carrying the label."""
+    nodes, after = [], None
+    while True:
+        data = gql(
+            """query($team:String!,$label:String!,$after:String){
+              issues(first:50, after:$after, filter:{
+                team:{key:{eq:$team}},
+                labels:{name:{eqIgnoreCase:$label}},
+                state:{type:{nin:["completed","canceled"]}}}){
+                nodes{ id identifier title description }
+                pageInfo{ hasNextPage endCursor } } }""",
+            {"team": TEAM_KEY, "label": label, "after": after},
+        )["issues"]
+        nodes += data["nodes"]
+        if not data["pageInfo"]["hasNextPage"]:
+            return nodes
+        after = data["pageInfo"]["endCursor"]
+
+
+def all_comments(issue_uuid: str) -> list[dict]:
+    """Every comment on the issue, oldest first."""
+    out, after = [], None
+    while True:
+        data = gql(
+            """query($id:String!,$after:String){ issue(id:$id){
+              comments(first:100, after:$after){
+                nodes{ body createdAt } pageInfo{ hasNextPage endCursor } } } }""",
+            {"id": issue_uuid, "after": after},
+        )["issue"]["comments"]
+        out += data["nodes"]
+        if not data["pageInfo"]["hasNextPage"]:
+            return sorted(out, key=lambda c: c["createdAt"])
+        after = data["pageInfo"]["endCursor"]

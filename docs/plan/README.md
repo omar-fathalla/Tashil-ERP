@@ -57,7 +57,7 @@ parallel with the step next to them.
   opens the PR (`Refs TAS2-NN`) and adds `Code review`. Claude
   (`REVIEW: …`) and Grok (`GROK: …`, GitHub Action) review. The owner
   merges after both approve; Claude moves the ticket to Done. Claude checks
-  TAS2 every 20 minutes.
+  TAS2 every hour; Grok checks plans every 20 minutes.
 - `Checkpoint:` lines in a step file are where the agent stops and waits for
   the owner (plan approval, real device test, Firebase console action).
 
