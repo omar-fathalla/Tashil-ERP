@@ -82,35 +82,54 @@ docs/                decisions, database docs, design system, plan
 ```
 
 ## Workflow for every step
-1. Read the step file in `docs/plan/steps/`, its Linear issue, and the
-   source docs it lists. Write an implementation plan artifact first and
-   wait for approval if the step file says **Checkpoint: plan review**.
-2. Branch from latest `main`: `step/<NN>-<slug>` (e.g. `step/05-sync-engine`).
-3. Small commits. Message format: `type(scope): summary (Refs TAS2-NN)`.
-4. Run the checks below until green. Never skip, delete or weaken a test to
+The full handshake is in **`docs/plan/review-protocol.md`** — read it first.
+You talk to the reviewer (Claude) through the Linear ticket, using the
+Linear MCP server. Claude checks TAS2 every hour (and on demand).
+
+1. Pick the next unblocked `Roadmap` ticket in team TAS2 (`next-step` skill).
+   Read the ticket, its sub-issues, its comments, the step file and the
+   source docs it lists.
+2. Post your implementation plan as **one comment** on the ticket
+   (`PLAN v1 for TAS2-NN …`, format in the protocol) and add the label
+   **`Plan review`**. Then **stop and wait**.
+3. **Do not write code until Claude's signed `PLAN: APPROVED` comment for
+   your latest plan version is on the ticket.** On `PLAN: CHANGES`, post
+   `PLAN v<n+1>` answering every point and wait again.
+4. After approval: branch from latest `main`: `step/<NN>-<slug>`. Small
+   commits: `type(scope): summary (Refs TAS2-NN)`.
+5. Run the checks below until green. Never skip, delete or weaken a test to
    go green. Never edit generated `*.g.dart` by hand.
-5. Open one PR per step (or per sub-issue if the step file splits it).
+6. Open one PR per step (or per sub-issue if the step file splits it).
    PR title ends with the issue id; body contains **`Refs TAS2-NN`** (never
-   `Fixes`, `Closes` or `Resolves` — those move the Linear ticket), what
-   changed, how it was tested, screenshots for UI, and anything left for later.
-6. Update `docs/plan/STATUS.md` (step, branch, PR link, state `in-review`) in the PR.
-7. Stop. Follow the **Review gate** below.
+   `Fixes`, `Closes` or `Resolves`), what changed, how it was tested,
+   screenshots for UI, and anything left for later. Update
+   `docs/plan/STATUS.md` (state `in-review`, branch, PR link) in the PR.
+7. Comment the PR link on the ticket and add the label **`Code review`**.
+   Stop and follow the **Review gate** below.
 
 ## Review gate (mandatory)
-- **You never change a Linear ticket**: no status change, no assignee, no
-  closing comment, no closing magic words in commits or PRs. Only the
-  reviewer (Claude) moves tickets.
+- Reviewers: **Claude** and **Grok** (GitHub Actions `Grok plan review`
+  and `Grok review`), on both the plan and the code. Only they write comments that start with
+  `PLAN:`, `REVIEW:`, `GROK:` or contain `— SIGNED`. **You never write such
+  a comment**, in Linear or on GitHub.
+- In Linear you may only read, post plan/reply/status comments, and add the
+  labels `Plan review` and `Code review`. **You never change a ticket's
+  state**, assignee, priority, project or relations, never remove a
+  reviewer's label, never touch another team. Only Claude moves tickets.
 - **You never merge** and never approve your own PR.
-- After opening the PR, tell the owner (in Egyptian Arabic) to send it to
-  Claude for review, e.g. "راجع PR #12".
-- Claude reviews and posts a PR comment that starts with one verdict:
-  - `REVIEW: CHANGES REQUESTED` → run the `address-review` skill: fix every
-    point, push to the same branch, reply under each point with what you did,
-    then ask for a re-review. Do not start the next step.
-  - `REVIEW: APPROVED` → the owner merges. Claude then moves the Linear
-    ticket. Only after the PR is merged may you start the next step.
-- A step whose PR has no `REVIEW: APPROVED` comment from Claude counts as
-  not done, even if CI is green.
+- Never edit `.github/workflows/grok-*.yml` or anything in
+  `.github/scripts/`.
+- Code review verdicts arrive on the PR:
+  - `REVIEW: CHANGES REQUESTED` or `GROK: CHANGES REQUESTED` → run the
+    `address-review` skill on the same branch, then comment
+    `READY FOR RE-REVIEW` on the ticket. Do not start the next step.
+  - `REVIEW: APPROVED` **and** `GROK: APPROVED` on the head commit → the
+    owner merges, then Claude moves the ticket to Done. Only after that may
+    you start the next step.
+- A step counts as not done until both approvals exist for the head commit
+  and the PR is merged, even if CI is green.
+- If no reviewer answers within 60 minutes of your label, tell the owner in
+  Egyptian Arabic; never proceed on your own.
 
 ## Checks before pushing
 Flutter (repo root):
@@ -133,4 +152,5 @@ CI must be green on the PR.
   marked locked.
 - Creating or moving Linear issues outside the "Tashil ERP" (TAS2) team.
 - Merging, force-pushing, deleting branches, rewriting history on `main`.
-- Anything in Linear except reading (see Review gate).
+- Anything in Linear beyond the plan/reply comments and the two review
+  labels (see Review gate).

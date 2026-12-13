@@ -1,6 +1,6 @@
 ---
 name: address-review
-description: Apply Claude's review on a Tashil ERP pull request ("REVIEW: CHANGES REQUESTED"): fix every point on the same branch, reply under each comment, and ask for a re-review. Use when the owner says the review is in or pastes review comments.
+description: Apply a reviewer verdict on a Tashil ERP plan or pull request (PLAN: CHANGES, REVIEW: CHANGES REQUESTED, GROK: CHANGES REQUESTED): fix every point on the same branch, reply under each comment, and ask for a re-review. Use when a ticket or PR has such a verdict.
 ---
 
 # Address a review
@@ -16,5 +16,10 @@ description: Apply Claude's review on a Tashil ERP pull request ("REVIEW: CHANGE
 4. Run the `verify` skill until green.
 5. Push. Reply under each review comment with what changed (commit hash) or
    why not. Do not resolve threads yourself and do not dismiss the review.
-6. Tell the owner in Egyptian Arabic: "خلصت التعديلات، ابعت لـ Claude: راجع PR #<n> تاني".
-   Do not touch Linear, do not merge, do not start the next step.
+6. Comment `READY FOR RE-REVIEW — <short sha>` on the Linear ticket and keep
+   the `Code review` label. Tell the owner in Egyptian Arabic that the fixes
+   are pushed. Never write `REVIEW:`/`GROK:`/`PLAN:` lines yourself, do not
+   change the ticket state, do not merge, do not start the next step.
+
+For `PLAN: CHANGES` on a ticket: no code; post `PLAN v<n+1>` answering every
+numbered point, keep the `Plan review` label, and stop.
