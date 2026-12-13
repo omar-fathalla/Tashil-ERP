@@ -5,28 +5,37 @@ description: Pick the next unblocked Tashil ERP roadmap step from docs/plan, pla
 
 # Run the next roadmap step
 
+Protocol: `docs/plan/review-protocol.md`. Use the Linear MCP server, team
+**Tashil ERP (TAS2)** only.
+
 1. `git checkout main && git pull`. Read `docs/plan/README.md` and
    `docs/plan/STATUS.md`.
-2. If any step in STATUS.md is `in-review` (PR open, not merged), stop: say
-   which PR waits for Claude's review or the owner's merge. Otherwise choose
-   the step the user named, or the first step whose dependencies are all
-   `merged` and that is not itself `merged`.
-3. Read the step file `docs/plan/steps/<NN>-*.md` completely, then every
-   source doc it lists. If the Linear MCP is available, read the issue and
-   its sub-issues too; if they disagree with the step file, ask.
-4. Produce an **Implementation Plan** artifact: files to add/change, table
-   or API shapes, test list, risks. If the step says
-   `Checkpoint: plan review`, stop and wait for approval.
-5. `git checkout -b step/<NN>-<slug>`. Implement in small commits
-   (`type(scope): summary (Refs TAS2-NN)`). Write tests with the code, not after.
-6. Run the `verify` skill. Fix until green. Never weaken a test.
-7. Complete every box in the step's **Acceptance criteria**. For criteria
+2. In Linear, list TAS2 tickets with label `Plan review` or `Code review`.
+   If any exists, do not start new work: continue that ticket (wait for its
+   reviewer, or address `PLAN: CHANGES` / `CHANGES REQUESTED`). Otherwise
+   choose the step the user named, or the first `Roadmap` ticket whose
+   blockers are all Done and that is not Done itself.
+3. Read the step file `docs/plan/steps/<NN>-*.md` completely, every source
+   doc it lists, and the Linear ticket with its sub-issues and comments. If
+   they disagree, ask the owner.
+4. Write the plan and post it as **one Linear comment** on the ticket,
+   starting `PLAN v1 for TAS2-NN — <step>` (format in the protocol). Add the
+   label `Plan review`. Tell the owner in Egyptian Arabic that the plan is
+   waiting for Claude. **Stop.**
+5. When resumed, read the ticket comments. Continue only if the newest
+   reviewer comment is `PLAN: APPROVED` for your latest plan version and is
+   signed `— SIGNED Claude (reviewer)`. On `PLAN: CHANGES`: post
+   `PLAN v<n+1>`, keep the label, stop again.
+6. `git checkout -b step/<NN>-<slug>`. Implement in small commits
+   (`type(scope): summary (Refs TAS2-NN)`). Write tests with the code.
+7. Run the `verify` skill. Fix until green. Never weaken a test.
+8. Complete every box in the step's **Acceptance criteria**. For criteria
    that need the real SUNMI device or the owner, write exact manual test
    steps in the PR body under "Manual checks for the owner".
-8. Update `docs/plan/STATUS.md` (state `in-review`, branch, PR link).
-9. Push and open a PR: title `<type>: <summary> (TAS2-NN)`, body with
-   `Refs TAS2-NN` (never Fixes/Closes), summary, tests run, screenshots,
-   follow-ups. Do not merge. Do not touch the Linear ticket.
-10. Write a short walkthrough for the owner in Egyptian Arabic: what was
-    built, how to try it, what needs their decision, and end with:
-    "ابعت لـ Claude: راجع PR #<number>". Then stop (Review gate in AGENTS.md).
+9. Update `docs/plan/STATUS.md` (state `in-review`, branch, PR link).
+10. Push and open a PR: title `<type>: <summary> (TAS2-NN)`, body with
+    `Refs TAS2-NN` (never Fixes/Closes). Do not merge.
+11. Comment `PR: <url>` on the ticket and add the label `Code review`.
+    Write a short walkthrough for the owner in Egyptian Arabic (what was
+    built, how to try it, what needs their decision). **Stop** — Claude and
+    Grok review it (Review gate in AGENTS.md).

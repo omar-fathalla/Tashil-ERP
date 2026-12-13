@@ -51,16 +51,18 @@ parallel with the step next to them.
 ## How each step is done
 - One branch `step/<NN>-<slug>` from `main`, one PR (bigger steps list
   their sub-PRs), PR body has `Refs TAS2-NN` (never a closing keyword).
-- **Review gate:** Antigravity opens the PR and stops. Claude reviews it and
-  posts `REVIEW: APPROVED` or `REVIEW: CHANGES REQUESTED`. Antigravity fixes
-  requested changes on the same branch. After approval the owner merges and
-  **Claude moves the Linear ticket** (with a comment linking the review).
-  Antigravity never touches Linear and never merges.
+- **Review gate** (full text: [`review-protocol.md`](review-protocol.md)):
+  Antigravity posts its plan on the Linear ticket with label `Plan review`
+  and waits for Claude's signed `PLAN: APPROVED` before any code. Then it
+  opens the PR (`Refs TAS2-NN`) and adds `Code review`. Claude
+  (`REVIEW: …`) and Grok (`GROK: …`, GitHub Action) review. The owner
+  merges after both approve; Claude moves the ticket to Done. Claude checks
+  TAS2 every 20 minutes.
 - `Checkpoint:` lines in a step file are where the agent stops and waits for
   the owner (plan approval, real device test, Firebase console action).
 
 ## Definition of done (every step)
-- Claude's `REVIEW: APPROVED` comment on the PR, and the PR merged.
+- Claude's `REVIEW: APPROVED` and Grok's `GROK: APPROVED` on the head commit, and the PR merged.
 - All acceptance criteria checked, all checks in the `verify` skill green in CI.
 - New tables follow core-schema §1.6; new money/qty fields are int.
 - New screens follow the M3 rules, work RTL at 360 dp width, have screenshots.
