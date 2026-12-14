@@ -396,6 +396,52 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     );
   });
 
+  it.each([
+    {
+      label: "pos missing products",
+      modules: ["core", "sync_admin", "inventory", "cash_shifts", "pos"],
+    },
+    {
+      label: "pos missing inventory",
+      modules: ["core", "sync_admin", "products", "cash_shifts", "pos"],
+    },
+    {
+      label: "pos missing cash_shifts",
+      modules: ["core", "sync_admin", "products", "inventory", "pos"],
+    },
+    {
+      label: "receiving missing parties",
+      modules: ["core", "sync_admin", "products", "inventory", "receiving"],
+    },
+    {
+      label: "credit missing parties",
+      modules: ["core", "sync_admin", "credit"],
+    },
+    {
+      label: "eta missing pos",
+      modules: [
+        "core",
+        "sync_admin",
+        "products",
+        "inventory",
+        "cash_shifts",
+        "eta",
+      ],
+    },
+  ])(
+    "setCompanyModules rejects $label with FAILED_PRECONDITION (TAS2-92)",
+    async ({ modules }) => {
+      const saToken = await freshIdTokenForUid(superAdminUid);
+      const res = await callFunction(
+        "setCompanyModules",
+        { companyId, modules },
+        saToken
+      );
+      expect(res.status).toBe(400);
+      expect(res.error?.status).toBe("FAILED_PRECONDITION");
+    }
+  );
+
   it("activateDevice reserves invoicePrefix, mints customToken with device claims, and rejects warehouses", async () => {
     const managerToken = await freshIdTokenForUid(managerUid);
 
