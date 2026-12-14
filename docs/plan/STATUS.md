@@ -1,0 +1,25 @@
+# Plan status
+
+States: `todo` · `in-progress` · `in-review` · `merged` · `blocked (reason)`
+
+| # | Step | Linear | State | Branch | PR |
+|---|---|---|---|---|---|
+| 00 | Land foundations | TAS2-55, TAS2-74 | in-review | `fathalla80800/tas2-74-توثيق-القرارات-المقفولة-في` | #7 |
+| 02 | Infrastructure | TAS2-56, TAS2-75 | todo | | |
+| 03 | Core tenancy | TAS2-57, TAS2-77 | todo | | |
+| 04 | Device database | TAS2-58 | todo | | |
+| 04b | Printing spike | TAS2-59 | todo | | |
+| 05 | Sync engine | TAS2-60, TAS2-78 | todo | | |
+| 06 | Sync field test | TAS2-61 | todo | | |
+| 07 | Products | TAS2-62 | todo | | |
+| 07b | Mini admin | TAS2-63, TAS2-79 | todo | | |
+| 08 | Customers & suppliers | TAS2-64 | todo | | |
+| 09 | Inventory | TAS2-65 | todo | | |
+| 10 | Receiving | TAS2-66 | todo | | |
+| 11 | POS + shifts | TAS2-67 | todo | | |
+| 12 | Daily report | TAS2-68 | todo | | |
+| 13 | Credit | TAS2-69 | todo | | |
+| 14 | Expenses | TAS2-70 | todo | | |
+| 15 | Reports + BigQuery | TAS2-71, TAS2-80 | todo | | |
+| 16 | Full admin | TAS2-73 | todo | | |
+| 17 | ETA | TAS2-72 | todo | | |
