@@ -131,7 +131,9 @@ class _MoneyFieldState extends State<MoneyField> {
 }
 
 /// Allows non-negative decimal amounts with at most 2 fractional digits and
-/// optional grouping commas. Never parses through `double`.
+/// optional grouping commas. Accepts Arabic-Indic / Extended Arabic-Indic
+/// digits and Arabic decimal/thousands separators, normalizing them to Western
+/// digits on input (AGENTS.md rule 13). Never parses through `double`.
 class _PiastresInputFormatter extends TextInputFormatter {
   const _PiastresInputFormatter();
 
@@ -143,12 +145,14 @@ class _PiastresInputFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final text = newValue.text;
-    if (text.isEmpty) return newValue;
-    if (!_allowedChars.hasMatch(text)) return oldValue;
-    final stripped = text.replaceAll(',', '');
+    final raw = newValue.text;
+    if (raw.isEmpty) return newValue;
+    final normalized = Money.normalizeInput(raw);
+    if (!_allowedChars.hasMatch(normalized)) return oldValue;
+    final stripped = normalized.replaceAll(',', '');
     if (!_validShape.hasMatch(stripped)) return oldValue;
-    return newValue;
+    if (normalized == raw) return newValue;
+    return newValue.copyWith(text: normalized);
   }
 }
 
