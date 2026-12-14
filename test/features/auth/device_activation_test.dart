@@ -881,6 +881,11 @@ void main() {
 
         expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
 
+        // Let the activation success SnackBar dismiss before tapping the
+        // bottom action button.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
         // 1. Manager rejects authorization -> stays activated.
         final unlinkBtn = find.text('فصل الجهاز (بصلاحية المدير)');
         await tester.scrollUntilVisible(
@@ -904,6 +909,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
         expect(await storage.read(), isNotNull);
+
+        // Dismiss the pending-outbox SnackBar before the next tap.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
 
         // 3. Outbox drained -> manager-authorized unlink clears identity.
         pendingCount = 0;
