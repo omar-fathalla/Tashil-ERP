@@ -20,6 +20,18 @@ const RefreshClaimsSchema = z
   })
   .optional();
 
+/**
+ * Recomputes caller Custom Claims from Firestore.
+ *
+ * Also serves as the idempotent recovery path if `createCompany` commits in
+ * Firestore but a transient Auth error prevents setting initial owner claims.
+ *
+ * Security checks:
+ * - Company must be `status === "active"`.
+ * - Revoked devices (`status !== "active"` or `revokedAt != null`) are rejected
+ *   with `permission-denied` (per sync-strategy §3.2 they rely on their existing
+ *   session to flush pre-revocation sales and never mint fresh claims).
+ */
 export const refreshClaims = onCall(
   {
     region: REGION,
@@ -68,8 +80,22 @@ export const refreshClaims = onCall(
       if (!companySnap.exists || !deviceSnap.exists) {
         throw new HttpsError("not-found", "Company or device not found.");
       }
-      if (deviceSnap.data()?.immediateLockout === true) {
-        throw new HttpsError("permission-denied", "Device is locked out.");
+      if (companySnap.data()?.status !== "active") {
+        throw new HttpsError(
+          "permission-denied",
+          "Company is not active."
+        );
+      }
+      const deviceData = deviceSnap.data()!;
+      if (
+        deviceData.status !== "active" ||
+        deviceData.revokedAt != null ||
+        deviceData.immediateLockout === true
+      ) {
+        throw new HttpsError(
+          "permission-denied",
+          "Revoked or inactive devices cannot refresh claims."
+        );
       }
 
       const enabledModules = await getEnabledCompanyModules(db, companyId);
@@ -81,7 +107,7 @@ export const refreshClaims = onCall(
       const claims = buildDeviceClaims({
         companyId,
         deviceId,
-        branchId: String(deviceSnap.data()!.branchId ?? ""),
+        branchId: String(deviceData.branchId ?? ""),
         enabledModules,
         permissionsVersion: pv,
       });
@@ -89,7 +115,7 @@ export const refreshClaims = onCall(
       return { claims };
     }
 
-    // Staff member self-refresh (or switching active company)
+    // Staff member self-refresh (or switching active company / post-create recovery)
     const targetCompanyId =
       parsed.data?.companyId ??
       (typeof token.cid === "string" ? token.cid : undefined);
@@ -108,6 +134,12 @@ export const refreshClaims = onCall(
 
     if (!companySnap.exists) {
       throw new HttpsError("not-found", "Company not found.");
+    }
+    if (companySnap.data()?.status !== "active") {
+      throw new HttpsError(
+        "permission-denied",
+        "Company is not active."
+      );
     }
     if (!membershipMirrorSnap.exists) {
       throw new HttpsError(

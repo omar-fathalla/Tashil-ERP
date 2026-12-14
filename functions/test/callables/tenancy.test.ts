@@ -15,7 +15,11 @@ async function callFunction<T>(
   name: string,
   data: Record<string, unknown>,
   idToken?: string
-): Promise<{ status: number; result?: T; error?: { status?: string; message?: string } }> {
+): Promise<{
+  status: number;
+  result?: T;
+  error?: { status?: string; message?: string };
+}> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
@@ -59,12 +63,15 @@ async function freshIdTokenForUid(uid: string): Promise<string> {
 }
 
 describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () => {
-  const ownerUid = `owner_${Date.now()}`;
-  const managerUid = `manager_${Date.now()}`;
-  const superAdminUid = `sa_${Date.now()}`;
+  const suffix = Date.now();
+  const ownerUid = `owner_${suffix}`;
+  const managerUid = `manager_${suffix}`;
+  const attackerOwnerUid = `attacker_${suffix}`;
+  const superAdminUid = `sa_${suffix}`;
 
   let companyId = "";
   let branchId = "";
+  let secondBranchId = "";
   let ownerMemberId = "";
   let deviceId = "";
 
@@ -74,7 +81,14 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     }
     const auth = getAuth();
     await auth.createUser({ uid: ownerUid, email: `${ownerUid}@tashil.test` });
-    await auth.createUser({ uid: managerUid, email: `${managerUid}@tashil.test` });
+    await auth.createUser({
+      uid: managerUid,
+      email: `${managerUid}@tashil.test`,
+    });
+    await auth.createUser({
+      uid: attackerOwnerUid,
+      email: `${attackerOwnerUid}@tashil.test`,
+    });
     await auth.createUser({
       uid: superAdminUid,
       email: `${superAdminUid}@tashil.test`,
@@ -84,7 +98,7 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
 
   it("createCompany creates company, roles, branch, owner member, and owner claims", async () => {
     const token = await freshIdTokenForUid(ownerUid);
-    const code = `SHOP${String(Date.now()).slice(-6)}`;
+    const code = `SHOP${String(suffix).slice(-6)}`;
 
     const res = await callFunction<{
       companyId: string;
@@ -127,10 +141,16 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     expect(res.result!.claims.role).toBe("owner");
     expect(res.result!.claims.pv).toBe(1);
     expect(res.result!.claims.mods).toEqual(
-      expect.arrayContaining(["core", "sync_admin", "products", "inventory", "cash_shifts", "pos"])
+      expect.arrayContaining([
+        "core",
+        "sync_admin",
+        "products",
+        "inventory",
+        "cash_shifts",
+        "pos",
+      ])
     );
 
-    // Verify Auth custom claims persisted on the user record.
     const authUser = await getAuth().getUser(ownerUid);
     expect(authUser.customClaims).toMatchObject({
       cid: companyId,
@@ -139,7 +159,6 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
       pv: 1,
     });
 
-    // Verify Firestore documents exist (company, 5 roles, owner pin hash).
     const db = getFirestore();
     const rolesSnap = await db.collection(`companies/${companyId}/roles`).get();
     expect(rolesSnap.docs.map((d) => d.id).sort()).toEqual([
@@ -167,9 +186,22 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     );
     expect(dupRes.status).toBe(409);
     expect(dupRes.error?.status).toBe("ALREADY_EXISTS");
+
+    // Seed a second branch for branch-scope isolation tests.
+    secondBranchId = nextUlid();
+    await db.doc(`companies/${companyId}/branches/${secondBranchId}`).set({
+      id: secondBranchId,
+      companyId,
+      name: "فرع المعادي",
+      code: "MAADI2",
+      kind: "store",
+      isActive: true,
+      deletedAt: null,
+      revision: 1,
+    });
   });
 
-  it("upsertMember creates PIN-only cashier and Auth-linked manager, and blocks last-owner demotion", async () => {
+  it("upsertMember enforces duplicate-UID rejection, cross-tenant claim isolation, branch/role scope, and last-owner guard", async () => {
     const ownerToken = await freshIdTokenForUid(ownerUid);
 
     // 1. PIN-only cashier (no Firebase Auth UID).
@@ -190,10 +222,17 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     expect(cashierDoc.data()?.uid).toBeNull();
     expect(verifyPin("4321", String(cashierDoc.data()?.pinHash))).toBe(true);
 
-    // 2. Auth-linked manager receives immediate Custom Claims.
+    // 2. Auth-linked manager (scoped to branchId only) receives immediate claims.
     const managerRes = await callFunction<{
       memberId: string;
-      claims: { cid: string; mid: string; role: string; bids: string[]; pv: number };
+      claimsApplied: boolean;
+      claims: {
+        cid: string;
+        mid: string;
+        role: string;
+        bids: string[];
+        pv: number;
+      };
     }>(
       "upsertMember",
       {
@@ -206,15 +245,90 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
       ownerToken
     );
     expect(managerRes.status).toBe(200);
+    expect(managerRes.result!.claimsApplied).toBe(true);
     expect(managerRes.result!.claims).toMatchObject({
       cid: companyId,
       role: "manager",
       bids: [branchId],
     });
-    const managerUser = await getAuth().getUser(managerUid);
-    expect(managerUser.customClaims?.role).toBe("manager");
 
-    // 3. Guard against demoting the last active owner.
+    // 3. Duplicate UID link inside the same company must be rejected.
+    const dupUidRes = await callFunction(
+      "upsertMember",
+      {
+        displayName: "Duplicate Manager Link",
+        uid: managerUid,
+        roleId: "cashier",
+        branchIds: [branchId],
+      },
+      ownerToken
+    );
+    expect(dupUidRes.status).toBe(409);
+    expect(dupUidRes.error?.status).toBe("ALREADY_EXISTS");
+
+    // 4. Branch-scoped manager cannot assign a member to secondBranchId or all branches.
+    const managerToken = await freshIdTokenForUid(managerUid);
+    const outOfBranchRes = await callFunction(
+      "upsertMember",
+      {
+        displayName: "Out of Scope Cashier",
+        roleId: "cashier",
+        branchIds: [secondBranchId],
+      },
+      managerToken
+    );
+    expect(outOfBranchRes.status).toBe(403);
+    expect(outOfBranchRes.error?.status).toBe("PERMISSION_DENIED");
+
+    const allBranchEscalation = await callFunction(
+      "upsertMember",
+      {
+        displayName: "All Branch Escalation",
+        roleId: "cashier",
+        branchIds: [],
+      },
+      managerToken
+    );
+    expect(allBranchEscalation.status).toBe(403);
+    expect(allBranchEscalation.error?.status).toBe("PERMISSION_DENIED");
+
+    // 5. Cross-tenant isolation: Company B linking Company A's managerUid must NOT
+    //    overwrite managerUid's active Company A Auth claims.
+    const attackerToken = await freshIdTokenForUid(attackerOwnerUid);
+    const companyBRes = await callFunction<{
+      companyId: string;
+      branchId: string;
+    }>(
+      "createCompany",
+      {
+        code: `ATKB${String(suffix).slice(-6)}`,
+        legalName: "Company B",
+        tradeName: "Company B",
+        ownerDisplayName: "Admin B",
+      },
+      attackerToken
+    );
+    expect(companyBRes.status).toBe(200);
+    const refreshedAttackerToken = await freshIdTokenForUid(attackerOwnerUid);
+    const crossTenantLink = await callFunction<{ claimsApplied: boolean }>(
+      "upsertMember",
+      {
+        displayName: "Linked User From Company A",
+        uid: managerUid,
+        roleId: "cashier",
+        branchIds: [companyBRes.result!.branchId],
+      },
+      refreshedAttackerToken
+    );
+    expect(crossTenantLink.status).toBe(200);
+    expect(crossTenantLink.result!.claimsApplied).toBe(false);
+
+    // Victim's Auth claims MUST still belong to Company A!
+    const victimUser = await getAuth().getUser(managerUid);
+    expect(victimUser.customClaims?.cid).toBe(companyId);
+    expect(victimUser.customClaims?.role).toBe("manager");
+
+    // 6. Guard against demoting the last active owner.
     const demoteRes = await callFunction(
       "upsertMember",
       {
@@ -234,7 +348,6 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     const ownerToken = await freshIdTokenForUid(ownerUid);
     const saToken = await freshIdTokenForUid(superAdminUid);
 
-    // Non-super-admin cannot change modules.
     const forbidden = await callFunction(
       "setCompanyModules",
       { companyId, modules: ["core", "sync_admin"] },
@@ -243,7 +356,6 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     expect(forbidden.status).toBe(403);
     expect(forbidden.error?.status).toBe("PERMISSION_DENIED");
 
-    // Missing dependencies for `pos` must be rejected.
     const invalidDeps = await callFunction(
       "setCompanyModules",
       { companyId, modules: ["core", "sync_admin", "pos"] },
@@ -252,7 +364,6 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     expect(invalidDeps.status).toBe(400);
     expect(invalidDeps.error?.status).toBe("FAILED_PRECONDITION");
 
-    // Valid module set updates modules, bumps pv, and refreshes owner + manager claims.
     const validRes = await callFunction<{
       modules: string[];
       permissionsVersion: number;
@@ -280,7 +391,9 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
 
     const refreshedOwner = await getAuth().getUser(ownerUid);
     expect(refreshedOwner.customClaims?.mods).toContain("credit");
-    expect(refreshedOwner.customClaims?.pv).toBe(validRes.result!.permissionsVersion);
+    expect(refreshedOwner.customClaims?.pv).toBe(
+      validRes.result!.permissionsVersion
+    );
   });
 
   it("activateDevice reserves invoicePrefix, mints customToken with device claims, and rejects warehouses", async () => {
@@ -291,7 +404,13 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
       deviceUid: string;
       invoicePrefix: string;
       customToken: string;
-      claims: { cid: string; role: string; did: string; bid: string; pv: number };
+      claims: {
+        cid: string;
+        role: string;
+        did: string;
+        bid: string;
+        pv: number;
+      };
     }>(
       "activateDevice",
       {
@@ -314,7 +433,6 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
       bid: branchId,
     });
 
-    // Returned customToken must sign in cleanly on Auth Emulator with device claims.
     const deviceIdToken = await signInWithCustomToken(res.result!.customToken);
     expect(deviceIdToken.length).toBeGreaterThan(20);
 
@@ -343,8 +461,9 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     expect(whRes.error?.status).toBe("FAILED_PRECONDITION");
   });
 
-  it("revokeDevice supports soft revocation (sync-strategy §3.2) and immediate lockout", async () => {
+  it("revokeDevice blocks soft-revoked devices from refreshClaims while preserving Auth until immediateLockout", async () => {
     const ownerToken = await freshIdTokenForUid(ownerUid);
+    const deviceUid = `device_${deviceId}`;
 
     const softRes = await callFunction<{
       deviceId: string;
@@ -363,9 +482,15 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     expect(softRes.result!.status).toBe("revoked");
     expect(softRes.result!.immediateLockout).toBe(false);
 
-    // Auth account remains enabled during soft revocation so queued receipts flush.
-    const softDeviceUser = await getAuth().getUser(`device_${deviceId}`);
+    // Auth account remains enabled during soft revocation so queued receipts flush...
+    const softDeviceUser = await getAuth().getUser(deviceUid);
     expect(softDeviceUser.disabled).toBe(false);
+
+    // ...but soft-revoked devices MUST NOT mint fresh claims via refreshClaims.
+    const deviceToken = await freshIdTokenForUid(deviceUid);
+    const revokedRefresh = await callFunction("refreshClaims", {}, deviceToken);
+    expect(revokedRefresh.status).toBe(403);
+    expect(revokedRefresh.error?.status).toBe("PERMISSION_DENIED");
 
     // Immediate lockout disables the Auth account for stolen devices.
     const hardRes = await callFunction<{ immediateLockout: boolean }>(
@@ -379,20 +504,41 @@ describe("Core tenancy callables (Auth + Firestore + Functions Emulators)", () =
     );
     expect(hardRes.status).toBe(200);
     expect(hardRes.result!.immediateLockout).toBe(true);
-    const lockedUser = await getAuth().getUser(`device_${deviceId}`);
+    const lockedUser = await getAuth().getUser(deviceUid);
     expect(lockedUser.disabled).toBe(true);
   });
 
-  it("refreshClaims recomputes member claims from Firestore", async () => {
-    const ownerToken = await freshIdTokenForUid(ownerUid);
-    const res = await callFunction<{
-      claims: { cid: string; mid: string; role: string; mods: string[]; pv: number };
-    }>("refreshClaims", {}, ownerToken);
+  it("refreshClaims recovers cleared owner claims and rejects suspended companies", async () => {
+    // Recovery path: clear owner's Auth claims (simulating transient Auth failure
+    // after createCompany committed) and verify refreshClaims({ companyId }) restores them.
+    await getAuth().setCustomUserClaims(ownerUid, {});
+    const bareOwnerToken = await freshIdTokenForUid(ownerUid);
+    const recovered = await callFunction<{
+      claims: {
+        cid: string;
+        mid: string;
+        role: string;
+        mods: string[];
+        pv: number;
+      };
+    }>("refreshClaims", { companyId }, bareOwnerToken);
 
-    expect(res.status).toBe(200);
-    expect(res.result!.claims.cid).toBe(companyId);
-    expect(res.result!.claims.mid).toBe(ownerMemberId);
-    expect(res.result!.claims.role).toBe("owner");
-    expect(res.result!.claims.mods).toContain("credit");
+    expect(recovered.status).toBe(200);
+    expect(recovered.result!.claims.cid).toBe(companyId);
+    expect(recovered.result!.claims.mid).toBe(ownerMemberId);
+    expect(recovered.result!.claims.role).toBe("owner");
+    expect(recovered.result!.claims.mods).toContain("credit");
+
+    // Suspended company must reject refreshClaims with PERMISSION_DENIED.
+    const companyRef = getFirestore().doc(`companies/${companyId}`);
+    await companyRef.update({ status: "suspended" });
+    try {
+      const ownerToken = await freshIdTokenForUid(ownerUid);
+      const suspendedRes = await callFunction("refreshClaims", {}, ownerToken);
+      expect(suspendedRes.status).toBe(403);
+      expect(suspendedRes.error?.status).toBe("PERMISSION_DENIED");
+    } finally {
+      await companyRef.update({ status: "active" });
+    }
   });
 });

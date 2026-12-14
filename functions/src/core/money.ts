@@ -37,27 +37,33 @@ function assertSafeInt(value: number, name: string): void {
 }
 
 /**
- * Exact integer division rounded to nearest integer, half away from zero.
- * Uses BigInt internally so intermediate products (e.g. unitPrice * quantityMilli)
- * never overflow IEEE-754 safe integer precision.
+ * Exact integer multiplication + division (`(a * b) / denominator`) rounded to
+ * nearest integer, half away from zero. Multiplies in BigInt before dividing
+ * so large intermediate products never exceed IEEE-754 safe integer precision.
  */
-export function roundDiv(numerator: number, denominator: number): number {
-  assertSafeInt(numerator, "numerator");
+export function roundMulDiv(a: number, b: number, denominator: number): number {
+  assertSafeInt(a, "a");
+  assertSafeInt(b, "b");
   assertSafeInt(denominator, "denominator");
   if (denominator <= 0) {
     throw new RangeError(`denominator must be > 0, got ${denominator}`);
   }
-  if (numerator === 0) return 0;
+  const product = BigInt(a) * BigInt(b);
+  if (product === 0n) return 0;
 
-  const negative = numerator < 0;
-  const absNum = BigInt(negative ? -numerator : numerator);
+  const negative = product < 0n;
+  const absNum = negative ? -product : product;
   const den = BigInt(denominator);
   const quotient = (absNum * 2n + den) / (den * 2n);
   const result = Number(negative ? -quotient : quotient);
   if (!Number.isSafeInteger(result)) {
-    throw new RangeError(`roundDiv result overflows safe integer: ${result}`);
+    throw new RangeError(`roundMulDiv result overflows safe integer: ${result}`);
   }
   return result;
+}
+
+export function roundDiv(numerator: number, denominator: number): number {
+  return roundMulDiv(numerator, 1, denominator);
 }
 
 export function computeLine(
@@ -73,11 +79,11 @@ export function computeLine(
     throw new RangeError(`vatRateBp must be >= 0, got ${input.vatRateBp}`);
   }
 
-  const lineGross = roundDiv(input.unitPrice * input.quantityMilli, 1000);
+  const lineGross = roundMulDiv(input.unitPrice, input.quantityMilli, 1000);
   const lineNet = lineGross - lineDiscount;
   const lineTax = pricesIncludeVat
-    ? roundDiv(lineNet * input.vatRateBp, 10000 + input.vatRateBp)
-    : roundDiv(lineNet * input.vatRateBp, 10000);
+    ? roundMulDiv(lineNet, input.vatRateBp, 10000 + input.vatRateBp)
+    : roundMulDiv(lineNet, input.vatRateBp, 10000);
   const lineTotal = pricesIncludeVat ? lineNet : lineNet + lineTax;
 
   return { lineGross, lineNet, lineTax, lineTotal };
@@ -106,7 +112,7 @@ export function allocateInvoiceDiscount(
   }
 
   const allocated = linePreNets.map((net) =>
-    roundDiv(invoiceDiscount * net, totalPreNet)
+    roundMulDiv(invoiceDiscount, net, totalPreNet)
   );
   const allocatedSum = allocated.reduce((acc, v) => acc + v, 0);
   const remainder = invoiceDiscount - allocatedSum;
@@ -138,7 +144,7 @@ export function computeInvoice(options: {
   const lineGrosses = options.lines.map((line) => {
     assertSafeInt(line.unitPrice, "unitPrice");
     assertSafeInt(line.quantityMilli, "quantityMilli");
-    return roundDiv(line.unitPrice * line.quantityMilli, 1000);
+    return roundMulDiv(line.unitPrice, line.quantityMilli, 1000);
   });
 
   const preNets = options.lines.map(

@@ -136,6 +136,7 @@ export interface VerifiedCallerContext {
   companyId: string;
   memberId: string;
   roleId: string;
+  rolePermissions: string[];
   branchIds: string[];
   enabledModules: ModuleId[];
   permissionsVersion: number;
@@ -198,6 +199,7 @@ export async function requireCallerPermission(options: {
       companyId,
       memberId: `sa_${authContext.uid}`,
       roleId: "owner",
+      rolePermissions: [],
       branchIds: [],
       enabledModules,
       permissionsVersion,
@@ -265,6 +267,7 @@ export async function requireCallerPermission(options: {
     companyId,
     memberId,
     roleId,
+    rolePermissions,
     branchIds,
     enabledModules,
     permissionsVersion,

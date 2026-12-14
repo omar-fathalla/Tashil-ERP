@@ -131,12 +131,33 @@ export const activateDevice = onCall(
       permissionsVersion: caller.permissionsVersion,
     });
 
-    await auth.createUser({
-      uid: deviceUid,
-      displayName: input.label,
-    });
-    await applyCustomClaims(auth, deviceUid, claims);
-    const customToken = await auth.createCustomToken(deviceUid, claims);
+    let authUserCreated = false;
+    let customToken: string;
+    try {
+      await auth.createUser({
+        uid: deviceUid,
+        displayName: input.label,
+      });
+      authUserCreated = true;
+      await applyCustomClaims(auth, deviceUid, claims);
+      customToken = await auth.createCustomToken(deviceUid, claims);
+    } catch (error) {
+      // Compensate for partial failure so an orphan "active" device doc never
+      // lingers without a working Auth user.
+      if (authUserCreated) {
+        await auth.deleteUser(deviceUid).catch(() => undefined);
+      }
+      await db
+        .doc(`companies/${caller.companyId}/devices/${deviceId}`)
+        .update({
+          status: "failed",
+          failureReason:
+            error instanceof Error ? error.message : "Auth provisioning failed",
+          updatedAt: FieldValue.serverTimestamp(),
+        })
+        .catch(() => undefined);
+      throw error;
+    }
 
     return {
       deviceId,

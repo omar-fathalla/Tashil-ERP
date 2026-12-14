@@ -55,22 +55,30 @@ class InvoicePriceResult {
   final int total;
 }
 
-/// Exact integer division rounded to nearest integer, half away from zero.
-/// Uses [BigInt] internally to avoid 64-bit overflow on large intermediate
-/// products (`unitPrice * quantityMilli`).
-int roundDiv(int numerator, int denominator) {
+/// Exact integer multiplication + division (`(a * b) / denominator`) rounded
+/// to nearest integer, half away from zero.
+///
+/// Multiplies in [BigInt] BEFORE dividing so large intermediate products
+/// (`unitPrice * quantityMilli`, `lineNet * vatRateBp`, `invoiceDiscount * net`)
+/// never overflow 64-bit signed `int`.
+int roundMulDiv(int a, int b, int denominator) {
   if (denominator <= 0) {
     throw RangeError.value(denominator, 'denominator', 'must be > 0');
   }
-  if (numerator == 0) return 0;
+  final product = BigInt.from(a) * BigInt.from(b);
+  if (product == BigInt.zero) return 0;
 
-  final negative = numerator < 0;
-  final absNum = BigInt.from(numerator).abs();
+  final negative = product.isNegative;
+  final absNum = product.abs();
   final den = BigInt.from(denominator);
   final two = BigInt.two;
   final quotient = (absNum * two + den) ~/ (den * two);
   return (negative ? -quotient : quotient).toInt();
 }
+
+/// Exact integer division rounded to nearest integer, half away from zero.
+int roundDiv(int numerator, int denominator) =>
+    roundMulDiv(numerator, 1, denominator);
 
 /// Computes single-line gross, net, VAT, and total in integer piastres.
 LinePriceResult computeLine(
@@ -81,11 +89,11 @@ LinePriceResult computeLine(
     throw RangeError.value(input.vatRateBp, 'vatRateBp', 'must be >= 0');
   }
 
-  final lineGross = roundDiv(input.unitPrice * input.quantityMilli, 1000);
+  final lineGross = roundMulDiv(input.unitPrice, input.quantityMilli, 1000);
   final lineNet = lineGross - input.lineDiscount;
   final lineTax = pricesIncludeVat
-      ? roundDiv(lineNet * input.vatRateBp, 10000 + input.vatRateBp)
-      : roundDiv(lineNet * input.vatRateBp, 10000);
+      ? roundMulDiv(lineNet, input.vatRateBp, 10000 + input.vatRateBp)
+      : roundMulDiv(lineNet, input.vatRateBp, 10000);
   final lineTotal = pricesIncludeVat ? lineNet : lineNet + lineTax;
 
   return LinePriceResult(
@@ -112,7 +120,8 @@ List<int> allocateInvoiceDiscount(List<int> linePreNets, int invoiceDiscount) {
   }
 
   final allocated = [
-    for (final net in linePreNets) roundDiv(invoiceDiscount * net, totalPreNet),
+    for (final net in linePreNets)
+      roundMulDiv(invoiceDiscount, net, totalPreNet),
   ];
   var allocatedSum = 0;
   for (final a in allocated) {
@@ -144,7 +153,7 @@ InvoicePriceResult computeInvoice({
 }) {
   final lineGrosses = [
     for (final line in lines)
-      roundDiv(line.unitPrice * line.quantityMilli, 1000),
+      roundMulDiv(line.unitPrice, line.quantityMilli, 1000),
   ];
   final preNets = [
     for (var i = 0; i < lines.length; i++)

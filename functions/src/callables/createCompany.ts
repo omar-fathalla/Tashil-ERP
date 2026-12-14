@@ -224,6 +224,9 @@ export const createCompany = onCall(
       });
     });
 
+    // Recovery note: if applyCustomClaims fails transiently after the Firestore
+    // transaction commits, the owner can call `refreshClaims({ companyId })`
+    // idempotently to populate their initial owner claims.
     const claims = buildMemberClaims({
       companyId,
       memberId,
