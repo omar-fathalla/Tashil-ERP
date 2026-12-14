@@ -21,25 +21,50 @@ import 'package:tashil_erp/features/auth/presentation/device_activation_screen.d
 import 'package:tashil_erp/features/home/home_screen.dart';
 
 const _companyId = '01JCOMPANYA000000000000001';
+const _otherCompanyId = '01JCOMPANYB000000000000002';
 const _deviceId = '01JDEVICE00000000000000001';
+const _otherDeviceId = '01JDEVICE00000000000000002';
 const _branchId = '01JBRANCH00000000000000001';
 const _otherBranchId = '01JBRANCH00000000000000002';
 const _customToken = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.fake.device.token';
 
-DeviceActivationPayload _samplePayload() => DeviceActivationPayload(
-  companyId: _companyId,
-  deviceId: _deviceId,
-  branchId: _branchId,
-  invoicePrefix: 'D1',
+DeviceActivationPayload _samplePayload({
+  String companyId = _companyId,
+  String deviceId = _deviceId,
+  String branchId = _branchId,
+  String invoicePrefix = 'D1',
+  String label = 'كاشير 1',
+}) => DeviceActivationPayload(
+  companyId: companyId,
+  deviceId: deviceId,
+  branchId: branchId,
+  invoicePrefix: invoicePrefix,
   customToken: _customToken,
-  label: 'كاشير 1',
+  label: label,
   companyName: 'سوبر ماركت تسهيل',
   branchName: 'فرع المعادي',
+);
+
+RemoteDeviceRecord _sampleRemoteRecord({
+  String companyId = _companyId,
+  String deviceId = _deviceId,
+  String branchId = _branchId,
+  String invoicePrefix = 'D1',
+  String label = 'كاشير 1',
+  String status = 'active',
+}) => RemoteDeviceRecord(
+  companyId: companyId,
+  deviceId: deviceId,
+  branchId: branchId,
+  invoicePrefix: invoicePrefix,
+  label: label,
+  status: status,
 );
 
 class _FakeDeviceAuthClient implements DeviceAuthClient {
   _FakeDeviceAuthClient({
     Map<String, dynamic>? claimsToReturn,
+    this.uidOverride,
     this.signInError,
     this.throwOnSignOut = false,
   }) : _claimsToReturn =
@@ -54,11 +79,13 @@ class _FakeDeviceAuthClient implements DeviceAuthClient {
            };
 
   final Map<String, dynamic> _claimsToReturn;
+  final String? uidOverride;
   final Object? signInError;
   final bool throwOnSignOut;
 
   final List<String> signedInTokens = [];
   int signOutCalls = 0;
+  int refreshCalls = 0;
   String? _uid;
 
   @override
@@ -70,13 +97,15 @@ class _FakeDeviceAuthClient implements DeviceAuthClient {
     if (signInError != null) {
       throw signInError!;
     }
-    _uid = 'device_${_claimsToReturn['did'] ?? 'unknown'}';
+    _uid = uidOverride ?? 'device_${_claimsToReturn['did'] ?? 'unknown'}';
     return _claimsToReturn;
   }
 
   @override
-  Future<Map<String, dynamic>?> refreshIdTokenClaims() async =>
-      _uid == null ? null : _claimsToReturn;
+  Future<Map<String, dynamic>?> refreshIdTokenClaims() async {
+    refreshCalls += 1;
+    return _uid == null ? null : _claimsToReturn;
+  }
 
   @override
   Future<void> signOut() async {
@@ -85,6 +114,31 @@ class _FakeDeviceAuthClient implements DeviceAuthClient {
       throw StateError('offline signOut failure');
     }
     _uid = null;
+  }
+}
+
+class _FakeDeviceRecordClient implements DeviceRecordClient {
+  _FakeDeviceRecordClient({RemoteDeviceRecord? record, this.fetchError})
+    : _record = record ?? _sampleRemoteRecord();
+
+  RemoteDeviceRecord? _record;
+  final Object? fetchError;
+  int fetchCalls = 0;
+
+  void setRecord(RemoteDeviceRecord? record) {
+    _record = record;
+  }
+
+  @override
+  Future<RemoteDeviceRecord?> fetchDeviceRecord({
+    required String companyId,
+    required String deviceId,
+  }) async {
+    fetchCalls += 1;
+    if (fetchError != null) {
+      throw fetchError!;
+    }
+    return _record;
   }
 }
 
@@ -129,6 +183,8 @@ Widget _wrapScreen({
   required Widget child,
   required DeviceIdentityStorage storage,
   required DeviceAuthClient authClient,
+  DeviceRecordClient? recordClient,
+  Future<int> Function()? pendingOutboxCount,
   TelemetryService? telemetry,
   DeviceIdentity? initialIdentity,
 }) {
@@ -136,6 +192,11 @@ Widget _wrapScreen({
     overrides: [
       deviceIdentityStorageProvider.overrideWithValue(storage),
       deviceAuthClientProvider.overrideWithValue(authClient),
+      deviceRecordClientProvider.overrideWithValue(
+        recordClient ?? _FakeDeviceRecordClient(),
+      ),
+      if (pendingOutboxCount != null)
+        pendingOutboxCountProvider.overrideWithValue(pendingOutboxCount),
       telemetryServiceProvider.overrideWithValue(
         telemetry ?? const NoopTelemetryService(),
       ),
@@ -297,27 +358,34 @@ void main() {
   });
 
   group('DeviceActivationService', () {
-    test('authenticates via custom token, verifies claims, persists identity, and wires Telemetry', () async {
+    test('authenticates via custom token, verifies claims & server device doc, persists authoritative label/prefix, and wires Telemetry', () async {
       final storage = InMemoryDeviceIdentityStorage();
       final auth = _FakeDeviceAuthClient();
+      final records = _FakeDeviceRecordClient(
+        record: _sampleRemoteRecord(label: 'كاشير السيرفر 1'),
+      );
       final telemetry = _RecordingTelemetry();
       final service = DeviceActivationService(
         storage: storage,
         authClient: auth,
+        deviceRecordClient: records,
         telemetry: telemetry,
         clock: () =>
             DateTime.fromMillisecondsSinceEpoch(1732722368491, isUtc: true),
       );
 
       final identity = await service.activateFromCode(
-        _samplePayload().toActivationCode(),
+        _samplePayload(label: 'اسم معدل في الكود').toActivationCode(),
       );
 
       expect(auth.signedInTokens, [_customToken]);
+      expect(records.fetchCalls, 1);
       expect(identity.companyId, _companyId);
       expect(identity.deviceId, _deviceId);
       expect(identity.branchId, _branchId);
       expect(identity.invoicePrefix, 'D1');
+      // Authoritative server label wins over untrusted QR JSON label.
+      expect(identity.label, 'كاشير السيرفر 1');
       expect(identity.activatedAtMs, 1732722368491);
       expect(await storage.read(), equals(identity));
       expect(telemetry.deviceContexts, hasLength(1));
@@ -326,25 +394,77 @@ void main() {
       expect(telemetry.deviceContexts.single.branchId, _branchId);
     });
 
-    test('rejects activation and signs out when server custom claims do not match payload', () async {
-      final storage = InMemoryDeviceIdentityStorage();
-      final auth = _FakeDeviceAuthClient(
-        claimsToReturn: {
-          'cid': _companyId,
-          'role': 'device',
-          'did': _deviceId,
-          'bid': _otherBranchId, // mismatch!
-        },
-      );
-      final telemetry = _RecordingTelemetry();
-      final service = DeviceActivationService(
-        storage: storage,
-        authClient: auth,
-        telemetry: telemetry,
-      );
+    test(
+      'rejects tampered invoicePrefix even when Auth claims match cid/did/bid',
+      () async {
+        final storage = InMemoryDeviceIdentityStorage();
+        final auth = _FakeDeviceAuthClient();
+        // Server assigned D2 to this device, but attacker edited QR JSON to D1!
+        final records = _FakeDeviceRecordClient(
+          record: _sampleRemoteRecord(invoicePrefix: 'D2'),
+        );
+        final telemetry = _RecordingTelemetry();
+        final service = DeviceActivationService(
+          storage: storage,
+          authClient: auth,
+          deviceRecordClient: records,
+          telemetry: telemetry,
+        );
 
+        await expectLater(
+          service.activateFromCode(
+            _samplePayload(invoicePrefix: 'D1').toActivationCode(),
+          ),
+          throwsA(
+            isA<DeviceActivationException>().having(
+              (e) => e.code,
+              'code',
+              DeviceActivationErrorCode.claimsMismatch,
+            ),
+          ),
+        );
+
+        expect(auth.signOutCalls, 1);
+        expect(await storage.read(), isNull);
+        expect(telemetry.deviceContexts, isEmpty);
+      },
+    );
+
+    test('rejects activation when server device doc is revoked, missing, or UID mismatches', () async {
+      // 1. Revoked on server
+      final storage1 = InMemoryDeviceIdentityStorage();
+      final auth1 = _FakeDeviceAuthClient();
+      final service1 = DeviceActivationService(
+        storage: storage1,
+        authClient: auth1,
+        deviceRecordClient: _FakeDeviceRecordClient(
+          record: _sampleRemoteRecord(status: 'revoked'),
+        ),
+        telemetry: const NoopTelemetryService(),
+      );
       await expectLater(
-        service.activateFromCode(_samplePayload().toActivationCode()),
+        service1.activateFromCode(_samplePayload().toActivationCode()),
+        throwsA(
+          isA<DeviceActivationException>().having(
+            (e) => e.code,
+            'code',
+            DeviceActivationErrorCode.deviceRevoked,
+          ),
+        ),
+      );
+      expect(auth1.signOutCalls, 1);
+      expect(await storage1.read(), isNull);
+
+      // 2. Auth UID does not match `device_<did>`
+      final auth2 = _FakeDeviceAuthClient(uidOverride: 'wrong_uid');
+      final service2 = DeviceActivationService(
+        storage: InMemoryDeviceIdentityStorage(),
+        authClient: auth2,
+        deviceRecordClient: _FakeDeviceRecordClient(),
+        telemetry: const NoopTelemetryService(),
+      );
+      await expectLater(
+        service2.activateFromCode(_samplePayload().toActivationCode()),
         throwsA(
           isA<DeviceActivationException>().having(
             (e) => e.code,
@@ -353,11 +473,134 @@ void main() {
           ),
         ),
       );
+      expect(auth2.signOutCalls, 1);
 
-      expect(auth.signOutCalls, 1);
-      expect(await storage.read(), isNull);
-      expect(telemetry.deviceContexts, isEmpty);
+      // 3. Claims branch mismatch
+      final auth3 = _FakeDeviceAuthClient(
+        claimsToReturn: {
+          'cid': _companyId,
+          'role': 'device',
+          'did': _deviceId,
+          'bid': _otherBranchId,
+        },
+      );
+      final service3 = DeviceActivationService(
+        storage: InMemoryDeviceIdentityStorage(),
+        authClient: auth3,
+        deviceRecordClient: _FakeDeviceRecordClient(),
+        telemetry: const NoopTelemetryService(),
+      );
+      await expectLater(
+        service3.activateFromCode(_samplePayload().toActivationCode()),
+        throwsA(
+          isA<DeviceActivationException>().having(
+            (e) => e.code,
+            'code',
+            DeviceActivationErrorCode.claimsMismatch,
+          ),
+        ),
+      );
+      expect(auth3.signOutCalls, 1);
     });
+
+    test(
+      'refuses silent overwrite of existing company or active device identity',
+      () async {
+        final existingActive = DeviceIdentity(
+          companyId: _companyId,
+          deviceId: _deviceId,
+          branchId: _branchId,
+          invoicePrefix: 'D1',
+          label: 'كاشير 1',
+          activatedAtMs: 1732722368491,
+        );
+        final storage = InMemoryDeviceIdentityStorage(initial: existingActive);
+        final auth = _FakeDeviceAuthClient();
+        final service = DeviceActivationService(
+          storage: storage,
+          authClient: auth,
+          deviceRecordClient: _FakeDeviceRecordClient(),
+          telemetry: const NoopTelemetryService(),
+        );
+
+        // Cross-company reactivation is refused without touching Auth.
+        await expectLater(
+          service.activateFromCode(
+            _samplePayload(companyId: _otherCompanyId).toActivationCode(),
+          ),
+          throwsA(
+            isA<DeviceActivationException>().having(
+              (e) => e.code,
+              'code',
+              DeviceActivationErrorCode.alreadyActivated,
+            ),
+          ),
+        );
+        expect(auth.signedInTokens, isEmpty);
+        expect(await storage.read(), equals(existingActive));
+
+        // Different deviceId while active is refused.
+        await expectLater(
+          service.activateFromCode(
+            _samplePayload(deviceId: _otherDeviceId).toActivationCode(),
+          ),
+          throwsA(
+            isA<DeviceActivationException>().having(
+              (e) => e.code,
+              'code',
+              DeviceActivationErrorCode.alreadyActivated,
+            ),
+          ),
+        );
+        expect(auth.signedInTokens, isEmpty);
+
+        // Even when revoked, cross-company reactivation is still refused.
+        await service.markRevoked();
+        await expectLater(
+          service.activateFromCode(
+            _samplePayload(companyId: _otherCompanyId).toActivationCode(),
+          ),
+          throwsA(
+            isA<DeviceActivationException>().having(
+              (e) => e.code,
+              'code',
+              DeviceActivationErrorCode.alreadyActivated,
+            ),
+          ),
+        );
+
+        // When revoked, same-company reactivation with a new deviceId succeeds.
+        final authNewDev = _FakeDeviceAuthClient(
+          claimsToReturn: {
+            'cid': _companyId,
+            'role': 'device',
+            'did': _otherDeviceId,
+            'bid': _branchId,
+          },
+        );
+        final serviceSameCo = DeviceActivationService(
+          storage: storage,
+          authClient: authNewDev,
+          deviceRecordClient: _FakeDeviceRecordClient(
+            record: _sampleRemoteRecord(
+              deviceId: _otherDeviceId,
+              invoicePrefix: 'D2',
+              label: 'كاشير جديد 2',
+            ),
+          ),
+          telemetry: const NoopTelemetryService(),
+        );
+        final reactivated = await serviceSameCo.activateFromCode(
+          _samplePayload(
+            deviceId: _otherDeviceId,
+            invoicePrefix: 'D2',
+          ).toActivationCode(),
+        );
+        expect(reactivated.deviceId, _otherDeviceId);
+        expect(reactivated.invoicePrefix, 'D2');
+        expect(reactivated.isRevoked, isFalse);
+      },
+    );
 
     test('activation succeeds fail-open even if telemetry throws', () async {
       final storage = InMemoryDeviceIdentityStorage();
@@ -366,6 +609,7 @@ void main() {
       final service = DeviceActivationService(
         storage: storage,
         authClient: auth,
+        deviceRecordClient: _FakeDeviceRecordClient(),
         telemetry: telemetry,
       );
 
@@ -393,6 +637,7 @@ void main() {
         final service = DeviceActivationService(
           storage: storage,
           authClient: _FakeDeviceAuthClient(),
+          deviceRecordClient: _FakeDeviceRecordClient(),
           telemetry: telemetry,
         );
 
@@ -405,47 +650,110 @@ void main() {
         final brokenService = DeviceActivationService(
           storage: _ThrowingDeviceStorage(),
           authClient: _FakeDeviceAuthClient(),
+          deviceRecordClient: _FakeDeviceRecordClient(),
           telemetry: telemetry,
         );
         expect(await brokenService.loadStoredIdentity(), isNull);
       },
     );
 
-    test(
-      'markRevoked preserves identity metadata and deactivate clears offline',
-      () async {
-        final stored = DeviceIdentity(
-          companyId: _companyId,
-          deviceId: _deviceId,
-          branchId: _branchId,
-          invoicePrefix: 'D1',
-          label: 'كاشير 1',
-          activatedAtMs: 1732722368491,
-        );
-        final storage = InMemoryDeviceIdentityStorage(initial: stored);
-        final auth = _FakeDeviceAuthClient(throwOnSignOut: true);
-        final service = DeviceActivationService(
-          storage: storage,
-          authClient: auth,
-          telemetry: const NoopTelemetryService(),
-        );
+    test('syncDeviceStatus observes server revocation while preserving local identity', () async {
+      final stored = DeviceIdentity(
+        companyId: _companyId,
+        deviceId: _deviceId,
+        branchId: _branchId,
+        invoicePrefix: 'D1',
+        label: 'كاشير 1',
+        activatedAtMs: 1732722368491,
+      );
+      final storage = InMemoryDeviceIdentityStorage(initial: stored);
+      final auth = _FakeDeviceAuthClient();
+      final records = _FakeDeviceRecordClient(
+        record: _sampleRemoteRecord(status: 'revoked'),
+      );
+      final service = DeviceActivationService(
+        storage: storage,
+        authClient: auth,
+        deviceRecordClient: records,
+        telemetry: const NoopTelemetryService(),
+      );
 
-        final revoked = await service.markRevoked();
-        expect(revoked?.isRevoked, isTrue);
-        expect(revoked?.invoicePrefix, 'D1');
-        expect((await storage.read())?.isRevoked, isTrue);
+      final synced = await service.syncDeviceStatus();
+      expect(auth.refreshCalls, 1);
+      expect(synced?.isRevoked, isTrue);
+      expect(synced?.invoicePrefix, 'D1');
+      expect((await storage.read())?.isRevoked, isTrue);
 
-        // Even when signOut throws offline, local storage is cleared cleanly.
-        await service.deactivate();
-        expect(auth.signOutCalls, 1);
-        expect(await storage.read(), isNull);
-      },
-    );
+      // Offline fetch error fails open and preserves stored identity.
+      final offlineService = DeviceActivationService(
+        storage: storage,
+        authClient: auth,
+        deviceRecordClient: _FakeDeviceRecordClient(
+          fetchError: StateError('offline'),
+        ),
+        telemetry: const NoopTelemetryService(),
+      );
+      expect((await offlineService.syncDeviceStatus())?.deviceId, _deviceId);
+    });
+
+    test('deactivate requires manager authorization and blocks when pending outbox rows exist', () async {
+      final stored = DeviceIdentity(
+        companyId: _companyId,
+        deviceId: _deviceId,
+        branchId: _branchId,
+        invoicePrefix: 'D1',
+        label: 'كاشير 1',
+        activatedAtMs: 1732722368491,
+      );
+      final storage = InMemoryDeviceIdentityStorage(initial: stored);
+      final auth = _FakeDeviceAuthClient(throwOnSignOut: true);
+      var pendingCount = 3;
+      final service = DeviceActivationService(
+        storage: storage,
+        authClient: auth,
+        deviceRecordClient: _FakeDeviceRecordClient(),
+        telemetry: const NoopTelemetryService(),
+        pendingOutboxCount: () async => pendingCount,
+      );
+
+      // Unauthorized call is rejected.
+      await expectLater(
+        service.deactivate(managerAuthorized: false),
+        throwsA(
+          isA<DeviceActivationException>().having(
+            (e) => e.code,
+            'code',
+            DeviceActivationErrorCode.authorizationRequired,
+          ),
+        ),
+      );
+      expect(await storage.read(), equals(stored));
+
+      // Authorized call with pending outbox rows is rejected (`sync-strategy §3.2`).
+      await expectLater(
+        service.deactivate(managerAuthorized: true),
+        throwsA(
+          isA<DeviceActivationException>().having(
+            (e) => e.code,
+            'code',
+            DeviceActivationErrorCode.pendingSyncExists,
+          ),
+        ),
+      );
+      expect(await storage.read(), equals(stored));
+
+      // Once outbox is drained, authorized deactivate clears local storage
+      // cleanly even if signOut fails offline.
+      pendingCount = 0;
+      await service.deactivate(managerAuthorized: true);
+      expect(auth.signOutCalls, 1);
+      expect(await storage.read(), isNull);
+    });
   });
 
   group('DeviceActivationScreen & offline bootstrap', () {
     testWidgets(
-      'activates device from entered code and shows activated details',
+      'activates device from entered code, shows activated details, and hides unlink from cashiers by default',
       (tester) async {
         final storage = InMemoryDeviceIdentityStorage();
         final auth = _FakeDeviceAuthClient();
@@ -479,6 +787,8 @@ void main() {
         expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
         expect(find.text('كاشير 1'), findsOneWidget);
         expect(find.text('فرع المعادي'), findsOneWidget);
+        // No unguarded unlink button for cashiers when onAuthorizeDeactivate is null.
+        expect(find.text('فصل الجهاز (بصلاحية المدير)'), findsNothing);
         expect(callbackIdentity?.deviceId, _deviceId);
         expect(telemetry.deviceContexts, hasLength(1));
       },
@@ -543,17 +853,21 @@ void main() {
     );
 
     testWidgets(
-      'supports QR scan hook and confirmation dialog before unlinking device',
+      'supports QR scan hook and manager-authorized unlink flow with pending outbox guard',
       (tester) async {
         final storage = InMemoryDeviceIdentityStorage();
         final auth = _FakeDeviceAuthClient();
+        var managerApproved = false;
+        var pendingCount = 2;
 
         await tester.pumpWidget(
           _wrapScreen(
             storage: storage,
             authClient: auth,
+            pendingOutboxCount: () async => pendingCount,
             child: DeviceActivationScreen(
               onScanQr: () async => _samplePayload().toActivationCode(),
+              onAuthorizeDeactivate: () async => managerApproved,
             ),
           ),
         );
@@ -567,22 +881,33 @@ void main() {
 
         expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
 
-        // Tap unlink -> cancel keeps device activated.
+        // 1. Manager rejects authorization -> stays activated.
+        final unlinkBtn = find.text('فصل الجهاز (بصلاحية المدير)');
         await tester.scrollUntilVisible(
-          find.text('فصل الجهاز'),
+          unlinkBtn,
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('فصل الجهاز'));
+        await tester.tap(unlinkBtn);
         await tester.pumpAndSettle();
 
-        expect(find.text('فصل الجهاز عن المحل؟'), findsOneWidget);
-        await tester.tap(find.text('إلغاء'));
+        expect(find.text('فصل الجهاز بصلاحية المدير؟'), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
         await tester.pumpAndSettle();
         expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
 
-        // Tap unlink -> confirm clears identity.
-        await tester.tap(find.text('فصل الجهاز'));
+        // 2. Manager approves, but pending outbox rows > 0 -> blocked!
+        managerApproved = true;
+        await tester.tap(unlinkBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
+        await tester.pumpAndSettle();
+        expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
+        expect(await storage.read(), isNotNull);
+
+        // 3. Outbox drained -> manager-authorized unlink clears identity.
+        pendingCount = 0;
+        await tester.tap(unlinkBtn);
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
         await tester.pumpAndSettle();

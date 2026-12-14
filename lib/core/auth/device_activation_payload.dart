@@ -8,6 +8,10 @@ enum DeviceActivationErrorCode {
   invalidFormat,
   invalidPayload,
   claimsMismatch,
+  deviceRevoked,
+  alreadyActivated,
+  authorizationRequired,
+  pendingSyncExists,
   authFailed,
   networkUnavailable,
 }

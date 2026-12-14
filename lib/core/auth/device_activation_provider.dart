@@ -11,13 +11,14 @@ enum DeviceActivationStatus {
   /// Not yet linked to a company/branch; POS still works fully offline.
   unactivated,
 
-  /// Signing in with the activation token and verifying custom claims.
+  /// Signing in with the activation token and verifying server record + claims.
   activating,
 
-  /// Device is bound to a company & branch with a reserved invoice prefix.
+  /// Device is bound to a company & branch with a server-verified invoice prefix.
   activated,
 
-  /// Device was revoked by an owner/manager; local data remains read-only.
+  /// Device was revoked by an owner/manager; local identifiers remain intact
+  /// for pending sync attribution (`sync-strategy §3.2`).
   revoked,
 }
 
@@ -90,12 +91,29 @@ final deviceAuthClientProvider = Provider<DeviceAuthClient>(
   (ref) => FirebaseDeviceAuthClient(),
 );
 
-/// Active [DeviceActivationService] wired to storage, auth, and telemetry.
+/// Firestore reader for the authoritative `companies/{cid}/devices/{did}` doc.
+final deviceRecordClientProvider = Provider<DeviceRecordClient>(
+  (ref) => FirestoreDeviceRecordClient(),
+);
+
+/// Returns the number of local outbox rows still pending upload.
+///
+/// TODO(step-04): Override with Drift `SyncOutboxDao.countPending()` once the
+/// Step 04 device database lands (`sync-strategy §3.2`).
+final pendingOutboxCountProvider = Provider<Future<int> Function()>(
+  (ref) =>
+      () async => 0,
+);
+
+/// Active [DeviceActivationService] wired to storage, auth, Firestore device
+/// record verification, pending outbox guard, and telemetry.
 final deviceActivationServiceProvider = Provider<DeviceActivationService>(
   (ref) => DeviceActivationService(
     storage: ref.watch(deviceIdentityStorageProvider),
     authClient: ref.watch(deviceAuthClientProvider),
+    deviceRecordClient: ref.watch(deviceRecordClientProvider),
     telemetry: ref.watch(telemetryServiceProvider),
+    pendingOutboxCount: ref.watch(pendingOutboxCountProvider),
   ),
 );
 
@@ -112,12 +130,21 @@ class DeviceActivationNotifier extends Notifier<DeviceActivationState> {
     return DeviceActivationState.fromIdentity(initial);
   }
 
-  /// Reloads stored identity from [DeviceIdentityStorage] (useful if storage
-  /// was populated outside bootstrap).
+  /// Reloads stored identity from [DeviceIdentityStorage].
   Future<void> reload() async {
     final service = ref.read(deviceActivationServiceProvider);
     final stored = await service.loadStoredIdentity();
     state = DeviceActivationState.fromIdentity(stored);
+  }
+
+  /// Syncs the current device status from Firestore (fail-open offline) and
+  /// reflects server revocation immediately if observed.
+  Future<void> syncStatus() async {
+    final service = ref.read(deviceActivationServiceProvider);
+    final updated = await service.syncDeviceStatus();
+    if (updated != null) {
+      state = DeviceActivationState.fromIdentity(updated);
+    }
   }
 
   /// Activates the device using a QR/text activation code.
@@ -176,13 +203,25 @@ class DeviceActivationNotifier extends Notifier<DeviceActivationState> {
     }
   }
 
-  /// Unlinks the device locally and signs out Firebase Auth.
-  Future<void> deactivate() async {
-    final service = ref.read(deviceActivationServiceProvider);
-    await service.deactivate();
-    state = const DeviceActivationState(
-      status: DeviceActivationStatus.unactivated,
-    );
+  /// Unlinks the device locally when explicitly authorized by a manager and
+  /// when no pending outbox items remain. Returns `true` on success.
+  Future<bool> deactivate({required bool managerAuthorized}) async {
+    try {
+      final service = ref.read(deviceActivationServiceProvider);
+      await service.deactivate(managerAuthorized: managerAuthorized);
+      state = const DeviceActivationState(
+        status: DeviceActivationStatus.unactivated,
+      );
+      return true;
+    } on DeviceActivationException catch (error) {
+      state = state.copyWith(errorMessage: error.message);
+      return false;
+    } catch (_) {
+      state = state.copyWith(
+        errorMessage: 'تعذّر فصل الجهاز حالياً. حاول مرة أخرى.',
+      );
+      return false;
+    }
   }
 
   void clearError() {

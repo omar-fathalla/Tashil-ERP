@@ -22,6 +22,7 @@ class DeviceActivationScreen extends ConsumerStatefulWidget {
     this.onScanQr,
     this.onContinueOffline,
     this.onActivated,
+    this.onAuthorizeDeactivate,
   });
 
   /// Optional QR scanner hook (SUNMI camera / barcode scanner integration).
@@ -32,6 +33,13 @@ class DeviceActivationScreen extends ConsumerStatefulWidget {
 
   /// Optional callback invoked after a successful device activation.
   final ValueChanged<DeviceIdentity>? onActivated;
+
+  /// Optional manager-authorization hook (wired to Manager PIN Override in
+  /// `TAS2-36`) required before allowing local device unlinking.
+  ///
+  /// When `null`, the unlink action is hidden from cashiers so local device
+  /// identity cannot be wiped without manager authorization (`sync-strategy §3.2`).
+  final Future<bool> Function()? onAuthorizeDeactivate;
 
   @override
   ConsumerState<DeviceActivationScreen> createState() =>
@@ -84,13 +92,17 @@ class _DeviceActivationScreenState
     }
   }
 
-  Future<void> _confirmDeactivate() async {
+  Future<void> _confirmManagerDeactivate() async {
+    final authorize = widget.onAuthorizeDeactivate;
+    if (authorize == null) return;
+
     final confirmed = await showTashilDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('فصل الجهاز عن المحل؟'),
+        title: const Text('فصل الجهاز بصلاحية المدير؟'),
         content: const Text(
-          'سيتم مسح ربط الجهاز الحالي وإيقاف المزامنة حتى إعادة التفعيل بكود جديد من المدير.',
+          'يتم إلغاء التفعيل رسمياً من لوحة الإدارة عبر revokeDevice. '
+          'فصل الجهاز محلياً مسموح فقط بعد رفع كل العمليات المعلّقة وبموافقة المدير.',
         ),
         actions: [
           TextButton(
@@ -105,9 +117,22 @@ class _DeviceActivationScreenState
       ),
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(deviceActivationProvider.notifier).deactivate();
+
+    final authorized = await authorize();
+    if (!authorized || !mounted) return;
+
+    final ok = await ref
+        .read(deviceActivationProvider.notifier)
+        .deactivate(managerAuthorized: true);
     if (!mounted) return;
-    showTashilSnackBar(context, 'تم فصل الجهاز. يمكنك المتابعة أوفلاين.');
+    if (ok) {
+      showTashilSnackBar(context, 'تم فصل الجهاز. يمكنك المتابعة أوفلاين.');
+    } else {
+      final err = ref.read(deviceActivationProvider).errorMessage;
+      if (err != null) {
+        showTashilSnackBar(context, err);
+      }
+    }
   }
 
   @override
@@ -142,7 +167,9 @@ class _DeviceActivationScreenState
                 ],
                 if (!state.isActivated) ...[
                   Text(
-                    'ربط الجهاز بكود التفعيل',
+                    state.isRevoked
+                        ? 'إعادة تفعيل الجهاز بكود جديد من نفس الشركة'
+                        : 'ربط الجهاز بكود التفعيل',
                     style: theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: TashilSpacing.xs),
@@ -215,15 +242,51 @@ class _DeviceActivationScreenState
                       child: const Text('العودة لنقطة البيع'),
                     ),
                   ),
+                ],
+                if (state.identity != null) ...[
                   const SizedBox(height: TashilSpacing.md),
-                  SizedBox(
-                    height: TashilSizes.minTouch,
-                    child: OutlinedButton.icon(
-                      onPressed: _confirmDeactivate,
-                      icon: const Icon(Icons.link_off_outlined),
-                      label: const Text('فصل الجهاز'),
+                  if (widget.onAuthorizeDeactivate != null)
+                    SizedBox(
+                      height: TashilSizes.minTouch,
+                      child: OutlinedButton.icon(
+                        onPressed: state.isActivating
+                            ? null
+                            : _confirmManagerDeactivate,
+                        icon: const Icon(Icons.admin_panel_settings_outlined),
+                        label: const Text('فصل الجهاز (بصلاحية المدير)'),
+                      ),
+                    )
+                  else
+                    Card(
+                      elevation: 0,
+                      color: scheme.surfaceContainerHigh,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          TashilRadius.medium,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(TashilSpacing.md),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.lock_outline,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: TashilSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                'لإلغاء ربط الجهاز أو نقله لفرع آخر، يقوم مدير الفرع بإلغاء التفعيل من لوحة الإدارة بعد رفع كل العمليات المعلّقة.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
                 ],
               ],
             ),
