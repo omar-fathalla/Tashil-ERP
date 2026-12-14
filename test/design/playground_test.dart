@@ -27,19 +27,20 @@ void main() {
       await tester.pumpWidget(const PlaygroundApp());
       await tester.pumpAndSettle();
 
-      expect(
-        Theme.of(tester.element(find.byType(TabBar).first)).brightness,
-        brightness,
+      final topTabBarFinder = find.byWidgetPredicate(
+        (w) => w is TabBar && w.tabs.length == PlaygroundScreen.pages.length,
       );
+      expect(Theme.of(tester.element(topTabBarFinder)).brightness, brightness);
       expect(
-        Directionality.of(tester.element(find.byType(TabBar).first)),
+        Directionality.of(tester.element(topTabBarFinder)),
         TextDirection.rtl,
       );
 
       final testedPageIds = <String>[];
+      final topTabBar = tester.widget<TabBar>(topTabBarFinder);
       for (var i = 0; i < PlaygroundScreen.pages.length; i++) {
         final page = PlaygroundScreen.pages[i];
-        expect(find.text(page.label), findsOneWidget);
+        expect((topTabBar.tabs[i] as Tab).text, page.label);
 
         DefaultTabController.of(tester.element(find.byType(TabBarView).first))
             .animateTo(i);
