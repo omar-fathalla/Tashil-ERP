@@ -4,20 +4,24 @@ import '../../../core/design/money.dart';
 import '../../../core/design/tokens.dart';
 import '../../../core/design/widgets/pos_widgets.dart';
 import '../../../core/design/widgets/receipt_preview.dart';
+import '../../../core/money/money_math.dart';
 import 'common.dart';
 
 /// Project-specific composites built only from M3 parts + tokens.
 class TashilSection extends StatefulWidget {
   const TashilSection({super.key});
 
+  /// Line total in integer piastres using core-schema §1.4 half-away-from-zero
+  /// rounding (never truncating division).
+  @visibleForTesting
+  static int demoLineTotal(int unitPricePiastres, int quantityMilli) =>
+      roundMulDiv(unitPricePiastres, quantityMilli, 1000);
+
   @override
   State<TashilSection> createState() => _TashilSectionState();
 }
 
 class _TashilSectionState extends State<TashilSection> {
-  // Demo cart: (unitPricePiastres, quantityMilli). Quantities step in whole
-  // units (1000 milli), so integer division is exact until lib/core/money/
-  // lands in Step 04.
   final _cart = <String, (int, int)>{
     'سكر أبيض 1 كجم': (4550, 2000),
     'شاي ليبتون 100 فتلة': (6500, 1000),
@@ -26,11 +30,10 @@ class _TashilSectionState extends State<TashilSection> {
   String _entry = '';
   int _fieldPiastres = 1250;
 
-  int _demoLineTotal(int unitPricePiastres, int quantityMilli) =>
-      (unitPricePiastres * quantityMilli) ~/ 1000;
-
-  int get _total =>
-      _cart.values.fold(0, (s, v) => s + _demoLineTotal(v.$1, v.$2));
+  int get _total => _cart.values.fold(
+    0,
+    (s, v) => s + TashilSection.demoLineTotal(v.$1, v.$2),
+  );
 
   void _onKey(KeypadKey k) => setState(() {
     switch (k) {
@@ -170,7 +173,10 @@ class _TashilSectionState extends State<TashilSection> {
                     name: e.key,
                     unitPricePiastres: e.value.$1,
                     quantityMilli: e.value.$2,
-                    lineTotalPiastres: _demoLineTotal(e.value.$1, e.value.$2),
+                    lineTotalPiastres: TashilSection.demoLineTotal(
+                      e.value.$1,
+                      e.value.$2,
+                    ),
                     onQuantityChanged: (q) =>
                         setState(() => _cart[e.key] = (e.value.$1, q)),
                     onRemove: () => setState(() => _cart.remove(e.key)),

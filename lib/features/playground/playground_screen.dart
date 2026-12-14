@@ -11,6 +11,31 @@ import 'sections/navigation.dart';
 import 'sections/tashil.dart';
 import 'sections/transitions.dart';
 
+/// Single registry entry pairing a Playground tab with its section builder.
+@immutable
+class PlaygroundPage {
+  const PlaygroundPage({
+    required this.id,
+    required this.icon,
+    required this.label,
+    required this.builder,
+  });
+
+  final String id;
+  final IconData icon;
+  final String label;
+  final Widget Function() builder;
+}
+
+Widget _buildFoundationsSection() => const FoundationsSection();
+Widget _buildActionsSection() => const ActionsSection();
+Widget _buildInputsSection() => const InputsSection();
+Widget _buildNavigationSection() => const NavigationSection();
+Widget _buildContainmentSection() => const ContainmentSection();
+Widget _buildFeedbackSection() => const FeedbackSection();
+Widget _buildTransitionsSection() => const TransitionsSection();
+Widget _buildTashilSection() => const TashilSection();
+
 /// Component playground: every Material 3 component Tashil uses, rendered
 /// with the real app theme. This page is the visual reference for the design
 /// rules in `docs/design-system.md`. Toggle dark mode, direction and text
@@ -18,15 +43,61 @@ import 'sections/transitions.dart';
 class PlaygroundScreen extends StatefulWidget {
   const PlaygroundScreen({super.key});
 
-  static const tabs = [
-    (Icons.palette_outlined, 'الأساسيات'),
-    (Icons.smart_button_outlined, 'الأزرار'),
-    (Icons.edit_outlined, 'المدخلات'),
-    (Icons.explore_outlined, 'التنقل'),
-    (Icons.view_agenda_outlined, 'الحاويات'),
-    (Icons.notifications_outlined, 'التنبيهات'),
-    (Icons.animation, 'الانتقالات'),
-    (Icons.point_of_sale_outlined, 'مكونات تسهيل'),
+  /// Canonical registry of all Playground pages (single source of truth for
+  /// tabs, views, smoke tests, and golden gallery).
+  static const List<PlaygroundPage> pages = <PlaygroundPage>[
+    PlaygroundPage(
+      id: 'foundations',
+      icon: Icons.palette_outlined,
+      label: 'الأساسيات',
+      builder: _buildFoundationsSection,
+    ),
+    PlaygroundPage(
+      id: 'actions',
+      icon: Icons.smart_button_outlined,
+      label: 'الأزرار',
+      builder: _buildActionsSection,
+    ),
+    PlaygroundPage(
+      id: 'inputs',
+      icon: Icons.edit_outlined,
+      label: 'المدخلات',
+      builder: _buildInputsSection,
+    ),
+    PlaygroundPage(
+      id: 'navigation',
+      icon: Icons.explore_outlined,
+      label: 'التنقل',
+      builder: _buildNavigationSection,
+    ),
+    PlaygroundPage(
+      id: 'containment',
+      icon: Icons.view_agenda_outlined,
+      label: 'الحاويات',
+      builder: _buildContainmentSection,
+    ),
+    PlaygroundPage(
+      id: 'feedback',
+      icon: Icons.notifications_outlined,
+      label: 'التنبيهات',
+      builder: _buildFeedbackSection,
+    ),
+    PlaygroundPage(
+      id: 'transitions',
+      icon: Icons.animation,
+      label: 'الانتقالات',
+      builder: _buildTransitionsSection,
+    ),
+    PlaygroundPage(
+      id: 'tashil',
+      icon: Icons.point_of_sale_outlined,
+      label: 'مكونات تسهيل',
+      builder: _buildTashilSection,
+    ),
+  ];
+
+  static List<(IconData, String)> get tabs => [
+    for (final page in pages) (page.icon, page.label),
   ];
 
   @override
@@ -69,7 +140,7 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
           // Own messenger so snackbars use the playground theme.
           child: ScaffoldMessenger(
             child: DefaultTabController(
-              length: PlaygroundScreen.tabs.length,
+              length: PlaygroundScreen.pages.length,
               child: Scaffold(
                 appBar: AppBar(
                   title: const Text('مكونات Material 3'),
@@ -117,21 +188,14 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
                     isScrollable: true,
                     tabAlignment: TabAlignment.start,
                     tabs: [
-                      for (final (icon, label) in PlaygroundScreen.tabs)
-                        Tab(icon: Icon(icon), text: label),
+                      for (final page in PlaygroundScreen.pages)
+                        Tab(icon: Icon(page.icon), text: page.label),
                     ],
                   ),
                 ),
-                body: const TabBarView(
+                body: TabBarView(
                   children: [
-                    FoundationsSection(),
-                    ActionsSection(),
-                    InputsSection(),
-                    NavigationSection(),
-                    ContainmentSection(),
-                    FeedbackSection(),
-                    TransitionsSection(),
-                    TashilSection(),
+                    for (final page in PlaygroundScreen.pages) page.builder(),
                   ],
                 ),
               ),
