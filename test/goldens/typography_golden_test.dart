@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
@@ -15,9 +14,7 @@ void main() {
 
   group('Cairo typography goldens — Mac real font (TAS2-87)', () {
     for (final brightness in Brightness.values) {
-      final theme = brightness == Brightness.light
-          ? TashilTheme.light()
-          : TashilTheme.dark();
+      final theme = tashilGoldenTheme(brightness);
 
       // Platform-only golden: renders real Cairo-Variable.ttf glyphs (lam-alef,
       // tashkeel, mixed Arabic + Latin SKU). Skipped on Linux CI via tag

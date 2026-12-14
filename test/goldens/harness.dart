@@ -148,6 +148,67 @@ class _FocusedGoldenWrapperState extends State<FocusedGoldenWrapper> {
   Widget build(BuildContext context) => widget.builder(context, _focusNode);
 }
 
+/// Resolves a [TashilTheme] pinned to [TargetPlatform.android] (SUNMI V3) so
+/// Material layout metrics never drift between macOS and Linux runners.
+ThemeData tashilGoldenTheme(Brightness brightness) {
+  final base = brightness == Brightness.light
+      ? TashilTheme.light()
+      : TashilTheme.dark();
+  return base.copyWith(platform: TargetPlatform.android);
+}
+
+TextTheme _applyCiFont(TextTheme tt) {
+  TextStyle? patch(TextStyle? style) => style?.copyWith(
+    fontFamily: 'Ahem',
+    // Ahem lacks Arabic code points; fall back to the bundled Cairo asset so
+    // macOS and Linux measure identical Arabic box widths before Alchemist's
+    // BlockedTextPaintingContext obscures text into solid blocks.
+    fontFamilyFallback: const [TashilTheme.fontFamily],
+  );
+  return tt.copyWith(
+    displayLarge: patch(tt.displayLarge),
+    displayMedium: patch(tt.displayMedium),
+    displaySmall: patch(tt.displaySmall),
+    headlineLarge: patch(tt.headlineLarge),
+    headlineMedium: patch(tt.headlineMedium),
+    headlineSmall: patch(tt.headlineSmall),
+    titleLarge: patch(tt.titleLarge),
+    titleMedium: patch(tt.titleMedium),
+    titleSmall: patch(tt.titleSmall),
+    bodyLarge: patch(tt.bodyLarge),
+    bodyMedium: patch(tt.bodyMedium),
+    bodySmall: patch(tt.bodySmall),
+    labelLarge: patch(tt.labelLarge),
+    labelMedium: patch(tt.labelMedium),
+    labelSmall: patch(tt.labelSmall),
+  );
+}
+
+/// Builds the CI-variant theme from [theme], ensuring button themes and
+/// fallback lists also use deterministic Ahem + bundled Cairo metrics across
+/// macOS and Linux.
+ThemeData tashilCiGoldenTheme(ThemeData theme) {
+  final text = _applyCiFont(theme.textTheme);
+  final primaryText = _applyCiFont(theme.primaryTextTheme);
+  final buttonText = WidgetStatePropertyAll(text.labelLarge);
+  return theme.copyWith(
+    textTheme: text,
+    primaryTextTheme: primaryText,
+    filledButtonTheme: FilledButtonThemeData(
+      style: theme.filledButtonTheme.style?.copyWith(textStyle: buttonText),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: theme.elevatedButtonTheme.style?.copyWith(textStyle: buttonText),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: theme.outlinedButtonTheme.style?.copyWith(textStyle: buttonText),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: theme.textButtonTheme.style?.copyWith(textStyle: buttonText),
+    ),
+  );
+}
+
 /// Registers both Light and Dark Alchemist golden tests for a component suite,
 /// passing the resolved [TashilTheme] through [AlchemistConfig] so Alchemist's
 /// CI mode cleanly obscures fonts while Mac platform goldens render real Cairo.
@@ -161,13 +222,18 @@ void tashilBrightnessGoldenTests({
   bool skip = false,
 }) {
   for (final brightness in Brightness.values) {
-    final theme = brightness == Brightness.light
-        ? TashilTheme.light()
-        : TashilTheme.dark();
+    final theme = tashilGoldenTheme(brightness);
+    final current = AlchemistConfig.current();
     AlchemistConfig.runWithConfig(
-      config: AlchemistConfig.current().copyWith(
+      config: current.copyWith(
         theme: theme,
         goldenTestTheme: tashilGoldenTestTheme(theme),
+        ciGoldensConfig: current.ciGoldensConfig.copyWith(
+          theme: tashilCiGoldenTheme(theme),
+        ),
+        platformGoldensConfig: current.platformGoldensConfig.copyWith(
+          theme: theme,
+        ),
       ),
       run: () {
         goldenTest(

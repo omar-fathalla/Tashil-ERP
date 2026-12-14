@@ -1,18 +1,23 @@
 import 'dart:async';
 
-import 'package:tashil_erp/core/design/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'harness.dart';
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
+  final lightTheme = tashilGoldenTheme(Brightness.light);
   return AlchemistConfig.runWithConfig(
     config: AlchemistConfig(
-      theme: TashilTheme.light(),
-      goldenTestTheme: tashilGoldenTestTheme(TashilTheme.light()),
-      ciGoldensConfig: const CiGoldensConfig(enabled: true),
+      theme: lightTheme,
+      goldenTestTheme: tashilGoldenTestTheme(lightTheme),
+      ciGoldensConfig: CiGoldensConfig(
+        enabled: true,
+        theme: tashilCiGoldenTheme(lightTheme),
+      ),
       platformGoldensConfig: PlatformGoldensConfig(
         enabled: runPlatformGoldens,
         platforms: {HostPlatform.macOS},
+        theme: lightTheme,
       ),
     ),
     run: testMain,
