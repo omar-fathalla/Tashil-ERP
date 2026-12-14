@@ -9,6 +9,8 @@ import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/telemetry/firebase_telemetry_service.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 
+import '../helpers/telemetry_pii_guard.dart';
+
 class _FakeCrashlytics extends Fake implements FirebaseCrashlytics {
   final List<bool> collectionEnabledCalls = [];
   final Map<String, Object> customKeys = {};
@@ -458,5 +460,146 @@ void main() {
         expect(perfFailStart.traces.single.lifecycle, ['start']);
       },
     );
+
+    test('Crashlytics collection is off by default in debug/tests and enabled in release per flavor', () async {
+      for (final flavor in AppFlavor.values) {
+        // Debug build (default in local runs & tests): collection OFF.
+        final debugCrashlytics = _FakeCrashlytics();
+        final debugAnalytics = _FakeAnalytics();
+        final debugPerf = _FakePerformance();
+        final debugService = FirebaseTelemetryService(
+          config: AppConfig.fromEnvironment(flavor, useEmulator: false),
+          crashlytics: debugCrashlytics,
+          analytics: debugAnalytics,
+          performance: debugPerf,
+          packageInfoLoader: () async => _fakePackageInfo(),
+          isDebugMode: true,
+          forceTelemetry: false,
+        );
+        await debugService.initialize();
+        expect(debugCrashlytics.collectionEnabledCalls, [false]);
+        expect(debugAnalytics.collectionEnabledCalls, [false]);
+        expect(debugPerf.collectionEnabledCalls, [false]);
+
+        // Release build (non-emulator): collection ON for both dev and prod.
+        final releaseCrashlytics = _FakeCrashlytics();
+        final releaseAnalytics = _FakeAnalytics();
+        final releasePerf = _FakePerformance();
+        final releaseService = FirebaseTelemetryService(
+          config: AppConfig.fromEnvironment(flavor, useEmulator: false),
+          crashlytics: releaseCrashlytics,
+          analytics: releaseAnalytics,
+          performance: releasePerf,
+          packageInfoLoader: () async => _fakePackageInfo(),
+          isDebugMode: false,
+        );
+        await releaseService.initialize();
+        expect(releaseCrashlytics.collectionEnabledCalls, [true]);
+        expect(releaseAnalytics.collectionEnabledCalls, [true]);
+        expect(releasePerf.collectionEnabledCalls, [true]);
+
+        // Every custom key emitted at init is strictly allowlisted & PII-free.
+        assertCrashlyticsKeysPiiFree(releaseCrashlytics.customKeys);
+      }
+    });
+
+    test('production FirebaseTelemetryService emits only allowlisted PII-free events and Crashlytics keys', () async {
+      final crashlytics = _FakeCrashlytics();
+      final analytics = _FakeAnalytics();
+      final performance = _FakePerformance();
+      final service = FirebaseTelemetryService(
+        config: AppConfig.fromEnvironment(AppFlavor.prod, useEmulator: false),
+        crashlytics: crashlytics,
+        analytics: analytics,
+        performance: performance,
+        packageInfoLoader: () async => _fakePackageInfo(),
+        isDebugMode: false,
+      );
+
+      await service.initialize(deviceId: '01J0000000DEV1CE0000000001');
+      await service.setDeviceContext(
+        deviceId: '01J0000000DEV1CE0000000001',
+        companyId: '01J0000000C0MPANYA00000001',
+        branchId: '01J0000000BRANCH0000000001',
+      );
+      await service.logShiftOpened(
+        branchId: '01J0000000BRANCH0000000001',
+        openingFloatPiastres: 50000,
+      );
+      await service.logInvoiceCreated(
+        paymentMethod: 'cash',
+        lineCount: 2,
+        totalPiastres: 4500,
+        isOffline: true,
+      );
+      await service.logReceiptPrinted(
+        documentType: 'sale',
+        attemptCount: 1,
+        durationMs: 320,
+      );
+      await service.logPrintFailed(
+        documentType: 'sale',
+        errorCode: 'PAPER_OUT',
+        attemptCount: 2,
+      );
+
+      expect(
+        crashlytics.customKeys.keys,
+        containsAll(<String>[
+          'flavor',
+          'app_version',
+          'app_build',
+          'device_id',
+          'company_id',
+          'branch_id',
+        ]),
+      );
+      assertCrashlyticsKeysPiiFree(crashlytics.customKeys);
+
+      expect(analytics.events, hasLength(4));
+      for (final (eventName, params) in analytics.events) {
+        assertTelemetryEventPiiFree(
+          eventName,
+          params ?? const <String, Object>{},
+        );
+      }
+    });
+
+    test('setDeviceContext writes only allowlisted Crashlytics keys and opaque deviceId user identifier', () async {
+      final crashlytics = _FakeCrashlytics();
+      final analytics = _FakeAnalytics();
+      final service = FirebaseTelemetryService(
+        config: AppConfig.fromEnvironment(AppFlavor.prod),
+        crashlytics: crashlytics,
+        analytics: analytics,
+        performance: _FakePerformance(),
+      );
+
+      await service.setDeviceContext(
+        deviceId: '01J0000000DEV1CE0000000001',
+        companyId: '01J0000000C0MPANYA00000001',
+        branchId: '01J0000000BRANCH0000000001',
+      );
+
+      expect(crashlytics.userIds, ['01J0000000DEV1CE0000000001']);
+      expect(crashlytics.customKeys, <String, Object>{
+        'device_id': '01J0000000DEV1CE0000000001',
+        'company_id': '01J0000000C0MPANYA00000001',
+        'branch_id': '01J0000000BRANCH0000000001',
+      });
+      assertCrashlyticsKeysPiiFree(crashlytics.customKeys);
+      // Analytics events stay strictly allowlisted and PII-free.
+      await service.logInvoiceCreated(
+        paymentMethod: 'card',
+        lineCount: 1,
+        totalPiastres: 1000,
+        isOffline: false,
+      );
+      final (eventName, params) = analytics.events.single;
+      assertTelemetryEventPiiFree(
+        eventName,
+        params ?? const <String, Object>{},
+      );
+    });
   });
 }
