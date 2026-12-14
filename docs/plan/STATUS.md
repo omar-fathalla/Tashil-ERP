@@ -4,7 +4,7 @@ States: `todo` · `in-progress` · `in-review` · `merged` · `blocked (reason)`
 
 | # | Step | Linear | State | Branch | PR |
 |---|---|---|---|---|---|
-| 00 | Land foundations | TAS2-55, TAS2-74 | todo | | |
+| 00 | Land foundations | TAS2-55, TAS2-74 | in-review | `fathalla80800/tas2-74-توثيق-القرارات-المقفولة-في` | #7 |
 | 02 | Infrastructure | TAS2-56, TAS2-75 | todo | | |
 | 03 | Core tenancy | TAS2-57, TAS2-77 | todo | | |
 | 04 | Device database | TAS2-58 | todo | | |
