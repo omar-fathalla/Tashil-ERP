@@ -1,11 +1,641 @@
 rules_version = '2';
 
-// Step 02 (TAS2-75) deny-all placeholder for Cloud Firestore Security Rules.
-// Replaced in Step 03 (TAS2-57) with multi-tenant Custom Claims read-only
-// rules scoped by companies/{cid}. Clients never write Firestore directly;
-// all writes go through Cloud Functions.
+// =============================================================================
+// Tashil ERP — Multi-Tenant Cloud Firestore Security Rules (Step 03 / TAS2-57)
+// =============================================================================
+// Sources of truth:
+//   - docs/database/core-schema.md §1.8 & §2.7
+//   - docs/database/multi-tenant-plan.md §3 & §4.4
+//
+// Security Architecture & Assumed Data Model:
+//   - Clients NEVER write Firestore directly. Every match block sets
+//     `allow write: if false;`. All writes go exclusively through Cloud
+//     Functions using the Firebase Admin SDK.
+//   - Custom Claims shapes (core-schema §2.7):
+//       * Staff:       { cid, mid, role, bids?, mods, pv, sa? }
+//                      `bids == []` grants all-branches access;
+//                      `bids == [...]` scopes to those branch IDs;
+//                      omitted `bids` (>20 branches / >1000B limit) falls back
+//                      to `companies/{cid}/members/{mid}.branchIds`.
+//       * POS Device:  { cid, role: 'device', did, bid, mods, pv }
+//       * Super Admin: { sa: true }
+//   - Top-level collections:
+//       * /platform/{doc=**}              - platform catalog (super admin only)
+//       * /platformAdmins/{uid}           - platform admin records
+//       * /companyCodes/{code}            - unique company code registry
+//       * /users/{uid}                    - user profile (PII: owner/SA only)
+//       * /users/{uid}/companies/{cid}    - user company memberships mirror
+//       * /companies/{cid}/...            - tenant-isolated data scoped by cid,
+//                                           enabled module (`mods`), branch
+//                                           scope, and active device status.
+//   - Default deny: any unmatched path is explicitly denied at the root.
+// =============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function superAdmin() {
+      return signedIn()
+        && 'sa' in request.auth.token
+        && request.auth.token.sa == true;
+    }
+
+    function inCompany(cid) {
+      return signedIn()
+        && 'cid' in request.auth.token
+        && request.auth.token.cid == cid;
+    }
+
+    function isDevice() {
+      return signedIn()
+        && 'role' in request.auth.token
+        && request.auth.token.role == 'device';
+    }
+
+    function isStaff(cid) {
+      return inCompany(cid) && !isDevice();
+    }
+
+    function isOwner(cid) {
+      return isStaff(cid)
+        && 'role' in request.auth.token
+        && request.auth.token.role == 'owner';
+    }
+
+    function isOwnerOrManager(cid) {
+      return isStaff(cid)
+        && 'role' in request.auth.token
+        && request.auth.token.role in ['owner', 'manager'];
+    }
+
+    function hasModule(m) {
+      return 'mods' in request.auth.token
+        && request.auth.token.mods is list
+        && m in request.auth.token.mods;
+    }
+
+    // Revoked or missing devices are locked out immediately, even while their
+    // ID token has not yet expired.
+    function deviceActive(cid) {
+      return 'did' in request.auth.token
+        && request.auth.token.did is string
+        && exists(/databases/$(database)/documents/companies/$(cid)/devices/$(request.auth.token.did))
+        && get(/databases/$(database)/documents/companies/$(cid)/devices/$(request.auth.token.did)).data.status == 'active';
+    }
+
+    function callerActive(cid) {
+      return !isDevice() || deviceActive(cid);
+    }
+
+    function memberIsActive(memberData) {
+      return memberData.status == 'active'
+        && (!('deletedAt' in memberData) || memberData.deletedAt == null);
+    }
+
+    function roleDataHasPermission(roleData, perm) {
+      return (!('deletedAt' in roleData) || roleData.deletedAt == null)
+        && 'permissions' in roleData
+        && roleData.permissions is list
+        && perm in roleData.permissions;
+    }
+
+    function roleHasPermission(cid, roleId, perm) {
+      return roleId is string
+        && exists(/databases/$(database)/documents/companies/$(cid)/roles/$(roleId))
+        && roleDataHasPermission(
+             get(/databases/$(database)/documents/companies/$(cid)/roles/$(roleId)).data,
+             perm
+           );
+    }
+
+    function memberDataHasPermission(cid, memberData, perm) {
+      return memberIsActive(memberData)
+        && 'roleId' in memberData
+        && (memberData.roleId == 'owner' || roleHasPermission(cid, memberData.roleId, perm));
+    }
+
+    // Fine-grained role-permission lookup (multi-tenant-plan §4.4).
+    // Owner short-circuits with zero extra Firestore reads.
+    function can(cid, perm) {
+      return isOwner(cid)
+        || (isStaff(cid)
+            && 'mid' in request.auth.token
+            && request.auth.token.mid is string
+            && exists(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid))
+            && memberDataHasPermission(
+                 cid,
+                 get(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid)).data,
+                 perm
+               ));
+    }
+
+    function memberDataAllowsBranch(memberData, branchId) {
+      return memberIsActive(memberData)
+        && 'branchIds' in memberData
+        && memberData.branchIds is list
+        && (memberData.branchIds.size() == 0 || branchId in memberData.branchIds);
+    }
+
+    function memberDataHasAllBranches(memberData) {
+      return memberIsActive(memberData)
+        && 'branchIds' in memberData
+        && memberData.branchIds is list
+        && memberData.branchIds.size() == 0;
+    }
+
+    function staffHasAllBranches(cid) {
+      return isStaff(cid)
+        && (
+          ('bids' in request.auth.token && request.auth.token.bids is list)
+            ? request.auth.token.bids.size() == 0
+            : ('mid' in request.auth.token
+               && request.auth.token.mid is string
+               && exists(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid))
+               && memberDataHasAllBranches(
+                    get(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid)).data
+                  ))
+        );
+    }
+
+    function memberDataOverlapsBranches(memberData, targetBranchIds) {
+      return memberIsActive(memberData)
+        && 'branchIds' in memberData
+        && memberData.branchIds is list
+        && (memberData.branchIds.size() == 0
+            || targetBranchIds.hasAny(memberData.branchIds));
+    }
+
+    // List.hasAny() returns false for empty targetBranchIds (so company-wide
+    // members with branchIds == [], e.g. owners, are never leaked to
+    // branch-scoped callers) and supports Firestore `array-contains` /
+    // `array-contains-any` list queries.
+    function staffOverlapsMemberBranches(cid, targetBranchIds) {
+      return ('bids' in request.auth.token && request.auth.token.bids is list)
+        ? (request.auth.token.bids.size() == 0
+           || targetBranchIds.hasAny(request.auth.token.bids))
+        : ('mid' in request.auth.token
+           && request.auth.token.mid is string
+           && exists(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid))
+           && memberDataOverlapsBranches(
+                get(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid)).data,
+                targetBranchIds
+              ));
+    }
+
+    // Fallback when `bids` is omitted from custom claims (>20 branches).
+    function memberDocInBranch(cid, branchId) {
+      return 'mid' in request.auth.token
+        && request.auth.token.mid is string
+        && exists(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid))
+        && memberDataAllowsBranch(
+             get(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid)).data,
+             branchId
+           );
+    }
+
+    function staffInBranch(cid, branchId) {
+      return ('bids' in request.auth.token && request.auth.token.bids is list)
+        ? (request.auth.token.bids.size() == 0 || branchId in request.auth.token.bids)
+        : memberDocInBranch(cid, branchId);
+    }
+
+    function inBranch(cid, branchId) {
+      return isDevice()
+        ? ('bid' in request.auth.token && request.auth.token.bid == branchId)
+        : staffInBranch(cid, branchId);
+    }
+
+    function stockCountInBranch(cid, countId) {
+      return exists(/databases/$(database)/documents/companies/$(cid)/stockCounts/$(countId))
+        && inBranch(
+             cid,
+             get(/databases/$(database)/documents/companies/$(cid)/stockCounts/$(countId)).data.branchId
+           );
+    }
+
+    function purchaseInBranch(cid, purchaseId) {
+      return exists(/databases/$(database)/documents/companies/$(cid)/purchases/$(purchaseId))
+        && inBranch(
+             cid,
+             get(/databases/$(database)/documents/companies/$(cid)/purchases/$(purchaseId)).data.branchId
+           );
+    }
+
+    // -------------------------------------------------------------------------
+    // Platform & User Collections (outside tenant namespace)
+    // -------------------------------------------------------------------------
+
+    match /platform/{doc=**} {
+      allow read: if superAdmin();
+      allow write: if false;
+    }
+
+    match /platformAdmins/{uid} {
+      allow read: if superAdmin() || (signedIn() && request.auth.uid == uid);
+      allow write: if false;
+    }
+
+    match /companyCodes/{code} {
+      allow read: if superAdmin();
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if superAdmin() || (signedIn() && request.auth.uid == uid);
+      allow write: if false;
+
+      match /companies/{cid} {
+        allow read: if superAdmin() || (signedIn() && request.auth.uid == uid);
+        allow write: if false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Tenant Namespace: /companies/{cid}
+    // -------------------------------------------------------------------------
+
+    match /companies/{cid} {
+      allow read: if superAdmin() || (inCompany(cid) && callerActive(cid));
+      allow write: if false;
+
+      // ---- Core & Sync Admin ----
+
+      match /subscription/{docId} {
+        allow read: if superAdmin() || isOwner(cid) || can(cid, 'admin.settings');
+        allow write: if false;
+      }
+
+      match /modules/{modId} {
+        allow read: if superAdmin() || (inCompany(cid) && callerActive(cid));
+        allow write: if false;
+      }
+
+      match /branches/{branchId} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && inBranch(cid, branchId));
+        allow write: if false;
+      }
+
+      match /roles/{roleId} {
+        allow read: if superAdmin() || (inCompany(cid) && callerActive(cid));
+        allow write: if false;
+      }
+
+      // Member docs contain `pinHash` and must never be readable company-wide
+      // by arbitrary staff (e.g. cashiers). Staff can always read their own
+      // record; owners and authorized managers/admins can read within their
+      // branch scope. Devices may only read members assigned to their branch
+      // (or all branches). Note: Step 05 device pull must run two list queries
+      // (`where('branchIds', 'array-contains', bid)` and `where('branchIds', '==', [])`)
+      // to satisfy the OR rule.
+      match /members/{memberId} {
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || (isStaff(cid)
+              && 'mid' in request.auth.token
+              && request.auth.token.mid == memberId)
+          || (isStaff(cid)
+              && (isOwnerOrManager(cid) || can(cid, 'admin.members'))
+              && (staffHasAllBranches(cid)
+                  || staffOverlapsMemberBranches(cid, resource.data.branchIds)))
+          || (isDevice()
+              && inCompany(cid)
+              && deviceActive(cid)
+              && 'bid' in request.auth.token
+              && (resource.data.branchIds == []
+                  || request.auth.token.bid in resource.data.branchIds));
+        allow write: if false;
+      }
+
+      // Devices can always read their own status doc (even if revoked) so the
+      // app can observe revocation and lock down cleanly.
+      match /devices/{deviceId} {
+        allow read: if superAdmin()
+          || (isStaff(cid) && inBranch(cid, resource.data.branchId))
+          || (isDevice()
+              && inCompany(cid)
+              && 'did' in request.auth.token
+              && request.auth.token.did == deviceId);
+        allow write: if false;
+      }
+
+      match /counters/{key} {
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+        allow write: if false;
+      }
+
+      match /auditLogs/{id} {
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+        allow write: if false;
+      }
+
+      match /syncDeadLetters/{id} {
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+        allow write: if false;
+      }
+
+      match /projectionFailures/{id} {
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+        allow write: if false;
+      }
+
+      match /documentNumbers/{id} {
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+        allow write: if false;
+      }
+
+      match /stockAlerts/{id} {
+        allow read: if superAdmin()
+          || (isStaff(cid)
+              && hasModule('inventory')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      // ---- Products (`hasModule('products')`) ----
+
+      match /categories/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+        allow write: if false;
+      }
+
+      match /units/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+        allow write: if false;
+      }
+
+      match /products/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+        allow write: if false;
+      }
+
+      match /productBarcodes/{barcode} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+        allow write: if false;
+      }
+
+      match /productBranchPrices/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('products')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      // ---- Inventory (`hasModule('inventory')`) ----
+
+      match /stockMovements/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('inventory')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      match /stockLevels/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('inventory')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      match /stockCounts/{countId} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('inventory')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+
+        match /items/{itemId} {
+          allow read: if superAdmin()
+            || (inCompany(cid)
+                && callerActive(cid)
+                && hasModule('inventory')
+                && stockCountInBranch(cid, countId));
+          allow write: if false;
+        }
+      }
+
+      match /stockTransfers/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('inventory')
+              && (inBranch(cid, resource.data.fromBranchId)
+                  || inBranch(cid, resource.data.toBranchId)));
+        allow write: if false;
+      }
+
+      match /transferReceipts/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('inventory')
+              && (inBranch(cid, resource.data.fromBranchId)
+                  || inBranch(cid, resource.data.toBranchId)));
+        allow write: if false;
+      }
+
+      // ---- Parties (`hasModule('parties')`) ----
+
+      match /customers/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && hasModule('parties'));
+        allow write: if false;
+      }
+
+      match /suppliers/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && hasModule('parties'));
+        allow write: if false;
+      }
+
+      // ---- Receiving (`hasModule('receiving')`) ----
+
+      match /purchases/{purchaseId} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('receiving')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+
+        match /items/{lineNo} {
+          allow read: if superAdmin()
+            || (inCompany(cid)
+                && callerActive(cid)
+                && hasModule('receiving')
+                && purchaseInBranch(cid, purchaseId));
+          allow write: if false;
+        }
+      }
+
+      match /purchaseVoids/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('receiving')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      // ---- POS (`hasModule('pos')`) ----
+
+      match /sales/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('pos')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      match /saleReturns/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('pos')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      // ---- Cash Shifts (`hasModule('cash_shifts')`) ----
+
+      match /shifts/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('cash_shifts')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      match /shiftCloses/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('cash_shifts')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      match /cashMovements/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('cash_shifts')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      // ---- Credit (`hasModule('credit')`) ----
+
+      match /vouchers/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('credit')
+              && (!('branchId' in resource.data)
+                  || resource.data.branchId == null
+                  || inBranch(cid, resource.data.branchId)));
+        allow write: if false;
+      }
+
+      match /accountEntries/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('credit')
+              && (!('branchId' in resource.data)
+                  || resource.data.branchId == null
+                  || inBranch(cid, resource.data.branchId)));
+        allow write: if false;
+      }
+
+      // ---- Expenses (`hasModule('expenses')`) ----
+
+      match /expenseCategories/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid) && callerActive(cid) && hasModule('expenses'));
+        allow write: if false;
+      }
+
+      match /expenses/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('expenses')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      // ---- ETA (`hasModule('eta')`) ----
+
+      match /eta/{docId} {
+        allow read: if superAdmin()
+          || ((isOwnerOrManager(cid)
+               || can(cid, 'eta.view')
+               || can(cid, 'admin.settings'))
+              && hasModule('eta'));
+        allow write: if false;
+      }
+
+      match /etaDocuments/{id} {
+        allow read: if superAdmin()
+          || (inCompany(cid)
+              && callerActive(cid)
+              && hasModule('eta')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
+      // ---- Reports (`hasModule('reports')`) ----
+
+      match /dailySummaries/{id} {
+        allow read: if superAdmin()
+          || (isStaff(cid)
+              && hasModule('reports')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Fallback Default Deny
+    // -------------------------------------------------------------------------
+
     match /{document=**} {
       allow read, write: if false;
     }
