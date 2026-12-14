@@ -1,9 +1,9 @@
 {
   "name": "tashil-erp-functions",
   "private": true,
-  "description": "Cloud Functions for Tashil ERP (Node 22, TypeScript strict, europe-west1)",
+  "description": "Cloud Functions for Tashil ERP (Node 24, TypeScript strict, europe-west1)",
   "engines": {
-    "node": "22"
+    "node": "24"
   },
   "main": "lib/index.js",
   "scripts": {
@@ -20,7 +20,7 @@
   "devDependencies": {
     "@eslint/js": "^9.30.0",
     "@firebase/rules-unit-testing": "^6.0.0",
-    "@types/node": "^22.15.0",
+    "@types/node": "^24.19.5",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.30.0",
     "firebase": "^13.5.0",

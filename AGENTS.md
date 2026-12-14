@@ -75,7 +75,7 @@ lib/                 Flutter app (feature-first, Clean Architecture)
   core/              database, design, money, ids, auth, sync, printing
   features/<name>/   data/ domain/ presentation/
 test/                Flutter tests (mirror lib/)
-functions/           Cloud Functions, TypeScript (Node 22), src/ + test/
+functions/           Cloud Functions, TypeScript (Node 24), src/ + test/
 firestore.rules      Security Rules; tests in functions/test/rules/
 firebase.json        Emulator config (auth, firestore, functions)
 admin/               Angular admin (Angular Material M3)
