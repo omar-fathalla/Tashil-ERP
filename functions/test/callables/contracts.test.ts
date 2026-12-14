@@ -427,11 +427,13 @@ describe("Callables contract tests — validation, auth, permissions, tenancy & 
     it("prevents Company B owner from targeting Company A branches, devices, members, or claims", async () => {
       const ownerBToken = await freshIdTokenForUid(ownerBUid);
 
-      // upsertMember referencing Company A branchId -> rejected (not in Company B)
+      // upsertMember referencing Company A branchId & ownerAMemberId -> rejected (branch not in Company B),
+      // leaves Company A's owner untouched, and creates no doc under Company B.
       const upsertBranchRes = await callFunction(
         "upsertMember",
         {
-          displayName: "Cross-tenant Injection",
+          memberId: ownerAMemberId,
+          displayName: "Hijacked",
           roleId: "cashier",
           branchIds: [branchA1Id],
         },
@@ -440,12 +442,38 @@ describe("Callables contract tests — validation, auth, permissions, tenancy & 
       expect(upsertBranchRes.status).toBe(400);
       expect(upsertBranchRes.error?.status).toBe("INVALID_ARGUMENT");
 
-      // upsertMember reusing Company A's owner memberId from Company B NEVER mutates Company A
       expect(companyBId).not.toBe(companyAId);
-      const ownerASnap = await getFirestore()
+      const ownerASnapBefore = await getFirestore()
         .doc(`companies/${companyAId}/members/${ownerAMemberId}`)
         .get();
-      expect(ownerASnap.data()?.displayName).toBe("Owner A");
+      expect(ownerASnapBefore.data()?.displayName).toBe("Owner A");
+      expect(ownerASnapBefore.data()?.roleId).toBe("owner");
+
+      const companyBUncreatedSnap = await getFirestore()
+        .doc(`companies/${companyBId}/members/${ownerAMemberId}`)
+        .get();
+      expect(companyBUncreatedSnap.exists).toBe(false);
+
+      // Even with a valid Company B branchIds=[] payload reusing Company A's ownerAMemberId,
+      // upsertMember writes only inside caller's own companyBId namespace and NEVER mutates Company A.
+      const sameUlidRes = await callFunction<{ companyId: string }>(
+        "upsertMember",
+        {
+          memberId: ownerAMemberId,
+          displayName: "Hijacked",
+          roleId: "cashier",
+          branchIds: [],
+        },
+        ownerBToken
+      );
+      expect(sameUlidRes.status).toBe(200);
+      expect(sameUlidRes.result?.companyId).toBe(companyBId);
+
+      const ownerASnapAfter = await getFirestore()
+        .doc(`companies/${companyAId}/members/${ownerAMemberId}`)
+        .get();
+      expect(ownerASnapAfter.data()?.displayName).toBe("Owner A");
+      expect(ownerASnapAfter.data()?.roleId).toBe("owner");
 
       // activateDevice referencing Company A branchId -> 404 NOT_FOUND in Company B
       const activateRes = await callFunction(
@@ -554,8 +582,12 @@ describe("Callables contract tests — validation, auth, permissions, tenancy & 
     });
   });
 
+  // AC gap note (docs/plan/steps/03-core-tenancy.md): production `activateDevice`
+  // mints a 1-hour Firebase Auth `customToken` directly rather than an
+  // intermediate server-side one-time activation code, so "second use rejected"
+  // is only enforced after `immediateLockout: true` (production APIs unchanged).
   describe("6. Device activation token expiry, claims shape, and revocation lockout", () => {
-    it("mints device claims (role=device, did, bid), 1h customToken expiry, rejects expired/tampered tokens, and blocks reuse after immediateLockout", async () => {
+    it("mints device claims (role=device, did, bid), 1h customToken exp window, rejects malformed tokens, and blocks reuse after immediateLockout", async () => {
       // Inspect JWT minted by activateDevice in beforeAll
       const customTokenPayload = decodeJwtPayload(deviceA1Token);
       expect(customTokenPayload.uid).toBe(`device_${deviceA1Id}`);
@@ -580,7 +612,10 @@ describe("Callables contract tests — validation, auth, permissions, tenancy & 
       expect(decodedIdToken.bid).toBe(branchA1Id);
       expect(decodedIdToken.cid).toBe(companyAId);
 
-      // Malformed/invalid custom token must be rejected by Firebase Auth
+      // Malformed/invalid custom token must be rejected by Firebase Auth.
+      // Note: the Firebase Auth Emulator issues unsigned (`alg: "none"`) custom
+      // tokens and skips signature/`exp` validation on `signInWithCustomToken`,
+      // so runtime expiry rejection cannot be tested on the emulator.
       const malformedSignIn = await signInWithCustomTokenRaw("invalid.jwt.token");
       expect(malformedSignIn.status).toBe(400);
 
