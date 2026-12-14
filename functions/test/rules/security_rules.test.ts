@@ -17,7 +17,7 @@ import {
 } from "firebase/firestore";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const PROJECT_ID = process.env.GCLOUD_PROJECT ?? "tashil-erp-dev";
 const FIRESTORE_HOST_PORT =
@@ -36,8 +36,13 @@ const MEM_ACTIVE_FALLBACK = "01JMEMBER00000000000000001";
 const MEM_DISABLED_FALLBACK = "01JMEMBER00000000000000002";
 const MEM_DELETED_FALLBACK = "01JMEMBER00000000000000003";
 const MEM_B1 = "01JMEMBER00000000000000004";
+const MEM_B1_OTHER = "01JMEMBER00000000000000007";
 const MEM_B2 = "01JMEMBER00000000000000005";
 const MEM_ALL = "01JMEMBER00000000000000006";
+const MEM_MGR_B1 = "01JMEMBER00000000000000008";
+const MEM_CUSTOM_HR = "01JMEMBER00000000000000009";
+const MEM_CUSTOM_HR_DISABLED = "01JMEMBER00000000000000010";
+const MEM_CUSTOM_SETTINGS = "01JMEMBER00000000000000011";
 
 const POS_MODS = [
   "core",
@@ -83,6 +88,40 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       await setDoc(doc(db, `companies/${CO_A}/subscription/current`), { plan: "pro" });
       await setDoc(doc(db, `companies/${CO_A}/counters/devicePrefix`), { nextValue: 3 });
       await setDoc(doc(db, `companies/${CO_A}/auditLogs/a1`), { action: "device.revoke" });
+      await setDoc(doc(db, `companies/${CO_A}/syncDeadLetters/dl1`), {
+        docType: "sale",
+        branchId: B2,
+        reason: "hash_mismatch",
+      });
+      await setDoc(doc(db, `companies/${CO_A}/projectionFailures/pf1`), {
+        docType: "sale",
+        reason: "timeout",
+      });
+      await setDoc(doc(db, `companies/${CO_A}/documentNumbers/dn1`), {
+        invoiceNo: "D1-000001",
+      });
+
+      // Roles
+      await setDoc(doc(db, `companies/${CO_A}/roles/cashier`), {
+        id: "cashier",
+        permissions: ["pos.sell", "products.view"],
+        deletedAt: null,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/roles/manager`), {
+        id: "manager",
+        permissions: ["admin.members", "admin.devices", "pos.sell"],
+        deletedAt: null,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/roles/hr_admin`), {
+        id: "hr_admin",
+        permissions: ["admin.members"],
+        deletedAt: null,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/roles/settings_admin`), {
+        id: "settings_admin",
+        permissions: ["admin.settings"],
+        deletedAt: null,
+      });
 
       // Branches
       await setDoc(doc(db, `companies/${CO_A}/branches/${B1}`), { id: B1, kind: "store" });
@@ -121,21 +160,64 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       });
       await setDoc(doc(db, `companies/${CO_A}/members/${MEM_B1}`), {
         id: MEM_B1,
+        roleId: "cashier",
         status: "active",
+        deletedAt: null,
         branchIds: [B1],
         pinHash: "pbkdf2-sha256$100000$x$y",
       });
+      await setDoc(doc(db, `companies/${CO_A}/members/${MEM_B1_OTHER}`), {
+        id: MEM_B1_OTHER,
+        roleId: "cashier",
+        status: "active",
+        deletedAt: null,
+        branchIds: [B1],
+        pinHash: "pbkdf2-sha256$100000$x$z",
+      });
       await setDoc(doc(db, `companies/${CO_A}/members/${MEM_B2}`), {
         id: MEM_B2,
+        roleId: "cashier",
         status: "active",
+        deletedAt: null,
         branchIds: [B2],
         pinHash: "pbkdf2-sha256$100000$x$y",
       });
       await setDoc(doc(db, `companies/${CO_A}/members/${MEM_ALL}`), {
         id: MEM_ALL,
+        roleId: "owner",
         status: "active",
+        deletedAt: null,
         branchIds: [],
         pinHash: "pbkdf2-sha256$100000$x$y",
+      });
+      await setDoc(doc(db, `companies/${CO_A}/members/${MEM_MGR_B1}`), {
+        id: MEM_MGR_B1,
+        roleId: "manager",
+        status: "active",
+        deletedAt: null,
+        branchIds: [B1],
+        pinHash: "pbkdf2-sha256$100000$x$m",
+      });
+      await setDoc(doc(db, `companies/${CO_A}/members/${MEM_CUSTOM_HR}`), {
+        id: MEM_CUSTOM_HR,
+        roleId: "hr_admin",
+        status: "active",
+        deletedAt: null,
+        branchIds: [B1],
+      });
+      await setDoc(doc(db, `companies/${CO_A}/members/${MEM_CUSTOM_HR_DISABLED}`), {
+        id: MEM_CUSTOM_HR_DISABLED,
+        roleId: "hr_admin",
+        status: "disabled",
+        deletedAt: null,
+        branchIds: [B1],
+      });
+      await setDoc(doc(db, `companies/${CO_A}/members/${MEM_CUSTOM_SETTINGS}`), {
+        id: MEM_CUSTOM_SETTINGS,
+        roleId: "settings_admin",
+        status: "active",
+        deletedAt: null,
+        branchIds: [B1],
       });
 
       // Module collections (Company A & B)
@@ -379,6 +461,35 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       )
     );
 
+    // Device members list queries: Step 05 pull requires two queries
+    // (`array-contains` for branch members + `== []` for all-branch staff).
+    const branchMembersSnap = await assertSucceeds(
+      getDocs(
+        query(
+          collection(activeDevDb, `companies/${CO_A}/members`),
+          where("branchIds", "array-contains", B1)
+        )
+      )
+    );
+    expect(branchMembersSnap.docs.map((d) => d.id)).toContain(MEM_B1);
+    expect(branchMembersSnap.docs.map((d) => d.id)).not.toContain(MEM_B2);
+
+    const allBranchMembersSnap = await assertSucceeds(
+      getDocs(
+        query(
+          collection(activeDevDb, `companies/${CO_A}/members`),
+          where("branchIds", "==", [])
+        )
+      )
+    );
+    expect(allBranchMembersSnap.docs.map((d) => d.id)).toContain(MEM_ALL);
+    expect(allBranchMembersSnap.docs.map((d) => d.id)).not.toContain(MEM_B2);
+
+    // Unfiltered list query on members is denied for devices.
+    await assertFails(
+      getDocs(collection(activeDevDb, `companies/${CO_A}/members`))
+    );
+
     // Denied reads for active device on B1: other branch, other branch PINs, other devices, admin/staff docs.
     await assertFails(getDoc(doc(activeDevDb, `companies/${CO_A}/branches/${B2}`)));
     await assertFails(getDoc(doc(activeDevDb, `companies/${CO_A}/sales/s2`)));
@@ -409,6 +520,209 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
     await assertFails(getDoc(doc(revokedDevDb, `companies/${CO_A}/products/p1`)));
     await assertFails(getDoc(doc(revokedDevDb, `companies/${CO_A}/sales/s1`)));
     await assertFails(getDoc(doc(revokedDevDb, `companies/${CO_A}/members/${MEM_B1}`)));
+  });
+
+  it("restricts member docs (pinHash) by self, owner, and branch-scoped member admins", async () => {
+    const cashierB1Db = testEnv
+      .authenticatedContext("u-cashier-b1", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+
+    // Cashier scoped to B1 can read their own member doc, but cannot read
+    // MEM_B2, the owner's doc (MEM_ALL), or another cashier in B1.
+    await assertSucceeds(getDoc(doc(cashierB1Db, `companies/${CO_A}/members/${MEM_B1}`)));
+    await assertFails(getDoc(doc(cashierB1Db, `companies/${CO_A}/members/${MEM_B2}`)));
+    await assertFails(getDoc(doc(cashierB1Db, `companies/${CO_A}/members/${MEM_ALL}`)));
+    await assertFails(getDoc(doc(cashierB1Db, `companies/${CO_A}/members/${MEM_B1_OTHER}`)));
+    await assertFails(getDocs(collection(cashierB1Db, `companies/${CO_A}/members`)));
+
+    // Branch-scoped manager (B1) reads B1 members (including via array-contains-any),
+    // but cannot read B2 members or the company-wide owner doc.
+    const mgrB1Db = testEnv
+      .authenticatedContext("u-mgr-b1", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+
+    await assertSucceeds(getDoc(doc(mgrB1Db, `companies/${CO_A}/members/${MEM_MGR_B1}`)));
+    await assertSucceeds(getDoc(doc(mgrB1Db, `companies/${CO_A}/members/${MEM_B1}`)));
+    await assertSucceeds(getDoc(doc(mgrB1Db, `companies/${CO_A}/members/${MEM_B1_OTHER}`)));
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(mgrB1Db, `companies/${CO_A}/members`),
+          where("branchIds", "array-contains-any", [B1])
+        )
+      )
+    );
+    await assertFails(getDoc(doc(mgrB1Db, `companies/${CO_A}/members/${MEM_B2}`)));
+    await assertFails(getDoc(doc(mgrB1Db, `companies/${CO_A}/members/${MEM_ALL}`)));
+
+    // All-branch manager and owner can read every member in the company.
+    const mgrAllDb = testEnv
+      .authenticatedContext("u-mgr-all", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const ownerDb = testEnv
+      .authenticatedContext("u-owner", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+
+    for (const db of [mgrAllDb, ownerDb]) {
+      await assertSucceeds(getDoc(doc(db, `companies/${CO_A}/members/${MEM_B1}`)));
+      await assertSucceeds(getDoc(doc(db, `companies/${CO_A}/members/${MEM_B2}`)));
+      await assertSucceeds(getDoc(doc(db, `companies/${CO_A}/members/${MEM_ALL}`)));
+      await assertSucceeds(getDocs(collection(db, `companies/${CO_A}/members`)));
+    }
+
+    // Custom role with `admin.members` permission (`can(cid, 'admin.members')`):
+    // active B1 HR admin reads B1 members only; disabled HR admin is denied.
+    const hrActiveDb = testEnv
+      .authenticatedContext("u-hr", {
+        cid: CO_A,
+        mid: MEM_CUSTOM_HR,
+        role: "hr_admin",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const hrDisabledDb = testEnv
+      .authenticatedContext("u-hr-disabled", {
+        cid: CO_A,
+        mid: MEM_CUSTOM_HR_DISABLED,
+        role: "hr_admin",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+
+    await assertSucceeds(getDoc(doc(hrActiveDb, `companies/${CO_A}/members/${MEM_B1}`)));
+    await assertFails(getDoc(doc(hrActiveDb, `companies/${CO_A}/members/${MEM_B2}`)));
+    await assertFails(getDoc(doc(hrActiveDb, `companies/${CO_A}/members/${MEM_ALL}`)));
+    await assertFails(getDoc(doc(hrDisabledDb, `companies/${CO_A}/members/${MEM_B1}`)));
+  });
+
+  it("gates company-wide admin and operational collections to owner/admin roles (denies cashiers and branch-scoped managers)", async () => {
+    const adminPaths = [
+      `companies/${CO_A}/counters/devicePrefix`,
+      `companies/${CO_A}/auditLogs/a1`,
+      `companies/${CO_A}/syncDeadLetters/dl1`,
+      `companies/${CO_A}/projectionFailures/pf1`,
+      `companies/${CO_A}/documentNumbers/dn1`,
+    ];
+    const subscriptionPath = `companies/${CO_A}/subscription/current`;
+    const etaSettingsPath = `companies/${CO_A}/eta/settings`;
+
+    const ownerDb = testEnv
+      .authenticatedContext("u-owner", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: [...POS_MODS, "eta"],
+        pv: 1,
+      })
+      .firestore();
+    const cashierDb = testEnv
+      .authenticatedContext("u-cashier", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: [...POS_MODS, "eta"],
+        pv: 1,
+      })
+      .firestore();
+    const mgrAllDb = testEnv
+      .authenticatedContext("u-mgr-all", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [],
+        mods: [...POS_MODS, "eta"],
+        pv: 1,
+      })
+      .firestore();
+    const mgrB1Db = testEnv
+      .authenticatedContext("u-mgr-b1", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [B1],
+        mods: [...POS_MODS, "eta"],
+        pv: 1,
+      })
+      .firestore();
+    const settingsAdminDb = testEnv
+      .authenticatedContext("u-settings", {
+        cid: CO_A,
+        mid: MEM_CUSTOM_SETTINGS,
+        role: "settings_admin",
+        bids: [B1],
+        mods: [...POS_MODS, "eta"],
+        pv: 1,
+      })
+      .firestore();
+
+    // Owner: allowed on subscription, all company-wide operational collections, and ETA settings.
+    await assertSucceeds(getDoc(doc(ownerDb, subscriptionPath)));
+    await assertSucceeds(getDoc(doc(ownerDb, etaSettingsPath)));
+    for (const p of adminPaths) {
+      await assertSucceeds(getDoc(doc(ownerDb, p)));
+    }
+
+    // Cashier: denied on every admin/operational collection and ETA settings.
+    await assertFails(getDoc(doc(cashierDb, subscriptionPath)));
+    await assertFails(getDoc(doc(cashierDb, etaSettingsPath)));
+    for (const p of adminPaths) {
+      await assertFails(getDoc(doc(cashierDb, p)));
+    }
+
+    // All-branch manager: allowed on operational collections & ETA settings, denied on subscription.
+    await assertFails(getDoc(doc(mgrAllDb, subscriptionPath)));
+    await assertSucceeds(getDoc(doc(mgrAllDb, etaSettingsPath)));
+    for (const p of adminPaths) {
+      await assertSucceeds(getDoc(doc(mgrAllDb, p)));
+    }
+
+    // Branch-scoped manager (B1): denied on company-wide operational collections & subscription
+    // (cannot leak cross-branch dead letters or audit logs).
+    await assertFails(getDoc(doc(mgrB1Db, subscriptionPath)));
+    for (const p of adminPaths) {
+      await assertFails(getDoc(doc(mgrB1Db, p)));
+    }
+
+    // Custom role with `admin.settings` permission: allowed on subscription, operational collections, and ETA settings.
+    await assertSucceeds(getDoc(doc(settingsAdminDb, subscriptionPath)));
+    await assertSucceeds(getDoc(doc(settingsAdminDb, etaSettingsPath)));
+    for (const p of adminPaths) {
+      await assertSucceeds(getDoc(doc(settingsAdminDb, p)));
+    }
   });
 
   it("allows super admin read-only access across platform and all companies", async () => {

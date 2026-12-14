@@ -64,6 +64,18 @@ service cloud.firestore {
       return inCompany(cid) && !isDevice();
     }
 
+    function isOwner(cid) {
+      return isStaff(cid)
+        && 'role' in request.auth.token
+        && request.auth.token.role == 'owner';
+    }
+
+    function isOwnerOrManager(cid) {
+      return isStaff(cid)
+        && 'role' in request.auth.token
+        && request.auth.token.role in ['owner', 'manager'];
+    }
+
     function hasModule(m) {
       return 'mods' in request.auth.token
         && request.auth.token.mods is list
@@ -83,11 +95,99 @@ service cloud.firestore {
       return !isDevice() || deviceActive(cid);
     }
 
-    function memberDataAllowsBranch(memberData, branchId) {
+    function memberIsActive(memberData) {
       return memberData.status == 'active'
-        && (!('deletedAt' in memberData) || memberData.deletedAt == null)
+        && (!('deletedAt' in memberData) || memberData.deletedAt == null);
+    }
+
+    function roleDataHasPermission(roleData, perm) {
+      return (!('deletedAt' in roleData) || roleData.deletedAt == null)
+        && 'permissions' in roleData
+        && roleData.permissions is list
+        && perm in roleData.permissions;
+    }
+
+    function roleHasPermission(cid, roleId, perm) {
+      return roleId is string
+        && exists(/databases/$(database)/documents/companies/$(cid)/roles/$(roleId))
+        && roleDataHasPermission(
+             get(/databases/$(database)/documents/companies/$(cid)/roles/$(roleId)).data,
+             perm
+           );
+    }
+
+    function memberDataHasPermission(cid, memberData, perm) {
+      return memberIsActive(memberData)
+        && 'roleId' in memberData
+        && (memberData.roleId == 'owner' || roleHasPermission(cid, memberData.roleId, perm));
+    }
+
+    // Fine-grained role-permission lookup (multi-tenant-plan §4.4).
+    // Owner short-circuits with zero extra Firestore reads.
+    function can(cid, perm) {
+      return isOwner(cid)
+        || (isStaff(cid)
+            && 'mid' in request.auth.token
+            && request.auth.token.mid is string
+            && exists(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid))
+            && memberDataHasPermission(
+                 cid,
+                 get(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid)).data,
+                 perm
+               ));
+    }
+
+    function memberDataAllowsBranch(memberData, branchId) {
+      return memberIsActive(memberData)
+        && 'branchIds' in memberData
         && memberData.branchIds is list
         && (memberData.branchIds.size() == 0 || branchId in memberData.branchIds);
+    }
+
+    function memberDataHasAllBranches(memberData) {
+      return memberIsActive(memberData)
+        && 'branchIds' in memberData
+        && memberData.branchIds is list
+        && memberData.branchIds.size() == 0;
+    }
+
+    function staffHasAllBranches(cid) {
+      return isStaff(cid)
+        && (
+          ('bids' in request.auth.token && request.auth.token.bids is list)
+            ? request.auth.token.bids.size() == 0
+            : ('mid' in request.auth.token
+               && request.auth.token.mid is string
+               && exists(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid))
+               && memberDataHasAllBranches(
+                    get(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid)).data
+                  ))
+        );
+    }
+
+    function memberDataOverlapsBranches(memberData, targetBranchIds) {
+      return memberIsActive(memberData)
+        && 'branchIds' in memberData
+        && memberData.branchIds is list
+        && (memberData.branchIds.size() == 0
+            || targetBranchIds.hasAny(memberData.branchIds));
+    }
+
+    // List.hasAny() returns false for empty targetBranchIds (so company-wide
+    // members with branchIds == [], e.g. owners, are never leaked to
+    // branch-scoped callers) and supports Firestore `array-contains` /
+    // `array-contains-any` list queries.
+    function staffOverlapsMemberBranches(cid, targetBranchIds) {
+      return ('bids' in request.auth.token && request.auth.token.bids is list)
+        ? (request.auth.token.bids.size() == 0
+           || targetBranchIds.hasAny(request.auth.token.bids))
+        : ('mid' in request.auth.token
+           && request.auth.token.mid is string
+           && exists(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid))
+           && memberDataOverlapsBranches(
+                get(/databases/$(database)/documents/companies/$(cid)/members/$(request.auth.token.mid)).data,
+                targetBranchIds
+              ));
     }
 
     // Fallback when `bids` is omitted from custom claims (>20 branches).
@@ -169,7 +269,7 @@ service cloud.firestore {
       // ---- Core & Sync Admin ----
 
       match /subscription/{docId} {
-        allow read: if superAdmin() || isStaff(cid);
+        allow read: if superAdmin() || isOwner(cid) || can(cid, 'admin.settings');
         allow write: if false;
       }
 
@@ -189,16 +289,28 @@ service cloud.firestore {
         allow write: if false;
       }
 
-      // Devices may only read members assigned to their branch (or all branches)
-      // so PIN hashes are scoped strictly to authorized cashiers/staff.
+      // Member docs contain `pinHash` and must never be readable company-wide
+      // by arbitrary staff (e.g. cashiers). Staff can always read their own
+      // record; owners and authorized managers/admins can read within their
+      // branch scope. Devices may only read members assigned to their branch
+      // (or all branches). Note: Step 05 device pull must run two list queries
+      // (`where('branchIds', 'array-contains', bid)` and `where('branchIds', '==', [])`)
+      // to satisfy the OR rule.
       match /members/{memberId} {
         allow read: if superAdmin()
-          || isStaff(cid)
+          || isOwner(cid)
+          || (isStaff(cid)
+              && 'mid' in request.auth.token
+              && request.auth.token.mid == memberId)
+          || (isStaff(cid)
+              && (isOwnerOrManager(cid) || can(cid, 'admin.members'))
+              && (staffHasAllBranches(cid)
+                  || staffOverlapsMemberBranches(cid, resource.data.branchIds)))
           || (isDevice()
               && inCompany(cid)
               && deviceActive(cid)
               && 'bid' in request.auth.token
-              && (resource.data.branchIds.size() == 0
+              && (resource.data.branchIds == []
                   || request.auth.token.bid in resource.data.branchIds));
         allow write: if false;
       }
@@ -216,27 +328,42 @@ service cloud.firestore {
       }
 
       match /counters/{key} {
-        allow read: if superAdmin() || isStaff(cid);
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
         allow write: if false;
       }
 
       match /auditLogs/{id} {
-        allow read: if superAdmin() || isStaff(cid);
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
         allow write: if false;
       }
 
       match /syncDeadLetters/{id} {
-        allow read: if superAdmin() || isStaff(cid);
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
         allow write: if false;
       }
 
       match /projectionFailures/{id} {
-        allow read: if superAdmin() || isStaff(cid);
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
         allow write: if false;
       }
 
       match /documentNumbers/{id} {
-        allow read: if superAdmin() || isStaff(cid);
+        allow read: if superAdmin()
+          || isOwner(cid)
+          || can(cid, 'admin.settings')
+          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
         allow write: if false;
       }
 
@@ -477,7 +604,11 @@ service cloud.firestore {
       // ---- ETA (`hasModule('eta')`) ----
 
       match /eta/{docId} {
-        allow read: if superAdmin() || (isStaff(cid) && hasModule('eta'));
+        allow read: if superAdmin()
+          || ((isOwnerOrManager(cid)
+               || can(cid, 'eta.view')
+               || can(cid, 'admin.settings'))
+              && hasModule('eta'));
         allow write: if false;
       }
 
