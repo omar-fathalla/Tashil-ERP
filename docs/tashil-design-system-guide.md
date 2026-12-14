@@ -57,7 +57,7 @@
 | تطبيق مستقل (من غير قاعدة بيانات) | `flutter run -t lib/main_playground.dart` |
 | في المتصفح | `flutter run -d chrome -t lib/main_playground.dart` |
 | جوه التطبيق (Debug بس) | الشاشة الرئيسية ← أيقونة الويدجتس في الـ App bar |
-| صور لكل تاب فاتح وغامق بمقاس SUNMI V3 | `flutter test tool/screenshots --update-goldens` |
+| صور golden gallery لكل صفحة فاتح وغامق بمقاس SUNMI V3 | `flutter test --tags golden test/goldens/playground` (راجع `docs/setup/goldens.md`) |
 
 شريط الـ Playground فيه أزرار للتبديل بين: الوضع الغامق، RTL/LTR، النص الكبير (1.3x)، ومستويات التباين التلاتة.
 
