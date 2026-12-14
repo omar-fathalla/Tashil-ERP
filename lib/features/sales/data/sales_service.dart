@@ -174,7 +174,7 @@ class SalesService {
           lineCount: draft.lines.length,
         )
         .then((result) {
-          // Non-blocking analytics event after commit; never passes PII.
+          // Non-blocking analytics event after commit; never passes PII
           // and never lets a telemetry failure fail a committed sale.
           unawaited(
             telemetry
