@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/design/money.dart';
 import '../../../core/design/motion.dart';
 import '../../../core/design/tokens.dart';
 import '../../../core/design/widgets/dialogs.dart';
@@ -286,7 +287,8 @@ class _NewProductDialogState extends State<_NewProductDialog> {
   Future<void> _save() async {
     setState(() {
       _nameError = _name.text.trim().isEmpty ? 'اكتب اسم الصنف' : null;
-      _priceError = double.tryParse(_price.text) == null
+      final rawPrice = _price.text.trim();
+      _priceError = rawPrice.isEmpty || Money.parsePiastres(rawPrice) == null
           ? 'اكتب السعر بالأرقام، مثلاً 12.50'
           : null;
     });
