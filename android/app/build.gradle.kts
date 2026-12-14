@@ -58,12 +58,15 @@ flutter {
 }
 
 // Native google-services.json files are git-ignored (repo is public). Apply the
-// Google Services plugin automatically when local or CI-decoded configs exist so
-// dev/prod builds wire Firebase natively while fork/secret-less CI can still compile.
+// Firebase Gradle plugins automatically when local or CI-decoded configs exist so
+// dev/prod builds wire Google Services, Crashlytics, and Performance natively while
+// secret-less CI runs can still compile.
 if (
     file("google-services.json").exists() ||
         file("src/dev/google-services.json").exists() ||
         file("src/prod/google-services.json").exists()
 ) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+    apply(plugin = "com.google.firebase.firebase-perf")
 }

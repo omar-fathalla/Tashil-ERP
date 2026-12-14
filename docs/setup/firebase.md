@@ -30,10 +30,9 @@ Perform these steps in the [Firebase Console](https://console.firebase.google.co
 4. **Register Android App:**
    - `tashil-erp-dev`: package name `com.tashil.erp.dev` → download `google-services.json` into `android/app/src/dev/google-services.json` (**git-ignored**).
    - `tashil-erp-prod`: package name `com.tashil.erp` → download `google-services.json` into `android/app/src/prod/google-services.json` (**git-ignored**).
-5. **Observability & Security (wired in `TAS2-53` and `TAS2-54`):**
-   - Enable **Crashlytics**, **Google Analytics**, **Performance Monitoring**.
-   - Enable **App Check** (Debug provider for `dev`, **Play Integrity** for `prod`).
-   - Enable **Remote Config** (`min_app_version`, `max_offline_hours`, feature flags).
+5. **Observability & Security:**
+   - Enable **Crashlytics**, **Google Analytics**, and **Performance Monitoring** (wired in `TAS2-53`).
+   - Enable **App Check** (Debug provider for `dev`, **Play Integrity** for `prod`) and **Remote Config** (`min_app_version`, `max_offline_hours`, feature flags) (wired in `TAS2-54`).
 
 ---
 
@@ -60,7 +59,7 @@ base64 -i android/app/src/prod/google-services.json | tr -d '\n' | pbcopy
 # Paste into GitHub Secret: GOOGLE_SERVICES_PROD_B64
 ```
 
-> When `GOOGLE_SERVICES_DEV_B64` is absent (e.g., fork PRs), `android/app/build.gradle.kts` skips applying `com.google.gms.google-services` so debug APK compilation still succeeds in CI.
+> `android/app/build.gradle.kts` checks whether any `google-services.json` file exists on disk (locally or decoded in CI from `GOOGLE_SERVICES_DEV_B64`). When present, it applies the Google Services, Crashlytics, and Performance Gradle plugins automatically; when absent (e.g. secret-less CI runs), debug APK compilation still succeeds without those plugins.
 
 ---
 
@@ -124,3 +123,14 @@ flutter run --flavor dev -t lib/main_dev.dart
 # Prod project (tashil-erp-prod) — USE_EMULATOR is always ignored in prod
 flutter run --flavor prod -t lib/main_prod.dart
 ```
+
+---
+
+## 6. Crashlytics, Analytics & Performance Monitoring (`TAS2-53`)
+
+- **Offline behavior:** Firebase Crashlytics, Analytics, and Performance SDKs buffer events, crash reports, and traces locally on disk when the device is offline and upload them automatically when connectivity returns.
+- **Emulator safety:** When running with `--dart-define=USE_EMULATOR=true`, telemetry collection is automatically disabled so local test runs do not pollute Firebase Console dashboards.
+- **Crashlytics context:** `FirebaseTelemetryService` attaches `flavor`, `app_version`, `app_build`, and `device_id` custom keys (updated via `setDeviceContext` after device activation) and hooks both `FlutterError.onError` and `PlatformDispatcher.instance.onError`.
+- **Analytics events (zero customer PII):** `shift_opened`, `invoice_created`, `receipt_printed`, and `print_failed` pass through `sanitizeAnalyticsParams`, which strips any PII keys and normalizes booleans to `0`/`1`.
+- **Performance traces:** `app_startup` (recorded by `buildBootstrappedApp`) and `invoice_save` (instrumenting `SalesService.createSale`).
+- **Verifying Crashlytics on `tashil-erp-dev`:** Run the `dev` flavor **without** `USE_EMULATOR=true` on a device/emulator with `android/app/src/dev/google-services.json` present and invoke `FirebaseTelemetryService.triggerTestCrash()` (disabled in `prod`), then relaunch the app so Crashlytics uploads the crash report to `tashil-erp-dev`.

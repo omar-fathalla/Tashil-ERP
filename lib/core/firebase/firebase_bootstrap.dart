@@ -8,18 +8,27 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart' show TashilApp;
 import '../config/app_flavor.dart';
+import '../telemetry/firebase_telemetry_service.dart';
+import '../telemetry/telemetry_provider.dart';
+import '../telemetry/telemetry_service.dart';
 
 /// Active [AppConfig] exposed to the widget tree and services via Riverpod.
+///
+/// Must be overridden by [buildBootstrappedApp] so code never silently falls
+/// back to the wrong environment.
 final appConfigProvider = Provider<AppConfig>(
-  (ref) => AppConfig.fromEnvironment(AppFlavor.dev),
+  (ref) => throw UnimplementedError(
+    'appConfigProvider must be overridden by buildBootstrappedApp.',
+  ),
 );
 
-/// Initializes Firebase SDKs (and optionally local emulators) before `runApp`.
+/// Initializes Firebase SDKs (emulators + telemetry) before `runApp` and
+/// returns the active [TelemetryService].
 ///
 /// Injectable so widget tests can boot [TashilApp] with a fake implementation
 /// without platform channels or network access.
 abstract interface class FirebaseBootstrapper {
-  Future<void> initialize(AppConfig config);
+  Future<TelemetryService> initialize(AppConfig config);
 }
 
 /// Default production/development Firebase bootstrapper.
@@ -27,7 +36,7 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
   const DefaultFirebaseBootstrapper();
 
   @override
-  Future<void> initialize(AppConfig config) async {
+  Future<TelemetryService> initialize(AppConfig config) async {
     await Firebase.initializeApp(options: config.firebaseOptions);
 
     if (config.useEmulator) {
@@ -45,19 +54,34 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
             AppConfig.functionsEmulatorPort,
           );
     }
+
+    final telemetry = FirebaseTelemetryService(config: config);
+    await telemetry.initialize();
+    return telemetry;
   }
 }
 
-/// Runs [bootstrapper] for [config] and returns the root [ProviderScope] widget.
+/// Runs [bootstrapper] for [config], records the `app_startup` trace, and
+/// returns the root [ProviderScope] widget.
 Future<Widget> buildBootstrappedApp({
   required AppConfig config,
   FirebaseBootstrapper? bootstrapper,
   List<Override> overrides = const [],
 }) async {
+  final stopwatch = Stopwatch()..start();
   final runner = bootstrapper ?? const DefaultFirebaseBootstrapper();
-  await runner.initialize(config);
+  final telemetry = await runner.initialize(config);
+  stopwatch.stop();
+  await telemetry.recordAppStartup(
+    durationMs: stopwatch.elapsedMilliseconds,
+    flavor: config.flavor.name,
+  );
   return ProviderScope(
-    overrides: [appConfigProvider.overrideWithValue(config), ...overrides],
+    overrides: [
+      appConfigProvider.overrideWithValue(config),
+      telemetryServiceProvider.overrideWithValue(telemetry),
+      ...overrides,
+    ],
     child: TashilApp(config: config),
   );
 }

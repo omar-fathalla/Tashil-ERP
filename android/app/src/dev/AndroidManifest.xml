@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Allow cleartext HTTP in the dev flavor only so Android 9+ / SUNMI V3
+         can connect to local Firebase Emulator Suite hosts (10.0.2.2 / LAN IP). -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>
