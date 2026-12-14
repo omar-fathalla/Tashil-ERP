@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import '../ids/ulid_factory.dart';
-import 'device_identity.dart';
+import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/ids/ulid_factory.dart';
 
 /// Machine-readable error categories for device activation.
 enum DeviceActivationErrorCode {
@@ -19,11 +19,7 @@ enum DeviceActivationErrorCode {
 /// Typed activation failure carrying an Arabic user-facing message alongside a
 /// machine-readable [code].
 class DeviceActivationException implements Exception {
-  const DeviceActivationException({
-    required this.code,
-    required this.message,
-    this.debugDetail,
-  });
+  const new({required this.code, required this.message, this.debugDetail});
 
   final DeviceActivationErrorCode code;
   final String message;
@@ -43,7 +39,7 @@ class DeviceActivationException implements Exception {
 ///   copy-paste), or
 /// - Plain JSON object with the same fields.
 class DeviceActivationPayload {
-  DeviceActivationPayload({
+  new({
     required this.companyId,
     required this.deviceId,
     required this.branchId,
@@ -54,21 +50,9 @@ class DeviceActivationPayload {
     this.branchName,
   });
 
-  /// Canonical prefix for QR / text activation codes (`v1`).
-  static const String codePrefix = 'TASHIL1:';
-
-  final String companyId;
-  final String deviceId;
-  final String branchId;
-  final String invoicePrefix;
-  final String customToken;
-  final String label;
-  final String? companyName;
-  final String? branchName;
-
   /// Parses [rawInput] (either `TASHIL1:<base64url>` or raw JSON) and validates
   /// every identifier strictly against `core-schema §1.1 & §2.6`.
-  static DeviceActivationPayload parse(String rawInput) {
+  factory parse(String rawInput) {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
       throw const DeviceActivationException(
@@ -194,6 +178,18 @@ class DeviceActivationPayload {
       branchName: branchName,
     );
   }
+
+  /// Canonical prefix for QR / text activation codes (`v1`).
+  static const String codePrefix = 'TASHIL1:';
+
+  final String companyId;
+  final String deviceId;
+  final String branchId;
+  final String invoicePrefix;
+  final String customToken;
+  final String label;
+  final String? companyName;
+  final String? branchName;
 
   /// Encodes this payload into the canonical `TASHIL1:<base64url>` QR/text code.
   String toActivationCode() {

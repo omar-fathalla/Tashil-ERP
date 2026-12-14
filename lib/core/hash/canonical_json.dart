@@ -11,7 +11,8 @@ const String hashVersion = 'hash_v1';
 const Set<String> serverOnlyFields = <String>{'serverReceivedAt', 'flags'};
 
 /// Serializes [value] into canonical JSON (`hash_v1`):
-/// - Object keys sorted lexicographically by UTF-16 code unit (`String.compareTo`).
+/// - Object keys sorted lexicographically by UTF-16 code unit
+///   (`String.compareTo`).
 /// - Top-level server-added fields (`serverReceivedAt`, `flags`) omitted.
 /// - Integers only (non-integer `double` values rejected).
 /// - [DateTime] values formatted as ISO-8601 UTC with milliseconds (`...Z`).

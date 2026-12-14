@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import 'device_identity.dart';
+import 'package:tashil_erp/core/auth/device_identity.dart';
 
 /// Persistence contract for the activated [DeviceIdentity].
 ///
@@ -24,7 +24,7 @@ abstract interface class DeviceIdentityStorage {
 /// Reads fail open to `null` if the platform channel is unavailable or stored
 /// data is corrupt so an offline POS never crashes at startup.
 class SecureDeviceIdentityStorage implements DeviceIdentityStorage {
-  SecureDeviceIdentityStorage({
+  new({
     FlutterSecureStorage? storage,
     this.readTimeout = const Duration(seconds: 2),
   }) : _storage = storage ?? const FlutterSecureStorage();
@@ -42,7 +42,7 @@ class SecureDeviceIdentityStorage implements DeviceIdentityStorage {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return null;
       return DeviceIdentity.fromJson(decoded);
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint('SecureDeviceIdentityStorage.read failed open: $error');
       return null;
     }
@@ -62,8 +62,7 @@ class SecureDeviceIdentityStorage implements DeviceIdentityStorage {
 
 /// Pure in-memory storage used in unit/widget tests and fallback paths.
 class InMemoryDeviceIdentityStorage implements DeviceIdentityStorage {
-  InMemoryDeviceIdentityStorage({DeviceIdentity? initial})
-    : _identity = initial;
+  new({DeviceIdentity? initial}) : _identity = initial;
 
   DeviceIdentity? _identity;
 

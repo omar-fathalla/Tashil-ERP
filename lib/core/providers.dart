@@ -1,13 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../features/inventory/data/inventory_service.dart';
-import '../features/products/data/products_repository.dart';
-import '../features/purchases/data/purchase_service.dart';
-import '../features/sales/data/sales_service.dart';
-import '../features/sync/data/sync_outbox_dao.dart';
-import 'database/app_database.dart';
-import 'database/database_provider.dart';
-import 'telemetry/telemetry_provider.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/database/database_provider.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
+import 'package:tashil_erp/features/inventory/data/inventory_service.dart';
+import 'package:tashil_erp/features/products/data/products_repository.dart';
+import 'package:tashil_erp/features/purchases/data/purchase_service.dart';
+import 'package:tashil_erp/features/sales/data/sales_service.dart';
+import 'package:tashil_erp/features/sync/data/sync_outbox_dao.dart';
 
 export 'config/remote_config_provider.dart';
 export 'database/database_provider.dart';

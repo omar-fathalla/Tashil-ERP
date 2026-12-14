@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart'
 /// Only non-secret client identifiers live here; native `google-services.json`
 /// files remain git-ignored and are injected locally or from GitHub Secrets.
 class DefaultFirebaseOptionsProd {
-  const DefaultFirebaseOptionsProd._();
+  const new _();
 
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
@@ -18,7 +18,11 @@ class DefaultFirebaseOptionsProd {
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return android;
-      default:
+      case TargetPlatform.fuchsia:
+      case TargetPlatform.iOS:
+      case TargetPlatform.linux:
+      case TargetPlatform.macOS:
+      case TargetPlatform.windows:
         throw UnsupportedError(
           'DefaultFirebaseOptionsProd is only configured for Android '
           '(SUNMI V3 target), not $defaultTargetPlatform.',

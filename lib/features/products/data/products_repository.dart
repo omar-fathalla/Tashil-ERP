@@ -1,13 +1,12 @@
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/errors.dart';
+import 'package:tashil_erp/features/sync/data/outbox_writer.dart';
+import 'package:tashil_erp/features/sync/data/payloads.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/database/app_database.dart';
-import '../../../core/errors.dart';
-import '../../sync/data/outbox_writer.dart';
-import '../../sync/data/payloads.dart';
-
 class ProductInput {
-  const ProductInput({
+  const new({
     required this.name,
     this.nameAr,
     this.barcode,
@@ -32,7 +31,7 @@ class ProductInput {
 /// Catalog reads and writes. Stock is NOT editable here: use
 /// InventoryService.adjustStock or a sale/purchase so a movement is recorded.
 class ProductsRepository {
-  ProductsRepository(this._db, this._now) : _outbox = OutboxWriter(_db, _now);
+  new(this._db, this._now) : _outbox = OutboxWriter(_db, _now);
   final AppDatabase _db;
   final DateTime Function() _now;
   final OutboxWriter _outbox;

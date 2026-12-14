@@ -39,11 +39,12 @@ void main() {
     );
     final payload = jsonDecode(saleEntry.payloadJson) as Map<String, dynamic>;
     expect(payload['uuid'], r.sale.localUuid);
-    expect((payload['items'] as List).single['productUuid'], p.localUuid);
+    final itemMap = (payload['items'] as List).single as Map<String, dynamic>;
+    expect(itemMap['productUuid'], p.localUuid);
   });
 
   test('sale items keep a snapshot of name and prices', () async {
-    final p = await env.productWithStock(price: 1500, cost: 1000);
+    final p = await env.productWithStock();
     final r = await env.sales.createSale(
       SaleDraft(lines: [SaleLine(productId: p.id, quantity: 1)]),
     );

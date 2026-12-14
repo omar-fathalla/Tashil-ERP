@@ -1,16 +1,15 @@
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/errors.dart';
+import 'package:tashil_erp/features/sync/data/outbox_writer.dart';
+import 'package:tashil_erp/features/sync/data/payloads.dart';
 import 'package:uuid/uuid.dart';
-
-import '../../../core/database/app_database.dart';
-import '../../../core/errors.dart';
-import '../../sync/data/outbox_writer.dart';
-import '../../sync/data/payloads.dart';
 
 /// The only code path allowed to change Products.currentStock.
 /// It always writes the matching StockMovement row and its outbox entry in
 /// the same transaction.
 class StockLedger {
-  StockLedger(this._db, this._now) : _outbox = OutboxWriter(_db, _now);
+  new(this._db, this._now) : _outbox = OutboxWriter(_db, _now);
   final AppDatabase _db;
   final DateTime Function() _now;
   final OutboxWriter _outbox;

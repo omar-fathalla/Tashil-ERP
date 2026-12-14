@@ -23,7 +23,8 @@ void main() {
       }
     });
 
-    test('UlidFactory stays monotonic across clock regression and notifies persistence hook', () {
+    test('UlidFactory stays monotonic across clock regression '
+        'and notifies persistence hook', () {
       var now = 1732722368491;
       final persisted = <int>[];
       final factory = UlidFactory(

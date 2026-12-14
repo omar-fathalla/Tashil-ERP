@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Search that follows m3.material.io/components/search/guidelines, built
 /// on Flutter's official [SearchAnchor] + [SearchBar] (focused search,
@@ -8,7 +8,7 @@ import '../tokens.dart';
 /// What this adds is the arrangement the page asks for:
 ///
 /// * **Entry points:** a search bar over the content it searches, or a
-///   search icon button when search is secondary ([asIconButton]).
+///   search icon button when search is secondary (`asIconButton`).
 /// * **Focused search:** full-screen on compact (< 600dp), docked with a
 ///   scrim from 600dp.
 /// * **Before typing:** recent searches under a "الأخيرة" label.
@@ -24,7 +24,7 @@ import '../tokens.dart';
 ///   `surfaceContainerHigh` (do not put it on a `surfaceContainer`
 ///   background).
 class SearchResult {
-  const SearchResult({
+  const new({
     required this.title,
     this.subtitle,
     this.leading,
@@ -41,13 +41,13 @@ class SearchResult {
 
 /// Results of one category ("الأصناف", "الموردين").
 class SearchResultGroup {
-  const SearchResultGroup(this.label, this.items);
+  const new(this.label, this.items);
   final String label;
   final List<SearchResult> items;
 }
 
 class TashilSearch extends StatefulWidget {
-  const TashilSearch({
+  const new({
     super.key,
     required this.hintText,
     required this.search,
@@ -63,7 +63,7 @@ class TashilSearch extends StatefulWidget {
   /// Short description of what can be searched: "ابحث في الأصناف".
   final String hintText;
 
-  /// Results for a query, limited to [filter] when one is chosen.
+  /// Results for a query, limited to `filter` when one is chosen.
   final List<SearchResultGroup> Function(String query, String? filter) search;
 
   /// Shown before anything is typed, newest first.
@@ -183,7 +183,7 @@ class _TashilSearchState extends State<TashilSearch> {
 }
 
 class _Suggestions extends StatelessWidget {
-  const _Suggestions({
+  const new({
     required this.query,
     required this.recent,
     required this.filters,

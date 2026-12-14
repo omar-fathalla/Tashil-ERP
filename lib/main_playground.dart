@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'core/design/app_localizations.dart';
-import 'core/design/color_schemes.dart';
-import 'features/playground/playground_screen.dart';
+import 'package:tashil_erp/core/design/app_localizations.dart';
+import 'package:tashil_erp/core/design/color_schemes.dart';
+import 'package:tashil_erp/features/playground/playground_screen.dart';
 
 /// Standalone entry point for the component playground, no database needed:
 ///
@@ -10,7 +10,7 @@ import 'features/playground/playground_screen.dart';
 void main() => runApp(const PlaygroundApp());
 
 class PlaygroundApp extends StatefulWidget {
-  const PlaygroundApp({super.key});
+  const new({super.key});
 
   @override
   State<PlaygroundApp> createState() => _PlaygroundAppState();

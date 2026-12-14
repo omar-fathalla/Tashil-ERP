@@ -10,11 +10,11 @@
 library;
 
 class LinePriceInput {
-  const LinePriceInput({
+  const new({
     required this.unitPrice,
     required this.quantityMilli,
-    this.lineDiscount = 0,
     required this.vatRateBp,
+    this.lineDiscount = 0,
   });
 
   final int unitPrice;
@@ -24,7 +24,7 @@ class LinePriceInput {
 }
 
 class LinePriceResult {
-  const LinePriceResult({
+  const new({
     required this.lineGross,
     required this.lineNet,
     required this.lineTax,
@@ -38,7 +38,7 @@ class LinePriceResult {
 }
 
 class InvoicePriceResult {
-  const InvoicePriceResult({
+  const new({
     required this.lines,
     required this.allocatedInvoiceDiscounts,
     required this.subTotal,
@@ -59,7 +59,8 @@ class InvoicePriceResult {
 /// to nearest integer, half away from zero.
 ///
 /// Multiplies in [BigInt] BEFORE dividing so large intermediate products
-/// (`unitPrice * quantityMilli`, `lineNet * vatRateBp`, `invoiceDiscount * net`)
+/// (`unitPrice * quantityMilli`, `lineNet * vatRateBp`,
+/// `invoiceDiscount * net`)
 /// never overflow 64-bit signed `int`.
 int roundMulDiv(int a, int b, int denominator) {
   if (denominator <= 0) {
@@ -145,11 +146,12 @@ List<int> allocateInvoiceDiscount(List<int> linePreNets, int invoiceDiscount) {
   return allocated;
 }
 
-/// Computes all invoice lines and totals per core-schema §1.4 (`totals = sum of lines`).
+/// Computes all invoice lines and totals per core-schema §1.4 (`totals` = sum
+/// of lines).
 InvoicePriceResult computeInvoice({
   required List<LinePriceInput> lines,
-  int invoiceDiscount = 0,
   required bool pricesIncludeVat,
+  int invoiceDiscount = 0,
 }) {
   final lineGrosses = [
     for (final line in lines)

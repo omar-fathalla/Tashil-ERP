@@ -80,7 +80,7 @@ void main() {
 
   group('QtyStepper and CartLine', () {
     testWidgets('QtyStepper steps in 1000 milli increments', (tester) async {
-      int qty = 1000;
+      var qty = 1000;
       await tester.pumpWidget(
         _wrap(
           StatefulBuilder(

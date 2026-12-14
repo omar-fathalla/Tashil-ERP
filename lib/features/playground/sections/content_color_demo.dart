@@ -3,20 +3,20 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/color_schemes.dart';
-import '../../../core/design/tokens.dart';
+import 'package:tashil_erp/core/design/color_schemes.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Content-based colour: a product card coloured from its photo. The
 /// "photos" are drawn here so the playground needs no image assets.
 class ContentColorDemo extends StatefulWidget {
-  const ContentColorDemo({super.key});
+  const new({super.key});
 
   @override
   State<ContentColorDemo> createState() => _ContentColorDemoState();
 }
 
 class _Product {
-  const _Product(this.name, this.price, this.colors);
+  const new(this.name, this.price, this.colors);
   final String name;
   final String price;
   final List<Color> colors;
@@ -44,13 +44,13 @@ final _products = [
 Future<ImageProvider> _photo(List<Color> colors) async {
   const size = 96.0;
   final rec = ui.PictureRecorder();
-  final canvas = Canvas(rec);
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, size, size),
-    Paint()..color = colors.last,
-  );
-  canvas.drawCircle(const Offset(40, 44), 34, Paint()..color = colors.first);
-  canvas.drawCircle(const Offset(70, 66), 20, Paint()..color = colors[1]);
+  Canvas(rec)
+    ..drawRect(
+      const Rect.fromLTWH(0, 0, size, size),
+      Paint()..color = colors.last,
+    )
+    ..drawCircle(const Offset(40, 44), 34, Paint()..color = colors.first)
+    ..drawCircle(const Offset(70, 66), 20, Paint()..color = colors[1]);
   final image = await rec.endRecording().toImage(size.toInt(), size.toInt());
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
@@ -98,7 +98,7 @@ class _ContentColorDemoState extends State<ContentColorDemo> {
 }
 
 class _ProductCard extends StatelessWidget {
-  const _ProductCard({required this.product, required this.image});
+  const new({required this.product, required this.image});
 
   final _Product product;
   final ImageProvider? image;

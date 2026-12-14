@@ -1,6 +1,6 @@
 import 'package:firebase_app_check/firebase_app_check.dart';
 
-import '../config/app_flavor.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
 
 /// App Check attestation mode resolved from the current [AppConfig].
 enum AppCheckMode {
@@ -37,17 +37,10 @@ abstract interface class AppCheckService {
 
 /// Production/dev [AppCheckService] backed by `firebase_app_check`.
 class FirebaseAppCheckService implements AppCheckService {
-  FirebaseAppCheckService({
-    required this.config,
-    FirebaseAppCheck? appCheck,
-    String? debugToken,
-  }) : _appCheck = appCheck ?? FirebaseAppCheck.instance,
-       _debugToken =
-           debugToken ??
-           const String.fromEnvironment(
-             'APP_CHECK_DEBUG_TOKEN',
-             defaultValue: '',
-           );
+  new({required this.config, FirebaseAppCheck? appCheck, String? debugToken})
+    : _appCheck = appCheck ?? FirebaseAppCheck.instance,
+      _debugToken =
+          debugToken ?? const String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
 
   final AppConfig config;
   final FirebaseAppCheck _appCheck;
@@ -69,7 +62,7 @@ class FirebaseAppCheckService implements AppCheckService {
     }
 
     final trimmedToken = _debugToken.trim();
-    final AndroidAppCheckProvider androidProvider = switch (resolvedMode) {
+    final androidProvider = switch (resolvedMode) {
       AppCheckMode.playIntegrity => const AndroidPlayIntegrityProvider(),
       AppCheckMode.debug => AndroidDebugProvider(
         debugToken: trimmedToken.isEmpty ? null : trimmedToken,
@@ -87,7 +80,7 @@ class FirebaseAppCheckService implements AppCheckService {
 
 /// Safe no-op [AppCheckService] for unit/widget tests.
 class NoopAppCheckService implements AppCheckService {
-  const NoopAppCheckService({this.mode = AppCheckMode.disabled});
+  const new({this.mode = AppCheckMode.disabled});
 
   @override
   final AppCheckMode mode;

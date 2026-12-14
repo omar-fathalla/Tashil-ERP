@@ -1,17 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../color_schemes.dart';
-import '../tokens.dart';
-import 'button_group.dart';
+import 'package:tashil_erp/core/design/color_schemes.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/button_group.dart';
 
 /// Appearance settings for the colour scheme: source (Tashil, store
 /// colour, wallpaper, M3 baseline), fidelity and contrast level. Changes
 /// the [TashilColorController] above the app, so the whole app recolours
 /// at once. Ready for the settings screen.
 class ColorSchemePicker extends StatelessWidget {
-  const ColorSchemePicker({super.key});
+  const new({super.key});
 
-  static const _contrastLabels = {
+  static const Map<TashilContrast, String> _contrastLabels = {
     TashilContrast.standard: 'عادي',
     TashilContrast.medium: 'متوسط',
     TashilContrast.high: 'عالي',
@@ -112,11 +112,7 @@ class ColorSchemePicker extends StatelessWidget {
 }
 
 class _ColorDot extends StatelessWidget {
-  const _ColorDot({
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
+  const new({required this.color, required this.selected, required this.onTap});
 
   final Color color;
   final bool selected;

@@ -1,11 +1,11 @@
 import 'dart:convert';
 
-import '../../../core/database/app_database.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
 
 /// Writes outbox rows. Callers must already be inside a transaction so the
 /// outbox row commits or rolls back together with the business change.
 class OutboxWriter {
-  OutboxWriter(this._db, this._now);
+  new(this._db, this._now);
   final AppDatabase _db;
   final DateTime Function() _now;
 

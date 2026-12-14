@@ -1,7 +1,7 @@
-import 'package:tashil_erp/core/design/app_theme.dart';
-import 'package:tashil_erp/core/design/widgets/summary_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tashil_erp/core/design/app_theme.dart';
+import 'package:tashil_erp/core/design/widgets/summary_card.dart';
 
 /// P-07 SummaryCard (TAS-387): the content fills the card. The icon sits on
 /// primary / onPrimary, the trailing value is on the end side, and the facts

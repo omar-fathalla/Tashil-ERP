@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart';
 
-import '../converters/enums.dart';
+import 'package:tashil_erp/core/database/converters/enums.dart';
 
 /// Queue of finished operations waiting to be pushed to the cloud.
 /// Written in the same transaction as the business change it describes.

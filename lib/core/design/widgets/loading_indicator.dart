@@ -21,12 +21,15 @@ import 'package:material_ui/material_ui.dart';
 /// [contained] puts it on a `primaryContainer` circle, for use on top of
 /// content (pull to refresh, over images).
 class LoadingIndicator extends StatefulWidget {
-  const LoadingIndicator({
+  const new({
     super.key,
     this.size = 48,
     this.contained = false,
     this.semanticsLabel = 'جاري التحميل',
-  }) : assert(size >= 24 && size <= 240);
+  }) : assert(
+         size >= 24 && size <= 240,
+         'LoadingIndicator size must be 24..240',
+       );
 
   /// Container size, 24 to 240dp (M3). The shape is 38/48 of it.
   final double size;
@@ -39,8 +42,8 @@ class LoadingIndicator extends StatefulWidget {
 
 class _LoadingIndicatorState extends State<LoadingIndicator>
     with TickerProviderStateMixin {
-  // Same order as Compose's LoadingIndicatorDefaults.IndeterminateIndicatorPolygons.
-  static final _shapes = [
+  // Matches Compose IndeterminateIndicatorPolygons order.
+  static final List<RoundedPolygon> _shapes = [
     MaterialShapes.softBurst,
     MaterialShapes.cookie9Sided,
     MaterialShapes.pentagon,
@@ -166,7 +169,7 @@ class _LoadingIndicatorState extends State<LoadingIndicator>
 /// indicator"), then a [LoadingIndicator]. Use it for any wait whose length
 /// is unknown, so quick loads don't flash an indicator.
 class DelayedLoadingIndicator extends StatefulWidget {
-  const DelayedLoadingIndicator({
+  const new({
     super.key,
     this.delay = const Duration(milliseconds: 200),
     this.size = 48,
@@ -183,16 +186,13 @@ class DelayedLoadingIndicator extends StatefulWidget {
 }
 
 class _DelayedLoadingIndicatorState extends State<DelayedLoadingIndicator> {
-  late final Timer _timer = Timer(
-    widget.delay,
-    () => setState(() => _visible = true),
-  );
+  late final Timer _timer;
   bool _visible = false;
 
   @override
   void initState() {
     super.initState();
-    _timer;
+    _timer = Timer(widget.delay, () => setState(() => _visible = true));
   }
 
   @override

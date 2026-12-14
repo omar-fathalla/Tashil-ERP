@@ -8,7 +8,7 @@ import 'harness.dart';
 /// Supplies a managed [WidgetStatesController] initialized with [states] so
 /// pressed and focused M3 button states render deterministically in goldens.
 class _ButtonStateWrapper extends StatefulWidget {
-  const _ButtonStateWrapper({required this.states, required this.builder});
+  const new({required this.states, required this.builder});
 
   final Set<WidgetState> states;
   final Widget Function(WidgetStatesController controller) builder;
@@ -127,8 +127,6 @@ void main() {
           tashilScenario(
             name: 'RTL ButtonGroup standard (multi-select)',
             child: ButtonGroup<String>(
-              size: ButtonGroupSize.s,
-              variant: ButtonGroupVariant.standard,
               multiSelect: true,
               selected: const {'vat', 'print'},
               onSelectionChanged: (_) {},

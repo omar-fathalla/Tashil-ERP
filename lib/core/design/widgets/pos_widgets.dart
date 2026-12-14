@@ -1,18 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../money.dart';
-import '../tokens.dart';
-import 'text_fields.dart';
+import 'package:tashil_erp/core/design/money.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 
 /// Money shown with tabular (fixed-width) digits so columns line up.
 class MoneyText extends StatelessWidget {
-  const MoneyText(
-    this.piastres, {
-    super.key,
-    this.style,
-    this.showCurrency = true,
-  });
+  const new(this.piastres, {super.key, this.style, this.showCurrency = true});
 
   final int piastres;
   final TextStyle? style;
@@ -36,7 +31,7 @@ class MoneyText extends StatelessWidget {
 /// formatted values with [Money.amount], and emits integer piastres via
 /// [onChanged].
 class MoneyField extends StatefulWidget {
-  const MoneyField({
+  const new({
     super.key,
     required this.label,
     required this.onChanged,
@@ -135,7 +130,7 @@ class _MoneyFieldState extends State<MoneyField> {
 /// digits and Arabic decimal/thousands separators, normalizing them to Western
 /// digits on input (AGENTS.md rule 13). Never parses through `double`.
 class _PiastresInputFormatter extends TextInputFormatter {
-  const _PiastresInputFormatter();
+  const new();
 
   static final _allowedChars = RegExp(r'^[0-9.,]*$');
   static final _validShape = RegExp(r'^\d{0,12}(\.\d{0,2})?$');
@@ -161,7 +156,7 @@ class _PiastresInputFormatter extends TextInputFormatter {
 /// Quantities are integer thousandths (`quantityMilli`, `minStockMilli`).
 /// Not a chip: M3 chips are interactive, this only shows a state.
 class StockBadge extends StatelessWidget {
-  const StockBadge({
+  const new({
     super.key,
     required this.quantityMilli,
     required this.minStockMilli,
@@ -204,7 +199,7 @@ enum SyncState { synced, pending, failed }
 /// Read-only sync state: icon + text. Not a chip, because M3 chips are
 /// interactive (m3.material.io/components/chips/guidelines).
 class SyncStatusLabel extends StatelessWidget {
-  const SyncStatusLabel(this.state, {super.key});
+  const new(this.state, {super.key});
 
   final SyncState state;
 
@@ -248,7 +243,7 @@ class SyncStatusLabel extends StatelessWidget {
 ///
 /// Stock values are integer thousandths (`stockMilli`, `minStockMilli`).
 class ProductTile extends StatelessWidget {
-  const ProductTile({
+  const new({
     super.key,
     required this.name,
     required this.pricePiastres,
@@ -319,7 +314,7 @@ class ProductTile extends StatelessWidget {
 ///
 /// Defaults to stepping by `1000` (1 whole unit) with a minimum of `1000`.
 class QtyStepper extends StatelessWidget {
-  const QtyStepper({
+  const new({
     super.key,
     required this.quantityMilli,
     required this.onChanged,
@@ -376,7 +371,7 @@ class QtyStepper extends StatelessWidget {
 /// Display only: [lineTotalPiastres] is computed by the caller using the
 /// canonical rounding rules rather than inside the widget.
 class CartLine extends StatelessWidget {
-  const CartLine({
+  const new({
     super.key,
     required this.name,
     required this.unitPricePiastres,
@@ -448,7 +443,7 @@ class CartLine extends StatelessWidget {
 
 /// Bottom bar on the POS screen: total + pay.
 class CheckoutBar extends StatelessWidget {
-  const CheckoutBar({
+  const new({
     super.key,
     required this.totalPiastres,
     required this.itemCount,
@@ -499,16 +494,16 @@ class CheckoutBar extends StatelessWidget {
 
 /// Keys emitted by [NumericKeypad].
 sealed class KeypadKey {
-  const KeypadKey();
+  const new();
 }
 
 class DigitKey extends KeypadKey {
-  const DigitKey(this.value);
+  const new(this.value);
   final String value; // '0'-'9', '00' or '.'
 }
 
 class BackspaceKey extends KeypadKey {
-  const BackspaceKey();
+  const new();
 }
 
 /// Calculator-style keypad for amounts and quantities.
@@ -516,11 +511,7 @@ class BackspaceKey extends KeypadKey {
 /// Always laid out left-to-right (7 8 9 on top) even in RTL, matching every
 /// physical keypad and calculator the cashier already knows.
 class NumericKeypad extends StatelessWidget {
-  const NumericKeypad({
-    super.key,
-    required this.onKey,
-    this.allowDecimal = true,
-  });
+  const new({super.key, required this.onKey, this.allowDecimal = true});
 
   final ValueChanged<KeypadKey> onKey;
   final bool allowDecimal;
@@ -531,7 +522,7 @@ class NumericKeypad extends StatelessWidget {
       ['7', '8', '9'],
       ['4', '5', '6'],
       ['1', '2', '3'],
-      [allowDecimal ? '.' : '00', '0', '⌫'],
+      [if (allowDecimal) '.' else '00', '0', '⌫'],
     ];
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -567,7 +558,7 @@ class NumericKeypad extends StatelessWidget {
 }
 
 class _Key extends StatelessWidget {
-  const _Key({required this.label, required this.onTap});
+  const new({required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
@@ -598,7 +589,7 @@ class _Key extends StatelessWidget {
 
 /// Centered placeholder for empty lists (no products, empty cart, …).
 class EmptyState extends StatelessWidget {
-  const EmptyState({
+  const new({
     super.key,
     required this.icon,
     required this.title,

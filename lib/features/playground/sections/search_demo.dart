@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/search.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/search.dart';
 
 /// Search examples: the product search bar, search as an icon button, and
 /// a bar that scrolls away with the list.
 class SearchDemo extends StatefulWidget {
-  const SearchDemo({super.key});
+  const new({super.key});
 
   @override
   State<SearchDemo> createState() => _SearchDemoState();

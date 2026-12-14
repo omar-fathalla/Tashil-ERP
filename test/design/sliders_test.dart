@@ -24,6 +24,7 @@ void main() {
   testWidgets('theme opts into the 2024 slider', (t) async {
     await _app(t, Slider(value: 0.5, onChanged: (_) {}));
     final theme = SliderTheme.of(t.element(find.byType(Slider)));
+    // Verifying the M3 2024 SliderTheme opt-out property directly.
     // ignore: deprecated_member_use
     expect(theme.year2023, isFalse);
   });

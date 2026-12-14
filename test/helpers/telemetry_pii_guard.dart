@@ -6,7 +6,8 @@ final RegExp _emailPattern = RegExp(
 );
 
 /// Anchored whole-token phone patterns so opaque ULIDs containing `00` runs
-/// (e.g. `01J0000000BRANCH0000000001`) are never misclassified as phone numbers.
+/// (e.g. `01J0000000BRANCH0000000001`) are never misclassified as phone
+/// numbers.
 final RegExp _phonePattern = RegExp(
   r'(?<![A-Za-z0-9])(?:\+|00)?(?:20)?0?1[0125]\d{8}(?![A-Za-z0-9])'
   r'|(?<![A-Za-z0-9])(?:\+|00)\d{8,15}(?![A-Za-z0-9])'
@@ -17,7 +18,8 @@ final RegExp _phonePattern = RegExp(
 final RegExp _ulidPattern = RegExp(r'^[0-9A-HJKMNP-TV-Z]{26}$');
 
 /// Only opaque tokens (ULIDs, snake_case enum labels, uppercase error codes,
-/// semver+build strings) are allowed in telemetry string values — never free-text
+/// semver+build strings) are allowed in telemetry string values — never
+/// free-text
 /// names or sentences containing whitespace or Arabic prose.
 final RegExp _safeOpaqueTokenPattern = RegExp(r'^[A-Za-z0-9_.+-]+$');
 
@@ -64,7 +66,8 @@ void assertTelemetryEventPiiFree(String eventName, Map<String, Object> params) {
   }
 }
 
-/// Asserts that every Crashlytics custom key is in [allowedCrashlyticsCustomKeys]
+/// Asserts that every Crashlytics custom key is in
+/// [allowedCrashlyticsCustomKeys]
 /// and carries no PII patterns.
 void assertCrashlyticsKeysPiiFree(Map<String, Object> keys) {
   for (final entry in keys.entries) {
@@ -72,7 +75,8 @@ void assertCrashlyticsKeysPiiFree(Map<String, Object> keys) {
       allowedCrashlyticsCustomKeys,
       contains(entry.key),
       reason:
-          'Crashlytics key "${entry.key}" is not in allowedCrashlyticsCustomKeys',
+          'Crashlytics key "${entry.key}" is not in '
+          'allowedCrashlyticsCustomKeys',
     );
     _assertPiiFreeValue(entry.key, 'crashlytics.${entry.key}', entry.value);
   }

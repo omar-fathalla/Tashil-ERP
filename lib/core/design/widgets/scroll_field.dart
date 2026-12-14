@@ -1,8 +1,10 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// M3 Expressive **scroll field**
 /// (m3.material.io/components/scroll-fields/guidelines).
@@ -16,7 +18,7 @@ import '../tokens.dart';
 ///   For a time, use the time picker instead.
 /// * Swipe, or tap the value above or below, to move. The centred value
 ///   snaps into place and is larger and darker.
-/// * Always offer keyboard input: [textInput] swaps the field for a text
+/// * Always offer keyboard input: `textInput` swaps the field for a text
 ///   field; place the keyboard button near the fields. Strings
 ///   auto-complete from the first letters. Errors go under the field.
 /// * Up to four digits. Long runs (5+ digits) need intervals between
@@ -34,14 +36,14 @@ enum ScrollFieldSize {
   /// 4 digits.
   large(186);
 
-  const ScrollFieldSize(this.minWidth);
+  new(this.minWidth);
 
   /// Minimum width from the M3 sizing guidance.
   final double minWidth;
 }
 
 class ScrollField<T> extends StatefulWidget {
-  const ScrollField({
+  const new({
     super.key,
     required this.values,
     required this.value,
@@ -286,7 +288,7 @@ class _ScrollFieldState<T> extends State<ScrollField<T>> {
                     : const NeverScrollableScrollPhysics(),
                 onSelectedItemChanged: (n) {
                   if (widget.values[n] != widget.value) {
-                    HapticFeedback.selectionClick();
+                    unawaited(HapticFeedback.selectionClick());
                     widget.onChanged(widget.values[n]);
                   }
                 },
@@ -334,7 +336,6 @@ class _ScrollFieldState<T> extends State<ScrollField<T>> {
 
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (widget.label != null) ...[
           Text(
@@ -363,11 +364,7 @@ class _ScrollFieldState<T> extends State<ScrollField<T>> {
 /// The button that swaps scroll fields to keyboard input and back. Place
 /// it next to the fields it controls.
 class ScrollFieldInputToggle extends StatelessWidget {
-  const ScrollFieldInputToggle({
-    super.key,
-    required this.textInput,
-    required this.onChanged,
-  });
+  const new({super.key, required this.textInput, required this.onChanged});
 
   final bool textInput;
   final ValueChanged<bool> onChanged;

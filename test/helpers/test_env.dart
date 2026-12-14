@@ -9,7 +9,7 @@ import 'package:tashil_erp/features/sync/data/sync_outbox_dao.dart';
 
 /// Fresh in-memory database plus all services, with a controllable clock.
 class TestEnv {
-  TestEnv() {
+  new() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     db = AppDatabase(NativeDatabase.memory());
     products = ProductsRepository(db, clock);
@@ -55,7 +55,7 @@ class TestEnv {
         ),
       );
     }
-    return products.getById(p.id);
+    return await products.getById(p.id);
   }
 
   Future<void> dispose() => db.close();

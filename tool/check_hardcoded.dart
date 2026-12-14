@@ -17,7 +17,7 @@ final RegExp hardcodedFontFamilyPattern = RegExp(
 );
 
 class HardcodedTokenViolation {
-  const HardcodedTokenViolation({
+  const new({
     required this.filePath,
     required this.lineNumber,
     required this.rule,

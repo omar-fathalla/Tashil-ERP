@@ -15,7 +15,7 @@ Widget _app(Widget Function(BuildContext) button) => MaterialApp(
 );
 
 class _Form extends StatefulWidget {
-  const _Form();
+  const new();
   @override
   State<_Form> createState() => _FormState();
 }

@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/typography.dart';
-import '../../../core/design/widgets/button_group.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/typography.dart';
+import 'package:tashil_erp/core/design/widgets/button_group.dart';
 
 /// The M3 type scale (baseline and emphasized), where emphasized styles
 /// go, tabular figures, links and an editorial hero number.
 class TypographyDemo extends StatefulWidget {
-  const TypographyDemo({super.key});
+  const new({super.key});
 
   @override
   State<TypographyDemo> createState() => _TypographyDemoState();
@@ -129,7 +129,7 @@ class _TypographyDemoState extends State<TypographyDemo> {
 }
 
 class _TabularDemo extends StatefulWidget {
-  const _TabularDemo();
+  const new();
 
   @override
   State<_TabularDemo> createState() => _TabularDemoState();
@@ -200,7 +200,7 @@ class _TabularDemoState extends State<_TabularDemo> {
 }
 
 class _EditorialDemo extends StatefulWidget {
-  const _EditorialDemo();
+  const new();
 
   @override
   State<_EditorialDemo> createState() => _EditorialDemoState();
@@ -235,7 +235,7 @@ class _EditorialDemoState extends State<_EditorialDemo> {
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  (_sales).toStringAsFixed(0),
+                  _sales.toStringAsFixed(0),
                   style: e
                       .heroNumberAt(t)
                       .copyWith(color: s.onPrimaryContainer),

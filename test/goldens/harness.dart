@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:alchemist/alchemist.dart';
@@ -119,7 +120,7 @@ GoldenTestScenario tashilScenario({
 /// Focuses its child's [FocusNode] on the first frame so focused visual states
 /// render deterministically in golden tests without pointer gestures.
 class FocusedGoldenWrapper extends StatefulWidget {
-  const FocusedGoldenWrapper({super.key, required this.builder});
+  const new({super.key, required this.builder});
 
   final Widget Function(BuildContext context, FocusNode focusNode) builder;
 
@@ -236,14 +237,16 @@ void tashilBrightnessGoldenTests({
         ),
       ),
       run: () {
-        goldenTest(
-          '$description (${brightness.name})',
-          fileName: '${fileNamePrefix}_${brightness.name}',
-          tags: tags,
-          skip: skip,
-          pumpBeforeTest: pumpBeforeTest,
-          whilePerforming: whilePerforming,
-          builder: () => builder(brightness),
+        unawaited(
+          goldenTest(
+            '$description (${brightness.name})',
+            fileName: '${fileNamePrefix}_${brightness.name}',
+            tags: tags,
+            skip: skip,
+            pumpBeforeTest: pumpBeforeTest,
+            whilePerforming: whilePerforming,
+            builder: () => builder(brightness),
+          ),
         );
       },
     );

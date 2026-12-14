@@ -29,13 +29,13 @@ Widget _buildKeyComponentsHarness(double textScale) {
       body: ListView(
         padding: const EdgeInsets.all(TashilSpacing.page),
         children: [
-          SummaryCard(
+          const SummaryCard(
             icon: Icons.point_of_sale_outlined,
             title: 'وردية الصباح',
             subtitle: 'فرع المعادي · كاشير 1',
             trailingValue: '12,450.50 ج.م',
             trailingCaption: 'الإجمالي',
-            facts: const [
+            facts: [
               SummaryFact(label: 'الفواتير', value: '48'),
               SummaryFact(label: 'النقدي', value: '9,200.00'),
               SummaryFact(label: 'الآجل', value: '3,250.50'),
@@ -97,43 +97,42 @@ Widget _buildKeyComponentsHarness(double textScale) {
 
 void main() {
   group('Text scale overflow guards on 360dp SUNMI V3 (TAS2-88)', () {
-    for (final scale in const <double>[1.0, 1.3, 2.0]) {
-      testWidgets(
-        'key POS & M3 components render at ${scale}x text scale with zero overflow',
-        (tester) async {
-          tester.view.physicalSize = _sunmiV3 * 2;
-          tester.view.devicePixelRatio = 2;
-          addTearDown(tester.view.reset);
+    for (final scale in const <double>[1, 1.3, 2]) {
+      testWidgets('key POS & M3 components render at ${scale}x text scale '
+          'with zero overflow', (tester) async {
+        tester.view.physicalSize = _sunmiV3 * 2;
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
 
-          await tester.pumpWidget(_buildKeyComponentsHarness(scale));
-          await tester.pumpAndSettle();
+        await tester.pumpWidget(_buildKeyComponentsHarness(scale));
+        await tester.pumpAndSettle();
 
-          // Scroll the full list so every widget is built and laid out.
-          final scrollable = tester.state<ScrollableState>(
-            find.byType(Scrollable).first,
+        // Scroll the full list so every widget is built and laid out.
+        final scrollable = tester.state<ScrollableState>(
+          find.byType(Scrollable).first,
+        );
+        for (var i = 0; i < 20 && scrollable.position.extentAfter > 0; i++) {
+          scrollable.position.jumpTo(
+            (scrollable.position.pixels + 350).clamp(
+              0,
+              scrollable.position.maxScrollExtent,
+            ),
           );
-          for (var i = 0; i < 20 && scrollable.position.extentAfter > 0; i++) {
-            scrollable.position.jumpTo(
-              (scrollable.position.pixels + 350).clamp(
-                0,
-                scrollable.position.maxScrollExtent,
-              ),
-            );
-            await tester.pump(const Duration(milliseconds: 50));
-          }
+          await tester.pump(const Duration(milliseconds: 50));
+        }
 
-          expect(
-            tester.takeException(),
-            isNull,
-            reason: 'Overflow or layout exception at ${scale}x text scale',
-          );
-        },
-      );
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Overflow or layout exception at ${scale}x text scale',
+        );
+      });
     }
 
-    for (final scale in const <double>[1.0, 1.3, 2.0]) {
+    for (final scale in const <double>[1, 1.3, 2]) {
       testWidgets(
-        'PlaygroundApp renders at ${scale}x text scale on 360dp width without overflow',
+        'PlaygroundApp renders at ${scale}x text scale on 360dp width '
+        'without overflow',
         (tester) async {
           tester.view.physicalSize = _sunmiV3 * 2;
           tester.view.devicePixelRatio = 2;

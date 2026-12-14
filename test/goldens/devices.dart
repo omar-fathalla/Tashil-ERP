@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 /// Canonical device definitions for Tashil ERP golden tests (`TAS2-87`).
 @immutable
 class GoldenDevice {
-  const GoldenDevice({
+  const new({
     required this.name,
     required this.size,
     required this.devicePixelRatio,
@@ -19,10 +19,10 @@ class GoldenDevice {
   static const sunmiV3 = GoldenDevice(
     name: 'sunmi_v3',
     size: Size(360, 780),
-    devicePixelRatio: 2.0,
+    devicePixelRatio: 2,
   );
 
-  /// Tight width constraint matching [size.width] while letting height fit
+  /// Tight width constraint matching `size.width` while letting height fit
   /// the component scenario naturally.
   BoxConstraints get widthConstraints =>
       BoxConstraints.tightFor(width: size.width);

@@ -2,10 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../layout.dart';
-import '../motion.dart';
-import '../tokens.dart';
-import 'toolbar.dart';
+import 'package:tashil_erp/core/design/layout.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/toolbar.dart';
 
 /// Navigation that follows the M3 Expressive pages
 /// (m3.material.io/components/navigation-bar, navigation-rail,
@@ -23,7 +23,7 @@ import 'toolbar.dart';
 ///   destinations live in the expanded rail. On compact the expanded rail
 ///   opens as a modal over the content (☰ in the app bar).
 class TashilDestination {
-  const TashilDestination({
+  const new({
     required this.icon,
     required this.selectedIcon,
     required this.label,
@@ -44,7 +44,7 @@ class TashilDestination {
     return switch (badge) {
       null => child,
       0 => Badge(child: child),
-      final n => Badge.count(count: n, maxCount: 999, child: child),
+      final n => Badge.count(count: n, child: child),
     };
   }
 }
@@ -53,7 +53,7 @@ class TashilDestination {
 /// "Scrolling"). Put [HideOnScroll.listener] around the scrolling body.
 /// It never hides while a screen reader is on.
 class HidingNavigationBar extends StatelessWidget {
-  const HidingNavigationBar({
+  const new({
     super.key,
     required this.visible,
     required this.destinations,
@@ -115,7 +115,7 @@ class HidingNavigationBar extends StatelessWidget {
 
 /// Tracks scroll direction for [HidingNavigationBar].
 class HideOnScroll extends ValueNotifier<bool> {
-  HideOnScroll() : super(true);
+  new() : super(true);
 
   Widget listener({required Widget child}) =>
       NotificationListener<UserScrollNotification>(
@@ -135,13 +135,13 @@ class HideOnScroll extends ValueNotifier<bool> {
 /// an optional FAB sits under it. Collapsed shows [primary] only, expanded
 /// adds [secondary]. Its content scrolls when it does not fit.
 class TashilNavigationRail extends StatelessWidget {
-  const TashilNavigationRail({
-    super.key,
+  const new({
     required this.primary,
-    this.secondary = const [],
     required this.selectedIndex,
     required this.onDestinationSelected,
     required this.expanded,
+    super.key,
+    this.secondary = const [],
     this.onMenu,
     this.fab,
     this.expandedWidth = 240,
@@ -253,19 +253,22 @@ class TashilNavigationRail extends StatelessWidget {
 /// compact. A medium layout with two panes keeps the bar
 /// ([barOnMedium]) so the panes get the full width.
 class AdaptiveNavigationScaffold extends StatefulWidget {
-  const AdaptiveNavigationScaffold({
-    super.key,
+  const new({
     required this.title,
     required this.primary,
-    this.secondary = const [],
     required this.selectedIndex,
     required this.onDestinationSelected,
     required this.body,
+    super.key,
+    this.secondary = const [],
     this.fab,
     this.barOnMedium = false,
     this.actions = const [],
     this.toolbar = const [],
-  }) : assert(primary.length >= 3 && primary.length <= 5),
+  }) : assert(
+         primary.length >= 3 && primary.length <= 5,
+         'M3 navigation requires 3 to 5 primary destinations',
+       ),
        assert(actions.length <= 2, 'M3 bars: 1 to 2 essential actions');
 
   final String title;
@@ -335,7 +338,6 @@ class _AdaptiveNavigationScaffoldState
                 selectedIndex: w.selectedIndex,
                 onDestinationSelected: w.onDestinationSelected,
                 expanded: expanded,
-                expandedWidth: expandedWidth,
                 onMenu: () => setState(() => _expanded = !expanded),
                 fab: w.fab,
               ),
@@ -423,12 +425,12 @@ class _AdaptiveNavigationScaffoldState
 /// (replaces the modal navigation drawer). Use as [Scaffold.drawer]: the
 /// scrim, swipe and back-to-close come from Flutter's [Drawer].
 class ModalNavigationRail extends StatelessWidget {
-  const ModalNavigationRail({
-    super.key,
+  const new({
     required this.primary,
-    this.secondary = const [],
     required this.selectedIndex,
     required this.onDestinationSelected,
+    super.key,
+    this.secondary = const [],
   });
 
   final List<TashilDestination> primary;

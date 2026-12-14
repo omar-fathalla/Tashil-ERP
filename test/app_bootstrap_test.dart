@@ -13,7 +13,7 @@ import 'package:tashil_erp/firebase_options_prod.dart';
 import 'package:tashil_erp/main.dart';
 
 class _RecordingTelemetry extends NoopTelemetryService {
-  _RecordingTelemetry({this.throwOnBootstrapInit = false});
+  new({this.throwOnBootstrapInit = false});
 
   final bool throwOnBootstrapInit;
   final List<(int durationMs, String flavor)> bootstraps = [];
@@ -62,7 +62,7 @@ class _ThrowingRemoteConfig extends InMemoryRemoteConfigService {
 }
 
 class _FakeFirebaseBootstrapper implements FirebaseBootstrapper {
-  _FakeFirebaseBootstrapper({
+  new({
     _RecordingTelemetry? telemetry,
     AppCheckService? appCheck,
     InMemoryRemoteConfigService? remoteConfig,
@@ -141,7 +141,8 @@ void main() {
 
   group('Firebase bootstrap', () {
     testWidgets(
-      'boots TashilApp cleanly with fake Firebase, telemetry, App Check, and Remote Config',
+      'boots TashilApp cleanly with fake Firebase, telemetry, App Check, '
+      'and Remote Config',
       (tester) async {
         final telemetry = _RecordingTelemetry();
         final remoteConfig = InMemoryRemoteConfigService();
@@ -218,40 +219,38 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
     });
 
-    testWidgets(
-      'boots TashilApp and records non-fatal errors when App Check and Remote Config fail',
-      (tester) async {
-        final telemetry = _RecordingTelemetry();
-        final config = AppConfig.fromEnvironment(AppFlavor.prod);
-        final bootstrapper = DefaultFirebaseBootstrapper(
-          skipFirebaseCoreInit: true,
-          telemetryFactory: (_) async => telemetry,
-          appCheckFactory: (_) => _ThrowingAppCheck(),
-          remoteConfigFactory: (_) => _ThrowingRemoteConfig(),
-        );
+    testWidgets('boots TashilApp and records non-fatal errors when App Check '
+        'and Remote Config fail', (tester) async {
+      final telemetry = _RecordingTelemetry();
+      final config = AppConfig.fromEnvironment(AppFlavor.prod);
+      final bootstrapper = DefaultFirebaseBootstrapper(
+        skipFirebaseCoreInit: true,
+        telemetryFactory: (_) async => telemetry,
+        appCheckFactory: (_) => _ThrowingAppCheck(),
+        remoteConfigFactory: (_) => _ThrowingRemoteConfig(),
+      );
 
-        final app = await buildBootstrappedApp(
-          config: config,
-          bootstrapper: bootstrapper,
-          overrides: [
-            lowStockProvider.overrideWith(
-              (ref) => Stream.value(const <Product>[]),
-            ),
-            pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
-          ],
-        );
+      final app = await buildBootstrappedApp(
+        config: config,
+        bootstrapper: bootstrapper,
+        overrides: [
+          lowStockProvider.overrideWith(
+            (ref) => Stream.value(const <Product>[]),
+          ),
+          pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
+        ],
+      );
 
-        await tester.pumpWidget(app);
-        await tester.pump();
-        await tester.pump();
+      await tester.pumpWidget(app);
+      await tester.pump();
+      await tester.pump();
 
-        expect(telemetry.recordedErrors, hasLength(2));
-        expect(telemetry.recordedErrors[0].$3, isFalse);
-        expect(telemetry.recordedErrors[1].$3, isFalse);
-        expect(find.byType(TashilApp), findsOneWidget);
-        expect(find.byType(HomeScreen), findsOneWidget);
-        expect(find.text('تسهيل ERP'), findsOneWidget);
-      },
-    );
+      expect(telemetry.recordedErrors, hasLength(2));
+      expect(telemetry.recordedErrors[0].$3, isFalse);
+      expect(telemetry.recordedErrors[1].$3, isFalse);
+      expect(find.byType(TashilApp), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('تسهيل ERP'), findsOneWidget);
+    });
   });
 }

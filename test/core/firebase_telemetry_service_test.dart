@@ -104,7 +104,7 @@ class _FakeAnalytics extends Fake implements FirebaseAnalytics {
 }
 
 class _FakeTrace extends Fake implements Trace {
-  _FakeTrace(this.name, {this.throwOnStart = false, this.throwOnStop = false});
+  new(this.name, {this.throwOnStart = false, this.throwOnStop = false});
 
   final String name;
   final bool throwOnStart;
@@ -141,7 +141,7 @@ class _FakeTrace extends Fake implements Trace {
 }
 
 class _FakePerformance extends Fake implements FirebasePerformance {
-  _FakePerformance({this.throwOnStart = false, this.throwOnStop = false});
+  new({this.throwOnStart = false, this.throwOnStop = false});
 
   final bool throwOnStart;
   final bool throwOnStop;
@@ -204,22 +204,8 @@ void main() {
 
     test('disables in debug by default and enables with TELEMETRY=true', () {
       final devConfig = AppConfig.fromEnvironment(AppFlavor.dev);
-      expect(
-        shouldEnableTelemetry(
-          devConfig,
-          isDebugMode: true,
-          forceTelemetry: false,
-        ),
-        isFalse,
-      );
-      expect(
-        shouldEnableTelemetry(
-          devConfig,
-          isDebugMode: true,
-          forceTelemetry: true,
-        ),
-        isTrue,
-      );
+      expect(shouldEnableTelemetry(devConfig, forceTelemetry: false), isFalse);
+      expect(shouldEnableTelemetry(devConfig, forceTelemetry: true), isTrue);
       expect(
         shouldEnableTelemetry(
           devConfig,
@@ -232,7 +218,8 @@ void main() {
   });
 
   group('FirebaseTelemetryService', () {
-    test('initialize sets collection flags, custom keys, and chains error handlers', () async {
+    test('initialize sets collection flags, custom keys, '
+        'and chains error handlers', () async {
       final crashlytics = _FakeCrashlytics();
       final analytics = _FakeAnalytics();
       final performance = _FakePerformance();
@@ -325,13 +312,12 @@ void main() {
         expect(prodCrashlytics.crashCount, 0);
 
         final devCrashlytics = _FakeCrashlytics();
-        final devService = FirebaseTelemetryService(
+        FirebaseTelemetryService(
           config: AppConfig.fromEnvironment(AppFlavor.dev),
           crashlytics: devCrashlytics,
           analytics: _FakeAnalytics(),
           performance: _FakePerformance(),
-        );
-        devService.triggerTestCrash();
+        ).triggerTestCrash();
         expect(devCrashlytics.crashCount, 1);
       },
     );
@@ -413,7 +399,6 @@ void main() {
         () => service.traceInvoiceSave<void>(
           () async => throw StateError('db rollback'),
           lineCount: 4,
-          isOffline: true,
         ),
         throwsStateError,
       );
@@ -473,7 +458,6 @@ void main() {
           analytics: debugAnalytics,
           performance: debugPerf,
           packageInfoLoader: () async => _fakePackageInfo(),
-          isDebugMode: true,
           forceTelemetry: false,
         );
         await debugService.initialize();
@@ -503,7 +487,8 @@ void main() {
       }
     });
 
-    test('production FirebaseTelemetryService emits only allowlisted PII-free events and Crashlytics keys', () async {
+    test('production FirebaseTelemetryService emits only allowlisted PII-free '
+        'events and Crashlytics keys', () async {
       final crashlytics = _FakeCrashlytics();
       final analytics = _FakeAnalytics();
       final performance = _FakePerformance();
@@ -565,7 +550,8 @@ void main() {
       }
     });
 
-    test('setDeviceContext writes only allowlisted Crashlytics keys and opaque deviceId user identifier', () async {
+    test('setDeviceContext writes only allowlisted Crashlytics keys and '
+        'opaque deviceId user identifier', () async {
       final crashlytics = _FakeCrashlytics();
       final analytics = _FakeAnalytics();
       final service = FirebaseTelemetryService(

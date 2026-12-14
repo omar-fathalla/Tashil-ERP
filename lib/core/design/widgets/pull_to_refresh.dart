@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
-import 'loading_indicator.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 
 /// **Pull to refresh** (playground «السحب للتحديث», loading-indicator
 /// guidelines; TAS-387, user decision 2026-11-27): the official
@@ -10,11 +10,7 @@ import 'loading_indicator.dart';
 /// scales in on top of the list while it refreshes. The child must be
 /// scrollable with `AlwaysScrollableScrollPhysics`.
 class PullToRefresh extends StatefulWidget {
-  const PullToRefresh({
-    super.key,
-    required this.onRefresh,
-    required this.child,
-  });
+  const new({super.key, required this.onRefresh, required this.child});
 
   final Future<void> Function() onRefresh;
   final Widget child;

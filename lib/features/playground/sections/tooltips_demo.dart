@@ -1,14 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/tooltips.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/tooltips.dart';
 
 /// Tooltip examples from Tashil: plain tooltips on icon-only buttons and
 /// on an abbreviation, below the icons in an app bar, a transient rich
 /// tooltip that explains "average cost", a persistent one on a stat card,
 /// and one that introduces a new feature from code.
 class TooltipsDemo extends StatefulWidget {
-  const TooltipsDemo({super.key});
+  const new({super.key});
 
   @override
   State<TooltipsDemo> createState() => _TooltipsDemoState();

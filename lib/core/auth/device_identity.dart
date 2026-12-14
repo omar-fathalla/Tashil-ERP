@@ -1,4 +1,5 @@
-import '../ids/ulid_factory.dart';
+import 'package:flutter/foundation.dart' show immutable;
+import 'package:tashil_erp/core/ids/ulid_factory.dart';
 
 /// Canonical device invoice prefix format assigned by `activateDevice`
 /// (`D1`, `D2`, ... — core-schema §2.6).
@@ -7,11 +8,12 @@ final RegExp deviceInvoicePrefixRegex = RegExp(r'^D[1-9][0-9]*$');
 /// Persisted identity of an activated SUNMI POS device bound to a single
 /// company and store branch (`core-schema §2.6–§2.7`).
 ///
-/// Stored behind [DeviceIdentityStorage] (secure storage now; mirrored into
+/// Stored behind `DeviceIdentityStorage` (secure storage now; mirrored into
 /// Drift `sync_state` when Step 04 lands). Never stores authentication tokens
 /// or member secrets.
+@immutable
 class DeviceIdentity {
-  DeviceIdentity({
+  new({
     required this.companyId,
     required this.deviceId,
     required this.branchId,
@@ -48,6 +50,46 @@ class DeviceIdentity {
         'Must be non-negative UTC epoch milliseconds',
       );
     }
+  }
+  factory fromJson(Map<String, dynamic> json) {
+    final version = json['v'];
+    if (version != null && version != 1) {
+      throw FormatException('Unsupported DeviceIdentity version: $version');
+    }
+    final companyId = json['companyId'];
+    final deviceId = json['deviceId'];
+    final branchId = json['branchId'];
+    final invoicePrefix = json['invoicePrefix'];
+    final label = json['label'];
+    final activatedAtMs = json['activatedAtMs'];
+    final companyName = json['companyName'];
+    final branchName = json['branchName'];
+    final isRevoked = json['isRevoked'];
+
+    if (companyId is! String ||
+        deviceId is! String ||
+        branchId is! String ||
+        invoicePrefix is! String ||
+        label is! String ||
+        activatedAtMs is! int) {
+      throw const FormatException('Missing or invalid DeviceIdentity fields');
+    }
+
+    return DeviceIdentity(
+      companyId: companyId,
+      deviceId: deviceId,
+      branchId: branchId,
+      invoicePrefix: invoicePrefix,
+      label: label,
+      companyName: companyName is String && companyName.trim().isNotEmpty
+          ? companyName.trim()
+          : null,
+      branchName: branchName is String && branchName.trim().isNotEmpty
+          ? branchName.trim()
+          : null,
+      activatedAtMs: activatedAtMs,
+      isRevoked: isRevoked == true,
+    );
   }
 
   final String companyId;
@@ -100,47 +142,6 @@ class DeviceIdentity {
     'activatedAtMs': activatedAtMs,
     'isRevoked': isRevoked,
   };
-
-  factory DeviceIdentity.fromJson(Map<String, dynamic> json) {
-    final version = json['v'];
-    if (version != null && version != 1) {
-      throw FormatException('Unsupported DeviceIdentity version: $version');
-    }
-    final companyId = json['companyId'];
-    final deviceId = json['deviceId'];
-    final branchId = json['branchId'];
-    final invoicePrefix = json['invoicePrefix'];
-    final label = json['label'];
-    final activatedAtMs = json['activatedAtMs'];
-    final companyName = json['companyName'];
-    final branchName = json['branchName'];
-    final isRevoked = json['isRevoked'];
-
-    if (companyId is! String ||
-        deviceId is! String ||
-        branchId is! String ||
-        invoicePrefix is! String ||
-        label is! String ||
-        activatedAtMs is! int) {
-      throw const FormatException('Missing or invalid DeviceIdentity fields');
-    }
-
-    return DeviceIdentity(
-      companyId: companyId,
-      deviceId: deviceId,
-      branchId: branchId,
-      invoicePrefix: invoicePrefix,
-      label: label,
-      companyName: companyName is String && companyName.trim().isNotEmpty
-          ? companyName.trim()
-          : null,
-      branchName: branchName is String && branchName.trim().isNotEmpty
-          ? branchName.trim()
-          : null,
-      activatedAtMs: activatedAtMs,
-      isRevoked: isRevoked == true,
-    );
-  }
 
   @override
   bool operator ==(Object other) {

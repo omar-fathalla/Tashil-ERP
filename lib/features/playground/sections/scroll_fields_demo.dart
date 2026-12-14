@@ -1,25 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/scroll_field.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/scroll_field.dart';
 
 /// Scroll field examples for the playground: a weight in kilos and grams
 /// (grams in steps of 50, so the list stays short), a quantity with its
 /// unit (strings auto-complete), and the three sizes.
 class ScrollFieldsDemo extends StatefulWidget {
-  const ScrollFieldsDemo({super.key});
+  const new({super.key});
 
   @override
   State<ScrollFieldsDemo> createState() => _ScrollFieldsDemoState();
 }
 
 class _ScrollFieldsDemoState extends State<ScrollFieldsDemo> {
-  static final _kilos = List.generate(51, (i) => i);
-  static final _grams = List.generate(20, (i) => i * 50);
-  static final _qty = List.generate(999, (i) => i + 1);
+  static final List<int> _kilos = List.generate(51, (i) => i);
+  static final List<int> _grams = List.generate(20, (i) => i * 50);
+  static final List<int> _qty = List.generate(999, (i) => i + 1);
   static const _units = ['قطعة', 'علبة', 'كرتونة', 'كيس', 'كيلو'];
-  static final _reorder = List.generate(100, (i) => i);
-  static final _years = List.generate(21, (i) => 2020 + i);
+  static final List<int> _reorder = List.generate(100, (i) => i);
+  static final List<int> _years = List.generate(21, (i) => 2020 + i);
 
   int _kg = 2;
   int _g = 350;
@@ -47,7 +47,6 @@ class _ScrollFieldsDemoState extends State<ScrollFieldsDemo> {
       children: [
         caption('وزن صنف سايب: ${'$_kg.${'$_g'.padLeft(3, '0')}'} كجم'),
         Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             ScrollField<int>(
               label: 'كيلو',

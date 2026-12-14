@@ -32,7 +32,7 @@ enum TashilContrast {
   /// contrast (`MaterialApp.highContrastTheme`).
   high(1);
 
-  const TashilContrast(this.level);
+  new(this.level);
 
   /// Value for `ColorScheme.fromSeed(contrastLevel:)`.
   final double level;
@@ -79,14 +79,14 @@ abstract final class TashilRadius {
 ///   with the text, so the divider never cuts under the icon.
 abstract final class TashilDividerInset {
   /// Plain inset, both sides. Matches the list tile padding.
-  static const both = TashilSpacing.lg;
+  static const double both = TashilSpacing.lg;
 
   /// Start of the text in a [ListTile] with a 24dp leading icon:
   /// padding 16 + icon 24 + gap 16.
-  static const afterIcon = TashilSpacing.lg + 24 + TashilSpacing.lg;
+  static const double afterIcon = TashilSpacing.lg + 24 + TashilSpacing.lg;
 
   /// Start of the text in a row with a 56dp thumbnail (ProductTile).
-  static const afterThumbnail =
+  static const double afterThumbnail =
       TashilSpacing.lg + TashilSizes.thumbnail + TashilSpacing.lg;
 }
 
@@ -108,7 +108,7 @@ abstract final class TashilSizes {
   static const receiptDots = 384.0;
 
   /// Start of the medium and expanded breakpoints (M3, previously window
-  /// size classes). Same values as [TashilBreakpoint] in layout.dart, which
+  /// size classes). Same values as `TashilBreakpoint` in layout.dart, which
   /// has all five.
   static const compactMax = 600.0;
   static const mediumMax = 840.0;
@@ -118,7 +118,7 @@ abstract final class TashilSizes {
 /// [ThemeExtension], so they switch with light/dark like everything else.
 @immutable
 class TashilSemanticColors extends ThemeExtension<TashilSemanticColors> {
-  const TashilSemanticColors({
+  const new({
     required this.success,
     required this.onSuccess,
     required this.successContainer,
@@ -129,7 +129,7 @@ class TashilSemanticColors extends ThemeExtension<TashilSemanticColors> {
     required this.onWarningContainer,
   });
 
-  factory TashilSemanticColors.forBrightness(
+  factory forBrightness(
     Brightness brightness, {
     TashilContrast contrast = TashilContrast.standard,
   }) {

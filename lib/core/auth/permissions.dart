@@ -52,7 +52,7 @@ abstract final class AppModule {
 }
 
 class ModuleValidationResult {
-  const ModuleValidationResult({
+  const new({
     required this.valid,
     required this.modules,
     required this.unknownModules,

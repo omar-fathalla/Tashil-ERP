@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 /// widgets (date picker, time picker, text selection menu, …).
 abstract final class TashilLocale {
   static const arabic = Locale('ar', 'EG');
-  static const supported = [arabic, Locale('en')];
+  static const List<Locale> supported = [arabic, Locale('en')];
 
   /// Material (with Western digits) + Cupertino + Widgets localizations.
   ///
@@ -32,9 +32,10 @@ abstract final class WesternDigitsMaterialLocalizations {
 }
 
 class _Delegate extends LocalizationsDelegate<MaterialLocalizations> {
-  const _Delegate();
+  const new();
 
-  static const _stock = GlobalMaterialLocalizations.delegate;
+  static const LocalizationsDelegate<MaterialLocalizations> _stock =
+      GlobalMaterialLocalizations.delegate;
 
   @override
   bool isSupported(Locale locale) => _stock.isSupported(locale);

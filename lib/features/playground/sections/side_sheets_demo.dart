@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/side_sheets.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/side_sheets.dart';
 
 /// Side sheet examples: a modal filters sheet (detached, with bottom
 /// actions and drag-to-close), and a standard sheet beside a product
 /// table on a wide screen, where the table shrinks to make room.
 class SideSheetsDemo extends StatefulWidget {
-  const SideSheetsDemo({super.key});
+  const new({super.key});
 
   @override
   State<SideSheetsDemo> createState() => _SideSheetsDemoState();

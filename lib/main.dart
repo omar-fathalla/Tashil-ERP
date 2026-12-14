@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'core/config/app_flavor.dart';
-import 'core/design/app_localizations.dart';
-import 'core/design/color_schemes.dart';
-import 'core/firebase/firebase_bootstrap.dart';
-import 'features/home/home_screen.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
+import 'package:tashil_erp/core/design/app_localizations.dart';
+import 'package:tashil_erp/core/design/color_schemes.dart';
+import 'package:tashil_erp/core/firebase/firebase_bootstrap.dart';
+import 'package:tashil_erp/features/home/home_screen.dart';
 
 /// Default entry point (delegates to the `dev` flavor so plain `flutter run`
 /// never accidentally targets production).
@@ -12,7 +12,7 @@ Future<void> main() =>
     bootstrapAndRun(AppConfig.fromEnvironment(AppFlavor.dev));
 
 class TashilApp extends StatefulWidget {
-  const TashilApp({super.key, this.config});
+  const new({super.key, this.config});
 
   final AppConfig? config;
 

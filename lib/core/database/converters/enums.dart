@@ -17,7 +17,7 @@ enum MovementType {
   stockOut('OUT'),
   adjust('ADJUST');
 
-  const MovementType(this.code);
+  new(this.code);
   final String code;
 }
 
@@ -28,7 +28,7 @@ enum ReferenceType {
   adjust('ADJUST'),
   saleReturn('RETURN');
 
-  const ReferenceType(this.code);
+  new(this.code);
   final String code;
 }
 
@@ -37,7 +37,7 @@ enum OutboxOperation {
   create('CREATE'),
   update('UPDATE');
 
-  const OutboxOperation(this.code);
+  new(this.code);
   final String code;
 }
 
@@ -49,12 +49,12 @@ enum EntityType {
   purchase('PURCHASE'),
   stockMovement('STOCK_MOVEMENT');
 
-  const EntityType(this.code);
+  new(this.code);
   final String code;
 }
 
 class MovementTypeConverter extends TypeConverter<MovementType, String> {
-  const MovementTypeConverter();
+  const new();
   @override
   MovementType fromSql(String fromDb) =>
       MovementType.values.firstWhere((e) => e.code == fromDb);
@@ -63,7 +63,7 @@ class MovementTypeConverter extends TypeConverter<MovementType, String> {
 }
 
 class ReferenceTypeConverter extends TypeConverter<ReferenceType, String> {
-  const ReferenceTypeConverter();
+  const new();
   @override
   ReferenceType fromSql(String fromDb) =>
       ReferenceType.values.firstWhere((e) => e.code == fromDb);
@@ -72,7 +72,7 @@ class ReferenceTypeConverter extends TypeConverter<ReferenceType, String> {
 }
 
 class OutboxOperationConverter extends TypeConverter<OutboxOperation, String> {
-  const OutboxOperationConverter();
+  const new();
   @override
   OutboxOperation fromSql(String fromDb) =>
       OutboxOperation.values.firstWhere((e) => e.code == fromDb);
@@ -81,7 +81,7 @@ class OutboxOperationConverter extends TypeConverter<OutboxOperation, String> {
 }
 
 class EntityTypeConverter extends TypeConverter<EntityType, String> {
-  const EntityTypeConverter();
+  const new();
   @override
   EntityType fromSql(String fromDb) =>
       EntityType.values.firstWhere((e) => e.code == fromDb);

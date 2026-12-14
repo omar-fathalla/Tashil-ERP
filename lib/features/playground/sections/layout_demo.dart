@@ -1,22 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/layout.dart';
-import '../../../core/design/money.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/button_group.dart';
-import '../../../core/design/widgets/toolbar.dart';
+import 'package:tashil_erp/core/design/layout.dart';
+import 'package:tashil_erp/core/design/money.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/button_group.dart';
+import 'package:tashil_erp/core/design/widgets/toolbar.dart';
 
 /// Preview of the M3 layout scaffold: pick a breakpoint and see the same
 /// invoices screen as a scaled-down window of that width.
 class LayoutDemo extends StatefulWidget {
-  const LayoutDemo({super.key});
+  const new({super.key});
 
   @override
   State<LayoutDemo> createState() => _LayoutDemoState();
 }
 
 class _LayoutDemoState extends State<LayoutDemo> {
-  static const _widths = {
+  static const Map<TashilBreakpoint, double> _widths = {
     TashilBreakpoint.compact: 360.0,
     TashilBreakpoint.medium: 700.0,
     TashilBreakpoint.expanded: 1000.0,
@@ -53,6 +53,11 @@ class _LayoutDemoState extends State<LayoutDemo> {
       TashilBreakpoint.extraLarge => 3,
       _ => 2,
     };
+    final panesLabel = panes == 1
+        ? 'جزء واحد'
+        : '$panes أجزاء، بينهم ${b.spacer.round()}';
+    final fixed = b.fixedPaneWidth;
+    final fixedLabel = fixed == null ? '' : ' · القايمة ${fixed.round()}dp';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -77,8 +82,7 @@ class _LayoutDemoState extends State<LayoutDemo> {
         const SizedBox(height: TashilSpacing.sm),
         Text(
           'من ${b.minWidth.round()}dp · هامش ${b.margin.round()} · '
-          '${panes == 1 ? 'جزء واحد' : '$panes أجزاء، بينهم ${b.spacer.round()}'}'
-          '${b.fixedPaneWidth == null ? '' : ' · القايمة ${b.fixedPaneWidth!.round()}dp'}',
+          '$panesLabel$fixedLabel',
           style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: TashilSpacing.sm),
@@ -230,7 +234,7 @@ void _noop() {}
 const _customers = ['محل الأمل', 'سوبر ماركت النور', 'عم سيد', 'بقالة الخير'];
 
 class _List extends StatelessWidget {
-  const _List({required this.selected, required this.onOpen});
+  const new({required this.selected, required this.onOpen});
 
   final int? selected;
   final ValueChanged<int> onOpen;
@@ -252,7 +256,7 @@ class _List extends StatelessWidget {
 }
 
 class _Detail extends StatelessWidget {
-  const _Detail({required this.index, this.onBack});
+  const new({required this.index, this.onBack});
 
   final int index;
   final VoidCallback? onBack;
@@ -298,7 +302,7 @@ class _Detail extends StatelessWidget {
 }
 
 class _Filters extends StatelessWidget {
-  const _Filters();
+  const new();
 
   @override
   Widget build(BuildContext context) => ListView(

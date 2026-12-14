@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 
-import 'app_flavor.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
 
 /// Feature flags for gradual rollout of Tashil ERP modules via Remote Config.
 enum FeatureFlag {
@@ -12,7 +12,7 @@ enum FeatureFlag {
   etaModule('flag_eta_module', false),
   bluetoothScanner('flag_bluetooth_scanner', true);
 
-  const FeatureFlag(this.key, this.defaultValue);
+  new(this.key, this.defaultValue);
 
   final String key;
   final bool defaultValue;
@@ -50,7 +50,8 @@ abstract final class RemoteConfigDefaults {
   });
 }
 
-/// Compares semantic versions (`major.minor.patch`, ignoring optional `+build`).
+/// Compares semantic versions (`major.minor.patch`, ignoring optional
+/// `+build`).
 ///
 /// Returns `true` when [currentVersion] >= [minVersion]. Falls back to `true`
 /// if either string cannot be parsed so a malformed remote value never locks
@@ -87,7 +88,7 @@ List<int>? _parseSemVer(String raw) {
 
 /// Immutable, validated snapshot of active Remote Config settings & flags.
 class RemoteConfigSnapshot {
-  RemoteConfigSnapshot({
+  new({
     required this.minAppVersion,
     required int maxOfflineHours,
     required int syncBatchLimit,
@@ -104,7 +105,7 @@ class RemoteConfigSnapshot {
        ),
        flags = Map<FeatureFlag, bool>.unmodifiable(flags);
 
-  factory RemoteConfigSnapshot.defaults() => RemoteConfigSnapshot(
+  factory defaults() => RemoteConfigSnapshot(
     minAppVersion: RemoteConfigDefaults.minAppVersion,
     maxOfflineHours: RemoteConfigDefaults.maxOfflineHours,
     syncBatchLimit: RemoteConfigDefaults.syncBatchLimit,
@@ -113,7 +114,7 @@ class RemoteConfigSnapshot {
     flags: {for (final flag in FeatureFlag.values) flag: flag.defaultValue},
   );
 
-  factory RemoteConfigSnapshot.fromMap(Map<String, Object?> map) {
+  factory fromMap(Map<String, Object?> map) {
     final rawVersion = map[RemoteConfigKeys.minAppVersion];
     final version = rawVersion is String && rawVersion.trim().isNotEmpty
         ? rawVersion.trim()
@@ -186,13 +187,15 @@ class RemoteConfigSnapshot {
   }
 }
 
-/// Offline-first Remote Config contract for feature flags and operational limits.
+/// Offline-first Remote Config contract for feature flags and operational
+/// limits.
 abstract interface class RemoteConfigService {
   RemoteConfigSnapshot get current;
   Stream<RemoteConfigSnapshot> get snapshots;
 
   /// Loads in-app defaults and activates any locally cached values immediately
-  /// without blocking offline startup; schedules a background fetch when online.
+  /// without blocking offline startup; schedules a background fetch when
+  /// online.
   Future<void> initialize();
 
   /// Attempts to fetch and activate new values; returns `false` on offline/error.
@@ -203,10 +206,8 @@ abstract interface class RemoteConfigService {
 
 /// Production/dev [RemoteConfigService] backed by `firebase_remote_config`.
 class FirebaseRemoteConfigService implements RemoteConfigService {
-  FirebaseRemoteConfigService({
-    required this.config,
-    FirebaseRemoteConfig? remoteConfig,
-  }) : _remoteConfig = remoteConfig ?? FirebaseRemoteConfig.instance;
+  new({required this.config, FirebaseRemoteConfig? remoteConfig})
+    : _remoteConfig = remoteConfig ?? FirebaseRemoteConfig.instance;
 
   final AppConfig config;
   final FirebaseRemoteConfig _remoteConfig;
@@ -240,10 +241,10 @@ class FirebaseRemoteConfigService implements RemoteConfigService {
       return;
     }
 
-    // Activate any values fetched in a previous session immediately (offline-safe).
+    // Activate values fetched in a previous session immediately (offline-safe).
     try {
       await _remoteConfig.activate();
-    } catch (_) {
+    } on Object catch (_) {
       // Keep local defaults if no prior cache exists.
     }
     _emit(_readSnapshot());
@@ -263,7 +264,7 @@ class FirebaseRemoteConfigService implements RemoteConfigService {
       final updated = await _remoteConfig.fetchAndActivate();
       _emit(_readSnapshot());
       return updated;
-    } catch (_) {
+    } on Object catch (_) {
       // Offline or transient network error: keep active defaults/cached values.
       return false;
     }
@@ -273,7 +274,7 @@ class FirebaseRemoteConfigService implements RemoteConfigService {
     try {
       await _remoteConfig.activate();
       _emit(_readSnapshot());
-    } catch (_) {
+    } on Object catch (_) {
       // Ignore transient activation failures.
     }
   }
@@ -316,7 +317,7 @@ class FirebaseRemoteConfigService implements RemoteConfigService {
 
 /// Deterministic in-memory [RemoteConfigService] for unit/widget tests.
 class InMemoryRemoteConfigService implements RemoteConfigService {
-  InMemoryRemoteConfigService({RemoteConfigSnapshot? initial, this.onRefresh})
+  new({RemoteConfigSnapshot? initial, this.onRefresh})
     : _current = initial ?? RemoteConfigSnapshot.defaults();
 
   final Future<Map<String, Object?>?> Function()? onRefresh;
@@ -352,7 +353,7 @@ class InMemoryRemoteConfigService implements RemoteConfigService {
         _controller.add(_current);
       }
       return true;
-    } catch (_) {
+    } on Object catch (_) {
       return false;
     }
   }

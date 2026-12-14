@@ -1,8 +1,10 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Date entry for forms (m3.material.io/components/date-pickers/guidelines).
 ///
@@ -18,7 +20,7 @@ import '../tokens.dart';
 ///   the field (M3 "docked date picker"), using the official
 ///   [CalendarDatePicker].
 class DateField extends StatefulWidget {
-  const DateField({
+  const new({
     super.key,
     required this.label,
     required this.value,
@@ -247,7 +249,7 @@ DateTime? parseTypedDate(String input, MaterialLocalizations loc) {
 /// * 12 or 24 hours follows the device setting; 24h hides AM/PM.
 /// * Digits are always Western; hh:mm stays left-to-right in Arabic.
 class ScrollTimePicker extends StatefulWidget {
-  const ScrollTimePicker({
+  const new({
     super.key,
     required this.value,
     required this.onChanged,
@@ -326,7 +328,7 @@ class _ScrollTimePickerState extends State<ScrollTimePicker> {
 
   void _emit(TimeOfDay t) {
     if (t == widget.value) return;
-    HapticFeedback.selectionClick();
+    unawaited(HapticFeedback.selectionClick());
     widget.onChanged(t);
   }
 
@@ -461,7 +463,7 @@ class _ScrollTimePickerState extends State<ScrollTimePicker> {
           ],
           textAlign: TextAlign.center,
           style: digits,
-          decoration: InputDecoration.collapsed(hintText: '00')
+          decoration: const InputDecoration.collapsed(hintText: '00')
               .copyWith(semanticCounterText: semanticsLabel),
         ),
       ),

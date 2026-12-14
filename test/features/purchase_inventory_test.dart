@@ -30,7 +30,7 @@ void main() {
   });
 
   test('cost is a weighted average of old and new stock', () async {
-    final p = await env.productWithStock(stock: 10, cost: 1000);
+    final p = await env.productWithStock(stock: 10);
     await env.purchases.receive(
       PurchaseDraft(
         lines: [PurchaseLine(productId: p.id, quantity: 30, unitCost: 1400)],
@@ -86,7 +86,7 @@ void main() {
   });
 
   test('findByBarcode trims input and skips inactive products', () async {
-    final p = await env.productWithStock(barcode: '6221031490101');
+    final p = await env.productWithStock();
     expect((await env.products.findByBarcode(' 6221031490101 '))?.id, p.id);
     await env.products.updateProduct(
       p.id,

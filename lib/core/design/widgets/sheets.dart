@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
-import 'side_sheets.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/side_sheets.dart';
 
 export 'side_sheets.dart';
 
@@ -26,7 +26,7 @@ export 'side_sheets.dart';
 /// * **Larger screens**: max width 640dp (Flutter's default). From 840dp
 ///   the same content opens as a side sheet ([showAdaptiveSheet]).
 class SheetAction<T> {
-  const SheetAction({
+  const new({
     required this.label,
     required this.value,
     this.icon,
@@ -48,15 +48,15 @@ abstract final class _SheetMetrics {
   static const item = 56.0;
   static const itemWithSupporting = 72.0;
   static const divider = 17.0;
-  static const bottom = TashilSpacing.lg;
+  static const double bottom = TashilSpacing.lg;
 }
 
 /// A modal bottom sheet of actions, grouped with dividers between
 /// groups. Returns the chosen action's value, or null when dismissed.
 Future<T?> showActionSheet<T>({
   required BuildContext context,
-  String? title,
   required List<List<SheetAction<T>>> groups,
+  String? title,
 }) {
   final screen = MediaQuery.sizeOf(context).height;
   final content =
@@ -65,9 +65,10 @@ Future<T?> showActionSheet<T>({
       [
         for (final g in groups)
           for (final a in g)
-            a.supportingText == null
-                ? _SheetMetrics.item
-                : _SheetMetrics.itemWithSupporting,
+            if (a.supportingText == null)
+              _SheetMetrics.item
+            else
+              _SheetMetrics.itemWithSupporting,
       ].fold(0.0, (a, b) => a + b) +
       (groups.length - 1) * _SheetMetrics.divider +
       _SheetMetrics.bottom +
@@ -115,11 +116,7 @@ Future<T?> showActionSheet<T>({
 }
 
 class _ModalSheet extends StatefulWidget {
-  const _ModalSheet({
-    required this.initial,
-    required this.long,
-    required this.builder,
-  });
+  const new({required this.initial, required this.long, required this.builder});
 
   final double initial;
   final bool long;
@@ -188,12 +185,16 @@ Future<T?> showAdaptiveSheet<T>({
 /// A standard (non-modal) bottom sheet that sits over the bottom of the
 /// screen while the content above stays usable. Put it last in a [Stack].
 class StandardBottomSheet extends StatefulWidget {
-  const StandardBottomSheet({
+  const new({
     super.key,
     required this.presets,
     required this.children,
     this.title,
-  }) : assert(presets.length >= 1);
+  }) : assert(
+         // List.isNotEmpty fails const checks; .length is valid.
+         presets.length > 0,
+         'Provide at least one preset',
+       );
 
   /// Heights as fractions of the available height, smallest first (e.g.
   /// peek, half, full).
@@ -257,7 +258,7 @@ class _StandardBottomSheetState extends State<StandardBottomSheet> {
 /// the handle becomes an app bar with [closeIcon] ("close" for a modal,
 /// "collapse" for a standard sheet).
 class SheetFrame extends StatefulWidget {
-  const SheetFrame({
+  const new({
     super.key,
     required this.scrollController,
     required this.presets,

@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../bidi.dart';
-import '../money.dart';
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/bidi.dart';
+import 'package:tashil_erp/core/design/money.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Display data for one line on [ReceiptPreview].
 ///
@@ -10,7 +10,7 @@ import '../tokens.dart';
 /// values (`unitPricePiastres`, `lineTotalPiastres`) are pre-computed by the
 /// caller using the canonical rounding implementation.
 class ReceiptLine {
-  const ReceiptLine({
+  const new({
     required this.name,
     required this.quantityMilli,
     required this.unitPricePiastres,
@@ -32,7 +32,7 @@ class ReceiptLine {
 /// Display only: [subtotalPiastres] and [totalPiastres] are supplied by the
 /// caller rather than computed inside the UI.
 class ReceiptPreview extends StatelessWidget {
-  const ReceiptPreview({
+  const new({
     super.key,
     required this.storeName,
     required this.invoiceNo,
@@ -102,7 +102,8 @@ class ReceiptPreview extends StatelessWidget {
               Text(l.name, style: bold),
               row(
                 Bidi.ltr(
-                  '${Money.qty(l.quantityMilli)} × ${Money.amount(l.unitPricePiastres)}',
+                  '${Money.qty(l.quantityMilli)} × '
+                  '${Money.amount(l.unitPricePiastres)}',
                 ),
                 Money.amount(l.lineTotalPiastres),
               ),

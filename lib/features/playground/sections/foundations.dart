@@ -1,17 +1,16 @@
 import 'package:material_ui/material_ui.dart';
-
-import '../../../core/design/motion.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/color_scheme_picker.dart';
-import 'color_roles_demo.dart';
-import 'common.dart';
-import 'content_color_demo.dart';
-import 'typography_demo.dart';
-import 'density_rtl_demo.dart';
-import 'layout_demo.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/color_scheme_picker.dart';
+import 'package:tashil_erp/features/playground/sections/color_roles_demo.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
+import 'package:tashil_erp/features/playground/sections/content_color_demo.dart';
+import 'package:tashil_erp/features/playground/sections/density_rtl_demo.dart';
+import 'package:tashil_erp/features/playground/sections/layout_demo.dart';
+import 'package:tashil_erp/features/playground/sections/typography_demo.dart';
 
 class FoundationsSection extends StatelessWidget {
-  const FoundationsSection({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -166,7 +165,7 @@ class FoundationsSection extends StatelessWidget {
 }
 
 class _MotionDemo extends StatefulWidget {
-  const _MotionDemo();
+  const new();
 
   @override
   State<_MotionDemo> createState() => _MotionDemoState();
@@ -175,14 +174,14 @@ class _MotionDemo extends StatefulWidget {
 class _MotionDemoState extends State<_MotionDemo> {
   bool _on = false;
 
-  static const _spatial = [
+  static const List<(TashilSpring, String)> _spatial = [
     (TashilSpring.fastSpatial, 'fast spatial'),
     (TashilSpring.defaultSpatial, 'default spatial'),
     (TashilSpring.slowSpatial, 'slow spatial'),
     (TashilSpring.standardDefaultSpatial, 'standard default'),
   ];
 
-  static const _effects = [
+  static const List<(TashilSpring, String)> _effects = [
     (TashilSpring.fastEffects, 'fast effects'),
     (TashilSpring.defaultEffects, 'default effects'),
     (TashilSpring.slowEffects, 'slow effects'),

@@ -1,20 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/color_schemes.dart';
-import '../../core/design/tokens.dart';
-import 'sections/actions.dart';
-import 'sections/containment.dart';
-import 'sections/feedback.dart';
-import 'sections/foundations.dart';
-import 'sections/inputs.dart';
-import 'sections/navigation.dart';
-import 'sections/tashil.dart';
-import 'sections/transitions.dart';
+import 'package:tashil_erp/core/design/color_schemes.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/features/playground/sections/actions.dart';
+import 'package:tashil_erp/features/playground/sections/containment.dart';
+import 'package:tashil_erp/features/playground/sections/feedback.dart';
+import 'package:tashil_erp/features/playground/sections/foundations.dart';
+import 'package:tashil_erp/features/playground/sections/inputs.dart';
+import 'package:tashil_erp/features/playground/sections/navigation.dart';
+import 'package:tashil_erp/features/playground/sections/tashil.dart';
+import 'package:tashil_erp/features/playground/sections/transitions.dart';
 
 /// Single registry entry pairing a Playground tab with its section builder.
 @immutable
 class PlaygroundPage {
-  const PlaygroundPage({
+  const new({
     required this.id,
     required this.icon,
     required this.label,
@@ -41,7 +41,7 @@ Widget _buildTashilSection() => const TashilSection();
 /// rules in `docs/design-system.md`. Toggle dark mode, direction and text
 /// size from the app bar to check a component under each condition.
 class PlaygroundScreen extends StatefulWidget {
-  const PlaygroundScreen({super.key});
+  const new({super.key});
 
   /// Canonical registry of all Playground pages (single source of truth for
   /// tabs, views, smoke tests, and golden gallery).
@@ -109,7 +109,7 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
   bool _rtl = true;
   bool _largeText = false;
 
-  static const _contrastNames = {
+  static const Map<TashilContrast, String> _contrastNames = {
     TashilContrast.standard: 'عادي',
     TashilContrast.medium: 'متوسط',
     TashilContrast.high: 'عالي',

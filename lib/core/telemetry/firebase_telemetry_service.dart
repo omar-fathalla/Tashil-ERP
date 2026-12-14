@@ -12,25 +12,25 @@ import 'package:flutter/foundation.dart'
         kDebugMode;
 import 'package:package_info_plus/package_info_plus.dart';
 
-import '../config/app_flavor.dart';
-import 'telemetry_service.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 
-/// Determines whether Firebase telemetry collection should be enabled at startup.
+/// Determines whether Firebase telemetry collection should be enabled at
+/// startup.
 ///
 /// - Local Emulator Suite runs (`useEmulator == true`) NEVER collect telemetry.
 /// - Non-debug (`profile`/`release`) builds enable collection by default (subject
 ///   to merchant consent via [TelemetryService.setCollectionEnabled]).
 /// - Debug builds disable collection by default unless explicitly opted in via
-///   `--dart-define=TELEMETRY=true` (for verifying Crashlytics on `tashil-erp-dev`).
+///   `--dart-define=TELEMETRY=true` (for verifying Crashlytics on
+///   `tashil-erp-dev`).
 bool shouldEnableTelemetry(
   AppConfig config, {
   bool isDebugMode = kDebugMode,
   bool? forceTelemetry,
 }) {
   if (config.useEmulator) return false;
-  final forced =
-      forceTelemetry ??
-      const bool.fromEnvironment('TELEMETRY', defaultValue: false);
+  final forced = forceTelemetry ?? const bool.fromEnvironment('TELEMETRY');
   return !isDebugMode || forced;
 }
 
@@ -43,7 +43,7 @@ bool shouldEnableTelemetry(
 /// `AndroidManifest.xml` and is enabled at runtime only when
 /// [shouldEnableTelemetry] returns `true`.
 class FirebaseTelemetryService implements TelemetryService {
-  FirebaseTelemetryService({
+  new({
     required this.config,
     FirebaseCrashlytics? crashlytics,
     FirebaseAnalytics? analytics,
@@ -67,7 +67,7 @@ class FirebaseTelemetryService implements TelemetryService {
   static Future<PackageInfo?> _defaultPackageInfoLoader() async {
     try {
       return await PackageInfo.fromPlatform();
-    } catch (_) {
+    } on Object catch (_) {
       return null;
     }
   }
@@ -103,17 +103,17 @@ class FirebaseTelemetryService implements TelemetryService {
     );
 
     final previousFlutterError = FlutterError.onError;
-    FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.onError = (details) {
       if (previousFlutterError != null) {
         previousFlutterError(details);
       } else {
         FlutterError.presentError(details);
       }
-      unawaited(recordFlutterError(details, fatal: false));
+      unawaited(recordFlutterError(details));
     };
 
     final previousPlatformError = PlatformDispatcher.instance.onError;
-    PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    PlatformDispatcher.instance.onError = (error, stack) {
       unawaited(recordError(error, stack, fatal: true));
       if (previousPlatformError != null) {
         return previousPlatformError(error, stack);
@@ -149,7 +149,7 @@ class FirebaseTelemetryService implements TelemetryService {
   Future<PackageInfo?> _safePackageInfo() async {
     try {
       return await _packageInfoLoader();
-    } catch (_) {
+    } on Object catch (_) {
       return null;
     }
   }
@@ -157,7 +157,7 @@ class FirebaseTelemetryService implements TelemetryService {
   Future<void> _runSafe(String label, Future<void> Function() op) async {
     try {
       await op();
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint('Telemetry ignored failure in $label: $error');
     }
   }
@@ -286,7 +286,7 @@ class FirebaseTelemetryService implements TelemetryService {
       for (final entry in metrics.entries) {
         perfTrace.setMetric(entry.key, entry.value);
       }
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint('Telemetry ignored trace start failure ($name): $error');
     }
 
@@ -296,7 +296,7 @@ class FirebaseTelemetryService implements TelemetryService {
       if (perfTrace != null && started) {
         try {
           await perfTrace.stop();
-        } catch (error) {
+        } on Object catch (error) {
           debugPrint('Telemetry ignored trace stop failure ($name): $error');
         }
       }
@@ -326,8 +326,9 @@ class FirebaseTelemetryService implements TelemetryService {
     final perfTrace = _performance.newTrace(PerformanceTraces.bootstrapInit);
     await perfTrace.start();
     try {
-      perfTrace.putAttribute('flavor', flavor);
-      perfTrace.setMetric('bootstrap_duration_ms', durationMs);
+      perfTrace
+        ..putAttribute('flavor', flavor)
+        ..setMetric('bootstrap_duration_ms', durationMs);
     } finally {
       await perfTrace.stop();
     }

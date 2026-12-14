@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// One label / value pair in a [SummaryCard]'s bottom row.
 @immutable
 class SummaryFact {
-  const SummaryFact({required this.label, required this.value, this.icon});
+  const new({required this.label, required this.value, this.icon});
 
   /// Short name of the value ("الدخول"), shown small above it.
   final String label;
@@ -35,7 +35,7 @@ class SummaryFact {
 /// records the person scans in a list: an attendance session, a leave
 /// request, a task, a penalty.
 class SummaryCard extends StatelessWidget {
-  const SummaryCard({
+  const new({
     super.key,
     required this.icon,
     required this.title,
@@ -232,7 +232,7 @@ class SummaryCard extends StatelessWidget {
 /// Compact read-only status label for a [SummaryCard] (a container role with
 /// its `on` colour, never a tinted card or an alpha border).
 class SummaryLabel extends StatelessWidget {
-  const SummaryLabel(
+  const new(
     this.text, {
     super.key,
     required this.container,

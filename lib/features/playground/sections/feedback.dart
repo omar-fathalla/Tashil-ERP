@@ -3,21 +3,21 @@ import 'dart:async';
 import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/money.dart';
-import '../../../core/design/motion.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/dialogs.dart';
-import '../../../core/design/widgets/loading_indicator.dart';
-import '../../../core/design/widgets/pull_to_refresh.dart';
-import '../../../core/design/widgets/snackbars.dart';
-import 'common.dart';
-import 'sheets_demo.dart';
-import 'side_sheets_demo.dart';
-import 'snackbars_demo.dart';
-import 'tooltips_demo.dart';
+import 'package:tashil_erp/core/design/money.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/dialogs.dart';
+import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
+import 'package:tashil_erp/core/design/widgets/pull_to_refresh.dart';
+import 'package:tashil_erp/core/design/widgets/snackbars.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
+import 'package:tashil_erp/features/playground/sections/sheets_demo.dart';
+import 'package:tashil_erp/features/playground/sections/side_sheets_demo.dart';
+import 'package:tashil_erp/features/playground/sections/snackbars_demo.dart';
+import 'package:tashil_erp/features/playground/sections/tooltips_demo.dart';
 
 class FeedbackSection extends StatelessWidget {
-  const FeedbackSection({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -262,7 +262,7 @@ class FeedbackSection extends StatelessWidget {
 
 /// Full-screen "new product" form used by the dialogs demo.
 class _NewProductDialog extends StatefulWidget {
-  const _NewProductDialog();
+  const new();
 
   @override
   State<_NewProductDialog> createState() => _NewProductDialogState();
@@ -363,7 +363,7 @@ class _NewProductDialogState extends State<_NewProductDialog> {
 /// Loading a short list: nothing for 200ms, then the loading indicator in
 /// the middle of the empty space, then the content.
 class _LoadDemo extends StatefulWidget {
-  const _LoadDemo();
+  const new();
 
   @override
   State<_LoadDemo> createState() => _LoadDemoState();
@@ -426,7 +426,7 @@ class _LoadDemoState extends State<_LoadDemo> {
 /// Determinate sync with a known count, indeterminate edge bar, and a
 /// short task inside a button.
 class _ProgressDemo extends StatefulWidget {
-  const _ProgressDemo();
+  const new();
 
   @override
   State<_ProgressDemo> createState() => _ProgressDemoState();
@@ -523,7 +523,7 @@ class _ProgressDemoState extends State<_ProgressDemo> {
 /// Pull to refresh with the official RefreshIndicator (no spinner) and a
 /// contained loading indicator on top, as in the M3 guidelines.
 class _PullToRefreshDemo extends StatefulWidget {
-  const _PullToRefreshDemo();
+  const new();
 
   @override
   State<_PullToRefreshDemo> createState() => _PullToRefreshDemoState();

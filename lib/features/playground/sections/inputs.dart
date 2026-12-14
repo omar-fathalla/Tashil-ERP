@@ -1,17 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/chips.dart';
-import '../../../core/design/widgets/date_time_fields.dart';
-import '../../../core/design/widgets/menus.dart';
-import 'common.dart';
-import 'scroll_fields_demo.dart';
-import 'search_demo.dart';
-import 'sliders_demo.dart';
-import 'text_fields_demo.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/chips.dart';
+import 'package:tashil_erp/core/design/widgets/date_time_fields.dart';
+import 'package:tashil_erp/core/design/widgets/menus.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
+import 'package:tashil_erp/features/playground/sections/scroll_fields_demo.dart';
+import 'package:tashil_erp/features/playground/sections/search_demo.dart';
+import 'package:tashil_erp/features/playground/sections/sliders_demo.dart';
+import 'package:tashil_erp/features/playground/sections/text_fields_demo.dart';
 
 class InputsSection extends StatefulWidget {
-  const InputsSection({super.key});
+  const new({super.key});
 
   @override
   State<InputsSection> createState() => _InputsSectionState();
@@ -79,7 +79,8 @@ class _InputsSectionState extends State<InputsSection> {
         m3: 'Menus',
         spec: 'components/menus/guidelines',
         rule:
-            'إجراءات مؤقتة من زرار النقط التلاتة أو ضغطة طويلة. الزرار يفضل pressed '
+            'إجراءات مؤقتة من زرار النقط التلاتة أو ضغطة طويلة. '
+            'الزرار يفضل pressed '
             'وهي مفتوحة. المجموعات بـ gap (واحد أو اتنين). العنصر اللي مش '
             'متاح يبان معطل مش يتشال. Vibrant للقوائم المهمة القليلة بس.',
         children: [
@@ -270,7 +271,8 @@ class _InputsSectionState extends State<InputsSection> {
         rule:
             'Assist لإجراء حسب السياق، Filter للتصفية، Input لحاجة كتبها '
             'المستخدم، Suggestion لاقتراح من النظام. الشرايح دايماً مجموعة، '
-            'والنص 20 حرف بالكتير. الخطوة الأساسية (إتمام البيع) زرار مش شريحة.',
+            'والنص 20 حرف بالكتير. '
+            'الخطوة الأساسية (إتمام البيع) زرار مش شريحة.',
         children: [
           Demo([
             ActionChip(
@@ -458,7 +460,8 @@ class _InputsSectionState extends State<InputsSection> {
         spec: 'components/chips/guidelines#input-chips',
         rule:
             'جوه حقل الكتابة. Enter أو فاصلة تعمل شريحة. Backspace مرة '
-            'تحدد آخر شريحة، ومرة تانية تمسحها. زرار المسح دايماً في آخر الشريحة.',
+            'تحدد آخر شريحة، ومرة تانية تمسحها. '
+            'زرار المسح دايماً في آخر الشريحة.',
         children: [
           InputChipField(
             label: 'باركودات إضافية للصنف',

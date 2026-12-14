@@ -116,82 +116,78 @@ void main() {
     },
   );
 
-  testWidgets(
-    'MoneyField accepts Arabic-Indic input, normalizes display to Western digits, and emits piastres',
-    (tester) async {
-      int? lastEmitted;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: TashilTheme.light(),
-          locale: TashilLocale.arabic,
-          supportedLocales: TashilLocale.supported,
-          localizationsDelegates: TashilLocale.delegates,
-          home: Scaffold(
-            body: MoneyField(
-              label: 'السعر',
-              onChanged: (piastres) => lastEmitted = piastres,
-            ),
+  testWidgets('MoneyField accepts Arabic-Indic input, normalizes display '
+      'to Western digits, and emits piastres', (tester) async {
+    int? lastEmitted;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TashilTheme.light(),
+        locale: TashilLocale.arabic,
+        supportedLocales: TashilLocale.supported,
+        localizationsDelegates: TashilLocale.delegates,
+        home: Scaffold(
+          body: MoneyField(
+            label: 'السعر',
+            onChanged: (piastres) => lastEmitted = piastres,
           ),
         ),
-      );
+      ),
+    );
 
-      await tester.enterText(find.byType(TextField), '١٢٫٥');
-      await tester.pump();
-      expect(lastEmitted, 1250);
-      expect(find.text('12.5'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '١٢٫٥');
+    await tester.pump();
+    expect(lastEmitted, 1250);
+    expect(find.text('12.5'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField), '۱٬۲۵۰٫۰۵');
-      await tester.pump();
-      expect(lastEmitted, 125005);
-      expect(find.text('1,250.05'), findsOneWidget);
-    },
-  );
+    await tester.enterText(find.byType(TextField), '۱٬۲۵۰٫۰۵');
+    await tester.pump();
+    expect(lastEmitted, 125005);
+    expect(find.text('1,250.05'), findsOneWidget);
+  });
 
-  testWidgets(
-    'FeedbackSection new-product dialog parses Arabic-Indic prices via Money.parsePiastres',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: TashilTheme.light(),
-          locale: TashilLocale.arabic,
-          supportedLocales: TashilLocale.supported,
-          localizationsDelegates: TashilLocale.delegates,
-          home: const Scaffold(body: FeedbackSection()),
-        ),
-      );
-      await tester.pump();
+  testWidgets('FeedbackSection new-product dialog parses Arabic-Indic prices '
+      'via Money.parsePiastres', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TashilTheme.light(),
+        locale: TashilLocale.arabic,
+        supportedLocales: TashilLocale.supported,
+        localizationsDelegates: TashilLocale.delegates,
+        home: const Scaffold(body: FeedbackSection()),
+      ),
+    );
+    await tester.pump();
 
-      // Open full-screen "صنف جديد" dialog
-      final openBtn = find.text('صنف جديد');
-      await tester.scrollUntilVisible(
-        openBtn,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(openBtn);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+    // Open full-screen "صنف جديد" dialog
+    final openBtn = find.text('صنف جديد');
+    await tester.scrollUntilVisible(
+      openBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(openBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-      // Empty price rejected
-      await tester.enterText(find.byType(TextField).at(0), 'سكر 1 كجم');
-      await tester.tap(find.text('حفظ'));
-      await tester.pump();
-      expect(find.text('اكتب السعر بالأرقام، مثلاً 12.50'), findsOneWidget);
+    // Empty price rejected
+    await tester.enterText(find.byType(TextField).at(0), 'سكر 1 كجم');
+    await tester.tap(find.text('حفظ'));
+    await tester.pump();
+    expect(find.text('اكتب السعر بالأرقام، مثلاً 12.50'), findsOneWidget);
 
-      // More than 2 decimals rejected (would have passed double.tryParse!)
-      await tester.enterText(find.byType(TextField).at(1), '12.559');
-      await tester.tap(find.text('حفظ'));
-      await tester.pump();
-      expect(find.text('اكتب السعر بالأرقام، مثلاً 12.50'), findsOneWidget);
+    // More than 2 decimals rejected (would have passed double.tryParse!)
+    await tester.enterText(find.byType(TextField).at(1), '12.559');
+    await tester.tap(find.text('حفظ'));
+    await tester.pump();
+    expect(find.text('اكتب السعر بالأرقام، مثلاً 12.50'), findsOneWidget);
 
-      // Arabic-Indic price accepted cleanly
-      await tester.enterText(find.byType(TextField).at(1), '١٢٫٥');
-      await tester.tap(find.text('حفظ'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 700));
-      await tester.pump(const Duration(milliseconds: 400));
+    // Arabic-Indic price accepted cleanly
+    await tester.enterText(find.byType(TextField).at(1), '١٢٫٥');
+    await tester.tap(find.text('حفظ'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.text('اكتب السعر بالأرقام، مثلاً 12.50'), findsNothing);
-    },
-  );
+    expect(find.text('اكتب السعر بالأرقام، مثلاً 12.50'), findsNothing);
+  });
 }
