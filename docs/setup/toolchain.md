@@ -12,8 +12,8 @@
 
 ## Required CI Check (`ci-ok`)
 
-`.github/workflows/ci.yml` exposes a single aggregate check job named **`ci-ok`** (`needs: [changes, flutter, functions]`, `if: always()`). It passes when every required job succeeded and untouched areas were legitimately skipped by `paths-filter`, and fails if any job failed, was cancelled, or was unexpectedly skipped.
+`.github/workflows/ci.yml` exposes a single aggregate check job named **`ci-ok`** (`needs: [changes, flutter, goldens, functions]`, `if: always()`). It passes when every required job succeeded and untouched areas were legitimately skipped by `paths-filter`, and fails if any job failed, was cancelled, or was unexpectedly skipped.
 
 ## Local Verification
 
-Run `flutter --version` locally and confirm it reports **Flutter 3.50.1** (Dart 3.14.0). For Firebase emulator and environment setup, see [`docs/setup/firebase.md`](./firebase.md).
+Run `flutter --version` locally and confirm it reports **Flutter 3.50.1** (Dart 3.14.0). For Firebase emulator and environment setup, see [`docs/setup/firebase.md`](./firebase.md). For Alchemist golden tests (tags, CI vs. Mac platform goldens, and `--update-goldens`), see [`docs/setup/goldens.md`](./goldens.md).
