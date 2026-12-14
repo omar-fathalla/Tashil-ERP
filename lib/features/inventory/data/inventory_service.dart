@@ -20,22 +20,21 @@ class InventoryService {
     if (countedQuantity < 0) {
       throw InvalidOperationException('الكمية لا يمكن أن تكون بالسالب');
     }
-    return _db.transaction(() {
-      return (_db.select(
+    return _db.transaction(() async {
+      final p = await (_db.select(
         _db.products,
-      )..where((x) => x.id.equals(productId))).getSingleOrNull().then((p) {
-        if (p == null) throw InvalidOperationException('المنتج غير موجود');
-        final delta = countedQuantity - p.currentStock;
-        if (delta.abs() < 1e-9) return null;
-        return _ledger.apply(
-          product: p,
-          delta: delta,
-          type: MovementType.adjust,
-          referenceType: ReferenceType.adjust,
-          unitCost: p.costPrice,
-          note: note,
-        );
-      });
+      )..where((x) => x.id.equals(productId))).getSingleOrNull();
+      if (p == null) throw InvalidOperationException('المنتج غير موجود');
+      final delta = countedQuantity - p.currentStock;
+      if (delta.abs() < 1e-9) return null;
+      return await _ledger.apply(
+        product: p,
+        delta: delta,
+        type: MovementType.adjust,
+        referenceType: ReferenceType.adjust,
+        unitCost: p.costPrice,
+        note: note,
+      );
     });
   }
 

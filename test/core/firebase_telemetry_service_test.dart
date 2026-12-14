@@ -204,8 +204,24 @@ void main() {
 
     test('disables in debug by default and enables with TELEMETRY=true', () {
       final devConfig = AppConfig.fromEnvironment(AppFlavor.dev);
-      expect(shouldEnableTelemetry(devConfig, forceTelemetry: false), isFalse);
-      expect(shouldEnableTelemetry(devConfig, forceTelemetry: true), isTrue);
+      // Pin debug mode explicitly instead of relying on test-runner kDebugMode.
+      final explicitDebugMode = bool.parse('true');
+      expect(
+        shouldEnableTelemetry(
+          devConfig,
+          isDebugMode: explicitDebugMode,
+          forceTelemetry: false,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldEnableTelemetry(
+          devConfig,
+          isDebugMode: explicitDebugMode,
+          forceTelemetry: true,
+        ),
+        isTrue,
+      );
       expect(
         shouldEnableTelemetry(
           devConfig,
@@ -452,12 +468,15 @@ void main() {
         final debugCrashlytics = _FakeCrashlytics();
         final debugAnalytics = _FakeAnalytics();
         final debugPerf = _FakePerformance();
+        // Pin debug mode explicitly instead of relying on test-runner mode.
+        final explicitDebugMode = bool.parse('true');
         final debugService = FirebaseTelemetryService(
           config: AppConfig.fromEnvironment(flavor, useEmulator: false),
           crashlytics: debugCrashlytics,
           analytics: debugAnalytics,
           performance: debugPerf,
           packageInfoLoader: () async => _fakePackageInfo(),
+          isDebugMode: explicitDebugMode,
           forceTelemetry: false,
         );
         await debugService.initialize();

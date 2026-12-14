@@ -75,7 +75,13 @@ void main() {
       primary(TashilContrast.high),
       greaterThan(primary(TashilContrast.medium)),
     );
-    expect(TashilTheme.light().colorScheme, TashilTheme.light().colorScheme);
+    // Pin `standard` at runtime so `TashilTheme.light()` is checked against an
+    // explicit non-defaulted `TashilContrast.standard` call.
+    final explicitStandard = TashilContrast.values.byName('standard');
+    expect(
+      TashilTheme.light().colorScheme,
+      TashilTheme.light(contrast: explicitStandard).colorScheme,
+    );
   });
 
   test('error stays error-red whatever the seed (static role)', () {

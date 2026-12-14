@@ -8,6 +8,7 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    # Flutter web static assets (no Dart sources live under web/).
     - web/**
     - '**/*.g.dart'
     - '**/*.freezed.dart'
