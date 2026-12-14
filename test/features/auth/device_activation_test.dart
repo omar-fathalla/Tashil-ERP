@@ -20,12 +20,12 @@ import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 import 'package:tashil_erp/features/auth/presentation/device_activation_screen.dart';
 import 'package:tashil_erp/features/home/home_screen.dart';
 
-const _companyId = '01JCOMPANYA000000000000001';
-const _otherCompanyId = '01JCOMPANYB000000000000002';
-const _deviceId = '01JDEVICE00000000000000001';
-const _otherDeviceId = '01JDEVICE00000000000000002';
-const _branchId = '01JBRANCH00000000000000001';
-const _otherBranchId = '01JBRANCH00000000000000002';
+const _companyId = '01J0000000C0MPANYA00000001';
+const _otherCompanyId = '01J0000000C0MPANYB00000002';
+const _deviceId = '01J0000000DEV1CE0000000001';
+const _otherDeviceId = '01J0000000DEV1CE0000000002';
+const _branchId = '01J0000000BRANCH0000000001';
+const _otherBranchId = '01J0000000BRANCH0000000002';
 const _customToken = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.fake.device.token';
 
 DeviceActivationPayload _samplePayload({
