@@ -46,6 +46,6 @@ flutter test --exclude-tags golden
 
 ## Review & CI Rules
 
-- **Never weaken thresholds or delete goldens to go green.** Investigate every visual diff.
+- **Strict tolerance:** Mac platform goldens enforce strict **`0.0` (zero-pixel)** diff tolerance. Cross-platform CI goldens pin `TargetPlatform.android`, use `Ahem` with bundled `Cairo-Variable.ttf` fallback for Arabic code points (`U+0600–U+06FF`), and allow a tight **`0.003` (0.3%)** `diffThreshold` solely for macOS CoreText vs. Linux FreeType subpixel advance rounding on shrink-wrapped pill edges (~0.21% worst-case on button grids). Never raise thresholds or delete goldens to bypass real visual regressions.
 - **Before/after screenshots:** Whenever a PR updates existing golden PNGs with `--update-goldens`, include before/after comparison screenshots in the PR description.
 - **Failure artifacts:** When the GitHub Actions `goldens` job fails, it uploads `test/**/failures/` (master, test, masked diff, and isolated diff PNGs) as the `golden-failures` workflow artifact for 7 days.
