@@ -213,39 +213,90 @@ const TENANCY_MATRIX: readonly MatrixRow[] = [
 type ModuleGateRow = {
   moduleId: string;
   docPath: string;
+  managerReadable: boolean;
+  cashierReadable: boolean;
   deviceReadable: boolean;
 };
 
 const MODULE_GATING_MATRIX: readonly ModuleGateRow[] = [
-  { moduleId: "products", docPath: `companies/${CO_A}/categories/cat1`, deviceReadable: true },
-  { moduleId: "products", docPath: `companies/${CO_A}/units/u1`, deviceReadable: true },
-  { moduleId: "products", docPath: `companies/${CO_A}/products/p1`, deviceReadable: true },
-  { moduleId: "products", docPath: `companies/${CO_A}/productBarcodes/6221000482910`, deviceReadable: true },
-  { moduleId: "products", docPath: `companies/${CO_A}/productBranchPrices/pbp-x`, deviceReadable: true },
-  { moduleId: "inventory", docPath: `companies/${CO_A}/stockAlerts/sa-x`, deviceReadable: false },
-  { moduleId: "inventory", docPath: `companies/${CO_A}/stockMovements/sm-x`, deviceReadable: true },
-  { moduleId: "inventory", docPath: `companies/${CO_A}/stockLevels/sl-x`, deviceReadable: true },
-  { moduleId: "inventory", docPath: `companies/${CO_A}/stockCounts/sc-x`, deviceReadable: true },
-  { moduleId: "inventory", docPath: `companies/${CO_A}/stockCounts/sc-x/items/i1`, deviceReadable: true },
-  { moduleId: "inventory", docPath: `companies/${CO_A}/stockTransfers/st-xy`, deviceReadable: true },
-  { moduleId: "inventory", docPath: `companies/${CO_A}/transferReceipts/tr-xy`, deviceReadable: true },
-  { moduleId: "parties", docPath: `companies/${CO_A}/customers/c1`, deviceReadable: true },
-  { moduleId: "parties", docPath: `companies/${CO_A}/suppliers/sup1`, deviceReadable: true },
-  { moduleId: "receiving", docPath: `companies/${CO_A}/purchases/po-x`, deviceReadable: true },
-  { moduleId: "receiving", docPath: `companies/${CO_A}/purchases/po-x/items/1`, deviceReadable: true },
-  { moduleId: "receiving", docPath: `companies/${CO_A}/purchaseVoids/pv-x`, deviceReadable: true },
-  { moduleId: "pos", docPath: `companies/${CO_A}/sales/s-x`, deviceReadable: true },
-  { moduleId: "pos", docPath: `companies/${CO_A}/saleReturns/sr-x`, deviceReadable: true },
-  { moduleId: "cash_shifts", docPath: `companies/${CO_A}/shifts/sh-x`, deviceReadable: true },
-  { moduleId: "cash_shifts", docPath: `companies/${CO_A}/shiftCloses/shc-x`, deviceReadable: true },
-  { moduleId: "cash_shifts", docPath: `companies/${CO_A}/cashMovements/cm-x`, deviceReadable: true },
-  { moduleId: "credit", docPath: `companies/${CO_A}/vouchers/v-x`, deviceReadable: true },
-  { moduleId: "credit", docPath: `companies/${CO_A}/accountEntries/ae-x`, deviceReadable: true },
-  { moduleId: "expenses", docPath: `companies/${CO_A}/expenseCategories/ec1`, deviceReadable: true },
-  { moduleId: "expenses", docPath: `companies/${CO_A}/expenses/ex-x`, deviceReadable: true },
-  { moduleId: "eta", docPath: `companies/${CO_A}/eta/settings`, deviceReadable: false },
-  { moduleId: "eta", docPath: `companies/${CO_A}/etaDocuments/eta-x`, deviceReadable: true },
-  { moduleId: "reports", docPath: `companies/${CO_A}/dailySummaries/ds-x`, deviceReadable: false },
+  { moduleId: "products", docPath: `companies/${CO_A}/categories/cat1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "products", docPath: `companies/${CO_A}/units/u1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "products", docPath: `companies/${CO_A}/products/p1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "products", docPath: `companies/${CO_A}/productBarcodes/6221000482910`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "products", docPath: `companies/${CO_A}/productBranchPrices/pbp-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "inventory", docPath: `companies/${CO_A}/stockAlerts/sa-x`, managerReadable: true, cashierReadable: true, deviceReadable: false },
+  { moduleId: "inventory", docPath: `companies/${CO_A}/stockMovements/sm-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "inventory", docPath: `companies/${CO_A}/stockLevels/sl-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "inventory", docPath: `companies/${CO_A}/stockCounts/sc-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "inventory", docPath: `companies/${CO_A}/stockCounts/sc-x/items/i1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "inventory", docPath: `companies/${CO_A}/stockTransfers/st-xy`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "inventory", docPath: `companies/${CO_A}/transferReceipts/tr-xy`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "parties", docPath: `companies/${CO_A}/customers/c1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "parties", docPath: `companies/${CO_A}/suppliers/sup1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "receiving", docPath: `companies/${CO_A}/purchases/po-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "receiving", docPath: `companies/${CO_A}/purchases/po-x/items/1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "receiving", docPath: `companies/${CO_A}/purchaseVoids/pv-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "pos", docPath: `companies/${CO_A}/sales/s-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "pos", docPath: `companies/${CO_A}/saleReturns/sr-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "cash_shifts", docPath: `companies/${CO_A}/shifts/sh-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "cash_shifts", docPath: `companies/${CO_A}/shiftCloses/shc-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "cash_shifts", docPath: `companies/${CO_A}/cashMovements/cm-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "credit", docPath: `companies/${CO_A}/vouchers/v-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "credit", docPath: `companies/${CO_A}/accountEntries/ae-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "expenses", docPath: `companies/${CO_A}/expenseCategories/ec1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "expenses", docPath: `companies/${CO_A}/expenses/ex-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "eta", docPath: `companies/${CO_A}/eta/settings`, managerReadable: true, cashierReadable: false, deviceReadable: false },
+  { moduleId: "eta", docPath: `companies/${CO_A}/etaDocuments/eta-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "reports", docPath: `companies/${CO_A}/dailySummaries/ds-x`, managerReadable: true, cashierReadable: true, deviceReadable: false },
+];
+
+/**
+ * Brand-new (non-existent) document paths covering every collection &
+ * subcollection match block under `/companies/{cid}`, used to verify client
+ * `create` denial distinctly from `update`/`delete` on seeded docs.
+ */
+const NEW_DOC_CREATE_PATHS: readonly string[] = [
+  `companies/01JMATR1XNEWC0MPANY0000099`,
+  `companies/${CO_A}/subscription/new-sub`,
+  `companies/${CO_A}/modules/new-mod`,
+  `companies/${CO_A}/branches/01JMATR1XNEWBRANCH00000099`,
+  `companies/${CO_A}/roles/new-role`,
+  `companies/${CO_A}/members/01JMATR1XNEWMEMBER00000099`,
+  `companies/${CO_A}/devices/01JMATR1XNEWDEV1CE00000099`,
+  `companies/${CO_A}/counters/new-counter`,
+  `companies/${CO_A}/auditLogs/new-audit`,
+  `companies/${CO_A}/syncDeadLetters/new-dl`,
+  `companies/${CO_A}/projectionFailures/new-pf`,
+  `companies/${CO_A}/documentNumbers/new-dn`,
+  `companies/${CO_A}/stockAlerts/new-sa`,
+  `companies/${CO_A}/categories/new-cat`,
+  `companies/${CO_A}/units/new-unit`,
+  `companies/${CO_A}/products/new-prod`,
+  `companies/${CO_A}/productBarcodes/9999999999999`,
+  `companies/${CO_A}/productBranchPrices/new-pbp`,
+  `companies/${CO_A}/stockMovements/new-sm`,
+  `companies/${CO_A}/stockLevels/new-sl`,
+  `companies/${CO_A}/stockCounts/new-sc`,
+  `companies/${CO_A}/stockCounts/sc-x/items/new-item`,
+  `companies/${CO_A}/stockTransfers/new-st`,
+  `companies/${CO_A}/transferReceipts/new-tr`,
+  `companies/${CO_A}/customers/new-cust`,
+  `companies/${CO_A}/suppliers/new-sup`,
+  `companies/${CO_A}/purchases/new-po`,
+  `companies/${CO_A}/purchases/po-x/items/99`,
+  `companies/${CO_A}/purchaseVoids/new-pv`,
+  `companies/${CO_A}/sales/new-sale`,
+  `companies/${CO_A}/saleReturns/new-sr`,
+  `companies/${CO_A}/shifts/new-sh`,
+  `companies/${CO_A}/shiftCloses/new-shc`,
+  `companies/${CO_A}/cashMovements/new-cm`,
+  `companies/${CO_A}/vouchers/new-v`,
+  `companies/${CO_A}/accountEntries/new-ae`,
+  `companies/${CO_A}/expenseCategories/new-ec`,
+  `companies/${CO_A}/expenses/new-ex`,
+  `companies/${CO_A}/eta/new-eta`,
+  `companies/${CO_A}/etaDocuments/new-etadoc`,
+  `companies/${CO_A}/dailySummaries/new-ds`,
 ];
 
 describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (TAS2-92)", () => {
@@ -255,6 +306,8 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
   >;
   const actorDbs = new Map<ActorKey, RulesFirestore>();
   const ownerWithoutModuleDbs = new Map<string, RulesFirestore>();
+  const managerWithoutModuleDbs = new Map<string, RulesFirestore>();
+  const cashierWithoutModuleDbs = new Map<string, RulesFirestore>();
   const deviceWithoutModuleDbs = new Map<string, RulesFirestore>();
 
   function dbForActor(actor: ActorKey): RulesFirestore {
@@ -404,6 +457,32 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
           })
           .firestore()
       );
+      managerWithoutModuleDbs.set(
+        moduleId,
+        testEnv
+          .authenticatedContext(`u-manager-no-${moduleId}`, {
+            cid: CO_A,
+            mid: MEM_MANAGER_X,
+            role: "manager",
+            bids: [BRANCH_X],
+            mods: modsWithout,
+            pv: 1,
+          })
+          .firestore()
+      );
+      cashierWithoutModuleDbs.set(
+        moduleId,
+        testEnv
+          .authenticatedContext(`u-cashier-no-${moduleId}`, {
+            cid: CO_A,
+            mid: MEM_CASHIER_X,
+            role: "cashier",
+            bids: [BRANCH_X],
+            mods: modsWithout,
+            pv: 1,
+          })
+          .firestore()
+      );
       deviceWithoutModuleDbs.set(
         moduleId,
         testEnv
@@ -446,22 +525,25 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
     );
 
     it.each(ALL_ACTORS)(
-      "actor '%s' is denied create/set, update, and delete on every collection under companies/{cid}",
+      "actor '%s' is denied create (new doc), set, update, and delete on every collection under companies/{cid}",
       async (actor) => {
         // Fresh context per actor avoids Firestore SDK's exponential Write-stream
         // reconnect backoff across hundreds of sequential PERMISSION_DENIED writes.
         const db = createActorDb(actor);
 
-        await Promise.all(
-          TENANCY_MATRIX.map(async ({ docPath }) => {
+        await Promise.all([
+          ...TENANCY_MATRIX.map(async ({ docPath }) => {
             const ref = doc(db, docPath);
             await Promise.all([
               assertFails(setDoc(ref, { tampered: true })),
               assertFails(updateDoc(ref, { tampered: true })),
               assertFails(deleteDoc(ref)),
             ]);
-          })
-        );
+          }),
+          ...NEW_DOC_CREATE_PATHS.map((newDocPath) =>
+            assertFails(setDoc(doc(db, newDocPath), { created: true }))
+          ),
+        ]);
       }
     );
 
@@ -484,22 +566,39 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
 
   describe("Module gating matrix (all 10 optional modules)", () => {
     it.each(MODULE_GATING_MATRIX)(
-      "module '$moduleId' gates $docPath for staff and devices",
-      async ({ moduleId, docPath, deviceReadable }) => {
+      "module '$moduleId' gates $docPath for owner, branch manager, cashier, and device",
+      async ({
+        moduleId,
+        docPath,
+        managerReadable,
+        cashierReadable,
+        deviceReadable,
+      }) => {
         const ownerWithoutDb = ownerWithoutModuleDbs.get(moduleId)!;
         const ownerWithDb = dbForActor("owner");
+        const managerWithoutDb = managerWithoutModuleDbs.get(moduleId)!;
+        const managerWithDb = dbForActor("managerX");
+        const cashierWithoutDb = cashierWithoutModuleDbs.get(moduleId)!;
+        const cashierWithDb = dbForActor("cashierX");
         const devWithoutDb = deviceWithoutModuleDbs.get(moduleId)!;
         const devWithDb = dbForActor("deviceX");
 
-        await assertFails(getDoc(doc(ownerWithoutDb, docPath)));
-        await assertSucceeds(getDoc(doc(ownerWithDb, docPath)));
-
-        await assertFails(getDoc(doc(devWithoutDb, docPath)));
-        if (deviceReadable) {
-          await assertSucceeds(getDoc(doc(devWithDb, docPath)));
-        } else {
-          await assertFails(getDoc(doc(devWithDb, docPath)));
-        }
+        await Promise.all([
+          assertFails(getDoc(doc(ownerWithoutDb, docPath))),
+          assertSucceeds(getDoc(doc(ownerWithDb, docPath))),
+          assertFails(getDoc(doc(managerWithoutDb, docPath))),
+          managerReadable
+            ? assertSucceeds(getDoc(doc(managerWithDb, docPath)))
+            : assertFails(getDoc(doc(managerWithDb, docPath))),
+          assertFails(getDoc(doc(cashierWithoutDb, docPath))),
+          cashierReadable
+            ? assertSucceeds(getDoc(doc(cashierWithDb, docPath)))
+            : assertFails(getDoc(doc(cashierWithDb, docPath))),
+          assertFails(getDoc(doc(devWithoutDb, docPath))),
+          deviceReadable
+            ? assertSucceeds(getDoc(doc(devWithDb, docPath)))
+            : assertFails(getDoc(doc(devWithDb, docPath))),
+        ]);
       }
     );
   });
