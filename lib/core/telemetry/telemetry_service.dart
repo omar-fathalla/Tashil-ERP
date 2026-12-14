@@ -53,6 +53,19 @@ const Map<String, Set<String>> allowedAnalyticsParamsByEvent =
       },
     };
 
+/// Explicit allowlist of Crashlytics custom keys permitted on the device.
+///
+/// Only build metadata and opaque tenant/device ULIDs are allowed — never
+/// customer or staff names, emails, phones, addresses, or tax IDs.
+const Set<String> allowedCrashlyticsCustomKeys = <String>{
+  'flavor',
+  'app_version',
+  'app_build',
+  'device_id',
+  'company_id',
+  'branch_id',
+};
+
 /// Maximum length for GA4 string parameter values.
 const int _maxAnalyticsStringLength = 100;
 

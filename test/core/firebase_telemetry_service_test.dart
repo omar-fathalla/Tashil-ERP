@@ -458,5 +458,88 @@ void main() {
         expect(perfFailStart.traces.single.lifecycle, ['start']);
       },
     );
+
+    test('Crashlytics collection is off by default in debug/tests and enabled in release per flavor', () async {
+      for (final flavor in AppFlavor.values) {
+        // Debug build (default in local runs & tests): collection OFF.
+        final debugCrashlytics = _FakeCrashlytics();
+        final debugAnalytics = _FakeAnalytics();
+        final debugPerf = _FakePerformance();
+        final debugService = FirebaseTelemetryService(
+          config: AppConfig.fromEnvironment(flavor, useEmulator: false),
+          crashlytics: debugCrashlytics,
+          analytics: debugAnalytics,
+          performance: debugPerf,
+          packageInfoLoader: () async => _fakePackageInfo(),
+          isDebugMode: true,
+          forceTelemetry: false,
+        );
+        await debugService.initialize();
+        expect(debugCrashlytics.collectionEnabledCalls, [false]);
+        expect(debugAnalytics.collectionEnabledCalls, [false]);
+        expect(debugPerf.collectionEnabledCalls, [false]);
+
+        // Release build (non-emulator): collection ON for both dev and prod.
+        final releaseCrashlytics = _FakeCrashlytics();
+        final releaseAnalytics = _FakeAnalytics();
+        final releasePerf = _FakePerformance();
+        final releaseService = FirebaseTelemetryService(
+          config: AppConfig.fromEnvironment(flavor, useEmulator: false),
+          crashlytics: releaseCrashlytics,
+          analytics: releaseAnalytics,
+          performance: releasePerf,
+          packageInfoLoader: () async => _fakePackageInfo(),
+          isDebugMode: false,
+        );
+        await releaseService.initialize();
+        expect(releaseCrashlytics.collectionEnabledCalls, [true]);
+        expect(releaseAnalytics.collectionEnabledCalls, [true]);
+        expect(releasePerf.collectionEnabledCalls, [true]);
+
+        // Every custom key emitted at init is strictly in allowedCrashlyticsCustomKeys.
+        for (final key in releaseCrashlytics.customKeys.keys) {
+          expect(allowedCrashlyticsCustomKeys, contains(key));
+        }
+      }
+    });
+
+    test('setDeviceContext writes only allowlisted Crashlytics keys and opaque deviceId user identifier', () async {
+      final crashlytics = _FakeCrashlytics();
+      final analytics = _FakeAnalytics();
+      final service = FirebaseTelemetryService(
+        config: AppConfig.fromEnvironment(AppFlavor.prod),
+        crashlytics: crashlytics,
+        analytics: analytics,
+        performance: _FakePerformance(),
+      );
+
+      await service.setDeviceContext(
+        deviceId: '01J0000000DEV1CE0000000001',
+        companyId: '01J0000000C0MPANYA00000001',
+        branchId: '01J0000000BRANCH0000000001',
+      );
+
+      expect(crashlytics.userIds, ['01J0000000DEV1CE0000000001']);
+      expect(crashlytics.customKeys, <String, Object>{
+        'device_id': '01J0000000DEV1CE0000000001',
+        'company_id': '01J0000000C0MPANYA00000001',
+        'branch_id': '01J0000000BRANCH0000000001',
+      });
+      for (final key in crashlytics.customKeys.keys) {
+        expect(allowedCrashlyticsCustomKeys, contains(key));
+      }
+      // Analytics events stay strictly allowlisted.
+      await service.logInvoiceCreated(
+        paymentMethod: 'card',
+        lineCount: 1,
+        totalPiastres: 1000,
+        isOffline: false,
+      );
+      final (eventName, params) = analytics.events.single;
+      expect(allowedAnalyticsParamsByEvent.keys, contains(eventName));
+      for (final key in params!.keys) {
+        expect(allowedAnalyticsParamsByEvent[eventName], contains(key));
+      }
+    });
   });
 }
