@@ -1,10 +1,79 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/config/remote_config_provider.dart';
 import 'package:tashil_erp/core/config/remote_config_service.dart';
+
+class _FakeFirebaseRemoteConfig extends Fake implements FirebaseRemoteConfig {
+  _FakeFirebaseRemoteConfig({
+    this.throwOnActivate = false,
+    this.throwOnFetch = false,
+    Map<String, Object>? remoteValues,
+  }) : _remoteValues = remoteValues ?? const {};
+
+  final bool throwOnActivate;
+  final bool throwOnFetch;
+  final Map<String, Object> _remoteValues;
+  final Map<String, Object> _values = {};
+  final StreamController<RemoteConfigUpdate> _updates =
+      StreamController<RemoteConfigUpdate>.broadcast();
+
+  RemoteConfigSettings? appliedSettings;
+  bool defaultsSet = false;
+
+  @override
+  Future<void> setConfigSettings(
+    RemoteConfigSettings remoteConfigSettings,
+  ) async {
+    appliedSettings = remoteConfigSettings;
+  }
+
+  @override
+  Future<void> setDefaults(Map<String, dynamic> defaultParameters) async {
+    defaultsSet = true;
+    for (final entry in defaultParameters.entries) {
+      if (entry.value is Object) {
+        _values.putIfAbsent(entry.key, () => entry.value as Object);
+      }
+    }
+  }
+
+  @override
+  Future<bool> activate() async {
+    if (throwOnActivate) {
+      throw const SocketException('cache read failed');
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> fetchAndActivate() async {
+    if (throwOnFetch) {
+      throw const SocketException('offline');
+    }
+    _values.addAll(_remoteValues);
+    return _remoteValues.isNotEmpty;
+  }
+
+  @override
+  Stream<RemoteConfigUpdate> get onConfigUpdated => _updates.stream;
+
+  @override
+  String getString(String key) => (_values[key] as String?) ?? '';
+
+  @override
+  int getInt(String key) => (_values[key] as int?) ?? 0;
+
+  @override
+  bool getBool(String key) => (_values[key] as bool?) ?? false;
+
+  Future<void> close() => _updates.close();
+}
 
 void main() {
   group('RemoteConfigDefaults & template parity', () {
@@ -99,6 +168,71 @@ void main() {
     });
   });
 
+  group('FirebaseRemoteConfigService', () {
+    test(
+      'offline path emits local defaults when activate and fetch throw',
+      () async {
+        final fake = _FakeFirebaseRemoteConfig(
+          throwOnActivate: true,
+          throwOnFetch: true,
+        );
+        addTearDown(fake.close);
+
+        final service = FirebaseRemoteConfigService(
+          config: AppConfig.fromEnvironment(AppFlavor.prod),
+          remoteConfig: fake,
+        );
+        addTearDown(service.dispose);
+
+        await service.initialize();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(fake.defaultsSet, isTrue);
+        expect(
+          service.current.minAppVersion,
+          RemoteConfigDefaults.minAppVersion,
+        );
+        expect(
+          service.current.maxOfflineHours,
+          RemoteConfigDefaults.maxOfflineHours,
+        );
+        expect(
+          service.current.syncBatchLimit,
+          RemoteConfigDefaults.syncBatchLimit,
+        );
+        expect(await service.refresh(), isFalse);
+      },
+    );
+
+    test(
+      'online refresh activates remote overrides and emits snapshot',
+      () async {
+        final fake = _FakeFirebaseRemoteConfig(
+          remoteValues: {
+            RemoteConfigKeys.syncBatchLimit: 120,
+            FeatureFlag.expensesModule.key: true,
+          },
+        );
+        addTearDown(fake.close);
+
+        final service = FirebaseRemoteConfigService(
+          config: AppConfig.fromEnvironment(AppFlavor.dev, useEmulator: false),
+          remoteConfig: fake,
+        );
+        addTearDown(service.dispose);
+
+        await service.initialize();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(service.current.syncBatchLimit, 120);
+        expect(
+          service.current.isFeatureEnabled(FeatureFlag.expensesModule),
+          isTrue,
+        );
+      },
+    );
+  });
+
   group('InMemoryRemoteConfigService & Riverpod', () {
     test(
       'serves offline defaults when refresh throws and emits on success',
@@ -117,7 +251,12 @@ void main() {
         final container = ProviderContainer(
           overrides: [remoteConfigServiceProvider.overrideWithValue(service)],
         );
-        addTearDown(container.dispose);
+        final sub = container.listen(remoteConfigProvider, (_, _) {});
+        addTearDown(() async {
+          sub.close();
+          container.dispose();
+          await service.dispose();
+        });
 
         await service.initialize();
         expect(await service.refresh(), isFalse);
@@ -141,7 +280,8 @@ void main() {
         );
         expect(await service.refresh(), isTrue);
         await emitted;
-        await service.dispose();
+        await Future<void>.delayed(Duration.zero);
+        expect(container.read(remoteConfigProvider).syncBatchLimit, 80);
       },
     );
   });

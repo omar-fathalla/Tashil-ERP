@@ -308,7 +308,9 @@ class FirebaseRemoteConfigService implements RemoteConfigService {
   @override
   Future<void> dispose() async {
     await _updateSub?.cancel();
-    await _controller.close();
+    // Avoid awaiting broadcast StreamController.close() in case a paused
+    // Riverpod StreamProvider listener hasn't drained yet.
+    unawaited(_controller.close());
   }
 }
 
@@ -356,5 +358,7 @@ class InMemoryRemoteConfigService implements RemoteConfigService {
   }
 
   @override
-  Future<void> dispose() => _controller.close();
+  Future<void> dispose() async {
+    unawaited(_controller.close());
+  }
 }

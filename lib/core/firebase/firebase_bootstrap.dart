@@ -43,37 +43,76 @@ abstract interface class FirebaseBootstrapper {
 
 /// Default production/development Firebase bootstrapper.
 class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
-  const DefaultFirebaseBootstrapper();
+  const DefaultFirebaseBootstrapper({
+    this.appCheckFactory,
+    this.remoteConfigFactory,
+    this.skipFirebaseCoreInit = false,
+  });
+
+  final AppCheckService Function(AppConfig config)? appCheckFactory;
+  final RemoteConfigService Function(AppConfig config)? remoteConfigFactory;
+
+  /// Test-only switch to exercise App Check / Remote Config error-fallback
+  /// paths without invoking the native `Firebase.initializeApp` channel.
+  final bool skipFirebaseCoreInit;
 
   @override
   Future<FirebaseBootstrapResult> initialize(AppConfig config) async {
-    await Firebase.initializeApp(options: config.firebaseOptions);
+    if (!skipFirebaseCoreInit) {
+      await Firebase.initializeApp(options: config.firebaseOptions);
 
-    if (config.useEmulator) {
-      await FirebaseAuth.instance.useAuthEmulator(
-        config.emulatorHost,
-        AppConfig.authEmulatorPort,
-      );
-      FirebaseFirestore.instance.useFirestoreEmulator(
-        config.emulatorHost,
-        AppConfig.firestoreEmulatorPort,
-      );
-      FirebaseFunctions.instanceFor(region: config.functionsRegion)
-          .useFunctionsEmulator(
-            config.emulatorHost,
-            AppConfig.functionsEmulatorPort,
-          );
+      if (config.useEmulator) {
+        await FirebaseAuth.instance.useAuthEmulator(
+          config.emulatorHost,
+          AppConfig.authEmulatorPort,
+        );
+        FirebaseFirestore.instance.useFirestoreEmulator(
+          config.emulatorHost,
+          AppConfig.firestoreEmulatorPort,
+        );
+        FirebaseFunctions.instanceFor(region: config.functionsRegion)
+            .useFunctionsEmulator(
+              config.emulatorHost,
+              AppConfig.functionsEmulatorPort,
+            );
+      }
     }
 
-    final appCheck = FirebaseAppCheckService(config: config);
-    await appCheck.activate();
+    // Fail-open guards: neither App Check (e.g. Play Services unavailable) nor
+    // Remote Config failures may ever prevent an offline cashier from opening
+    // the POS.
+    AppCheckService activeAppCheck;
+    try {
+      final candidate =
+          appCheckFactory?.call(config) ??
+          FirebaseAppCheckService(config: config);
+      await candidate.activate();
+      activeAppCheck = candidate;
+    } catch (error) {
+      debugPrint('App Check activation failed; falling back to Noop: $error');
+      activeAppCheck = const NoopAppCheckService();
+    }
 
-    final remoteConfig = FirebaseRemoteConfigService(config: config);
-    await remoteConfig.initialize();
+    RemoteConfigService activeRemoteConfig;
+    try {
+      final candidate =
+          remoteConfigFactory?.call(config) ??
+          FirebaseRemoteConfigService(config: config);
+      await candidate.initialize();
+      activeRemoteConfig = candidate;
+    } catch (error) {
+      debugPrint(
+        'Remote Config initialization failed; falling back to local defaults: '
+        '$error',
+      );
+      final fallback = InMemoryRemoteConfigService();
+      await fallback.initialize();
+      activeRemoteConfig = fallback;
+    }
 
     return FirebaseBootstrapResult(
-      appCheck: appCheck,
-      remoteConfig: remoteConfig,
+      appCheck: activeAppCheck,
+      remoteConfig: activeRemoteConfig,
     );
   }
 }

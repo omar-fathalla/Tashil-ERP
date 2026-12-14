@@ -136,9 +136,10 @@ flutter run --flavor prod -t lib/main_prod.dart
    - In **Firebase Console → App Check → Apps**:
      - `tashil-erp-prod` (`com.tashil.erp`): register **Play Integrity**.
      - `tashil-erp-dev` (`com.tashil.erp.dev`): register **Play Integrity** and add **Debug tokens** (printed in `adb logcat` on first dev launch, or injected via `--dart-define=APP_CHECK_DEBUG_TOKEN=<uuid>`).
-3. **Enforce App Check:**
+3. **Enforce App Check (Ordering Note):**
+   - **Important:** Cloud Functions already set `enforceAppCheck: true` in deployed environments (`functions/src/core/config.ts`) and disable enforcement only when `FUNCTIONS_EMULATOR=true`. Register your SHA-256 fingerprints and `dev` Debug tokens in Firebase Console **before** deploying Cloud Functions to `tashil-erp-dev`, otherwise `dev` builds calling `health` (or future callables) will receive `unauthenticated` until their debug token is registered.
    - Once verified in monitoring mode, click **Enforce** on **Cloud Firestore** and **Cloud Functions** in **App Check → APIs**.
-   - Cloud Functions already set `enforceAppCheck: true` in deployed environments (`functions/src/core/config.ts`) and disable enforcement only when `FUNCTIONS_EMULATOR=true`.
+   - **SUNMI V3 GMS note:** Play Integrity requires Google Mobile Services (GMS). Confirm target SUNMI V3 units are GMS-certified; if a non-GMS variant is ever deployed, fallback is `AndroidReCaptchaProvider` or a custom attestation provider — and `DefaultFirebaseBootstrapper` fails open to `NoopAppCheckService` so an offline POS cashier is never locked out at startup.
 
 ### Remote Config Template & Feature Flags
 - Local offline defaults live in `lib/core/config/remote_config_service.dart` and mirror `remoteconfig.template.json` 1-to-1:

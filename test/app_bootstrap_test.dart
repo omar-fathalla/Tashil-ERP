@@ -10,6 +10,26 @@ import 'package:tashil_erp/firebase_options_dev.dart';
 import 'package:tashil_erp/firebase_options_prod.dart';
 import 'package:tashil_erp/main.dart';
 
+class _ThrowingAppCheck implements AppCheckService {
+  @override
+  AppCheckMode get mode => AppCheckMode.playIntegrity;
+
+  @override
+  bool get isActivated => false;
+
+  @override
+  Future<void> activate() async {
+    throw StateError('Google Play services unavailable');
+  }
+}
+
+class _ThrowingRemoteConfig extends InMemoryRemoteConfigService {
+  @override
+  Future<void> initialize() async {
+    throw StateError('Remote Config init failed');
+  }
+}
+
 class _FakeFirebaseBootstrapper implements FirebaseBootstrapper {
   _FakeFirebaseBootstrapper({
     AppCheckService? appCheck,
@@ -119,6 +139,37 @@ void main() {
         expect(find.text('عمليات في انتظار المزامنة'), findsOneWidget);
         expect(find.text('0'), findsOneWidget);
         expect(find.text('لا يوجد'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'boots TashilApp cleanly when App Check and Remote Config fail at startup',
+      (tester) async {
+        final config = AppConfig.fromEnvironment(AppFlavor.prod);
+        final bootstrapper = DefaultFirebaseBootstrapper(
+          skipFirebaseCoreInit: true,
+          appCheckFactory: (_) => _ThrowingAppCheck(),
+          remoteConfigFactory: (_) => _ThrowingRemoteConfig(),
+        );
+
+        final app = await buildBootstrappedApp(
+          config: config,
+          bootstrapper: bootstrapper,
+          overrides: [
+            lowStockProvider.overrideWith(
+              (ref) => Stream.value(const <Product>[]),
+            ),
+            pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
+          ],
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(TashilApp), findsOneWidget);
+        expect(find.byType(HomeScreen), findsOneWidget);
+        expect(find.text('تسهيل ERP'), findsOneWidget);
       },
     );
   });

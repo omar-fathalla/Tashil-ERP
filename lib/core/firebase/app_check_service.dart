@@ -74,7 +74,9 @@ class FirebaseAppCheckService implements AppCheckService {
       AppCheckMode.debug => AndroidDebugProvider(
         debugToken: trimmedToken.isEmpty ? null : trimmedToken,
       ),
-      AppCheckMode.disabled => const AndroidDebugProvider(),
+      AppCheckMode.disabled => throw StateError(
+        'Unreachable: disabled AppCheckMode returns before provider selection.',
+      ),
     };
 
     await _appCheck.activate(providerAndroid: androidProvider);
