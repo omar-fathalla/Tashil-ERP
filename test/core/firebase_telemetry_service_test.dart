@@ -9,6 +9,8 @@ import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/telemetry/firebase_telemetry_service.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 
+import '../helpers/telemetry_pii_guard.dart';
+
 class _FakeCrashlytics extends Fake implements FirebaseCrashlytics {
   final List<bool> collectionEnabledCalls = [];
   final Map<String, Object> customKeys = {};
@@ -496,10 +498,70 @@ void main() {
         expect(releaseAnalytics.collectionEnabledCalls, [true]);
         expect(releasePerf.collectionEnabledCalls, [true]);
 
-        // Every custom key emitted at init is strictly in allowedCrashlyticsCustomKeys.
-        for (final key in releaseCrashlytics.customKeys.keys) {
-          expect(allowedCrashlyticsCustomKeys, contains(key));
-        }
+        // Every custom key emitted at init is strictly allowlisted & PII-free.
+        assertCrashlyticsKeysPiiFree(releaseCrashlytics.customKeys);
+      }
+    });
+
+    test('production FirebaseTelemetryService emits only allowlisted PII-free events and Crashlytics keys', () async {
+      final crashlytics = _FakeCrashlytics();
+      final analytics = _FakeAnalytics();
+      final performance = _FakePerformance();
+      final service = FirebaseTelemetryService(
+        config: AppConfig.fromEnvironment(AppFlavor.prod, useEmulator: false),
+        crashlytics: crashlytics,
+        analytics: analytics,
+        performance: performance,
+        packageInfoLoader: () async => _fakePackageInfo(),
+        isDebugMode: false,
+      );
+
+      await service.initialize(deviceId: '01J0000000DEV1CE0000000001');
+      await service.setDeviceContext(
+        deviceId: '01J0000000DEV1CE0000000001',
+        companyId: '01J0000000C0MPANYA00000001',
+        branchId: '01J0000000BRANCH0000000001',
+      );
+      await service.logShiftOpened(
+        branchId: '01J0000000BRANCH0000000001',
+        openingFloatPiastres: 50000,
+      );
+      await service.logInvoiceCreated(
+        paymentMethod: 'cash',
+        lineCount: 2,
+        totalPiastres: 4500,
+        isOffline: true,
+      );
+      await service.logReceiptPrinted(
+        documentType: 'sale',
+        attemptCount: 1,
+        durationMs: 320,
+      );
+      await service.logPrintFailed(
+        documentType: 'sale',
+        errorCode: 'PAPER_OUT',
+        attemptCount: 2,
+      );
+
+      expect(
+        crashlytics.customKeys.keys,
+        containsAll(<String>[
+          'flavor',
+          'app_version',
+          'app_build',
+          'device_id',
+          'company_id',
+          'branch_id',
+        ]),
+      );
+      assertCrashlyticsKeysPiiFree(crashlytics.customKeys);
+
+      expect(analytics.events, hasLength(4));
+      for (final (eventName, params) in analytics.events) {
+        assertTelemetryEventPiiFree(
+          eventName,
+          params ?? const <String, Object>{},
+        );
       }
     });
 
@@ -525,10 +587,8 @@ void main() {
         'company_id': '01J0000000C0MPANYA00000001',
         'branch_id': '01J0000000BRANCH0000000001',
       });
-      for (final key in crashlytics.customKeys.keys) {
-        expect(allowedCrashlyticsCustomKeys, contains(key));
-      }
-      // Analytics events stay strictly allowlisted.
+      assertCrashlyticsKeysPiiFree(crashlytics.customKeys);
+      // Analytics events stay strictly allowlisted and PII-free.
       await service.logInvoiceCreated(
         paymentMethod: 'card',
         lineCount: 1,
@@ -536,10 +596,10 @@ void main() {
         isOffline: false,
       );
       final (eventName, params) = analytics.events.single;
-      expect(allowedAnalyticsParamsByEvent.keys, contains(eventName));
-      for (final key in params!.keys) {
-        expect(allowedAnalyticsParamsByEvent[eventName], contains(key));
-      }
+      assertTelemetryEventPiiFree(
+        eventName,
+        params ?? const <String, Object>{},
+      );
     });
   });
 }

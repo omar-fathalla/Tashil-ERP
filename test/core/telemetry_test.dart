@@ -9,6 +9,7 @@ import 'package:tashil_erp/core/telemetry/firebase_telemetry_service.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 import 'package:tashil_erp/features/sales/data/sales_service.dart';
 
+import '../helpers/telemetry_pii_guard.dart';
 import '../helpers/test_env.dart';
 
 class _SpyTelemetryService extends NoopTelemetryService {
@@ -119,72 +120,6 @@ class _SpyTelemetryService extends NoopTelemetryService {
     } finally {
       invoiceTraces.add((lineCount, isOffline, succeeded));
     }
-  }
-}
-
-final RegExp _emailPattern = RegExp(
-  r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}',
-);
-final RegExp _phonePattern = RegExp(
-  r'(?:\+?20|0020|0)?1[0125][0-9]{8}|(?:\+|00)\d{8,15}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b',
-);
-
-/// Only opaque tokens (ULIDs, snake_case enum labels, uppercase error codes,
-/// semver+build strings) are allowed in telemetry string values — never free-text
-/// names or sentences containing whitespace or Arabic prose.
-final RegExp _safeOpaqueTokenPattern = RegExp(r'^[A-Za-z0-9_.+-]+$');
-
-void _assertPiiFreeValue(String label, Object value) {
-  if (value is num) return;
-  final text = value.toString();
-  expect(
-    _emailPattern.hasMatch(text),
-    isFalse,
-    reason: 'Telemetry "$label" contains an email pattern: "$text"',
-  );
-  expect(
-    _phonePattern.hasMatch(text),
-    isFalse,
-    reason: 'Telemetry "$label" contains a phone-number pattern: "$text"',
-  );
-  expect(
-    _safeOpaqueTokenPattern.hasMatch(text),
-    isTrue,
-    reason:
-        'Telemetry "$label" contains free-text / potential customer name: "$text"',
-  );
-}
-
-/// Asserts that [eventName] and every key/value in [params] strictly comply
-/// with [allowedAnalyticsParamsByEvent] and contain zero PII patterns.
-void assertTelemetryEventPiiFree(String eventName, Map<String, Object> params) {
-  final allowedKeys = allowedAnalyticsParamsByEvent[eventName];
-  expect(
-    allowedKeys,
-    isNotNull,
-    reason: 'Event "$eventName" is not in allowedAnalyticsParamsByEvent',
-  );
-  for (final entry in params.entries) {
-    expect(
-      allowedKeys,
-      contains(entry.key),
-      reason: 'Param "${entry.key}" is not allowlisted for event "$eventName"',
-    );
-    _assertPiiFreeValue('$eventName.${entry.key}', entry.value);
-  }
-}
-
-/// Asserts that every Crashlytics custom key is in [allowedCrashlyticsCustomKeys]
-/// and carries no PII patterns.
-void assertCrashlyticsKeysPiiFree(Map<String, Object> keys) {
-  for (final entry in keys.entries) {
-    expect(
-      allowedCrashlyticsCustomKeys,
-      contains(entry.key),
-      reason:
-          'Crashlytics key "${entry.key}" is not in allowedCrashlyticsCustomKeys',
-    );
-    _assertPiiFreeValue('crashlytics.${entry.key}', entry.value);
   }
 }
 
@@ -363,6 +298,47 @@ void main() {
   });
 
   group('Telemetry PII allowlist guard (TAS2-86)', () {
+    // Snapshot guard: any new Analytics event, parameter, or Crashlytics custom
+    // key added to `telemetry_service.dart` MUST undergo a PII review before
+    // updating this audited snapshot.
+    test('allowlist constants match audited PII-free snapshot (any change requires PII review)', () {
+      expect(allowedAnalyticsParamsByEvent, <String, Set<String>>{
+        'shift_opened': <String>{
+          'branch_id',
+          'opening_float_piastres',
+          'flavor',
+        },
+        'invoice_created': <String>{
+          'payment_method',
+          'line_count',
+          'total_piastres',
+          'is_offline',
+          'flavor',
+        },
+        'receipt_printed': <String>{
+          'document_type',
+          'attempt_count',
+          'duration_ms',
+          'flavor',
+        },
+        'print_failed': <String>{
+          'document_type',
+          'error_code',
+          'attempt_count',
+          'flavor',
+        },
+      });
+
+      expect(allowedCrashlyticsCustomKeys, <String>{
+        'flavor',
+        'app_version',
+        'app_build',
+        'device_id',
+        'company_id',
+        'branch_id',
+      });
+    });
+
     test('FakeTelemetry passes allowlist and PII value checks across all events and setDeviceContext', () async {
       final fake = _SpyTelemetryService();
 
