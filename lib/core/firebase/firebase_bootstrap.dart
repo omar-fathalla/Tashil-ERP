@@ -163,7 +163,10 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
     }
 
     final activeDeviceStorage =
-        deviceStorageFactory?.call(config) ?? SecureDeviceIdentityStorage();
+        deviceStorageFactory?.call(config) ??
+        (skipFirebaseCoreInit
+            ? InMemoryDeviceIdentityStorage()
+            : SecureDeviceIdentityStorage());
     DeviceIdentity? storedIdentity;
     try {
       storedIdentity = await activeDeviceStorage.read();

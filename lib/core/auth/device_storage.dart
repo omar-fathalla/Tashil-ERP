@@ -24,17 +24,20 @@ abstract interface class DeviceIdentityStorage {
 /// Reads fail open to `null` if the platform channel is unavailable or stored
 /// data is corrupt so an offline POS never crashes at startup.
 class SecureDeviceIdentityStorage implements DeviceIdentityStorage {
-  SecureDeviceIdentityStorage({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+  SecureDeviceIdentityStorage({
+    FlutterSecureStorage? storage,
+    this.readTimeout = const Duration(seconds: 2),
+  }) : _storage = storage ?? const FlutterSecureStorage();
 
   static const String storageKey = 'tashil.device_identity.v1';
 
   final FlutterSecureStorage _storage;
+  final Duration readTimeout;
 
   @override
   Future<DeviceIdentity?> read() async {
     try {
-      final raw = await _storage.read(key: storageKey);
+      final raw = await _storage.read(key: storageKey).timeout(readTimeout);
       if (raw == null || raw.trim().isEmpty) return null;
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return null;
