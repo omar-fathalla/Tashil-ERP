@@ -6,7 +6,7 @@
 | Tool | Pinned Version | Where Pinned |
 |---|---|---|
 | **Flutter** | `3.50.1` (`stable`, Dart `3.14.0`) | `.github/workflows/ci.yml`, `.github/workflows/playground-pages.yml` |
-| **Node.js** | `22` | `.github/workflows/ci.yml`, `functions/package.json` |
+| **Node.js** | `24` (`>=24.12`, Cloud Functions 2nd gen `nodejs24`) | `.nvmrc`, `.node-version`, `functions/package.json`, `firebase.json`, `.github/workflows/ci.yml` |
 | **Java (JDK)** | `21` (Temurin) | `.github/workflows/ci.yml` (Android Gradle & Firebase Emulators) |
 | **Firebase CLI** | `firebase-tools@15.39.0` | `.github/workflows/ci.yml` (emulators cached at `~/.cache/firebase/emulators`) |
 

@@ -65,7 +65,7 @@ base64 -i android/app/src/prod/google-services.json | tr -d '\n' | pbcopy
 
 ## 4. Running the Local Firebase Emulator Suite
 
-Prerequisites: **Node 22**, **Java 21 (JDK)**, and **Firebase CLI** (`npm i -g firebase-tools`).
+Prerequisites: **Node 24** (`>=24.12`), **Java 21 (JDK)**, and **Firebase CLI** (`npm i -g firebase-tools@15.39.0`).
 
 ### Ports (`firebase.json`)
 | Emulator | Port |
