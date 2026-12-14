@@ -1,0 +1,27 @@
+{
+  "valid": [
+    {
+      "ulid": "00000000000000000000000000",
+      "timestampMs": 0
+    },
+    {
+      "ulid": "01JDQ4T7ZB5M8K2W9X3N6R1P0C",
+      "timestampMs": 1732722368491
+    },
+    {
+      "ulid": "7ZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "timestampMs": 281474976710655
+    }
+  ],
+  "invalid": [
+    "",
+    "01JDQ4T7ZB5M8K2W9X3N6R1P0",
+    "01JDQ4T7ZB5M8K2W9X3N6R1P0CC",
+    "01jdq4t7zb5m8k2w9x3n6r1p0c",
+    "01IDQ4T7ZB5M8K2W9X3N6R1P0C",
+    "01LDQ4T7ZB5M8K2W9X3N6R1P0C",
+    "01ODQ4T7ZB5M8K2W9X3N6R1P0C",
+    "01UDQ4T7ZB5M8K2W9X3N6R1P0C",
+    "80000000000000000000000000"
+  ]
+}

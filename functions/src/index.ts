@@ -11,4 +11,10 @@ if (getApps().length === 0) {
   initializeApp();
 }
 
+export { activateDevice } from "./callables/activateDevice";
+export { createCompany } from "./callables/createCompany";
 export { health } from "./callables/health";
+export { refreshClaims } from "./callables/refreshClaims";
+export { revokeDevice } from "./callables/revokeDevice";
+export { setCompanyModules } from "./callables/setCompanyModules";
+export { upsertMember } from "./callables/upsertMember";

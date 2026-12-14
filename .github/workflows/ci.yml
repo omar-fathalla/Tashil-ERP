@@ -29,6 +29,7 @@ jobs:
               - 'pubspec.yaml'
               - 'pubspec.lock'
               - 'analysis_options.yaml'
+              - 'shared/**'
               - '.github/workflows/ci.yml'
             functions:
               - 'functions/**'
@@ -36,6 +37,7 @@ jobs:
               - 'firestore.indexes.json'
               - 'firebase.json'
               - '.firebaserc'
+              - 'shared/**'
               - '.github/workflows/ci.yml'
 
   flutter:
@@ -48,6 +50,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
