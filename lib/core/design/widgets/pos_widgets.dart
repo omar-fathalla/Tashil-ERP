@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../money.dart';
 import '../tokens.dart';
+import 'text_fields.dart';
 
 /// Money shown with tabular (fixed-width) digits so columns line up.
 class MoneyText extends StatelessWidget {
@@ -28,28 +30,151 @@ class MoneyText extends StatelessWidget {
   }
 }
 
+/// Money input field backed by integer piastres (`int`, 1 EGP = 100).
+///
+/// Accepts at most two decimal places, never parses through `double`, displays
+/// formatted values with [Money.amount], and emits integer piastres via
+/// [onChanged].
+class MoneyField extends StatefulWidget {
+  const MoneyField({
+    super.key,
+    required this.label,
+    required this.onChanged,
+    this.initialPiastres,
+    this.isRequired = false,
+    this.supportingText,
+    this.errorText,
+    this.clearable = false,
+    this.readOnly = false,
+    this.enabled = true,
+    this.showCurrency = true,
+  });
+
+  final String label;
+  final int? initialPiastres;
+  final ValueChanged<int> onChanged;
+  final bool isRequired;
+  final String? supportingText;
+  final String? errorText;
+  final bool clearable;
+  final bool readOnly;
+  final bool enabled;
+  final bool showCurrency;
+
+  @override
+  State<MoneyField> createState() => _MoneyFieldState();
+}
+
+class _MoneyFieldState extends State<MoneyField> {
+  late final TextEditingController _controller;
+  late final FocusNode _focusNode;
+  late int _piastres;
+
+  @override
+  void initState() {
+    super.initState();
+    _piastres = widget.initialPiastres ?? 0;
+    _controller = TextEditingController(
+      text: widget.initialPiastres == null
+          ? ''
+          : Money.amount(widget.initialPiastres!),
+    );
+    _focusNode = FocusNode()..addListener(_onFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _focusNode
+      ..removeListener(_onFocusChange)
+      ..dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (!_focusNode.hasFocus && _controller.text.trim().isNotEmpty) {
+      final formatted = Money.amount(_piastres);
+      if (_controller.text != formatted) {
+        _controller.text = formatted;
+      }
+    }
+  }
+
+  void _handleChanged(String raw) {
+    final parsed = Money.parsePiastres(raw);
+    if (parsed == null) return;
+    if (parsed != _piastres) {
+      _piastres = parsed;
+      widget.onChanged(parsed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TashilTextField(
+      label: widget.label,
+      controller: _controller,
+      focusNode: _focusNode,
+      isRequired: widget.isRequired,
+      supportingText: widget.supportingText,
+      errorText: widget.errorText,
+      clearable: widget.clearable,
+      readOnly: widget.readOnly,
+      enabled: widget.enabled,
+      suffixText: widget.showCurrency ? Money.currency : null,
+      textDirection: TextDirection.ltr,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: const [_PiastresInputFormatter()],
+      onChanged: _handleChanged,
+    );
+  }
+}
+
+/// Allows non-negative decimal amounts with at most 2 fractional digits and
+/// optional grouping commas. Never parses through `double`.
+class _PiastresInputFormatter extends TextInputFormatter {
+  const _PiastresInputFormatter();
+
+  static final _allowedChars = RegExp(r'^[0-9.,]*$');
+  static final _validShape = RegExp(r'^\d{0,12}(\.\d{0,2})?$');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    if (!_allowedChars.hasMatch(text)) return oldValue;
+    final stripped = text.replaceAll(',', '');
+    if (!_validShape.hasMatch(stripped)) return oldValue;
+    return newValue;
+  }
+}
+
 /// Stock level label: normal, low (<= min) or out (<= 0).
 ///
+/// Quantities are integer thousandths (`quantityMilli`, `minStockMilli`).
 /// Not a chip: M3 chips are interactive, this only shows a state.
 class StockBadge extends StatelessWidget {
   const StockBadge({
     super.key,
-    required this.quantity,
-    required this.minStock,
+    required this.quantityMilli,
+    required this.minStockMilli,
     this.unit = '',
   });
 
-  final double quantity;
-  final double minStock;
+  final int quantityMilli;
+  final int minStockMilli;
   final String unit;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final sem = TashilSemanticColors.of(context);
-    final (Color bg, Color fg) = quantity <= 0
+    final (Color bg, Color fg) = quantityMilli <= 0
         ? (scheme.errorContainer, scheme.onErrorContainer)
-        : quantity <= minStock
+        : quantityMilli <= minStockMilli
         ? (sem.warningContainer, sem.onWarningContainer)
         : (sem.successContainer, sem.onSuccessContainer);
     return Container(
@@ -62,7 +187,7 @@ class StockBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(TashilRadius.small),
       ),
       child: Text(
-        '${Money.qty(quantity)} $unit'.trim(),
+        '${Money.qty(quantityMilli)} $unit'.trim(),
         style: Theme.of(context).textTheme.labelMedium?.copyWith(color: fg),
       ),
     );
@@ -116,13 +241,15 @@ class SyncStatusLabel extends StatelessWidget {
 }
 
 /// Product row used in search results and the product list.
+///
+/// Stock values are integer thousandths (`stockMilli`, `minStockMilli`).
 class ProductTile extends StatelessWidget {
   const ProductTile({
     super.key,
     required this.name,
     required this.pricePiastres,
-    required this.stock,
-    required this.minStock,
+    required this.stockMilli,
+    required this.minStockMilli,
     this.unit = '',
     this.barcode,
     this.onTap,
@@ -131,8 +258,8 @@ class ProductTile extends StatelessWidget {
 
   final String name;
   final int pricePiastres;
-  final double stock;
-  final double minStock;
+  final int stockMilli;
+  final int minStockMilli;
   final String unit;
   final String? barcode;
   final VoidCallback? onTap;
@@ -166,7 +293,11 @@ class ProductTile extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           MoneyText(pricePiastres, style: text.bodyMedium),
-          StockBadge(quantity: stock, minStock: minStock, unit: unit),
+          StockBadge(
+            quantityMilli: stockMilli,
+            minStockMilli: minStockMilli,
+            unit: unit,
+          ),
         ],
       ),
       trailing: onAdd == null
@@ -180,20 +311,27 @@ class ProductTile extends StatelessWidget {
   }
 }
 
-/// − qty + control. Min 1; long quantities are typed on the keypad instead.
+/// − qty + control in integer thousandths (`quantityMilli`).
+///
+/// Defaults to stepping by `1000` (1 whole unit) with a minimum of `1000`.
 class QtyStepper extends StatelessWidget {
   const QtyStepper({
     super.key,
-    required this.quantity,
+    required this.quantityMilli,
     required this.onChanged,
+    this.stepMilli = 1000,
+    this.minMilli = 1000,
   });
 
-  final double quantity;
-  final ValueChanged<double> onChanged;
+  final int quantityMilli;
+  final ValueChanged<int> onChanged;
+  final int stepMilli;
+  final int minMilli;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final decremented = quantityMilli - stepMilli;
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: scheme.outlineVariant),
@@ -204,20 +342,23 @@ class QtyStepper extends StatelessWidget {
         children: [
           IconButton(
             tooltip: 'زيادة',
-            onPressed: () => onChanged(quantity + 1),
+            onPressed: () => onChanged(quantityMilli + stepMilli),
             icon: const Icon(Icons.add),
           ),
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 32),
             child: Text(
-              Money.qty(quantity),
+              Money.qty(quantityMilli),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
           IconButton(
             tooltip: 'تقليل',
-            onPressed: quantity > 1 ? () => onChanged(quantity - 1) : null,
+            onPressed: quantityMilli > minMilli
+                ? () =>
+                      onChanged(decremented < minMilli ? minMilli : decremented)
+                : null,
             icon: const Icon(Icons.remove),
           ),
         ],
@@ -227,27 +368,31 @@ class QtyStepper extends StatelessWidget {
 }
 
 /// One line in the POS cart. Swipe to remove.
+///
+/// Display only: [lineTotalPiastres] is computed by the caller using the
+/// canonical rounding rules rather than inside the widget.
 class CartLine extends StatelessWidget {
   const CartLine({
     super.key,
     required this.name,
     required this.unitPricePiastres,
-    required this.quantity,
+    required this.quantityMilli,
+    required this.lineTotalPiastres,
     required this.onQuantityChanged,
     required this.onRemove,
   });
 
   final String name;
   final int unitPricePiastres;
-  final double quantity;
-  final ValueChanged<double> onQuantityChanged;
+  final int quantityMilli;
+  final int lineTotalPiastres;
+  final ValueChanged<int> onQuantityChanged;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final total = (unitPricePiastres * quantity).round();
     return Dismissible(
       key: ValueKey(name),
       direction: DismissDirection.endToStart,
@@ -282,11 +427,14 @@ class CartLine extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: TashilSpacing.xs),
-                  MoneyText(total, style: text.titleMedium),
+                  MoneyText(lineTotalPiastres, style: text.titleMedium),
                 ],
               ),
             ),
-            QtyStepper(quantity: quantity, onChanged: onQuantityChanged),
+            QtyStepper(
+              quantityMilli: quantityMilli,
+              onChanged: onQuantityChanged,
+            ),
           ],
         ),
       ),

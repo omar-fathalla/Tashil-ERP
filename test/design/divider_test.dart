@@ -66,8 +66,8 @@ void main() {
         const ProductTile(
           name: 'سكر',
           pricePiastres: 4550,
-          stock: 3,
-          minStock: 1,
+          stockMilli: 3000,
+          minStockMilli: 1000,
         ),
         TashilDividerInset.afterThumbnail,
         find

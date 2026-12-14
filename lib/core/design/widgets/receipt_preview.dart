@@ -4,12 +4,23 @@ import '../bidi.dart';
 import '../money.dart';
 import '../tokens.dart';
 
+/// Display data for one line on [ReceiptPreview].
+///
+/// Quantities are integer thousandths (`quantityMilli`) and all monetary
+/// values (`unitPricePiastres`, `lineTotalPiastres`) are pre-computed by the
+/// caller using the canonical rounding implementation.
 class ReceiptLine {
-  const ReceiptLine(this.name, this.quantity, this.unitPricePiastres);
+  const ReceiptLine({
+    required this.name,
+    required this.quantityMilli,
+    required this.unitPricePiastres,
+    required this.lineTotalPiastres,
+  });
+
   final String name;
-  final double quantity;
+  final int quantityMilli;
   final int unitPricePiastres;
-  int get totalPiastres => (unitPricePiastres * quantity).round();
+  final int lineTotalPiastres;
 }
 
 /// On-screen preview of the 58mm thermal receipt.
@@ -17,6 +28,9 @@ class ReceiptLine {
 /// It is drawn at the printer's real width (384 dots) in black on white,
 /// whatever the app theme, because the same widget is later rasterised to a
 /// bitmap for the SUNMI printer (Arabic text cannot be sent as printer text).
+///
+/// Display only: [subtotalPiastres] and [totalPiastres] are supplied by the
+/// caller rather than computed inside the UI.
 class ReceiptPreview extends StatelessWidget {
   const ReceiptPreview({
     super.key,
@@ -24,6 +38,8 @@ class ReceiptPreview extends StatelessWidget {
     required this.invoiceNo,
     required this.dateTime,
     required this.lines,
+    required this.subtotalPiastres,
+    required this.totalPiastres,
     this.discountPiastres = 0,
     this.footer = 'شكراً لزيارتكم',
   });
@@ -32,7 +48,9 @@ class ReceiptPreview extends StatelessWidget {
   final String invoiceNo;
   final String dateTime;
   final List<ReceiptLine> lines;
+  final int subtotalPiastres;
   final int discountPiastres;
+  final int totalPiastres;
   final String footer;
 
   @override
@@ -49,8 +67,6 @@ class ReceiptPreview extends StatelessWidget {
       fontWeight: FontWeight.w700,
       fontVariations: const [FontVariation.weight(700)],
     );
-    final subtotal = lines.fold<int>(0, (s, l) => s + l.totalPiastres);
-    final total = subtotal - discountPiastres;
 
     Widget row(String a, String b, {TextStyle? style}) => Row(
       children: [
@@ -86,18 +102,18 @@ class ReceiptPreview extends StatelessWidget {
               Text(l.name, style: bold),
               row(
                 Bidi.ltr(
-                  '${Money.qty(l.quantity)} × ${Money.amount(l.unitPricePiastres)}',
+                  '${Money.qty(l.quantityMilli)} × ${Money.amount(l.unitPricePiastres)}',
                 ),
-                Money.amount(l.totalPiastres),
+                Money.amount(l.lineTotalPiastres),
               ),
             ],
             rule,
-            row('الإجمالي الفرعي', Money.amount(subtotal)),
+            row('الإجمالي الفرعي', Money.amount(subtotalPiastres)),
             if (discountPiastres != 0)
               row('خصم', '-${Money.amount(discountPiastres)}'),
             row(
               'الإجمالي',
-              Money.format(total),
+              Money.format(totalPiastres),
               style: bold.copyWith(fontSize: 22),
             ),
             rule,

@@ -15,14 +15,22 @@ class TashilSection extends StatefulWidget {
 }
 
 class _TashilSectionState extends State<TashilSection> {
-  final _cart = <String, (int, double)>{
-    'سكر أبيض 1 كجم': (4550, 2),
-    'شاي ليبتون 100 فتلة': (6500, 1),
-    'جبنة دومتي 500 جم': (3875, 3),
+  // Demo cart: (unitPricePiastres, quantityMilli). Quantities step in whole
+  // units (1000 milli), so integer division is exact until lib/core/money/
+  // lands in Step 04.
+  final _cart = <String, (int, int)>{
+    'سكر أبيض 1 كجم': (4550, 2000),
+    'شاي ليبتون 100 فتلة': (6500, 1000),
+    'جبنة دومتي 500 جم': (3875, 3000),
   };
   String _entry = '';
+  int _fieldPiastres = 1250;
 
-  int get _total => _cart.values.fold(0, (s, v) => s + (v.$1 * v.$2).round());
+  int _demoLineTotal(int unitPricePiastres, int quantityMilli) =>
+      (unitPricePiastres * quantityMilli) ~/ 1000;
+
+  int get _total =>
+      _cart.values.fold(0, (s, v) => s + _demoLineTotal(v.$1, v.$2));
 
   void _onKey(KeypadKey k) => setState(() {
     switch (k) {
@@ -54,8 +62,8 @@ class _TashilSectionState extends State<TashilSection> {
                 ProductTile(
                   name: 'سكر أبيض 1 كجم',
                   pricePiastres: 4550,
-                  stock: 34,
-                  minStock: 10,
+                  stockMilli: 34000,
+                  minStockMilli: 10000,
                   unit: 'قطعة',
                   onTap: () {},
                   onAdd: () {},
@@ -67,8 +75,8 @@ class _TashilSectionState extends State<TashilSection> {
                 ProductTile(
                   name: 'زيت عباد الشمس 800 مل',
                   pricePiastres: 8500,
-                  stock: 4,
-                  minStock: 6,
+                  stockMilli: 4000,
+                  minStockMilli: 6000,
                   unit: 'قطعة',
                   onAdd: () {},
                 ),
@@ -79,8 +87,8 @@ class _TashilSectionState extends State<TashilSection> {
                 ProductTile(
                   name: 'لحمة مفرومة',
                   pricePiastres: 42000,
-                  stock: 0,
-                  minStock: 2,
+                  stockMilli: 0,
+                  minStockMilli: 2000,
                   unit: 'كجم',
                   onAdd: () {},
                 ),
@@ -97,10 +105,14 @@ class _TashilSectionState extends State<TashilSection> {
             'دي حالات للعرض بس، مش شرايح: الشريحة في M3 لازم تتداس.',
         children: const [
           Demo([
-            StockBadge(quantity: 50, minStock: 10, unit: 'قطعة'),
-            StockBadge(quantity: 3, minStock: 10, unit: 'قطعة'),
-            StockBadge(quantity: 0, minStock: 10, unit: 'قطعة'),
-            StockBadge(quantity: 1.25, minStock: 2, unit: 'كجم'),
+            StockBadge(
+              quantityMilli: 50000,
+              minStockMilli: 10000,
+              unit: 'قطعة',
+            ),
+            StockBadge(quantityMilli: 3000, minStockMilli: 10000, unit: 'قطعة'),
+            StockBadge(quantityMilli: 0, minStockMilli: 10000, unit: 'قطعة'),
+            StockBadge(quantityMilli: 1250, minStockMilli: 2000, unit: 'كجم'),
           ]),
           SizedBox(height: TashilSpacing.md),
           Demo([
@@ -108,6 +120,29 @@ class _TashilSectionState extends State<TashilSection> {
             SyncStatusLabel(SyncState.pending),
             SyncStatusLabel(SyncState.failed),
           ]),
+        ],
+      ),
+      SpecSection(
+        title: 'MoneyField',
+        spec: 'components/text-fields',
+        rule:
+            'حقل إدخال مبلغ بالقرش (integer piastres): يقبل خانتين عشريتين '
+            'بحد أقصى، بدون تحويل لـ double، ويعرض القيمة بـ Money.amount.',
+        children: [
+          MoneyField(
+            label: 'سعر البيع',
+            initialPiastres: _fieldPiastres,
+            clearable: true,
+            supportingText: 'القيمة المخزنة: $_fieldPiastres قرش',
+            onChanged: (p) => setState(() => _fieldPiastres = p),
+          ),
+          const SizedBox(height: TashilSpacing.sm),
+          Row(
+            children: [
+              Text('المعروض: ', style: text.bodyMedium),
+              MoneyText(_fieldPiastres, style: text.titleMedium),
+            ],
+          ),
         ],
       ),
       SpecSection(
@@ -134,7 +169,8 @@ class _TashilSectionState extends State<TashilSection> {
                   CartLine(
                     name: e.key,
                     unitPricePiastres: e.value.$1,
-                    quantity: e.value.$2,
+                    quantityMilli: e.value.$2,
+                    lineTotalPiastres: _demoLineTotal(e.value.$1, e.value.$2),
                     onQuantityChanged: (q) =>
                         setState(() => _cart[e.key] = (e.value.$1, q)),
                     onRemove: () => setState(() => _cart.remove(e.key)),
@@ -194,11 +230,28 @@ class _TashilSectionState extends State<TashilSection> {
               invoiceNo: 'SUNMI01-20261125-0042',
               dateTime: '2026-11-25  14:32',
               lines: [
-                ReceiptLine('سكر أبيض 1 كجم', 2, 4550),
-                ReceiptLine('شاي ليبتون 100 فتلة', 1, 6500),
-                ReceiptLine('جبنة دومتي 500 جم', 3, 3875),
+                ReceiptLine(
+                  name: 'سكر أبيض 1 كجم',
+                  quantityMilli: 2000,
+                  unitPricePiastres: 4550,
+                  lineTotalPiastres: 9100,
+                ),
+                ReceiptLine(
+                  name: 'شاي ليبتون 100 فتلة',
+                  quantityMilli: 1000,
+                  unitPricePiastres: 6500,
+                  lineTotalPiastres: 6500,
+                ),
+                ReceiptLine(
+                  name: 'جبنة دومتي 500 جم',
+                  quantityMilli: 3000,
+                  unitPricePiastres: 3875,
+                  lineTotalPiastres: 11625,
+                ),
               ],
+              subtotalPiastres: 27225,
               discountPiastres: 500,
+              totalPiastres: 26725,
             ),
           ),
         ],

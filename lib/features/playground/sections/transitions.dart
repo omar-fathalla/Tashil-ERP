@@ -194,8 +194,8 @@ class _ContainerTransformDemo extends StatelessWidget {
   const _ContainerTransformDemo();
 
   static const _products = [
-    ('سكر أبيض 1 كجم', 4550, 34.0),
-    ('زيت عباد الشمس', 8500, 4.0),
+    ('سكر أبيض 1 كجم', 4550, 34000),
+    ('زيت عباد الشمس', 8500, 4000),
   ];
 
   @override
@@ -257,7 +257,11 @@ class _ContainerTransformDemo extends StatelessWidget {
                     Row(
                       children: [
                         const Text('الرصيد: '),
-                        StockBadge(quantity: p.$3, minStock: 6, unit: 'قطعة'),
+                        StockBadge(
+                          quantityMilli: p.$3,
+                          minStockMilli: 6000,
+                          unit: 'قطعة',
+                        ),
                       ],
                     ),
                   ],
@@ -560,20 +564,20 @@ class _SkeletonDemoState extends State<_SkeletonDemo> {
         ProductTile(
           name: 'سكر أبيض 1 كجم',
           pricePiastres: 4550,
-          stock: 34,
-          minStock: 10,
+          stockMilli: 34000,
+          minStockMilli: 10000,
         ),
         ProductTile(
           name: 'زيت عباد الشمس',
           pricePiastres: 8500,
-          stock: 4,
-          minStock: 6,
+          stockMilli: 4000,
+          minStockMilli: 6000,
         ),
         ProductTile(
           name: 'أرز مصري 5 كجم',
           pricePiastres: 19500,
-          stock: 12,
-          minStock: 5,
+          stockMilli: 12000,
+          minStockMilli: 5000,
         ),
       ],
     );

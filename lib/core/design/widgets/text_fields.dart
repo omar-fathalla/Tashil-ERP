@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens.dart';
@@ -52,6 +53,8 @@ class TashilTextField extends StatefulWidget {
     this.readOnly = false,
     this.enabled = true,
     this.keyboardType,
+    this.inputFormatters,
+    this.focusNode,
     this.textDirection,
     this.onChanged,
   });
@@ -83,6 +86,8 @@ class TashilTextField extends StatefulWidget {
   final bool readOnly;
   final bool enabled;
   final TextInputType? keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+  final FocusNode? focusNode;
 
   /// For values read left to right (phone numbers, barcodes).
   final TextDirection? textDirection;
@@ -164,11 +169,13 @@ class _TashilTextFieldState extends State<TashilTextField> {
     };
     return TextField(
       controller: _c,
+      focusNode: w.focusNode,
       readOnly: w.readOnly,
       enabled: w.enabled,
       keyboardType:
           w.keyboardType ??
           (w.lines == TextFieldLines.single ? null : TextInputType.multiline),
+      inputFormatters: w.inputFormatters,
       textDirection: w.textDirection,
       minLines: minLines,
       maxLines: maxLines,

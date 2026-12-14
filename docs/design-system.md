@@ -33,9 +33,9 @@ so you can check any component under each condition.
 | `lib/core/design/tokens.dart` | Seed colour, spacing, radii, sizes, semantic colours (success/warning) |
 | `lib/core/design/app_theme.dart` | `TashilTheme.light()` / `.dark()`; the only place component defaults change |
 | `lib/core/design/app_localizations.dart` | Arabic locale + Material/Cupertino/Widgets delegates |
-| `lib/core/design/money.dart` | Piastres to display text |
+| `lib/core/design/money.dart` | Piastres and `quantityMilli` display/parse helpers (integer math only) |
 | `lib/core/design/bidi.dart` | Keep invoice numbers, barcodes, dates left-to-right inside Arabic |
-| `lib/core/design/widgets/` | `ButtonGroup` (M3 Expressive) and Tashil composites: `ProductTile`, `CartLine`, `QtyStepper`, `CheckoutBar`, `NumericKeypad`, `StockBadge`, `SyncStatusLabel`, `MoneyText`, `EmptyState`, `ReceiptPreview` |
+| `lib/core/design/widgets/` | `ButtonGroup` (M3 Expressive) and Tashil composites: `ProductTile`, `CartLine`, `QtyStepper`, `CheckoutBar`, `NumericKeypad`, `MoneyField`, `StockBadge`, `SyncStatusLabel`, `MoneyText`, `EmptyState`, `ReceiptPreview`, `TashilSummaryCard`, `TashilSkeleton`, `TashilRefreshIndicator` |
 | `lib/features/playground/` | The playground page, one file per tab |
 
 ## Rules
@@ -178,10 +178,21 @@ scale & tokens, applying type, editorial treatments). Code:
 
 ### Money and numbers
 - Money is stored as integer piastres. Show it with `MoneyText` or
-  `Money.format` (`1,250.50 ج.م`). Never format a `double` price.
-- Quantities show without trailing zeros (`Money.qty`).
+  `Money.format` (`1,250.50 ج.م`), and accept money input through
+  `MoneyField` (emits `int` piastres, max 2 decimals, never parses via
+  `double`). Never format a `double` price or compute line/receipt totals
+  inside UI widgets (all totals come from `lib/core/money/`).
+- Quantities are integer thousandths (`quantityMilli`) formatted without
+  trailing zeros via `Money.qty(int quantityMilli)` (`1500` → `1.5`,
+  `2000` → `2`).
 - Invoice numbers, barcodes, phone numbers and dates inside Arabic text go
   through `Bidi.ltr(...)`, otherwise their parts get reordered.
+
+### Tokens for Angular
+`lib/core/design/tokens.dart` (seed colour, spacing, radii, sizes, semantic
+colours, and Cairo font tokens) is the single source of truth for exporting
+the Angular Material M3 theme when `admin/` is scaffolded in `TAS2-63` /
+`TAS2-79`.
 
 ### Layout and touch (SUNMI V3: ~360 dp wide, compact window)
 - 4 dp grid: use `TashilSpacing` (`xs 4`, `sm 8`, `md 12`, `lg 16`, `xl 24`,
