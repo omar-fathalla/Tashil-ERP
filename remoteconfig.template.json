@@ -1,0 +1,74 @@
+{
+  "parameters": {
+    "min_app_version": {
+      "defaultValue": {
+        "value": "1.0.0"
+      },
+      "description": "Minimum supported Flutter app semantic version before showing an update prompt.",
+      "valueType": "STRING"
+    },
+    "max_offline_hours": {
+      "defaultValue": {
+        "value": "72"
+      },
+      "description": "Maximum allowed hours offline before warning the cashier to sync.",
+      "valueType": "NUMBER"
+    },
+    "sync_batch_limit": {
+      "defaultValue": {
+        "value": "50"
+      },
+      "description": "Maximum outbox documents pushed per syncPush batch (clamped 1..200).",
+      "valueType": "NUMBER"
+    },
+    "announcement_ar": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Optional Arabic operational banner message shown to shop users.",
+      "valueType": "STRING"
+    },
+    "announcement_en": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Optional English operational banner message shown to shop users.",
+      "valueType": "STRING"
+    },
+    "flag_credit_module": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "Gradual rollout flag for the customer credit (آجل) module (Step 13).",
+      "valueType": "BOOLEAN"
+    },
+    "flag_expenses_module": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "Gradual rollout flag for the expenses module (Step 14).",
+      "valueType": "BOOLEAN"
+    },
+    "flag_reports_module": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "Gradual rollout flag for advanced reports / BigQuery views (Step 15).",
+      "valueType": "BOOLEAN"
+    },
+    "flag_eta_module": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "Gradual rollout flag for Egyptian Tax Authority (ETA) e-receipts (Step 17).",
+      "valueType": "BOOLEAN"
+    },
+    "flag_bluetooth_scanner": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Enables external Bluetooth keyboard-wedge barcode scanner input.",
+      "valueType": "BOOLEAN"
+    }
+  }
+}

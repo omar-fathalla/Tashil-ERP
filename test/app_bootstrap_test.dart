@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tashil_erp/core/config/app_flavor.dart';
+import 'package:tashil_erp/core/config/remote_config_service.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/firebase/app_check_service.dart';
 import 'package:tashil_erp/core/firebase/firebase_bootstrap.dart';
 import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/home/home_screen.dart';
@@ -9,11 +11,25 @@ import 'package:tashil_erp/firebase_options_prod.dart';
 import 'package:tashil_erp/main.dart';
 
 class _FakeFirebaseBootstrapper implements FirebaseBootstrapper {
+  _FakeFirebaseBootstrapper({
+    AppCheckService? appCheck,
+    InMemoryRemoteConfigService? remoteConfig,
+  }) : appCheck = appCheck ?? const NoopAppCheckService(),
+       remoteConfig = remoteConfig ?? InMemoryRemoteConfigService();
+
+  final AppCheckService appCheck;
+  final InMemoryRemoteConfigService remoteConfig;
   final List<AppConfig> initializedConfigs = [];
 
   @override
-  Future<void> initialize(AppConfig config) async {
+  Future<FirebaseBootstrapResult> initialize(AppConfig config) async {
     initializedConfigs.add(config);
+    await appCheck.activate();
+    await remoteConfig.initialize();
+    return FirebaseBootstrapResult(
+      appCheck: appCheck,
+      remoteConfig: remoteConfig,
+    );
   }
 }
 
@@ -62,42 +78,48 @@ void main() {
   });
 
   group('Firebase bootstrap', () {
-    testWidgets('boots TashilApp cleanly with fake Firebase (no network)', (
-      tester,
-    ) async {
-      final fakeFirebase = _FakeFirebaseBootstrapper();
-      final config = AppConfig.fromEnvironment(
-        AppFlavor.dev,
-        useEmulator: true,
-      );
+    testWidgets(
+      'boots TashilApp cleanly with fake Firebase, App Check, and Remote Config',
+      (tester) async {
+        final remoteConfig = InMemoryRemoteConfigService();
+        addTearDown(remoteConfig.dispose);
+        final fakeFirebase = _FakeFirebaseBootstrapper(
+          remoteConfig: remoteConfig,
+        );
+        final config = AppConfig.fromEnvironment(
+          AppFlavor.dev,
+          useEmulator: true,
+        );
 
-      final app = await buildBootstrappedApp(
-        config: config,
-        bootstrapper: fakeFirebase,
-        overrides: [
-          lowStockProvider.overrideWith(
-            (ref) => Stream.value(const <Product>[]),
-          ),
-          pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
-        ],
-      );
+        final app = await buildBootstrappedApp(
+          config: config,
+          bootstrapper: fakeFirebase,
+          overrides: [
+            lowStockProvider.overrideWith(
+              (ref) => Stream.value(const <Product>[]),
+            ),
+            pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
+          ],
+        );
 
-      await tester.pumpWidget(app);
-      await tester.pump();
-      await tester.pump();
+        await tester.pumpWidget(app);
+        await tester.pump();
+        await tester.pump();
 
-      expect(fakeFirebase.initializedConfigs, hasLength(1));
-      expect(
-        fakeFirebase.initializedConfigs.single.projectId,
-        'tashil-erp-dev',
-      );
-      expect(fakeFirebase.initializedConfigs.single.useEmulator, isTrue);
-      expect(find.byType(TashilApp), findsOneWidget);
-      expect(find.byType(HomeScreen), findsOneWidget);
-      expect(find.text('تسهيل ERP'), findsOneWidget);
-      expect(find.text('عمليات في انتظار المزامنة'), findsOneWidget);
-      expect(find.text('0'), findsOneWidget);
-      expect(find.text('لا يوجد'), findsOneWidget);
-    });
+        expect(fakeFirebase.initializedConfigs, hasLength(1));
+        expect(
+          fakeFirebase.initializedConfigs.single.projectId,
+          'tashil-erp-dev',
+        );
+        expect(fakeFirebase.initializedConfigs.single.useEmulator, isTrue);
+        expect(remoteConfig.initialized, isTrue);
+        expect(find.byType(TashilApp), findsOneWidget);
+        expect(find.byType(HomeScreen), findsOneWidget);
+        expect(find.text('تسهيل ERP'), findsOneWidget);
+        expect(find.text('عمليات في انتظار المزامنة'), findsOneWidget);
+        expect(find.text('0'), findsOneWidget);
+        expect(find.text('لا يوجد'), findsOneWidget);
+      },
+    );
   });
 }

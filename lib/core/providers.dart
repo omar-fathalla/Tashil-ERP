@@ -8,6 +8,7 @@ import '../features/sync/data/sync_outbox_dao.dart';
 import 'database/app_database.dart';
 import 'database/database_provider.dart';
 
+export 'config/remote_config_provider.dart';
 export 'database/database_provider.dart';
 
 final productsRepositoryProvider = Provider<ProductsRepository>(

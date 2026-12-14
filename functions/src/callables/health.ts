@@ -1,6 +1,6 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
-import { REGION } from "../core/config";
+import { REGION, shouldEnforceAppCheck } from "../core/config";
 
 const HealthInputSchema = z
   .object({
@@ -20,7 +20,12 @@ export interface HealthResponse {
  * Infrastructure smoke-test callable (Step 02 / TAS2-75).
  * Verifies Functions v2 deployment and local Emulator Suite connectivity.
  */
-export const health = onCall({ region: REGION }, (request): HealthResponse => {
+export const health = onCall(
+  {
+    region: REGION,
+    enforceAppCheck: shouldEnforceAppCheck(),
+  },
+  (request): HealthResponse => {
   const rawData =
     request.data === null ||
     request.data === undefined ||
@@ -41,7 +46,7 @@ export const health = onCall({ region: REGION }, (request): HealthResponse => {
   const projectId =
     process.env.GCLOUD_PROJECT ??
     process.env.FIREBASE_CONFIG_PROJECT_ID ??
-    "tashil-erp-dev";
+    "unknown";
 
   const response: HealthResponse = {
     ok: true,

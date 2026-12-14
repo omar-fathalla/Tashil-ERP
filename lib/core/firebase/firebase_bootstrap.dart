@@ -8,18 +8,37 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart' show TashilApp;
 import '../config/app_flavor.dart';
+import '../config/remote_config_provider.dart';
+import '../config/remote_config_service.dart';
+import 'app_check_service.dart';
 
 /// Active [AppConfig] exposed to the widget tree and services via Riverpod.
 final appConfigProvider = Provider<AppConfig>(
   (ref) => AppConfig.fromEnvironment(AppFlavor.dev),
 );
 
+/// Active [AppCheckService] exposed via Riverpod.
+final appCheckServiceProvider = Provider<AppCheckService>(
+  (ref) => const NoopAppCheckService(),
+);
+
+/// Handles returned by [FirebaseBootstrapper.initialize] for Riverpod wiring.
+class FirebaseBootstrapResult {
+  const FirebaseBootstrapResult({
+    required this.appCheck,
+    required this.remoteConfig,
+  });
+
+  final AppCheckService appCheck;
+  final RemoteConfigService remoteConfig;
+}
+
 /// Initializes Firebase SDKs (and optionally local emulators) before `runApp`.
 ///
 /// Injectable so widget tests can boot [TashilApp] with a fake implementation
 /// without platform channels or network access.
 abstract interface class FirebaseBootstrapper {
-  Future<void> initialize(AppConfig config);
+  Future<FirebaseBootstrapResult> initialize(AppConfig config);
 }
 
 /// Default production/development Firebase bootstrapper.
@@ -27,7 +46,7 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
   const DefaultFirebaseBootstrapper();
 
   @override
-  Future<void> initialize(AppConfig config) async {
+  Future<FirebaseBootstrapResult> initialize(AppConfig config) async {
     await Firebase.initializeApp(options: config.firebaseOptions);
 
     if (config.useEmulator) {
@@ -45,6 +64,17 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
             AppConfig.functionsEmulatorPort,
           );
     }
+
+    final appCheck = FirebaseAppCheckService(config: config);
+    await appCheck.activate();
+
+    final remoteConfig = FirebaseRemoteConfigService(config: config);
+    await remoteConfig.initialize();
+
+    return FirebaseBootstrapResult(
+      appCheck: appCheck,
+      remoteConfig: remoteConfig,
+    );
   }
 }
 
@@ -55,9 +85,14 @@ Future<Widget> buildBootstrappedApp({
   List<Override> overrides = const [],
 }) async {
   final runner = bootstrapper ?? const DefaultFirebaseBootstrapper();
-  await runner.initialize(config);
+  final result = await runner.initialize(config);
   return ProviderScope(
-    overrides: [appConfigProvider.overrideWithValue(config), ...overrides],
+    overrides: [
+      appConfigProvider.overrideWithValue(config),
+      appCheckServiceProvider.overrideWithValue(result.appCheck),
+      remoteConfigServiceProvider.overrideWithValue(result.remoteConfig),
+      ...overrides,
+    ],
     child: TashilApp(config: config),
   );
 }

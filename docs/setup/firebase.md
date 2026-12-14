@@ -124,3 +124,29 @@ flutter run --flavor dev -t lib/main_dev.dart
 # Prod project (tashil-erp-prod) — USE_EMULATOR is always ignored in prod
 flutter run --flavor prod -t lib/main_prod.dart
 ```
+
+---
+
+## 6. App Check & Remote Config (`TAS2-54`)
+
+### App Check Console Setup (Owner Action Required Before Production)
+1. **Register SHA-256 fingerprints:**
+   - In **Firebase Console → Project Settings → Your apps** for `com.tashil.erp.dev` (`tashil-erp-dev`) and `com.tashil.erp` (`tashil-erp-prod`), add the release/upload SHA-256 certificate fingerprint (required for Play Integrity).
+2. **Configure App Check providers:**
+   - In **Firebase Console → App Check → Apps**:
+     - `tashil-erp-prod` (`com.tashil.erp`): register **Play Integrity**.
+     - `tashil-erp-dev` (`com.tashil.erp.dev`): register **Play Integrity** and add **Debug tokens** (printed in `adb logcat` on first dev launch, or injected via `--dart-define=APP_CHECK_DEBUG_TOKEN=<uuid>`).
+3. **Enforce App Check:**
+   - Once verified in monitoring mode, click **Enforce** on **Cloud Firestore** and **Cloud Functions** in **App Check → APIs**.
+   - Cloud Functions already set `enforceAppCheck: true` in deployed environments (`functions/src/core/config.ts`) and disable enforcement only when `FUNCTIONS_EMULATOR=true`.
+
+### Remote Config Template & Feature Flags
+- Local offline defaults live in `lib/core/config/remote_config_service.dart` and mirror `remoteconfig.template.json` 1-to-1:
+  - `min_app_version` (`"1.0.0"`), `max_offline_hours` (`72`), `sync_batch_limit` (`50`), `announcement_ar` (`""`), `announcement_en` (`""`).
+  - Gradual module flags: `flag_credit_module` (`false`), `flag_expenses_module` (`false`), `flag_reports_module` (`false`), `flag_eta_module` (`false`), `flag_bluetooth_scanner` (`true`).
+- Startup never blocks on network: cached values activate immediately, and a background `fetchAndActivate` refreshes settings when online.
+- To publish `remoteconfig.template.json` to Firebase (owner action):
+  ```bash
+  firebase deploy --only remoteconfig --project tashil-erp-dev
+  firebase deploy --only remoteconfig --project tashil-erp-prod
+  ```
