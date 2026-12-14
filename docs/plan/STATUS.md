@@ -6,7 +6,7 @@ States: `todo` · `in-progress` · `in-review` · `merged` · `blocked (reason)`
 |---|---|---|---|---|---|
 | 00 | Land foundations | TAS2-55, TAS2-74, TAS2-1, TAS2-52 | merged | `fathalla80800/tas2-52-design-system-على-material-design-3` | #7 (merged), #1 (merged), #9 (merged) |
 | 02 | Infrastructure | TAS2-56, TAS2-75, TAS2-53, TAS2-54 | merged | `fathalla80800/tas2-54-firebase-app-check-و-remote-config` | #10 (merged), #11 (merged), #12 (merged) |
-| 03 | Core tenancy | TAS2-57, TAS2-77, TAS2-31 | in-review | `fathalla80800/tas2-31-هيكل-firestore-وقواعد-الأمان` | #13 (merged), #14 |
+| 03 | Core tenancy | TAS2-57, TAS2-77, TAS2-31, TAS2-30 | in-review | `fathalla80800/tas2-30-ربط-firebase-وتسجيل-دخول-الجهاز-للمحل` | #13 (merged), #14 (merged), #15 |
 | 04 | Device database | TAS2-58 | todo | | |
 | 04b | Printing spike | TAS2-59 | todo | | |
 | 05 | Sync engine | TAS2-60, TAS2-78 | todo | | |
