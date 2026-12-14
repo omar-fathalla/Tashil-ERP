@@ -12,40 +12,68 @@ abstract final class AnalyticsEvents {
 }
 
 /// Canonical Firebase Performance Monitoring trace names.
+///
+/// Cold-start latency is captured automatically by Firebase Performance's
+/// native `_app_start` trace; [bootstrapInit] measures Dart/Firebase bootstrap.
 abstract final class PerformanceTraces {
-  static const String appStartup = 'app_startup';
+  static const String bootstrapInit = 'bootstrap_init';
   static const String invoiceSave = 'invoice_save';
 }
 
-/// Disallowed parameter keys that could carry customer or staff PII.
-const Set<String> _piiBlockedKeys = <String>{
-  'name',
-  'customer_name',
-  'customer_phone',
-  'phone',
-  'mobile',
-  'email',
-  'address',
-  'tax_id',
-  'national_id',
-  'pin',
-  'password',
-  'notes',
-  'note',
-};
+/// Strict per-event parameter allowlist.
+///
+/// Any key not explicitly listed for an event is dropped before leaving the
+/// device, structurally preventing customer or staff PII leakage regardless of
+/// key casing or naming variations.
+const Map<String, Set<String>> allowedAnalyticsParamsByEvent =
+    <String, Set<String>>{
+      AnalyticsEvents.shiftOpened: <String>{
+        'branch_id',
+        'opening_float_piastres',
+        'flavor',
+      },
+      AnalyticsEvents.invoiceCreated: <String>{
+        'payment_method',
+        'line_count',
+        'total_piastres',
+        'is_offline',
+        'flavor',
+      },
+      AnalyticsEvents.receiptPrinted: <String>{
+        'document_type',
+        'attempt_count',
+        'duration_ms',
+        'flavor',
+      },
+      AnalyticsEvents.printFailed: <String>{
+        'document_type',
+        'error_code',
+        'attempt_count',
+        'flavor',
+      },
+    };
 
 /// Maximum length for GA4 string parameter values.
 const int _maxAnalyticsStringLength = 100;
 
-/// Sanitizes [raw] parameters before sending them to Firebase Analytics:
-/// - Strips any key matching the PII denylist (case-insensitive).
+/// Sanitizes [raw] parameters for [eventName] before sending to Firebase
+/// Analytics:
+/// - Keeps ONLY keys in [allowedAnalyticsParamsByEvent] for [eventName].
 /// - Converts `bool` to `1` / `0` (GA4 Dart API accepts only `String` or `num`).
-/// - Truncates strings to 100 characters and drops unsupported/null values.
-Map<String, Object> sanitizeAnalyticsParams(Map<String, Object?> raw) {
+/// - Truncates strings to 100 characters and drops unsupported/null/empty values.
+Map<String, Object> sanitizeAnalyticsParams(
+  String eventName,
+  Map<String, Object?> raw,
+) {
+  final allowedKeys = allowedAnalyticsParamsByEvent[eventName];
+  if (allowedKeys == null || allowedKeys.isEmpty) {
+    return const <String, Object>{};
+  }
+
   final clean = <String, Object>{};
   for (final entry in raw.entries) {
     final key = entry.key.trim().toLowerCase();
-    if (key.isEmpty || _piiBlockedKeys.contains(key)) {
+    if (!allowedKeys.contains(key)) {
       continue;
     }
     final value = entry.value;
@@ -69,17 +97,23 @@ Map<String, Object> sanitizeAnalyticsParams(Map<String, Object?> raw) {
 /// Performance Monitoring so domain services and tests never depend directly on
 /// Firebase SDK singletons.
 abstract interface class TelemetryService {
-  /// Updates Crashlytics custom keys with device identity once activated.
+  /// Toggles Crashlytics, Analytics, and Performance collection at runtime
+  /// (supports merchant consent / Settings toggle).
+  Future<void> setCollectionEnabled(bool enabled);
+
+  /// Updates Crashlytics custom keys with opaque device/tenant ULIDs once
+  /// activated. Never pass customer or staff PII (phone/email/name).
   Future<void> setDeviceContext({
     required String deviceId,
     String? companyId,
     String? branchId,
   });
 
-  /// Records a Flutter framework error (fatal by default for uncaught UI errors).
+  /// Records a Flutter framework error (non-fatal by default so widget/layout
+  /// errors do not distort crash-free session rates).
   Future<void> recordFlutterError(
     FlutterErrorDetails details, {
-    bool fatal = true,
+    bool fatal = false,
   });
 
   /// Records an asynchronous / platform error.
@@ -92,6 +126,10 @@ abstract interface class TelemetryService {
 
   /// Logs a breadcrumb message attached to subsequent Crashlytics reports.
   Future<void> logBreadcrumb(String message);
+
+  /// Deliberately crashes the process in `dev` builds to verify Crashlytics
+  /// end-to-end delivery. Must throw [UnsupportedError] in `prod` builds.
+  void triggerTestCrash();
 
   /// Logs a shift-open business event (no PII).
   Future<void> logShiftOpened({
@@ -122,6 +160,8 @@ abstract interface class TelemetryService {
   });
 
   /// Traces an arbitrary named operation with optional attributes and metrics.
+  ///
+  /// Telemetry errors during trace setup/teardown must never fail [action].
   Future<T> trace<T>(
     String name,
     Future<T> Function() action, {
@@ -136,16 +176,20 @@ abstract interface class TelemetryService {
     bool isOffline = true,
   });
 
-  /// Records app startup duration once bootstrap completes (`app_startup`).
-  Future<void> recordAppStartup({
+  /// Records Flutter/Firebase bootstrap initialization duration (`bootstrap_init`).
+  Future<void> recordBootstrapInit({
     required int durationMs,
     required String flavor,
   });
 }
 
-/// Safe no-op implementation used in unit tests and before bootstrap.
+/// Safe no-op implementation used in unit tests and as a fallback if telemetry
+/// initialization fails at boot.
 class NoopTelemetryService implements TelemetryService {
   const NoopTelemetryService();
+
+  @override
+  Future<void> setCollectionEnabled(bool enabled) async {}
 
   @override
   Future<void> setDeviceContext({
@@ -157,7 +201,7 @@ class NoopTelemetryService implements TelemetryService {
   @override
   Future<void> recordFlutterError(
     FlutterErrorDetails details, {
-    bool fatal = true,
+    bool fatal = false,
   }) async {}
 
   @override
@@ -170,6 +214,9 @@ class NoopTelemetryService implements TelemetryService {
 
   @override
   Future<void> logBreadcrumb(String message) async {}
+
+  @override
+  void triggerTestCrash() {}
 
   @override
   Future<void> logShiftOpened({
@@ -215,7 +262,7 @@ class NoopTelemetryService implements TelemetryService {
   }) => action();
 
   @override
-  Future<void> recordAppStartup({
+  Future<void> recordBootstrapInit({
     required int durationMs,
     required String flavor,
   }) async {}

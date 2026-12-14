@@ -1,6 +1,11 @@
+import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:firebase_performance/firebase_performance.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/errors.dart';
+import 'package:tashil_erp/core/telemetry/firebase_telemetry_service.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 import 'package:tashil_erp/features/sales/data/sales_service.dart';
 
@@ -19,7 +24,7 @@ class _SpyTelemetryService extends NoopTelemetryService {
     required bool isOffline,
   }) async {
     invoiceEvents.add(
-      sanitizeAnalyticsParams(<String, Object?>{
+      sanitizeAnalyticsParams(AnalyticsEvents.invoiceCreated, <String, Object?>{
         'payment_method': paymentMethod,
         'line_count': lineCount,
         'total_piastres': totalPiastres,
@@ -45,23 +50,60 @@ class _SpyTelemetryService extends NoopTelemetryService {
   }
 }
 
+class _ThrowingTrace extends Fake implements Trace {
+  @override
+  Future<void> start() async {}
+
+  @override
+  void putAttribute(String name, String value) {}
+
+  @override
+  void setMetric(String name, int value) {}
+
+  @override
+  Future<void> stop() async => throw StateError('native perf stop failed');
+}
+
+class _ThrowingPerf extends Fake implements FirebasePerformance {
+  @override
+  Trace newTrace(String name) => _ThrowingTrace();
+}
+
+class _SilentCrashlytics extends Fake implements FirebaseCrashlytics {}
+
+class _ThrowingAnalytics extends Fake implements FirebaseAnalytics {
+  @override
+  Future<void> logEvent({
+    required String name,
+    Map<String, Object>? parameters,
+    List<AnalyticsEventItem>? items,
+    AnalyticsCallOptions? callOptions,
+  }) async {
+    throw StateError('analytics unavailable');
+  }
+}
+
 void main() {
-  group('sanitizeAnalyticsParams', () {
-    test('strips customer and staff PII keys case-insensitively', () {
-      final clean = sanitizeAnalyticsParams(<String, Object?>{
-        'payment_method': 'cash',
-        'line_count': 3,
-        'total_piastres': 4500,
-        'is_offline': true,
-        'customer_name': 'Ahmed Ali',
-        'Customer_Phone': '01001234567',
-        'EMAIL': 'ahmed@example.com',
-        'address': 'Nasr City, Cairo',
-        'tax_id': '123-456-789',
-        'national_id': '29901011234567',
-        'pin': '1234',
-        'notes': 'Deliver after 5pm',
-      });
+  group('sanitizeAnalyticsParams (per-event allowlist)', () {
+    test('keeps only allowlisted keys and strips any PII variations', () {
+      final clean = sanitizeAnalyticsParams(
+        AnalyticsEvents.invoiceCreated,
+        <String, Object?>{
+          'payment_method': 'cash',
+          'line_count': 3,
+          'total_piastres': 4500,
+          'is_offline': true,
+          'customer_name': 'Ahmed Ali',
+          'customerPhone': '01001234567',
+          'phone_number': '01001234567',
+          'whatsapp': '+201001234567',
+          'customer_id': '01JCUSTOMER',
+          'tax_number': '123-456-789',
+          'EMAIL': 'ahmed@example.com',
+          'address': 'Nasr City, Cairo',
+          'notes': 'Deliver after 5pm',
+        },
+      );
 
       expect(clean, <String, Object>{
         'payment_method': 'cash',
@@ -71,20 +113,30 @@ void main() {
       });
     });
 
-    test('truncates long strings and drops empty or null values', () {
-      final longCode = 'E' * 150;
-      final clean = sanitizeAnalyticsParams(<String, Object?>{
-        'error_code': longCode,
-        'empty': '   ',
-        'missing': null,
-        'is_offline': false,
-      });
+    test(
+      'truncates long strings, drops empty/null values, rejects unknown events',
+      () {
+        final longCode = 'E' * 150;
+        final clean = sanitizeAnalyticsParams(
+          AnalyticsEvents.printFailed,
+          <String, Object?>{
+            'document_type': '   ',
+            'error_code': longCode,
+            'attempt_count': null,
+            'flavor': 'dev',
+          },
+        );
 
-      expect(clean['error_code'], 'E' * 100);
-      expect(clean.containsKey('empty'), isFalse);
-      expect(clean.containsKey('missing'), isFalse);
-      expect(clean['is_offline'], 0);
-    });
+        expect(clean, <String, Object>{
+          'error_code': 'E' * 100,
+          'flavor': 'dev',
+        });
+        expect(
+          sanitizeAnalyticsParams('unknown_event', <String, Object?>{'foo': 1}),
+          isEmpty,
+        );
+      },
+    );
   });
 
   group('SalesService telemetry instrumentation', () {
@@ -142,5 +194,30 @@ void main() {
         expect(spy.invoiceEvents, isEmpty);
       },
     );
+
+    test('createSale still returns SaleResult when trace.stop() and analytics throw', () async {
+      final env = TestEnv();
+      addTearDown(env.dispose);
+      final failingTelemetry = FirebaseTelemetryService(
+        config: AppConfig.fromEnvironment(AppFlavor.dev),
+        crashlytics: _SilentCrashlytics(),
+        analytics: _ThrowingAnalytics(),
+        performance: _ThrowingPerf(),
+      );
+      final sales = SalesService(
+        env.db,
+        env.clock,
+        telemetry: failingTelemetry,
+      );
+
+      final product = await env.productWithStock(price: 2000, stock: 5);
+      final result = await sales.createSale(
+        SaleDraft(lines: [SaleLine(productId: product.id, quantity: 2)]),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(result.sale.total, 4000);
+      expect(result.items, hasLength(1));
+    });
   });
 }

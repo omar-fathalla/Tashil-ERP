@@ -60,15 +60,46 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
-      - name: Decode dev google-services.json (if configured in secrets)
+      - name: Prepare dev google-services.json (secret or ephemeral CI placeholder)
         env:
           GOOGLE_SERVICES_DEV_B64: ${{ secrets.GOOGLE_SERVICES_DEV_B64 }}
         run: |
+          mkdir -p android/app/src/dev
           if [ -n "$GOOGLE_SERVICES_DEV_B64" ]; then
-            mkdir -p android/app/src/dev
             echo "$GOOGLE_SERVICES_DEV_B64" | base64 --decode > android/app/src/dev/google-services.json
           else
-            echo "GOOGLE_SERVICES_DEV_B64 secret not set; building without native google-services.json"
+            echo "GOOGLE_SERVICES_DEV_B64 secret not set; generating ephemeral CI placeholder to exercise Firebase Gradle plugins"
+            cat <<'JSON' > android/app/src/dev/google-services.json
+          {
+            "project_info": {
+              "project_number": "100000000000",
+              "project_id": "tashil-erp-ci-placeholder",
+              "storage_bucket": "tashil-erp-ci-placeholder.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:100000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.tashil.erp.dev"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [
+                  {
+                    "current_key": "CI_PLACEHOLDER_NOT_A_REAL_KEY"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
           fi
       - name: Build dev Android debug APK
         run: flutter build apk --debug --flavor dev -t lib/main_dev.dart

@@ -129,8 +129,12 @@ flutter run --flavor prod -t lib/main_prod.dart
 ## 6. Crashlytics, Analytics & Performance Monitoring (`TAS2-53`)
 
 - **Offline behavior:** Firebase Crashlytics, Analytics, and Performance SDKs buffer events, crash reports, and traces locally on disk when the device is offline and upload them automatically when connectivity returns.
-- **Emulator safety:** When running with `--dart-define=USE_EMULATOR=true`, telemetry collection is automatically disabled so local test runs do not pollute Firebase Console dashboards.
-- **Crashlytics context:** `FirebaseTelemetryService` attaches `flavor`, `app_version`, `app_build`, and `device_id` custom keys (updated via `setDeviceContext` after device activation) and hooks both `FlutterError.onError` and `PlatformDispatcher.instance.onError`.
-- **Analytics events (zero customer PII):** `shift_opened`, `invoice_created`, `receipt_printed`, and `print_failed` pass through `sanitizeAnalyticsParams`, which strips any PII keys and normalizes booleans to `0`/`1`.
-- **Performance traces:** `app_startup` (recorded by `buildBootstrappedApp`) and `invoice_save` (instrumenting `SalesService.createSale`).
-- **Verifying Crashlytics on `tashil-erp-dev`:** Run the `dev` flavor **without** `USE_EMULATOR=true` on a device/emulator with `android/app/src/dev/google-services.json` present and invoke `FirebaseTelemetryService.triggerTestCrash()` (disabled in `prod`), then relaunch the app so Crashlytics uploads the crash report to `tashil-erp-dev`.
+- **Native auto-collection disabled by default:** `android/app/src/main/AndroidManifest.xml` sets `firebase_crashlytics_collection_enabled`, `firebase_analytics_collection_enabled`, and `firebase_performance_collection_enabled` to `false` so no early-launch telemetry leaks before Dart initializes.
+- **Runtime collection rules & consent:**
+  - Always `false` when `--dart-define=USE_EMULATOR=true`.
+  - `false` in `kDebugMode` unless explicitly opted in with `--dart-define=TELEMETRY=true`.
+  - Enabled in release/profile builds by default and toggleable at runtime via `TelemetryService.setCollectionEnabled(bool)` (see `docs/decisions.md` #19).
+- **Crashlytics context:** `FirebaseTelemetryService` attaches `flavor`, `app_version`, `app_build`, and `device_id` custom keys (updated via `setDeviceContext` after device activation) and chains both `FlutterError.onError` (non-fatal) and `PlatformDispatcher.instance.onError` (fatal). **`setUserIdentifier` must ONLY receive opaque device ULIDs — never staff phone numbers or emails.**
+- **Analytics events (strict per-event allowlist, zero customer PII):** `shift_opened`, `invoice_created`, `receipt_printed`, and `print_failed` pass through `sanitizeAnalyticsParams(eventName, raw)`, which drops any key outside the event's explicit allowlist and normalizes booleans to `0`/`1`.
+- **Performance traces:** cold-start latency is captured by Firebase Performance's automatic `_app_start` trace; `bootstrap_init` records Dart/Firebase initialization duration (`bootstrap_duration_ms`), and `invoice_save` instruments `SalesService.createSale` (with all SDK calls guarded so telemetry can never fail a committed sale).
+- **Verifying Crashlytics on `tashil-erp-dev`:** Run the `dev` flavor with `--dart-define=TELEMETRY=true` (and without `USE_EMULATOR=true`) on a device/emulator with `android/app/src/dev/google-services.json`, tap the debug-only bug icon in the Home `AppBar` (disabled in `prod`), then relaunch the app so Crashlytics uploads the crash report to `tashil-erp-dev`.

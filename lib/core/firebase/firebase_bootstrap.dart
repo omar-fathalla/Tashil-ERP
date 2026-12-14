@@ -55,14 +55,22 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
           );
     }
 
-    final telemetry = FirebaseTelemetryService(config: config);
-    await telemetry.initialize();
-    return telemetry;
+    try {
+      final telemetry = FirebaseTelemetryService(config: config);
+      await telemetry.initialize();
+      return telemetry;
+    } catch (error) {
+      // Telemetry failures must never block the POS from booting.
+      debugPrint(
+        'Telemetry initialization failed; falling back to Noop: $error',
+      );
+      return const NoopTelemetryService();
+    }
   }
 }
 
-/// Runs [bootstrapper] for [config], records the `app_startup` trace, and
-/// returns the root [ProviderScope] widget.
+/// Runs [bootstrapper] for [config], records `bootstrap_init` timing safely,
+/// and returns the root [ProviderScope] widget.
 Future<Widget> buildBootstrappedApp({
   required AppConfig config,
   FirebaseBootstrapper? bootstrapper,
@@ -72,10 +80,14 @@ Future<Widget> buildBootstrappedApp({
   final runner = bootstrapper ?? const DefaultFirebaseBootstrapper();
   final telemetry = await runner.initialize(config);
   stopwatch.stop();
-  await telemetry.recordAppStartup(
-    durationMs: stopwatch.elapsedMilliseconds,
-    flavor: config.flavor.name,
-  );
+  try {
+    await telemetry.recordBootstrapInit(
+      durationMs: stopwatch.elapsedMilliseconds,
+      flavor: config.flavor.name,
+    );
+  } catch (error) {
+    debugPrint('Telemetry ignored bootstrap_init failure: $error');
+  }
   return ProviderScope(
     overrides: [
       appConfigProvider.overrideWithValue(config),
