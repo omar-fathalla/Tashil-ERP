@@ -8,7 +8,7 @@
   "main": "lib/index.js",
   "scripts": {
     "lint": "eslint src test",
-    "build": "tsc",
+    "build": "tsc && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "test:emulators": "firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions \"npm test\""
   },
@@ -22,6 +22,7 @@
     "@firebase/rules-unit-testing": "^4.0.0",
     "@types/node": "^22.15.0",
     "eslint": "^9.30.0",
+    "firebase": "^11.10.0",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.35.0",
     "vitest": "^3.2.4"

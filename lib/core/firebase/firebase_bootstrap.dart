@@ -8,9 +8,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart' show TashilApp;
 import '../config/app_flavor.dart';
+import '../config/remote_config_provider.dart';
+import '../config/remote_config_service.dart';
 import '../telemetry/firebase_telemetry_service.dart';
 import '../telemetry/telemetry_provider.dart';
 import '../telemetry/telemetry_service.dart';
+import 'app_check_service.dart';
 
 /// Active [AppConfig] exposed to the widget tree and services via Riverpod.
 ///
@@ -22,50 +25,139 @@ final appConfigProvider = Provider<AppConfig>(
   ),
 );
 
-/// Initializes Firebase SDKs (emulators + telemetry) before `runApp` and
-/// returns the active [TelemetryService].
+/// Active [AppCheckService] exposed via Riverpod.
+final appCheckServiceProvider = Provider<AppCheckService>(
+  (ref) => const NoopAppCheckService(),
+);
+
+/// Handles returned by [FirebaseBootstrapper.initialize] for Riverpod wiring.
+class FirebaseBootstrapResult {
+  const FirebaseBootstrapResult({
+    required this.telemetry,
+    required this.appCheck,
+    required this.remoteConfig,
+  });
+
+  final TelemetryService telemetry;
+  final AppCheckService appCheck;
+  final RemoteConfigService remoteConfig;
+}
+
+/// Initializes Firebase SDKs (emulators, telemetry, App Check, Remote Config)
+/// before `runApp` and returns the active service handles.
 ///
 /// Injectable so widget tests can boot [TashilApp] with a fake implementation
 /// without platform channels or network access.
 abstract interface class FirebaseBootstrapper {
-  Future<TelemetryService> initialize(AppConfig config);
+  Future<FirebaseBootstrapResult> initialize(AppConfig config);
 }
 
 /// Default production/development Firebase bootstrapper.
 class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
-  const DefaultFirebaseBootstrapper();
+  const DefaultFirebaseBootstrapper({
+    this.telemetryFactory,
+    this.appCheckFactory,
+    this.remoteConfigFactory,
+    this.skipFirebaseCoreInit = false,
+  });
+
+  final Future<TelemetryService> Function(AppConfig config)? telemetryFactory;
+  final AppCheckService Function(AppConfig config)? appCheckFactory;
+  final RemoteConfigService Function(AppConfig config)? remoteConfigFactory;
+
+  /// Test-only switch to exercise telemetry / App Check / Remote Config
+  /// error-fallback paths without invoking native `Firebase.initializeApp`.
+  final bool skipFirebaseCoreInit;
 
   @override
-  Future<TelemetryService> initialize(AppConfig config) async {
-    await Firebase.initializeApp(options: config.firebaseOptions);
+  Future<FirebaseBootstrapResult> initialize(AppConfig config) async {
+    if (!skipFirebaseCoreInit) {
+      await Firebase.initializeApp(options: config.firebaseOptions);
 
-    if (config.useEmulator) {
-      await FirebaseAuth.instance.useAuthEmulator(
-        config.emulatorHost,
-        AppConfig.authEmulatorPort,
-      );
-      FirebaseFirestore.instance.useFirestoreEmulator(
-        config.emulatorHost,
-        AppConfig.firestoreEmulatorPort,
-      );
-      FirebaseFunctions.instanceFor(region: config.functionsRegion)
-          .useFunctionsEmulator(
-            config.emulatorHost,
-            AppConfig.functionsEmulatorPort,
-          );
+      if (config.useEmulator) {
+        await FirebaseAuth.instance.useAuthEmulator(
+          config.emulatorHost,
+          AppConfig.authEmulatorPort,
+        );
+        FirebaseFirestore.instance.useFirestoreEmulator(
+          config.emulatorHost,
+          AppConfig.firestoreEmulatorPort,
+        );
+        FirebaseFunctions.instanceFor(region: config.functionsRegion)
+            .useFunctionsEmulator(
+              config.emulatorHost,
+              AppConfig.functionsEmulatorPort,
+            );
+      }
     }
 
+    // Initialize telemetry first (fail-open to Noop) so subsequent non-fatal
+    // App Check or Remote Config setup errors can be recorded to Crashlytics.
+    TelemetryService activeTelemetry;
     try {
-      final telemetry = FirebaseTelemetryService(config: config);
-      await telemetry.initialize();
-      return telemetry;
+      if (telemetryFactory != null) {
+        activeTelemetry = await telemetryFactory!(config);
+      } else {
+        final telemetry = FirebaseTelemetryService(config: config);
+        await telemetry.initialize();
+        activeTelemetry = telemetry;
+      }
     } catch (error) {
-      // Telemetry failures must never block the POS from booting.
       debugPrint(
         'Telemetry initialization failed; falling back to Noop: $error',
       );
-      return const NoopTelemetryService();
+      activeTelemetry = const NoopTelemetryService();
     }
+
+    // Fail-open guards: neither App Check (e.g. Play Services unavailable) nor
+    // Remote Config failures may ever prevent an offline cashier from opening
+    // the POS.
+    AppCheckService activeAppCheck;
+    try {
+      final candidate =
+          appCheckFactory?.call(config) ??
+          FirebaseAppCheckService(config: config);
+      await candidate.activate();
+      activeAppCheck = candidate;
+    } catch (error, stackTrace) {
+      debugPrint('App Check activation failed; falling back to Noop: $error');
+      await activeTelemetry.recordError(
+        error,
+        stackTrace,
+        reason: 'App Check activation failed at startup',
+        fatal: false,
+      );
+      activeAppCheck = const NoopAppCheckService();
+    }
+
+    RemoteConfigService activeRemoteConfig;
+    try {
+      final candidate =
+          remoteConfigFactory?.call(config) ??
+          FirebaseRemoteConfigService(config: config);
+      await candidate.initialize();
+      activeRemoteConfig = candidate;
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Remote Config initialization failed; falling back to local defaults: '
+        '$error',
+      );
+      await activeTelemetry.recordError(
+        error,
+        stackTrace,
+        reason: 'Remote Config initialization failed at startup',
+        fatal: false,
+      );
+      final fallback = InMemoryRemoteConfigService();
+      await fallback.initialize();
+      activeRemoteConfig = fallback;
+    }
+
+    return FirebaseBootstrapResult(
+      telemetry: activeTelemetry,
+      appCheck: activeAppCheck,
+      remoteConfig: activeRemoteConfig,
+    );
   }
 }
 
@@ -78,10 +170,10 @@ Future<Widget> buildBootstrappedApp({
 }) async {
   final stopwatch = Stopwatch()..start();
   final runner = bootstrapper ?? const DefaultFirebaseBootstrapper();
-  final telemetry = await runner.initialize(config);
+  final result = await runner.initialize(config);
   stopwatch.stop();
   try {
-    await telemetry.recordBootstrapInit(
+    await result.telemetry.recordBootstrapInit(
       durationMs: stopwatch.elapsedMilliseconds,
       flavor: config.flavor.name,
     );
@@ -91,7 +183,9 @@ Future<Widget> buildBootstrappedApp({
   return ProviderScope(
     overrides: [
       appConfigProvider.overrideWithValue(config),
-      telemetryServiceProvider.overrideWithValue(telemetry),
+      telemetryServiceProvider.overrideWithValue(result.telemetry),
+      appCheckServiceProvider.overrideWithValue(result.appCheck),
+      remoteConfigServiceProvider.overrideWithValue(result.remoteConfig),
       ...overrides,
     ],
     child: TashilApp(config: config),

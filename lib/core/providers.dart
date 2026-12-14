@@ -9,6 +9,7 @@ import 'database/app_database.dart';
 import 'database/database_provider.dart';
 import 'telemetry/telemetry_provider.dart';
 
+export 'config/remote_config_provider.dart';
 export 'database/database_provider.dart';
 export 'telemetry/telemetry_provider.dart';
 
