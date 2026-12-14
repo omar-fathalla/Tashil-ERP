@@ -43,8 +43,8 @@ Commands:
                           build/app/outputs/flutter-apk/app-prod-release.apk (prod).
   grant-permissions       Grant runtime POS permissions (CAMERA, BLUETOOTH_*, POST_NOTIFICATIONS).
   logcat [options]        Collect logcat to <out-dir>/logcat-<flavor>.txt.
-                          Options: --duration <sec> (stream for N sec; default: instant -d dump)
-                                   --clear (clear logcat buffer before capturing)
+                          Options: --duration <sec> (wait N sec, then dump with -d; default: instant -d dump)
+                                   --clear (clear logcat buffer before waiting/capturing)
   screenrecord [options]  Record device screen to <out-dir>/screenrecord-<timestamp>.mp4.
                           Options: --duration <sec> (default: 60, max: 180)
                                    --bit-rate <bps> (default: 4000000)
@@ -149,11 +149,13 @@ cmd_install() {
     apk_path="$(default_apk_path)"
   fi
   if [ "${DRY_RUN}" -eq 0 ] && [ ! -f "${apk_path}" ]; then
+    printf 'ERROR: APK not found at %s.\n' "${apk_path}" >&2
     if [ "${FLAVOR}" = "dev" ]; then
-      die "APK not found at ${apk_path}. Build it first on the Mac:\n  flutter build apk --debug --flavor dev -t lib/main_dev.dart"
+      printf 'Build it first on the Mac:\n  flutter build apk --debug --flavor dev -t lib/main_dev.dart\n' >&2
     else
-      die "APK not found at ${apk_path}. Build it first on the Mac:\n  flutter build apk --release --flavor prod -t lib/main_prod.dart"
+      printf 'Build it first on the Mac:\n  flutter build apk --release --flavor prod -t lib/main_prod.dart\n' >&2
     fi
+    exit 1
   fi
   require_adb
   printf 'Installing %s onto %s...\n' "${apk_path}" "${SERIAL:-<device>}"
@@ -223,17 +225,15 @@ cmd_logcat() {
   fi
 
   if [ -n "${duration}" ]; then
-    printf 'Streaming logcat for %s seconds -> %s\n' "${duration}" "${out_file}"
+    printf 'Waiting %s seconds before dumping logcat -> %s\n' "${duration}" "${out_file}"
     if [ "${DRY_RUN}" -eq 1 ]; then
-      run_adb logcat -v threadtime
-      printf '[dry-run] (would stop after %ss and write to %s)\n' "${duration}" "${out_file}"
+      printf '[dry-run] sleep %s\n' "${duration}"
+      run_adb logcat -d -v threadtime
+      printf '[dry-run] (would write to %s)\n' "${out_file}"
       return 0
     fi
-    run_adb logcat -v threadtime > "${out_file}" &
-    local pid=$!
     sleep "${duration}"
-    kill "${pid}" >/dev/null 2>&1 || true
-    wait "${pid}" >/dev/null 2>&1 || true
+    run_adb logcat -d -v threadtime > "${out_file}"
   else
     printf 'Dumping logcat snapshot -> %s\n' "${out_file}"
     if [ "${DRY_RUN}" -eq 1 ]; then
@@ -288,13 +288,27 @@ cmd_screenrecord() {
     return 0
   fi
 
-  # Allow Ctrl+C to end recording cleanly so the MP4 footer flushes before pull.
+  # Allow Ctrl+C to end recording cleanly, then wait for MP4 moov flush on Android 13 Go.
   set +e
   trap ':' INT
   run_adb shell screenrecord --time-limit "${duration}" --bit-rate "${bit_rate}" "${remote_path}"
   trap - INT
   set -e
-  sleep 1
+
+  sleep 2
+  local prev_size=""
+  local cur_size=""
+  local attempt=0
+  while [ "${attempt}" -lt 5 ]; do
+    cur_size="$(run_adb shell ls -l "${remote_path}" 2>/dev/null | awk '{print $5}' | tr -d '\r')"
+    if [ -n "${cur_size}" ] && [ "${cur_size}" = "${prev_size}" ] && [ "${cur_size}" != "0" ]; then
+      break
+    fi
+    prev_size="${cur_size}"
+    sleep 1
+    attempt=$((attempt + 1))
+  done
+
   run_adb pull "${remote_path}" "${local_file}"
   run_adb shell rm -f "${remote_path}"
   printf 'Saved screen recording: %s\n' "${local_file}"

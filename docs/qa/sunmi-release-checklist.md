@@ -66,7 +66,7 @@ Optional baseline setup before running checks:
 - **Verify:**
   1. App is force-stopped before each launch (`am start -W -S`).
   2. Record `TotalTime` (ms) across 3 consecutive cold starts.
-  3. **Target:** median `TotalTime <= 2500 ms` on SUNMI V3 Android 13 Go, first interactive frame responsive without ANR or jank.
+  3. **Target (provisional, to be calibrated on the first real SUNMI V3 run (`TAS2-7`)):** median `TotalTime <= 2500 ms` on SUNMI V3 Android 13 Go, first interactive frame responsive without ANR or jank.
 - **Measurements:**
   - Run 1: `_____ ms` | Run 2: `_____ ms` | Run 3: `_____ ms` | Median: `_____ ms`
 - **Result:** `[ ] PASS`  `[ ] FAIL`
@@ -83,7 +83,7 @@ Optional baseline setup before running checks:
 - **Verify:**
   1. Search returns results smoothly with no UI freeze or ANR.
   2. Capture `TOTAL PSS`, `Native Heap`, and `Dalvik Heap` from `meminfo-*.txt`.
-  3. **Target:** `TOTAL PSS <= 250 MB` on SUNMI V3 Android 13 Go; zero OOM or LMK kills during 5 minutes of active browsing/checkout.
+  3. **Target (provisional, to be calibrated on the first real SUNMI V3 run (`TAS2-7`)):** `TOTAL PSS <= 250 MB` on SUNMI V3 Android 13 Go; zero OOM or LMK kills during 5 minutes of active browsing/checkout.
 - **Measurements:**
   - `TOTAL PSS`: `_____ MB` | `Native Heap`: `_____ MB` | `Dalvik Heap`: `_____ MB`
 - **Result:** `[ ] PASS`  `[ ] FAIL`
@@ -110,7 +110,7 @@ Optional baseline setup before running checks:
      - 1 × `EAN-8` small package
      - 1 × `Code-128` internal/shelf label
      - 1 × low-light / slightly scuffed barcode
-  2. Camera autofocuses and detects each barcode reliably (target `< 500 ms` steady read), matching the right product without duplicate rapid-fire scans.
+  2. Camera autofocuses and detects each barcode reliably (provisional target `< 500 ms` steady read, to be calibrated on the first real SUNMI V3 run (`TAS2-7`)), matching the right product without duplicate rapid-fire scans.
   3. *(Optional if Bluetooth/USB HID scanner is available):* Scan 3 items with external scanner and confirm focus stays stable and quantities increment cleanly.
 - **Result:** `[ ] PASS`  `[ ] FAIL`
 - **Notes:**
