@@ -30,6 +30,7 @@ jobs:
               - 'pubspec.yaml'
               - 'pubspec.lock'
               - 'analysis_options.yaml'
+              - 'dart_test.yaml'
               - 'shared/**'
               - '.github/workflows/ci.yml'
             functions:
@@ -67,7 +68,7 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test tool
       - run: dart tool/check_hardcoded.dart
       - run: flutter analyze
-      - run: flutter test
+      - run: flutter test --exclude-tags golden
       - name: Prepare dev google-services.json (secret or ephemeral CI placeholder)
         env:
           GOOGLE_SERVICES_DEV_B64: ${{ secrets.GOOGLE_SERVICES_DEV_B64 }}
@@ -112,6 +113,29 @@ jobs:
       - name: Build dev Android debug APK
         run: flutter build apk --debug --flavor dev -t lib/main_dev.dart
 
+  goldens:
+    needs: changes
+    if: ${{ needs.changes.outputs.flutter == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Run Alchemist CI golden tests
+        run: flutter test --tags golden --exclude-tags platform_golden
+      - name: Upload golden diff artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-failures
+          path: test/**/failures/
+          if-no-files-found: ignore
+          retention-days: 7
+
   functions:
     needs: changes
     if: ${{ needs.changes.outputs.functions == 'true' }}
@@ -148,7 +172,7 @@ jobs:
 
   ci-ok:
     name: ci-ok
-    needs: [changes, flutter, functions]
+    needs: [changes, flutter, goldens, functions]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -156,12 +180,14 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           FLUTTER_RESULT: ${{ needs.flutter.result }}
+          GOLDENS_RESULT: ${{ needs.goldens.result }}
           FUNCTIONS_RESULT: ${{ needs.functions.result }}
           FLUTTER_CHANGED: ${{ needs.changes.outputs.flutter }}
           FUNCTIONS_CHANGED: ${{ needs.changes.outputs.functions }}
         run: |
           echo "changes=${CHANGES_RESULT} (flutter=${FLUTTER_CHANGED}, functions=${FUNCTIONS_CHANGED})"
           echo "flutter=${FLUTTER_RESULT}"
+          echo "goldens=${GOLDENS_RESULT}"
           echo "functions=${FUNCTIONS_RESULT}"
 
           if [ "${CHANGES_RESULT}" != "success" ]; then
@@ -175,6 +201,15 @@ jobs:
           fi
           if [ "${FLUTTER_RESULT}" != "success" ] && [ "${FLUTTER_RESULT}" != "skipped" ]; then
             echo "::error::flutter job failed or was cancelled (result=${FLUTTER_RESULT})"
+            exit 1
+          fi
+
+          if [ "${FLUTTER_CHANGED}" = "true" ] && [ "${GOLDENS_RESULT}" != "success" ]; then
+            echo "::error::goldens job was required and did not succeed (result=${GOLDENS_RESULT})"
+            exit 1
+          fi
+          if [ "${GOLDENS_RESULT}" != "success" ] && [ "${GOLDENS_RESULT}" != "skipped" ]; then
+            echo "::error::goldens job failed or was cancelled (result=${GOLDENS_RESULT})"
             exit 1
           fi
 

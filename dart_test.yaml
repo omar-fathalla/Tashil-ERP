@@ -1,0 +1,5 @@
+tags:
+  golden:
+    description: Alchemist visual regression golden tests (CI + Mac platform goldens).
+  platform_golden:
+    description: Mac-only real-font golden tests (e.g. Cairo Arabic typography); skipped in Linux CI.
