@@ -61,6 +61,7 @@ Whenever an intentional layout/theme change affects the CI golden images, regene
      env CI=true flutter test --update-goldens --tags golden --exclude-tags platform_golden
    ```
 2. **From GitHub Actions `golden-failures` artifact:** push the PR, visually inspect `*_maskedDiff.png` and `*_testImage.png` from the `golden-failures` artifact uploaded by the `goldens` job, and copy verified `*_testImage.png` files into `test/goldens/goldens/ci/<name>.png`.
+   > **Note:** Alchemist only writes `failures/*_testImage.png` when an existing baseline PNG exists at `goldens/ci/<name>.png` and differs; for brand-new golden files, either generate them on Linux (Docker/Colima) or temporarily seed placeholder PNGs in `goldens/ci/` first so CI uploads the rendered `*_testImage.png` files.
 
 ## Review & CI Rules
 

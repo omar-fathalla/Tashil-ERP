@@ -12,7 +12,7 @@ playground** shows every rule live, with the real theme, light and dark, RTL.
 | Standalone (no database) | `flutter run -t lib/main_playground.dart` |
 | In a browser | `flutter run -d chrome -t lib/main_playground.dart`, or the GitHub Pages site once Pages is enabled (Settings > Pages > Source: GitHub Actions); it redeploys on every push to `main` |
 | Inside the app (debug builds only) | Home screen, widgets icon in the app bar |
-| Screenshots of every tab, light + dark, at SUNMI V3 size | `flutter test tool/screenshots --update-goldens` (PNGs land in `build/playground_shots/`) |
+| Visual regression golden gallery (every page, light + dark, SUNMI V3) | `flutter test --tags golden test/goldens/playground` (see [docs/setup/goldens.md](setup/goldens.md)) |
 
 The app bar of the playground toggles dark mode, RTL/LTR and large text (1.3x)
 so you can check any component under each condition.
