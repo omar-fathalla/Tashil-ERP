@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart' show TashilApp;
+import '../auth/device_activation_provider.dart';
+import '../auth/device_identity.dart';
+import '../auth/device_storage.dart';
 import '../config/app_flavor.dart';
 import '../config/remote_config_provider.dart';
 import '../config/remote_config_service.dart';
@@ -36,11 +39,15 @@ class FirebaseBootstrapResult {
     required this.telemetry,
     required this.appCheck,
     required this.remoteConfig,
+    this.deviceStorage,
+    this.initialDeviceIdentity,
   });
 
   final TelemetryService telemetry;
   final AppCheckService appCheck;
   final RemoteConfigService remoteConfig;
+  final DeviceIdentityStorage? deviceStorage;
+  final DeviceIdentity? initialDeviceIdentity;
 }
 
 /// Initializes Firebase SDKs (emulators, telemetry, App Check, Remote Config)
@@ -58,12 +65,14 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
     this.telemetryFactory,
     this.appCheckFactory,
     this.remoteConfigFactory,
+    this.deviceStorageFactory,
     this.skipFirebaseCoreInit = false,
   });
 
   final Future<TelemetryService> Function(AppConfig config)? telemetryFactory;
   final AppCheckService Function(AppConfig config)? appCheckFactory;
   final RemoteConfigService Function(AppConfig config)? remoteConfigFactory;
+  final DeviceIdentityStorage Function(AppConfig config)? deviceStorageFactory;
 
   /// Test-only switch to exercise telemetry / App Check / Remote Config
   /// error-fallback paths without invoking native `Firebase.initializeApp`.
@@ -153,10 +162,33 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
       activeRemoteConfig = fallback;
     }
 
+    final activeDeviceStorage =
+        deviceStorageFactory?.call(config) ??
+        (skipFirebaseCoreInit
+            ? InMemoryDeviceIdentityStorage()
+            : SecureDeviceIdentityStorage());
+    DeviceIdentity? storedIdentity;
+    try {
+      storedIdentity = await activeDeviceStorage.read();
+      if (storedIdentity != null) {
+        await activeTelemetry.setDeviceContext(
+          deviceId: storedIdentity.deviceId,
+          companyId: storedIdentity.companyId,
+          branchId: storedIdentity.branchId,
+        );
+      }
+    } catch (error) {
+      debugPrint(
+        'Device identity restoration failed; continuing unactivated: $error',
+      );
+    }
+
     return FirebaseBootstrapResult(
       telemetry: activeTelemetry,
       appCheck: activeAppCheck,
       remoteConfig: activeRemoteConfig,
+      deviceStorage: activeDeviceStorage,
+      initialDeviceIdentity: storedIdentity,
     );
   }
 }
@@ -186,6 +218,11 @@ Future<Widget> buildBootstrappedApp({
       telemetryServiceProvider.overrideWithValue(result.telemetry),
       appCheckServiceProvider.overrideWithValue(result.appCheck),
       remoteConfigServiceProvider.overrideWithValue(result.remoteConfig),
+      if (result.deviceStorage != null)
+        deviceIdentityStorageProvider.overrideWithValue(result.deviceStorage!),
+      initialDeviceIdentityProvider.overrideWithValue(
+        result.initialDeviceIdentity,
+      ),
       ...overrides,
     ],
     child: TashilApp(config: config),

@@ -2,9 +2,13 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/device_activation_provider.dart';
+import '../../core/design/bidi.dart';
+import '../../core/design/tokens.dart';
 import '../../core/design/widgets/loading_indicator.dart';
 
 import '../../core/providers.dart';
+import '../auth/presentation/device_activation_screen.dart';
 import '../playground/playground_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
@@ -15,11 +19,25 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lowStock = ref.watch(lowStockProvider);
     final pending = ref.watch(pendingSyncCountProvider);
+    final activation = ref.watch(deviceActivationProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('تسهيل ERP'),
         actions: [
+          IconButton(
+            tooltip: 'تفعيل الجهاز',
+            icon: Icon(
+              activation.isActivated
+                  ? Icons.verified_outlined
+                  : Icons.qr_code_2_outlined,
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DeviceActivationScreen(),
+              ),
+            ),
+          ),
           // Dev-only Crashlytics verification trigger (disabled in prod builds).
           if (kDebugMode)
             IconButton(
@@ -42,8 +60,37 @@ class HomeScreen extends ConsumerWidget {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(TashilSpacing.page),
         children: [
+          Card(
+            child: ListTile(
+              leading: Icon(
+                activation.isActivated
+                    ? Icons.point_of_sale_outlined
+                    : Icons.cloud_off_outlined,
+              ),
+              title: Text(
+                activation.isActivated
+                    ? 'جهاز مفعّل (${Bidi.ltr(activation.identity!.invoicePrefix)})'
+                    : activation.isRevoked
+                    ? 'تم إلغاء تفعيل الجهاز'
+                    : 'وضع أوفلاين (الجهاز غير مفعّل)',
+              ),
+              subtitle: Text(
+                activation.isActivated
+                    ? activation.identity!.branchName ??
+                          activation.identity!.label
+                    : 'اضغط لربط الجهاز بالمحل والمزامنة',
+              ),
+              trailing: const MirroredIcon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const DeviceActivationScreen(),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: TashilSpacing.md),
           Card(
             child: ListTile(
               leading: const Icon(Icons.cloud_upload_outlined),
