@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "default": "tashil-erp-dev",
+    "dev": "tashil-erp-dev",
+    "prod": "tashil-erp-prod"
+  }
+}

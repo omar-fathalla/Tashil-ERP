@@ -1,0 +1,13 @@
+rules_version = '2';
+
+// Step 02 (TAS2-75) deny-all placeholder for Cloud Firestore Security Rules.
+// Replaced in Step 03 (TAS2-57) with multi-tenant Custom Claims read-only
+// rules scoped by companies/{cid}. Clients never write Firestore directly;
+// all writes go through Cloud Functions.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
