@@ -58,12 +58,23 @@ flutter {
 }
 
 // Native google-services.json files are git-ignored (repo is public). Apply the
-// Google Services plugin automatically when local or CI-decoded configs exist so
-// dev/prod builds wire Firebase natively while fork/secret-less CI can still compile.
-if (
-    file("google-services.json").exists() ||
-        file("src/dev/google-services.json").exists() ||
-        file("src/prod/google-services.json").exists()
-) {
+// Firebase Gradle plugins only when the matching flavor's google-services.json
+// exists on disk so a dev-only config never mis-applies to a prod build, and
+// secret-less CI runs can still compile.
+val requestedTasks = gradle.startParameter.taskNames.joinToString(" ").lowercase()
+val hasRootGoogleServices = file("google-services.json").exists()
+val hasDevGoogleServices = file("src/dev/google-services.json").exists()
+val hasProdGoogleServices = file("src/prod/google-services.json").exists()
+val shouldApplyFirebasePlugins = when {
+    requestedTasks.contains("prod") && !requestedTasks.contains("dev") ->
+        hasRootGoogleServices || hasProdGoogleServices
+    requestedTasks.contains("dev") && !requestedTasks.contains("prod") ->
+        hasRootGoogleServices || hasDevGoogleServices
+    else ->
+        hasRootGoogleServices || (hasDevGoogleServices && hasProdGoogleServices)
+}
+if (shouldApplyFirebasePlugins) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+    apply(plugin = "com.google.firebase.firebase-perf")
 }

@@ -1,8 +1,11 @@
+import 'dart:async' show unawaited;
+
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/errors.dart';
+import '../../../core/telemetry/telemetry_service.dart';
 import '../../inventory/data/stock_ledger.dart';
 import '../../sync/data/outbox_writer.dart';
 import '../../sync/data/payloads.dart';
@@ -53,6 +56,7 @@ class SalesService {
     this._now, {
     this.deviceCode = 'POS1',
     this.allowNegativeStock = false,
+    this.telemetry = const NoopTelemetryService(),
   }) : _ledger = StockLedger(_db, _now),
        _outbox = OutboxWriter(_db, _now);
 
@@ -60,6 +64,7 @@ class SalesService {
   final DateTime Function() _now;
   final StockLedger _ledger;
   final OutboxWriter _outbox;
+  final TelemetryService telemetry;
 
   /// Prefix that keeps invoice numbers unique across devices.
   final String deviceCode;
@@ -81,93 +86,113 @@ class SalesService {
       );
     }
 
-    return _db.transaction(() async {
-      final now = _now();
-      final saleUuid = _uuid.v4();
+    return telemetry
+        .traceInvoiceSave(
+          () => _db.transaction(() async {
+            final now = _now();
+            final saleUuid = _uuid.v4();
 
-      // Load products once and price each line from a snapshot.
-      final products = <int, Product>{};
-      for (final l in draft.lines) {
-        products[l.productId] ??= await _product(l.productId);
-      }
-      var subTotal = 0;
-      final priced = <(SaleLine, Product, int, int)>[];
-      for (final l in draft.lines) {
-        final p = products[l.productId]!;
-        if (!p.isActive) {
-          throw InvalidOperationException('المنتج "${p.name}" موقوف');
-        }
-        final unitPrice = l.unitPrice ?? p.sellingPrice;
-        final lineTotal = (l.quantity * unitPrice).round();
-        subTotal += lineTotal;
-        priced.add((l, p, unitPrice, lineTotal));
-      }
-      if (draft.discount > subTotal) {
-        throw InvalidOperationException('الخصم أكبر من قيمة الفاتورة');
-      }
-      final taxable = subTotal - draft.discount;
-      final tax = (taxable * draft.taxRatePercent / 100).round();
+            // Load products once and price each line from a snapshot.
+            final products = <int, Product>{};
+            for (final l in draft.lines) {
+              products[l.productId] ??= await _product(l.productId);
+            }
+            var subTotal = 0;
+            final priced = <(SaleLine, Product, int, int)>[];
+            for (final l in draft.lines) {
+              final p = products[l.productId]!;
+              if (!p.isActive) {
+                throw InvalidOperationException('المنتج "${p.name}" موقوف');
+              }
+              final unitPrice = l.unitPrice ?? p.sellingPrice;
+              final lineTotal = (l.quantity * unitPrice).round();
+              subTotal += lineTotal;
+              priced.add((l, p, unitPrice, lineTotal));
+            }
+            if (draft.discount > subTotal) {
+              throw InvalidOperationException('الخصم أكبر من قيمة الفاتورة');
+            }
+            final taxable = subTotal - draft.discount;
+            final tax = (taxable * draft.taxRatePercent / 100).round();
 
-      final sale = await _db
-          .into(_db.sales)
-          .insertReturning(
-            SalesCompanion.insert(
-              localUuid: saleUuid,
-              invoiceNumber: await _nextInvoiceNumber(now),
-              date: now,
-              subTotal: subTotal,
-              discount: Value(draft.discount),
-              tax: Value(tax),
-              total: taxable + tax,
-              paymentMethod: draft.paymentMethod,
-              customerName: Value(draft.customerName),
-              notes: Value(draft.notes),
-              createdAt: now,
-              updatedAt: now,
-            ),
+            final sale = await _db
+                .into(_db.sales)
+                .insertReturning(
+                  SalesCompanion.insert(
+                    localUuid: saleUuid,
+                    invoiceNumber: await _nextInvoiceNumber(now),
+                    date: now,
+                    subTotal: subTotal,
+                    discount: Value(draft.discount),
+                    tax: Value(tax),
+                    total: taxable + tax,
+                    paymentMethod: draft.paymentMethod,
+                    customerName: Value(draft.customerName),
+                    notes: Value(draft.notes),
+                    createdAt: now,
+                    updatedAt: now,
+                  ),
+                );
+
+            final items = <SaleItem>[];
+            for (final (line, p, unitPrice, lineTotal) in priced) {
+              items.add(
+                await _db
+                    .into(_db.saleItems)
+                    .insertReturning(
+                      SaleItemsCompanion.insert(
+                        localUuid: _uuid.v4(),
+                        saleId: sale.id,
+                        productId: p.id,
+                        productName: p.nameAr ?? p.name,
+                        barcode: Value(p.barcode),
+                        quantity: line.quantity,
+                        unitPrice: unitPrice,
+                        costPrice: p.costPrice,
+                        total: lineTotal,
+                      ),
+                    ),
+              );
+              // Re-read so repeated lines of the same product see the latest stock.
+              await _ledger.apply(
+                product: await _product(p.id),
+                delta: -line.quantity,
+                type: MovementType.stockOut,
+                referenceType: ReferenceType.sale,
+                referenceUuid: saleUuid,
+                unitCost: p.costPrice,
+                allowNegative: allowNegativeStock,
+              );
+            }
+
+            await _outbox.enqueue(
+              entityType: EntityType.sale,
+              entityUuid: saleUuid,
+              operation: OutboxOperation.create,
+              payload: salePayload(sale, items, {
+                for (final p in products.values) p.id: p.localUuid,
+              }),
+            );
+            return SaleResult(sale, items);
+          }),
+          lineCount: draft.lines.length,
+          isOffline: true,
+        )
+        .then((result) {
+          // Non-blocking analytics event after commit; never passes customer PII
+          // and never lets a telemetry failure fail a committed sale.
+          unawaited(
+            telemetry
+                .logInvoiceCreated(
+                  paymentMethod: draft.paymentMethod.name,
+                  lineCount: result.items.length,
+                  totalPiastres: result.sale.total,
+                  isOffline: true,
+                )
+                .catchError((Object _, StackTrace _) {}),
           );
-
-      final items = <SaleItem>[];
-      for (final (line, p, unitPrice, lineTotal) in priced) {
-        items.add(
-          await _db
-              .into(_db.saleItems)
-              .insertReturning(
-                SaleItemsCompanion.insert(
-                  localUuid: _uuid.v4(),
-                  saleId: sale.id,
-                  productId: p.id,
-                  productName: p.nameAr ?? p.name,
-                  barcode: Value(p.barcode),
-                  quantity: line.quantity,
-                  unitPrice: unitPrice,
-                  costPrice: p.costPrice,
-                  total: lineTotal,
-                ),
-              ),
-        );
-        // Re-read so repeated lines of the same product see the latest stock.
-        await _ledger.apply(
-          product: await _product(p.id),
-          delta: -line.quantity,
-          type: MovementType.stockOut,
-          referenceType: ReferenceType.sale,
-          referenceUuid: saleUuid,
-          unitCost: p.costPrice,
-          allowNegative: allowNegativeStock,
-        );
-      }
-
-      await _outbox.enqueue(
-        entityType: EntityType.sale,
-        entityUuid: saleUuid,
-        operation: OutboxOperation.create,
-        payload: salePayload(sale, items, {
-          for (final p in products.values) p.id: p.localUuid,
-        }),
-      );
-      return SaleResult(sale, items);
-    });
+          return result;
+        });
   }
 
   /// Cancels a completed sale: stock comes back through RETURN movements.
