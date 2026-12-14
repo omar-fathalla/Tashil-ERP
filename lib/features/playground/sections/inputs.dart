@@ -338,10 +338,13 @@ class _InputsSectionState extends State<InputsSection> {
             padding: const EdgeInsets.all(TashilSpacing.md),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(TashilRadius.medium),
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF8D6E63), Color(0xFF263238)],
+                colors: [
+                  Theme.of(context).colorScheme.tertiaryContainer,
+                  Theme.of(context).colorScheme.inverseSurface,
+                ],
               ),
             ),
             child: Demo([
