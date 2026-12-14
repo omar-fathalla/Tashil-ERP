@@ -61,12 +61,15 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - name: Decode dev google-services.json (if configured in secrets)
-        if: ${{ secrets.GOOGLE_SERVICES_DEV_B64 != '' }}
         env:
           GOOGLE_SERVICES_DEV_B64: ${{ secrets.GOOGLE_SERVICES_DEV_B64 }}
         run: |
-          mkdir -p android/app/src/dev
-          echo "$GOOGLE_SERVICES_DEV_B64" | base64 --decode > android/app/src/dev/google-services.json
+          if [ -n "$GOOGLE_SERVICES_DEV_B64" ]; then
+            mkdir -p android/app/src/dev
+            echo "$GOOGLE_SERVICES_DEV_B64" | base64 --decode > android/app/src/dev/google-services.json
+          else
+            echo "GOOGLE_SERVICES_DEV_B64 secret not set; building without native google-services.json"
+          fi
       - name: Build dev Android debug APK
         run: flutter build apk --debug --flavor dev -t lib/main_dev.dart
 
