@@ -1,0 +1,4 @@
+# Read-only reference snapshot. Not part of the app build.
+analyzer:
+  exclude:
+    - "**"
