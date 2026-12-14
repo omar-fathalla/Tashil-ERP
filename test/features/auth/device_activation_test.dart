@@ -881,9 +881,11 @@ void main() {
 
         expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
 
-        // Let the activation success SnackBar dismiss before tapping the
-        // bottom action button.
-        await tester.pump(const Duration(seconds: 5));
+        // Clear the activation success SnackBar before tapping the bottom
+        // action button.
+        ScaffoldMessenger.of(
+          tester.element(find.byType(DeviceActivationScreen)),
+        ).clearSnackBars();
         await tester.pumpAndSettle();
 
         // 1. Manager rejects authorization -> stays activated.
@@ -910,8 +912,10 @@ void main() {
         expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
         expect(await storage.read(), isNotNull);
 
-        // Dismiss the pending-outbox SnackBar before the next tap.
-        await tester.pump(const Duration(seconds: 5));
+        // Clear the pending-outbox SnackBar before the next tap.
+        ScaffoldMessenger.of(
+          tester.element(find.byType(DeviceActivationScreen)),
+        ).clearSnackBars();
         await tester.pumpAndSettle();
 
         // 3. Outbox drained -> manager-authorized unlink clears identity.
