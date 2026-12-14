@@ -32,92 +32,105 @@ void main() {
           addTearDown(tester.view.reset);
 
           final semantics = tester.ensureSemantics();
-          addTearDown(semantics.dispose);
-
-          await tester.pumpWidget(
-            _a11yApp(
-              brightness: brightness,
-              ListView(
-                padding: const EdgeInsets.all(TashilSpacing.page),
-                children: [
-                  Row(
-                    children: [
-                      FilledButton(
-                        onPressed: () {},
-                        child: const Text('حفظ الفاتورة'),
-                      ),
-                      const SizedBox(width: TashilSpacing.sm),
-                      OutlinedButton(
-                        onPressed: () {},
-                        child: const Text('طباعة'),
-                      ),
-                      const SizedBox(width: TashilSpacing.sm),
-                      IconButton(
-                        tooltip: 'مسح الباركود',
-                        onPressed: () {},
-                        icon: const Icon(Icons.qr_code_scanner_outlined),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                  ButtonGroup<String>(
-                    size: ButtonGroupSize.m,
-                    variant: ButtonGroupVariant.connected,
-                    selected: const {'cash'},
-                    onSelectionChanged: (_) {},
-                    expand: true,
-                    items: const [
-                      ButtonGroupItem(value: 'cash', label: 'نقدي'),
-                      ButtonGroupItem(value: 'credit', label: 'آجل'),
-                    ],
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                  MoneyField(
-                    label: 'سعر البيع',
-                    initialPiastres: 4550,
-                    onChanged: (_) {},
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                  ProductTile(
-                    name: 'لبن كامل الدسم 1 لتر',
-                    pricePiastres: 4200,
-                    stockMilli: 24000,
-                    minStockMilli: 5000,
-                    unit: 'عبوة',
-                    onTap: () {},
-                    onAdd: () {},
-                  ),
-                  const SizedBox(height: TashilSpacing.sm),
-                  CartLine(
-                    name: 'أرز مصري 1 كجم',
-                    unitPricePiastres: 3200,
-                    quantityMilli: 2000,
-                    lineTotalPiastres: 6400,
-                    onQuantityChanged: (_) {},
-                    onRemove: () {},
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                  const SummaryCard(
-                    icon: Icons.receipt_long_outlined,
-                    title: 'مبيعات اليوم',
-                    subtitle: 'فرع المعادي',
-                    trailingValue: '4,500.00 ج.م',
-                    facts: [
-                      SummaryFact(label: 'الفواتير', value: '18'),
-                      SummaryFact(label: 'المرتجع', value: '0'),
-                    ],
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                  CheckoutBar(totalPiastres: 6400, itemCount: 2, onPay: () {}),
-                ],
+          try {
+            await tester.pumpWidget(
+              _a11yApp(
+                brightness: brightness,
+                ListView(
+                  padding: const EdgeInsets.all(TashilSpacing.page),
+                  children: [
+                    Wrap(
+                      spacing: TashilSpacing.sm,
+                      runSpacing: TashilSpacing.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilledButton(
+                          onPressed: () {},
+                          child: const Text('حفظ الفاتورة'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () {},
+                          child: const Text('طباعة'),
+                        ),
+                        IconButton(
+                          tooltip: 'مسح الباركود',
+                          onPressed: () {},
+                          icon: const Icon(Icons.qr_code_scanner_outlined),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TashilSpacing.md),
+                    ButtonGroup<String>(
+                      size: ButtonGroupSize.m,
+                      variant: ButtonGroupVariant.connected,
+                      selected: const {'cash'},
+                      onSelectionChanged: (_) {},
+                      expand: true,
+                      items: const [
+                        ButtonGroupItem(value: 'cash', label: 'نقدي'),
+                        ButtonGroupItem(value: 'credit', label: 'آجل'),
+                      ],
+                    ),
+                    const SizedBox(height: TashilSpacing.md),
+                    MoneyField(
+                      label: 'سعر البيع',
+                      initialPiastres: 4550,
+                      onChanged: (_) {},
+                    ),
+                    const SizedBox(height: TashilSpacing.md),
+                    ProductTile(
+                      name: 'لبن كامل الدسم 1 لتر',
+                      pricePiastres: 4200,
+                      stockMilli: 24000,
+                      minStockMilli: 5000,
+                      unit: 'عبوة',
+                      onTap: () {},
+                      onAdd: () {},
+                    ),
+                    const SizedBox(height: TashilSpacing.sm),
+                    CartLine(
+                      name: 'أرز مصري 1 كجم',
+                      unitPricePiastres: 3200,
+                      quantityMilli: 2000,
+                      lineTotalPiastres: 6400,
+                      onQuantityChanged: (_) {},
+                      onRemove: () {},
+                    ),
+                    const SizedBox(height: TashilSpacing.md),
+                    const SummaryCard(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'مبيعات اليوم',
+                      subtitle: 'فرع المعادي',
+                      trailingValue: '4,500.00 ج.م',
+                      facts: [
+                        SummaryFact(label: 'الفواتير', value: '18'),
+                        SummaryFact(label: 'المرتجع', value: '0'),
+                      ],
+                    ),
+                    const SizedBox(height: TashilSpacing.md),
+                    CheckoutBar(
+                      totalPiastres: 6400,
+                      itemCount: 2,
+                      onPay: () {},
+                    ),
+                  ],
+                ),
               ),
-            ),
-          );
-          await tester.pumpAndSettle();
+            );
+            await tester.pumpAndSettle();
 
-          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-          await expectLater(tester, meetsGuideline(textContrastGuideline));
+            await expectLater(
+              tester,
+              meetsGuideline(androidTapTargetGuideline),
+            );
+            await expectLater(
+              tester,
+              meetsGuideline(labeledTapTargetGuideline),
+            );
+            await expectLater(tester, meetsGuideline(textContrastGuideline));
+          } finally {
+            semantics.dispose();
+          }
         },
       );
     }
@@ -130,22 +143,24 @@ void main() {
         addTearDown(tester.view.reset);
 
         final semantics = tester.ensureSemantics();
-        addTearDown(semantics.dispose);
-
-        await tester.pumpWidget(
-          _a11yApp(
-            Padding(
-              padding: const EdgeInsets.all(TashilSpacing.page),
-              child: NumericKeypad(onKey: (_) {}),
+        try {
+          await tester.pumpWidget(
+            _a11yApp(
+              Padding(
+                padding: const EdgeInsets.all(TashilSpacing.page),
+                child: NumericKeypad(onKey: (_) {}),
+              ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        expect(find.bySemanticsLabel('مسح'), findsOneWidget);
-        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-        await expectLater(tester, meetsGuideline(textContrastGuideline));
+          expect(find.bySemanticsLabel('مسح'), findsOneWidget);
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+        } finally {
+          semantics.dispose();
+        }
       },
     );
   });

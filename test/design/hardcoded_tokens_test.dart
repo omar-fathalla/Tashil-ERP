@@ -36,6 +36,25 @@ final bad = Container(color: const Color(0xFF123456));
         expect(violations.single.lineNumber, 2);
       });
 
+      test('catches Color.fromARGB/fromRGBO and does not hide violations after URL strings', () {
+        final tmp = Directory.systemTemp.createTempSync(
+          'tashil_hardcoded_argb_url_',
+        );
+        addTearDown(() => tmp.deleteSync(recursive: true));
+
+        final featureDir = Directory('${tmp.path}/features/pos')
+          ..createSync(recursive: true);
+        File('${featureDir.path}/tricky.dart').writeAsStringSync('''
+const docsUrl = 'https://example.com'; final a = Color(0xFF112233);
+final b = Color.fromARGB(255, 10, 20, 30);
+final c = Color.fromRGBO(10, 20, 30, 1);
+''');
+
+        final violations = scanHardcodedTokens(tmp);
+        expect(violations, hasLength(3));
+        expect(violations.map((v) => v.lineNumber), equals([1, 2, 3]));
+      });
+
       test(
         'fails when TextStyle(fontFamily appears outside lib/core/design/',
         () {

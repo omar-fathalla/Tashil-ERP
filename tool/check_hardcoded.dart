@@ -9,7 +9,9 @@ import 'dart:io';
 ///
 /// Usage:
 ///   dart run tool/check_hardcoded.dart [path-to-lib-dir]
-final RegExp hardcodedColorPattern = RegExp(r'\bColor\s*\(\s*0[xX]');
+final RegExp hardcodedColorPattern = RegExp(
+  r'\bColor\s*\(\s*0[xX]|\bColor\.from(?:ARGB|RGBO)\s*\(',
+);
 final RegExp hardcodedFontFamilyPattern = RegExp(
   r'\bTextStyle\s*\([^)]*\bfontFamily\s*:|\bfontFamily\s*:',
 );
@@ -91,9 +93,27 @@ List<HardcodedTokenViolation> scanHardcodedTokens(Directory libDir) {
 String _normalizePath(String path) => path.replaceAll(r'\', '/');
 
 String _stripLineComment(String line) {
-  final idx = line.indexOf('//');
-  if (idx < 0) return line;
-  return line.substring(0, idx);
+  String? quote;
+  var escaped = false;
+  for (var i = 0; i < line.length; i++) {
+    final ch = line[i];
+    if (quote != null) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch == r'\') {
+        escaped = true;
+      } else if (ch == quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch == "'" || ch == '"') {
+      quote = ch;
+    } else if (ch == '/' && i + 1 < line.length && line[i + 1] == '/') {
+      return line.substring(0, i);
+    }
+  }
+  return line;
 }
 
 void main(List<String> args) {

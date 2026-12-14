@@ -126,34 +126,50 @@ class SummaryCard extends StatelessWidget {
         ),
         if (trailingValue != null) ...[
           const SizedBox(width: TashilSpacing.md),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                trailingValue!,
-                key: const Key('summary_card_trailing_value'),
-                style: tt.headlineSmall?.copyWith(
-                  color: trailingMuted ? cs.onSurfaceVariant : cs.primary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (trailingCaption != null)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (trailingIcon != null) ...[
-                      Icon(trailingIcon, size: 14, color: cs.onSurfaceVariant),
-                      const SizedBox(width: TashilSpacing.xs),
-                    ],
-                    Text(
-                      trailingCaption!,
-                      style: tt.labelSmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(
+                    trailingValue!,
+                    key: const Key('summary_card_trailing_value'),
+                    maxLines: 1,
+                    style: tt.headlineSmall?.copyWith(
+                      color: trailingMuted ? cs.onSurfaceVariant : cs.primary,
+                      fontWeight: FontWeight.w700,
                     ),
-                  ],
+                  ),
                 ),
-            ],
+                if (trailingCaption != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (trailingIcon != null) ...[
+                        Icon(
+                          trailingIcon,
+                          size: 14,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: TashilSpacing.xs),
+                      ],
+                      Flexible(
+                        child: Text(
+                          trailingCaption!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.labelSmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ],
         ?action,

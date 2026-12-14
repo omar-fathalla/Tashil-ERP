@@ -26,17 +26,17 @@ final _products = [
   _Product('عصير برتقال 1 لتر', '45.00 ج.م', [
     storeColorPresets[3],
     TashilColors.warning,
-    TashilColors.success,
+    storeColorPresets[3],
   ]),
   _Product('توت مجمد 400 جم', '120.00 ج.م', [
     storeColorPresets[2],
     storeColorPresets[1],
-    baselineSeed,
+    storeColorPresets[2],
   ]),
   _Product('مياه معدنية 1.5 لتر', '10.00 ج.م', [
     storeColorPresets[0],
     storeColorPresets[4],
-    TashilColors.seed,
+    storeColorPresets[0],
   ]),
 ];
 
