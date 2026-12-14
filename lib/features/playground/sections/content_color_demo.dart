@@ -22,21 +22,21 @@ class _Product {
   final List<Color> colors;
 }
 
-const _products = [
+final _products = [
   _Product('عصير برتقال 1 لتر', '45.00 ج.م', [
-    Color(0xFFFF9800),
-    Color(0xFFFFC107),
-    Color(0xFF4CAF50),
+    storeColorPresets[3],
+    TashilColors.warning,
+    storeColorPresets[3],
   ]),
   _Product('توت مجمد 400 جم', '120.00 ج.م', [
-    Color(0xFF4A148C),
-    Color(0xFF880E4F),
-    Color(0xFF1A237E),
+    storeColorPresets[2],
+    storeColorPresets[1],
+    storeColorPresets[2],
   ]),
   _Product('مياه معدنية 1.5 لتر', '10.00 ج.م', [
-    Color(0xFF0288D1),
-    Color(0xFF4FC3F7),
-    Color(0xFFE1F5FE),
+    storeColorPresets[0],
+    storeColorPresets[4],
+    storeColorPresets[0],
   ]),
 ];
 
