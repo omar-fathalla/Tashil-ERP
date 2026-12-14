@@ -1,135 +1,136 @@
 # Review protocol (Linear handshake)
 
-Antigravity implements. Claude and Grok review (both plans and code). The
-owner merges. Everything happens in the **Tashil ERP (TAS2)**
-Linear team and on GitHub. Nothing is ever created or changed in another
-Linear team.
+**Antigravity** builds and merges. **Grok Bot** reviews. The owner (Mohamed)
+only decides. Everything happens on the **Tashil ERP (TAS2)** Linear ticket
+and the GitHub PR. Nothing is ever created or changed in another Linear
+team.
 
-Claude checks TAS2 every hour (and whenever the owner asks) for tickets labelled `Plan review` or
-`Code review`, so the agent never needs the owner to relay a message.
-Grok runs as two GitHub Actions: `Grok plan review` (every 20 minutes, posts
-on TAS2 tickets labelled `Plan review`) and `Grok review` (on every PR push,
-posts on the PR and mirrors the verdict to the ticket). Both sign their
-comments.
+Nobody polls. Linear events reach the right agent by push:
 
-## The loop for one roadmap step
+```
+Antigravity: PR + "READY FOR REVIEW" + ticket -> Needs Review
+        |  Linear webhook
+        v
+Cloudflare relay Worker (HMAC check, team TAS2 only)
+        |  signed webhook
+        v
+Grok Bot review routine -> reads the PR -> comments REVIEW: APPROVED / CHANGES
+        |  ticket -> Reviewed (approved) or In Progress (changes)
+        v
+Cloudflare relay (Durable Object queue) -> Mac script -> wakes Antigravity
+        |
+        v
+Antigravity: fixes (CHANGES) or merges when CI is green (APPROVED)
+```
 
-| # | Who | Action | Linear state | Label |
-|---|---|---|---|---|
-| 1 | Antigravity | Pick the next unblocked `Roadmap` ticket (see `next-step`). Read it, its sub-issues and the step file. | Todo | — |
-| 2 | Antigravity | Post the plan as **one comment** on the ticket (format below). Add label `Plan review`. **Stop.** | Todo | `Plan review` |
-| 3 | Grok + Claude | Grok posts `GROK: PLAN APPROVED`/`GROK: PLAN CHANGES`. Claude reads Grok's points too, then comments `PLAN: APPROVED` or `PLAN: CHANGES`. Claude approves only when Grok approved the same version (or Grok's points are answered in Claude's comment). On approval: remove `Plan review`, move ticket to **In Progress**. | In Progress | — |
-| 3a | Antigravity | On `PLAN: CHANGES`: post a new plan comment `PLAN v<n+1>` that answers every point, keep `Plan review`. Back to 3. | Todo | `Plan review` |
-| 4 | Antigravity | Only after step 3 approval: branch `step/<NN>-<slug>`, implement, run `verify`, open the PR with `Refs TAS2-NN`. Comment the PR link on the ticket. Add label `Code review`. **Stop.** | In Progress / In Review | `Code review` |
-| 5 | Grok + Claude | Grok posts `GROK: …` on the PR and the ticket. Claude posts `REVIEW: …` on the PR and the ticket. | In Review | `Code review` |
-| 5a | Antigravity | On any `CHANGES REQUESTED`: run `address-review` on the same branch, then comment `READY FOR RE-REVIEW` on the ticket. Keep `Code review`. Back to 5. | In Review | `Code review` |
-| 6 | Owner | Merges the PR once both verdicts are `APPROVED`. | In Review | `Code review` |
-| 7 | Claude | After the merge: remove `Code review`, move the ticket to **Done** with a comment linking the review and merge commit. | Done | — |
+## The loop for one ticket
 
-Antigravity may start the next step only after step 7.
+| # | Who | Action | Linear state |
+|---|---|---|---|
+| 1 | Antigravity | Takes the next unblocked ticket, or a `TASK FOR ANTIGRAVITY:` comment (below). Reads the ticket, sub-issues, comments, step file and source docs. | Todo -> **In Progress** |
+| 2 | Antigravity | Branch from latest `main`, implement with tests, run the checks in `AGENTS.md` on the Mac, open the PR (`Refs TAS2-NN`). | In Progress |
+| 3 | Antigravity | Comments `READY FOR REVIEW` (PR link, head SHA, what was run) and moves the ticket. **Stops.** | **Needs Review** |
+| 4 | Grok Bot | Triggered by the relay. Reviews the head commit and comments `REVIEW: APPROVED` or `REVIEW: CHANGES` (format below). | Needs Review |
+| 4a | Grok Bot | On `REVIEW: CHANGES`: moves the ticket to **In Progress**. The relay wakes Antigravity with the findings. | **In Progress** |
+| 4b | Antigravity | Fixes every point on the same branch, pushes, comments `READY FOR REVIEW` with the new head SHA, moves the ticket to **Needs Review**. Back to 4. | Needs Review |
+| 5 | Grok Bot | On `REVIEW: APPROVED`: moves the ticket to **Reviewed**. The relay wakes Antigravity. | **Reviewed** |
+| 6 | Antigravity | Checks that the approved SHA is still the PR head and CI is green (`ci-ok` once it exists; until then every check), then merges its own PR. | Reviewed |
+| 7 | Antigravity | Moves the ticket to **Done** with a comment linking the merge commit. May then start the next ticket. | **Done** |
+
+GitHub's Linear integration may also set **In Review** when a PR opens; that
+is harmless.
 
 ## Hard rules for Antigravity
-1. **No code before `PLAN: APPROVED`.** No branch, no commit, no PR for a
-   ticket until a Claude sign-off comment (format below) with
-   `PLAN: APPROVED` exists on that ticket **for the latest plan version**.
-   If you edit the plan after approval, the approval is void: post
-   `PLAN v<n+1>`, add `Plan review` again and wait.
-2. **Never write a comment that starts with `PLAN:`, `REVIEW:`, `GROK:` or
-   `SIGNED`.** Those lines belong to the reviewers only. Comments in Linear
-   all show the same owner account, so this rule is what keeps sign-offs real.
-3. In Linear you may only: read; post plan, reply and status comments; add
-   the labels `Plan review` and `Code review`. You never change the state,
-   assignee, priority, project or relations, never remove a reviewer's
-   label, never delete or edit a reviewer's comment, never touch another team.
+1. **Never write a comment that starts with `REVIEW:`** (or the retired
+   `PLAN:` / `GROK:` prefixes), in Linear or on GitHub. All comments in
+   Linear show the same owner account, so the prefix is what keeps verdicts
+   real. Never edit or delete a reviewer comment.
+2. **Never merge before the ticket is Reviewed** with a `REVIEW: APPROVED`
+   that names the current head SHA, and CI is green. A push after approval
+   voids it: comment `READY FOR REVIEW` again and wait.
+3. In Linear you may only: read, comment, and move a ticket to **In
+   Progress**, **Needs Review** and **Done** as in the table. Never move it to
+   Reviewed or Canceled, never change assignee, priority, project or
+   relations, never touch another team.
 4. PRs and commits use **`Refs TAS2-NN`** only. Never `Fixes`, `Closes`,
-   `Resolves` (they move tickets).
-5. Never merge and never approve your own PR.
-6. If a ticket has no reviewer reply 60 minutes after you added a label,
-   tell the owner in Egyptian Arabic; do not proceed on your own.
+   `Resolves` (they move tickets on their own).
+5. Never approve your own PR. Never delete, skip or weaken a test to go
+   green.
+6. Do not poll Linear, GitHub or any inbox file for work or verdicts; you are
+   woken by push. If a ticket sits in **Needs Review** for more than 60
+   minutes with no `REVIEW:` comment, tell the owner in Egyptian Arabic.
+7. Run every test on the owner's **Mac** (Android emulator and Mac tools),
+   not on the Zeiad Windows laptop. No Firebase Test Lab. GitHub Actions is
+   the PR gate and runs the same commands on Linux.
 
-## Plan comment format (Antigravity)
+## `TASK FOR ANTIGRAVITY:` comments
+A Linear comment on a TAS2 ticket whose text **starts with the exact prefix**
+`TASK FOR ANTIGRAVITY:` is relayed to Antigravity as a task (the text after
+the prefix, up to 4000 characters). Use it to assign work that is not simply
+"the next roadmap ticket", for example a batch of tickets in a given order.
+
+- Only the owner and Grok Bot write these comments; Antigravity does not.
+- The prefix must be the first characters of the comment. A comment that
+  only mentions the prefix does nothing.
+- When a task lists several tickets, do them in the listed order, following
+  the normal loop for each ticket. You do not need to wait for the review
+  result of one ticket before starting the next (note in the PR when a PR
+  builds on an unmerged one), but fix any `REVIEW: CHANGES` before starting
+  new work.
+- A duplicate delivery is ignored by the relay, so one comment wakes
+  Antigravity once.
+
+## Format: `READY FOR REVIEW` (Antigravity)
 ```
-PLAN v1 for TAS2-NN — <step name>
-Branch: step/<NN>-<slug>
+READY FOR REVIEW
+PR: <url> · Head: <short sha>
 
-## Scope
-- in: …
-- out: …
-## Files
-- add/change: path — why
-## Data / API shapes
-…
-## Tests
-- …
-## Risks and open questions
-- …
-```
-
-## Sign-off format (reviewers only)
-Every reviewer comment starts with the verdict on its own first line and
-ends with the signature block. Anything else is not a sign-off.
-
-Plan review (Claude, on the Linear ticket):
-```
-PLAN: APPROVED            (or: PLAN: CHANGES)
-Ticket: TAS2-NN · Plan: v<n>
-
-<notes, numbered points for CHANGES>
-
-— SIGNED Claude (reviewer) · <YYYY-MM-DD HH:MM UTC>
-```
-
-Code review (Claude, on the PR and copied to the ticket):
-```
-REVIEW: APPROVED          (or: REVIEW: CHANGES REQUESTED)
-Ticket: TAS2-NN · PR: #<n> · Commit: <short sha>
-
-<findings>
-
-— SIGNED Claude (reviewer) · <YYYY-MM-DD HH:MM UTC>
+- What changed (1-3 lines)
+- Checks run on the Mac: <commands, emulator/device used>
+- Left for later / risks: …
 ```
 
-Grok plan review (on the Linear ticket):
+## Format: review (Grok Bot, on the Linear ticket)
+The first line is the verdict and nothing else. The comment names the head SHA,
+is in English, and ends with the signature.
 ```
-GROK: PLAN APPROVED       (or: GROK: PLAN CHANGES)
-Ticket: TAS2-NN · Plan: v<n>
-…
-— SIGNED Grok (second reviewer) · model <id>
+REVIEW: APPROVED            (or: REVIEW: CHANGES)
+Ticket: TAS2-NN · PR: #<n> · Head: <short sha>
+
+<findings; numbered, with file paths, for CHANGES>
+<optional "Minor notes" that do not block approval>
+
+— Grok Bot (Tashil ERP Review)
 ```
+A verdict covers only the commit it names. If the same findings arrive twice
+(for example a duplicate trigger), the review is relayed only once.
 
-Grok code review (on the PR, mirrored to the ticket):
-```
-GROK: APPROVED            (or: GROK: CHANGES REQUESTED)
-PR: #<n> · Commit: <short sha>
-…
-— SIGNED Grok (second reviewer) · model <id>
-```
+## What the reviewer checks
+- The PR does what the ticket's acceptance criteria and step file say; each
+  criterion is covered one by one in the review comment.
+- Every changed file in `lib/` has a changed or added test in the matching
+  path under `test/`. No test was deleted, skipped or weakened without a
+  written reason in the PR.
+- A golden updated with `--update-goldens` has before/after images in the PR.
+- Changes to money, sync or Security Rules add a vector or a matrix case, not
+  only code.
+- `CI` is green on the head commit and coverage did not drop by more than
+  0.5%.
+- `very_good_analysis` is clean on the whole project, once TAS2-90 is merged.
+- No secrets, `google-services.json` or keystores in the diff (the repo is
+  public).
+- The hard rules in `AGENTS.md` (integer money, ULIDs, documents immutable,
+  clients never write Firestore, M3 and RTL) hold.
 
-`GROK: ERROR` means the call failed; it never counts as approval. Re-run
-the action from the Actions tab.
-
-A verdict covers only the commit it names. A push after approval needs a
-new verdict.
-
-## Guarding the Grok actions
-`Grok review` uses `pull_request_target` and checks out the base commit,
-so a PR cannot change the code that holds the secrets; a PR that touches
-`.github/workflows/grok-*` or `.github/scripts/` gets
-`GROK: CHANGES REQUESTED` without calling the model. Antigravity must never
-edit these files, and Claude rejects any PR that touches them unless the
-owner asked for it.
-
-Each push gets a new Grok comment on the PR and the ticket on purpose: a
-verdict covers only the commit it names.
+## Legacy automation
+The GitHub Actions `Grok plan review` and `Grok review`
+(`.github/workflows/grok-*.yml`, `.github/scripts/`), the `Plan review` and
+`Code review` labels, the `PLAN:` / `GROK:` comments and the plan-approval
+gate of the old protocol are retired. They are not part of the loop and
+their output is never a verdict. Do not edit those files unless a ticket
+explicitly asks; removing them is a separate decision for the owner.
 
 ## Done rule
-A ticket moves to Done only when the PR has `REVIEW: APPROVED` from Claude
-**and** `GROK: APPROVED` from Grok for the head commit, and the owner has
-merged it. Plans likewise need `GROK: PLAN APPROVED` for the same version
-before Claude approves (or Claude answers Grok's points explicitly).
-
-`GROK: ERROR` is **never** a sign-off: it means the call failed. The plan
-action retries it on its next run; for a PR, re-run the `Grok review`
-action. Only when the Grok secrets are not set at all (no Grok comment of
-any kind appears) does Claude's verdict stand alone, and Claude says so in
-its comment.
+A ticket is Done only when its PR is merged by Antigravity after
+`REVIEW: APPROVED` for the head commit, the ticket was **Reviewed**, and CI
+was green.

@@ -4,7 +4,7 @@ Offline-first inventory + POS for SUNMI V3 (Android 13 Go, 58mm thermal
 printer, camera barcode). Flutter + Drift + Riverpod on the device, Firebase
 (Auth, Firestore, Cloud Functions) in the cloud, Angular Material M3 admin.
 
-You (the agent) implement the roadmap one step at a time. The plan is in
+You (the agent, Antigravity) implement the roadmap one step at a time. The plan is in
 `docs/plan/` — start with `docs/plan/README.md`. Use the `next-step` skill
 (`/next-step`) to pick and run the next step.
 
@@ -83,57 +83,80 @@ shared/test-vectors/ JSON vectors shared by Dart and TS tests
 docs/                decisions, database docs, design system, plan
 ```
 
-## Workflow for every step
+## Workflow for every ticket
 The full handshake is in **`docs/plan/review-protocol.md`** — read it first.
-You talk to the reviewer (Claude) through the Linear ticket, using the
-Linear MCP server. Claude checks TAS2 every hour (and on demand).
+You are **Antigravity**: you build, and you merge your own PR once it is
+approved. **Grok Bot** reviews. Everything is tracked on the Linear ticket
+(team TAS2, Linear MCP server) and the GitHub PR. You are woken by push
+(Linear → Cloudflare relay → the Mac); **never poll Linear or any file** for
+new work or verdicts.
 
-1. Pick the next unblocked `Roadmap` ticket in team TAS2 (`next-step` skill).
-   Read the ticket, its sub-issues, its comments, the step file and the
-   source docs it lists.
-2. Post your implementation plan as **one comment** on the ticket
-   (`PLAN v1 for TAS2-NN …`, format in the protocol) and add the label
-   **`Plan review`**. Then **stop and wait**.
-3. **Do not write code until Claude's signed `PLAN: APPROVED` comment for
-   your latest plan version is on the ticket.** On `PLAN: CHANGES`, post
-   `PLAN v<n+1>` answering every point and wait again.
-4. After approval: branch from latest `main`: `step/<NN>-<slug>`. Small
-   commits: `type(scope): summary (Refs TAS2-NN)`.
-5. Run the checks below until green. Never skip, delete or weaken a test to
-   go green. Never edit generated `*.g.dart` by hand.
-6. Open one PR per step (or per sub-issue if the step file splits it).
-   PR title ends with the issue id; body contains **`Refs TAS2-NN`** (never
+1. **Get the work.** Either a Linear comment that starts with
+   `TASK FOR ANTIGRAVITY:` (do what the text after it says; it can list
+   several tickets to do in order), or the next unblocked `Roadmap` ticket
+   (`next-step` skill). Read the ticket, its sub-issues and comments, the
+   step file and the source docs it lists.
+2. Move the ticket to **In Progress**. Branch from latest `main`:
+   `step/<NN>-<slug>` for roadmap steps, `<type>/<slug>` for any other
+   ticket. Small commits: `type(scope): summary (Refs TAS2-NN)`. There is
+   **no plan-approval gate**: build directly. If a step needs a decision that
+   is not written anywhere, ask the owner (Egyptian Arabic) and record the
+   answer in `docs/decisions.md` in the same PR.
+3. Write tests with the code and run the checks below until green. Never
+   skip, delete or weaken a test to go green. Never edit generated
+   `*.g.dart` by hand.
+4. Open one PR per step (or per sub-issue if the step file splits it). PR
+   title ends with the issue id; body contains **`Refs TAS2-NN`** (never
    `Fixes`, `Closes` or `Resolves`), what changed, how it was tested,
    screenshots for UI, and anything left for later. Update
-   `docs/plan/STATUS.md` (state `in-review`, branch, PR link) in the PR.
-7. Comment the PR link on the ticket and add the label **`Code review`**.
-   Stop and follow the **Review gate** below.
+   `docs/plan/STATUS.md` in the PR.
+5. Comment **`READY FOR REVIEW`** on the ticket (PR link, head SHA, what you
+   ran) and move the ticket to **Needs Review**. Then stop work on that
+   ticket. (GitHub's integration may also set In Review; that is fine.)
+6. Grok Bot reviews the head commit and answers on the ticket (see the
+   Review gate). Then:
+   - **`REVIEW: CHANGES`** and the ticket is moved to **In Progress** → you
+     are woken with the findings. Fix every point on the same branch (the
+     `address-review` skill), push, comment `READY FOR REVIEW` with the new
+     head SHA and move the ticket back to **Needs Review**.
+   - **`REVIEW: APPROVED`** and the ticket is moved to **Reviewed** → merge
+     your PR **only if** the approved SHA is still the PR head and CI is
+     green (the required `ci-ok` check once it exists; until then every
+     check green). Then move the ticket to **Done** with a comment linking
+     the merge commit. Only after that start the next ticket.
 
 ## Review gate (mandatory)
-- Reviewers: **Claude** and **Grok** (GitHub Actions `Grok plan review`
-  and `Grok review`), on both the plan and the code. Only they write comments that start with
-  `PLAN:`, `REVIEW:`, `GROK:` or contain `— SIGNED`. **You never write such
-  a comment**, in Linear or on GitHub.
-- In Linear you may only read, post plan/reply/status comments, and add the
-  labels `Plan review` and `Code review`. **You never change a ticket's
-  state**, assignee, priority, project or relations, never remove a
-  reviewer's label, never touch another team. Only Claude moves tickets.
-- **You never merge** and never approve your own PR.
-- Never edit `.github/workflows/grok-*.yml` or anything in
-  `.github/scripts/`.
-- Code review verdicts arrive on the PR:
-  - `REVIEW: CHANGES REQUESTED` or `GROK: CHANGES REQUESTED` → run the
-    `address-review` skill on the same branch, then comment
-    `READY FOR RE-REVIEW` on the ticket. Do not start the next step.
-  - `REVIEW: APPROVED` **and** `GROK: APPROVED` on the head commit → the
-    owner merges, then Claude moves the ticket to Done. Only after that may
-    you start the next step.
-- A step counts as not done until both approvals exist for the head commit
-  and the PR is merged, even if CI is green.
-- If no reviewer answers within 60 minutes of your label, tell the owner in
-  Egyptian Arabic; never proceed on your own.
+- The only reviewer is **Grok Bot**. Its verdict is a Linear comment whose
+  first line is `REVIEW: APPROVED` or `REVIEW: CHANGES`, naming the head
+  SHA it reviewed, in English, signed `— Grok Bot (Tashil ERP Review)`.
+  All Linear comments appear under the owner's account, so **you never
+  write a comment that starts with `REVIEW:`** (or the old `PLAN:` /
+  `GROK:`), in Linear or on GitHub, and never edit or delete one.
+- A verdict covers only the commit it names. A push after approval needs a
+  new `READY FOR REVIEW` and a new verdict.
+- You may move a ticket only to **In Progress** (when you start or when you
+  pick up requested changes), **Needs Review** (when ready) and **Done**
+  (after your merge). Never move it to **Reviewed**, Canceled or Backlog.
+  Never change assignee, priority, project or relations, never touch another
+  team, never remove another agent's labels.
+- Never approve your own PR and never merge a PR whose ticket is not
+  **Reviewed** with a `REVIEW: APPROVED` for the current head SHA.
+- A step is not done until the PR is merged, even if CI is green.
+- Only the owner and Grok Bot write `TASK FOR ANTIGRAVITY:` comments; you
+  do not.
+- The old GitHub Actions `Grok plan review` and `Grok review`
+  (`.github/workflows/grok-*.yml`, `.github/scripts/`) are legacy and are
+  not part of this loop; their `GROK:` comments are not verdicts. Never
+  edit those files unless a ticket explicitly asks.
+- If a ticket sits in **Needs Review** for more than 60 minutes with no
+  `REVIEW:` comment, tell the owner in Egyptian Arabic. Do not poll and do
+  not proceed on your own.
 
 ## Checks before pushing
+Run everything on the owner's **Mac** (Android emulator, Xcode tools, Firebase
+emulators). Do **not** use the Zeiad Windows laptop for tests. GitHub Actions
+runs the same commands on Linux as the PR gate. No Firebase Test Lab.
+
 Flutter (repo root):
 ```
 dart run build_runner build --delete-conflicting-outputs
@@ -141,18 +164,26 @@ dart format lib test
 flutter analyze
 flutter test
 ```
+Static analysis is `very_good_analysis` on the **whole project** (`lib/`,
+`test/`, `tool/`); it is being adopted in TAS2-90, until it merges
+`flutter_lints` applies. Golden images (alchemist) are generated and updated
+on the Mac only; never update goldens just to make a test pass, and show
+before/after images in the PR.
+
 Functions (`functions/`): `npm run lint && npm run build && npm test`
-(rules + callable tests run with `firebase emulators:exec`).
+(rules + callable tests run with `firebase emulators:exec` on the Mac).
 Admin (`admin/`): `npm run lint && npm test -- --watch=false && npm run build`.
 CI must be green on the PR.
 
 ## Things you must ask before doing
 - Creating Firebase projects, enabling billing, changing IAM, deploying to
-  any real Firebase project (dev or prod).
+  any real Firebase project (dev or prod). Firebase Console setup and billing
+  are done by Grok Bot, never by you.
 - Adding a paid service or a package with a non-permissive license.
 - Changing anything in `docs/decisions.md` or `core-schema.md` that is
   marked locked.
 - Creating or moving Linear issues outside the "Tashil ERP" (TAS2) team.
-- Merging, force-pushing, deleting branches, rewriting history on `main`.
-- Anything in Linear beyond the plan/reply comments and the two review
-  labels (see Review gate).
+- Merging a PR that is not **Reviewed** with a matching `REVIEW: APPROVED`,
+  force-pushing, deleting branches, rewriting history on `main`.
+- Anything in Linear beyond comments and the state moves allowed in the
+  Review gate.

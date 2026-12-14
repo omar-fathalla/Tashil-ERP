@@ -5,7 +5,7 @@ labelled `Roadmap`) into steps an agent can run one at a time. Each step file
 has: Linear issue, dependencies, goal, scope, files, ordered tasks,
 acceptance criteria, tests, and human checkpoints.
 
-Run steps with the `next-step` skill. Track progress in [`STATUS.md`](STATUS.md).
+Run steps with the `next-step` skill, or from a Linear comment starting `TASK FOR ANTIGRAVITY:`. Track progress in [`STATUS.md`](STATUS.md).
 
 ## Where the repo stands (2026-12-13)
 - `main` has only `README.md`.
@@ -52,17 +52,17 @@ parallel with the step next to them.
 - One branch `step/<NN>-<slug>` from `main`, one PR (bigger steps list
   their sub-PRs), PR body has `Refs TAS2-NN` (never a closing keyword).
 - **Review gate** (full text: [`review-protocol.md`](review-protocol.md)):
-  Antigravity posts its plan on the Linear ticket with label `Plan review`
-  and waits for Claude's signed `PLAN: APPROVED` before any code. Then it
-  opens the PR (`Refs TAS2-NN`) and adds `Code review`. Claude
-  (`REVIEW: …`) and Grok (`GROK: …`, GitHub Action) review. The owner
-  merges after both approve; Claude moves the ticket to Done. Claude checks
-  TAS2 every hour; Grok checks plans every 20 minutes.
+  Antigravity builds without a plan-approval gate, opens the PR
+  (`Refs TAS2-NN`), comments `READY FOR REVIEW` and moves the ticket to
+  Needs Review. Grok Bot reviews and comments `REVIEW: APPROVED` or
+  `REVIEW: CHANGES` and moves the ticket to Reviewed or In Progress.
+  Antigravity merges after Reviewed and green CI, then moves the ticket to
+  Done. Nobody polls: agents are woken by the Linear relay.
 - `Checkpoint:` lines in a step file are where the agent stops and waits for
-  the owner (plan approval, real device test, Firebase console action).
+  the owner (decision, real device test, Firebase console action done by Grok Bot).
 
 ## Definition of done (every step)
-- Claude's `REVIEW: APPROVED` and Grok's `GROK: APPROVED` on the head commit, and the PR merged.
+- Grok Bot's `REVIEW: APPROVED` on the head commit, the ticket Reviewed, CI green, and the PR merged.
 - All acceptance criteria checked, all checks in the `verify` skill green in CI.
 - New tables follow core-schema §1.6; new money/qty fields are int.
 - New screens follow the M3 rules, work RTL at 360 dp width, have screenshots.

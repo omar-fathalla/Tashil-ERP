@@ -8,7 +8,7 @@ Start here if you are an agent (Antigravity) or a new contributor.
 |---|---|
 | Agent rules, review gate, checks | `AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/*/SKILL.md` |
 | Roadmap and step files | `docs/plan/README.md`, `docs/plan/STATUS.md`, `docs/plan/steps/*.md` |
-| Plan/code review handshake (Linear) | `docs/plan/review-protocol.md` |
+| Review handshake and TASK FOR ANTIGRAVITY: comments (Linear) | `docs/plan/review-protocol.md` |
 
 ## 2. Logic: data, sync, tenancy
 All canonical logic docs are on `main`:
