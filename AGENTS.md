@@ -23,6 +23,9 @@ You (the agent) implement the roadmap one step at a time. The plan is in
 | Firestore layout, claims, Security Rules, modules | `docs/database/multi-tenant-plan.md`, `docs/database/tashil-erp.dbml` |
 | UI rules, tokens, components | `docs/design-system.md`, `docs/m3-catalog.md`, `lib/core/design/` |
 | What to build now | `docs/plan/steps/*.md` |
+| Map of every doc, branch and reference file | `docs/README.md` |
+| M3 design kit snapshot (until step 00 lands it) | `reference/m3-kit/` (read-only) |
+| Historical Drive docs (not binding) | `docs/reference/` |
 
 If two sources disagree, stop and ask; do not pick one silently. If a step
 needs a decision that is not written anywhere, ask the owner and record the

@@ -30,6 +30,10 @@ database/decision docs, so every later step branches from one base.
    `docs/design/`, `.github/workflows/playground-pages.yml`, `CLAUDE.md`,
    `pubspec.yaml` font/asset entries). Cross-check against the newer copy in
    the owner's `~/Development/tools/m3-kit` if present; prefer the newer file.
+   The newest copy is also in the repo at `reference/m3-kit/` (adds
+   `docs/tashil-design-system-guide.md` and `docs/catalog/tashil-m3-catalog.html`);
+   copy those too, then delete `reference/m3-kit/` in the same PR and update
+   the design rows in `docs/README.md` to the new paths.
    PR `feat(ui): Material 3 design system and playground (TAS2-52)`.
 5. **Agent files**: `AGENTS.md`, `.agents/`, `docs/plan/` come from Claude's PR
    "agent rules and build plan"; make sure it is merged (owner merges).

@@ -1,0 +1,1255 @@
+<title>نظام تصميم تسهيل</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@300..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&display=block">
+<style>
+/* Layout: sticky M3 top app bar + scrolling chip nav; single reading column of spec sections, each a header + live specimen on a surface container. RTL first.
+   Colour tokens are the real M3 roles of Tashil (seed #0B6E4F, tonal spot). Static values below are fallbacks; the script regenerates them from the chosen source. */
+:root{
+  --primary:#2B6A4E;--on-primary:#FFFFFF;--primary-container:#B1F0CD;--on-primary-container:#0F5139;
+  --secondary:#4D6356;--on-secondary:#FFFFFF;--secondary-container:#CFE9D8;--on-secondary-container:#354B3F;
+  --tertiary:#3D6473;--on-tertiary:#FFFFFF;--tertiary-container:#C1E9FB;--on-tertiary-container:#244C5A;
+  --error:#BA1A1A;--on-error:#FFFFFF;--error-container:#FFDAD6;--on-error-container:#93000A;
+  --surface:#F5FBF5;--on-surface:#171D1A;--on-surface-variant:#404944;
+  --surface-container-lowest:#FFFFFF;--surface-container-low:#EFF5EF;--surface-container:#E9EFE9;--surface-container-high:#E4EAE4;--surface-container-highest:#DEE4DE;
+  --outline:#707973;--outline-variant:#BFC9C2;--inverse-surface:#2C322E;--inverse-on-surface:#ECF2EC;--inverse-primary:#95D4B2;--scrim:#000000;
+  --success:#3B6939;--on-success:#FFFFFF;--success-container:#BCF0B4;--on-success-container:#235024;
+  --warning:#7F5610;--on-warning:#FFFFFF;--warning-container:#FFDDB4;--on-warning-container:#633F00;
+  --receipt-paper:#FFFFFF;--receipt-ink:#000000;
+  --font:"Cairo","Roboto","Noto Sans Arabic","Segoe UI",Tahoma,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --primary:#95D4B2;--on-primary:#003824;--primary-container:#0F5139;--on-primary-container:#B1F0CD;
+  --secondary:#B4CCBC;--on-secondary:#1F352A;--secondary-container:#354B3F;--on-secondary-container:#CFE9D8;
+  --tertiary:#A5CDDE;--on-tertiary:#063543;--tertiary-container:#244C5A;--on-tertiary-container:#C1E9FB;
+  --error:#FFB4AB;--on-error:#690005;--error-container:#93000A;--on-error-container:#FFDAD6;
+  --surface:#0F1511;--on-surface:#DEE4DE;--on-surface-variant:#BFC9C2;
+  --surface-container-lowest:#0A0F0C;--surface-container-low:#171D1A;--surface-container:#1B211E;--surface-container-high:#252B28;--surface-container-highest:#303633;
+  --outline:#89938C;--outline-variant:#404944;--inverse-surface:#DEE4DE;--inverse-on-surface:#2C322E;--inverse-primary:#2B6A4E;--scrim:#000000;
+  --success:#A1D39A;--on-success:#0A390F;--success-container:#235024;--on-success-container:#BCF0B4;
+  --warning:#F4BD6F;--on-warning:#452B00;--warning-container:#633F00;--on-warning-container:#FFDDB4;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --primary:#95D4B2;--on-primary:#003824;--primary-container:#0F5139;--on-primary-container:#B1F0CD;
+  --secondary:#B4CCBC;--on-secondary:#1F352A;--secondary-container:#354B3F;--on-secondary-container:#CFE9D8;
+  --tertiary:#A5CDDE;--on-tertiary:#063543;--tertiary-container:#244C5A;--on-tertiary-container:#C1E9FB;
+  --error:#FFB4AB;--on-error:#690005;--error-container:#93000A;--on-error-container:#FFDAD6;
+  --surface:#0F1511;--on-surface:#DEE4DE;--on-surface-variant:#BFC9C2;
+  --surface-container-lowest:#0A0F0C;--surface-container-low:#171D1A;--surface-container:#1B211E;--surface-container-high:#252B28;--surface-container-highest:#303633;
+  --outline:#89938C;--outline-variant:#404944;--inverse-surface:#DEE4DE;--inverse-on-surface:#2C322E;--inverse-primary:#2B6A4E;--scrim:#000000;
+  --success:#A1D39A;--on-success:#0A390F;--success-container:#235024;--on-success-container:#BCF0B4;
+  --warning:#F4BD6F;--on-warning:#452B00;--warning-container:#633F00;--on-warning-container:#FFDDB4;
+  color-scheme:dark}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:140px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+body{background:var(--surface);color:var(--on-surface);font-family:var(--font);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--surface-container)}
+.ms{font-family:"Material Symbols Rounded";font-weight:400;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;direction:ltr;-webkit-font-feature-settings:"liga";font-feature-settings:"liga";font-variation-settings:"FILL" 0,"wght" 400,"opsz" 24;user-select:none;flex:none;width:1em;overflow:hidden}
+.ms.fill{font-variation-settings:"FILL" 1,"wght" 400,"opsz" 24}
+[dir="rtl"] .ms.mirror{transform:scaleX(-1)}
+.num{font-variant-numeric:tabular-nums}
+.ltr{direction:ltr;unicode-bidi:isolate}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+a{color:var(--primary)}
+
+/* ---------- top app bar ---------- */
+.appbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface-container);border-bottom:1px solid var(--outline-variant)}
+.appbar-inner{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px 0;display:flex;flex-direction:column;gap:8px}
+.appbar-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;margin-inline-end:auto;min-width:0}
+.brand-mark{width:36px;height:36px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-weight:800;font-size:20px}
+.brand h1{font-size:20px;line-height:1.3;margin:0;font-weight:600}
+.brand small{display:block;font-size:12px;color:var(--on-surface-variant);font-weight:500}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ctl{display:flex;align-items:center;gap:6px;height:40px;padding-inline:12px;border-radius:999px;border:1px solid var(--outline-variant);background:var(--surface-container-low);font-size:14px;font-weight:600;color:var(--on-surface-variant)}
+.ctl select{border:0;background:transparent;font-weight:600;color:var(--on-surface);cursor:pointer;padding:0;max-width:150px}
+.ctl select option{background:var(--surface-container-high);color:var(--on-surface)}
+.ctl input[type=color]{width:24px;height:24px;border:0;padding:0;background:none;cursor:pointer;border-radius:50%}
+.icon-toggle{width:40px;height:40px;border-radius:999px;border:1px solid var(--outline-variant);background:var(--surface-container-low);display:grid;place-items:center;cursor:pointer;color:var(--on-surface-variant)}
+.icon-toggle[aria-pressed="true"]{background:var(--secondary-container);color:var(--on-secondary-container);border-color:transparent}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin-inline:-4px}
+.tabs::-webkit-scrollbar{display:none}
+.tabs a{flex:none;text-decoration:none;color:var(--on-surface-variant);font-weight:600;font-size:14px;padding:10px 14px 12px;border-bottom:3px solid transparent;border-radius:4px 4px 0 0;white-space:nowrap}
+.tabs a:hover{color:var(--on-surface);background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.tabs a.on{color:var(--primary);border-bottom-color:var(--primary)}
+
+/* ---------- page ---------- */
+main{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 64px}
+section.spec{padding-block:40px 8px;border-top:1px solid var(--outline-variant)}
+section.spec:first-of-type{border-top:0}
+.sec-head{display:flex;flex-direction:column;gap:6px;margin-bottom:20px;max-width:72ch}
+.eyebrow{font-size:12px;font-weight:700;color:var(--primary);letter-spacing:.04em}
+.sec-head h2{font-size:32px;line-height:1.3;margin:0;font-weight:600;text-wrap:balance}
+.sec-head p{margin:0;color:var(--on-surface-variant)}
+h3{font-size:20px;line-height:1.4;font-weight:600;margin:28px 0 10px}
+.sub{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:28px 0 12px}
+.sub h3{margin:0}
+.id{font:600 12px/1 var(--mono);color:var(--on-tertiary-container);background:var(--tertiary-container);padding:4px 8px;border-radius:8px;direction:ltr}
+.code{font:500 13px/1.4 var(--mono);color:var(--on-surface-variant);direction:ltr;unicode-bidi:isolate}
+.rule{font-size:14px;color:var(--on-surface-variant);margin:6px 0 0;max-width:70ch}
+.rule b{color:var(--on-surface)}
+.stage{background:var(--surface-container-low);border-radius:16px;padding:20px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;min-width:0}
+.stage.col{flex-direction:column;align-items:stretch}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.cap{font-size:12px;color:var(--on-surface-variant);font-weight:600}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--outline-variant);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:520px}
+th,td{text-align:start;padding:10px 14px;border-bottom:1px solid var(--outline-variant);vertical-align:top}
+th{font-weight:700;color:var(--on-surface-variant);background:var(--surface-container);font-size:13px}
+tr:last-child td{border-bottom:0}
+td code,.inline-code{font:500 13px var(--mono);direction:ltr;unicode-bidi:isolate;background:var(--surface-container-high);padding:1px 6px;border-radius:6px}
+
+/* ---------- hero ---------- */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:40px;align-items:center;padding-block:16px 32px}
+@media (max-width:860px){.hero{grid-template-columns:1fr}}
+.hero h2{font-size:clamp(36px,6vw,57px);line-height:1.2;font-weight:600;margin:0 0 16px;text-wrap:balance}
+.hero h2 span{color:var(--primary)}
+.hero p{font-size:18px;color:var(--on-surface-variant);margin:0 0 24px;max-width:56ch}
+.facts{display:flex;flex-wrap:wrap;gap:8px 28px}
+.fact b{display:block;font-size:32px;line-height:1.2;font-weight:700;color:var(--on-surface)}
+.fact span{font-size:13px;color:var(--on-surface-variant);font-weight:600}
+.device{width:360px;max-width:100%;border-radius:36px;padding:10px;background:var(--inverse-surface);justify-self:center}
+.screen{border-radius:28px;overflow:hidden;background:var(--surface);height:680px;display:flex;flex-direction:column;position:relative;border:1px solid var(--outline-variant)}
+.statusbar{height:28px;display:flex;align-items:center;justify-content:space-between;padding-inline:18px;font-size:12px;font-weight:700;color:var(--on-surface)}
+
+/* ---------- M3 components ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding-inline:24px;border-radius:999px;border:0;font-size:14px;font-weight:600;cursor:pointer;position:relative;overflow:hidden;transition:border-radius .35s cubic-bezier(.42,1.67,.21,.9),background-color .2s}
+.btn::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity .15s}
+.btn:hover::after{opacity:.08}.btn:active::after{opacity:.12}
+.btn:active{border-radius:12px}
+.btn .ms{font-size:18px}
+.btn.filled{background:var(--primary);color:var(--on-primary)}
+.btn.tonal{background:var(--secondary-container);color:var(--on-secondary-container)}
+.btn.outlined{background:transparent;color:var(--on-surface-variant);border:1px solid var(--outline-variant)}
+.btn.outlined{color:var(--primary)}
+.btn.text{background:transparent;color:var(--primary);padding-inline:12px}
+.btn.elevated{background:var(--surface-container-low);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15)}
+.btn.pos{height:56px;font-size:16px;padding-inline:28px}
+.btn.danger{background:var(--error);color:var(--on-error)}
+.btn[disabled]{background:color-mix(in srgb,var(--on-surface) 12%,transparent);color:color-mix(in srgb,var(--on-surface) 38%,transparent);cursor:default;border-color:transparent}
+.btn[disabled]::after{display:none}
+.iconbtn{width:40px;height:40px;border-radius:999px;border:0;display:inline-grid;place-items:center;cursor:pointer;background:transparent;color:var(--on-surface-variant);position:relative}
+.iconbtn:hover{background:color-mix(in srgb,var(--on-surface-variant) 8%,transparent)}
+.iconbtn.filled{background:var(--primary);color:var(--on-primary)}
+.iconbtn.tonal{background:var(--secondary-container);color:var(--on-secondary-container)}
+.iconbtn.outlined{border:1px solid var(--outline-variant)}
+.fab{width:56px;height:56px;border-radius:16px;border:0;background:var(--primary-container);color:var(--on-primary-container);display:inline-grid;place-items:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3),0 4px 8px 3px rgba(0,0,0,.15)}
+.fab.ext{width:auto;padding-inline:16px 20px;display:inline-flex;gap:10px;font-weight:600;font-size:15px;transition:width .35s}
+.fab.ext.collapsed span.lbl{display:none}
+.fab.ext.collapsed{padding-inline:16px}
+.fab.lg{width:96px;height:96px;border-radius:28px}.fab.lg .ms{font-size:36px}
+.fab.sm{width:40px;height:40px;border-radius:12px}
+
+.bgroup{display:inline-flex;gap:2px;flex-wrap:nowrap}
+.bgroup button{height:40px;padding-inline:16px;border:0;background:var(--secondary-container);color:var(--on-secondary-container);font-weight:600;font-size:14px;cursor:pointer;border-radius:8px;transition:border-radius .35s cubic-bezier(.42,1.67,.21,.9),background-color .2s,padding .35s cubic-bezier(.42,1.67,.21,.9);display:inline-flex;align-items:center;gap:6px}
+.bgroup button:first-child{border-start-start-radius:999px;border-end-start-radius:999px}
+.bgroup button:last-child{border-start-end-radius:999px;border-end-end-radius:999px}
+.bgroup button[aria-pressed="true"]{background:var(--secondary);color:var(--on-secondary);border-radius:999px}
+.bgroup button .ms{font-size:18px}
+.bgroup.standard{gap:8px}
+.bgroup.standard button{border-radius:999px;background:var(--surface-container-highest);color:var(--on-surface-variant)}
+.bgroup.standard button:active{padding-inline:24px;border-radius:12px}
+.bgroup.standard button[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);border-radius:12px}
+
+.tf{position:relative;width:100%;max-width:340px}
+.tf input,.tf textarea{width:100%;height:56px;border-radius:4px;border:1px solid var(--outline);background:transparent;padding:16px;font-size:16px;color:var(--on-surface);outline:none}
+.tf.lead input{padding-inline-start:48px}
+.tf.trail input{padding-inline-end:48px}
+.tf label{position:absolute;inset-inline-start:12px;top:-9px;padding-inline:4px;background:var(--surface-container-low);font-size:12px;font-weight:600;color:var(--on-surface-variant);line-height:16px}
+.tf .lead-i{position:absolute;inset-inline-start:12px;top:16px;color:var(--on-surface-variant)}
+.tf .trail-i{position:absolute;inset-inline-end:12px;top:16px;color:var(--on-surface-variant)}
+.tf .suffix{position:absolute;inset-inline-end:16px;top:16px;color:var(--on-surface-variant)}
+.tf input:focus{border:2px solid var(--primary);padding:15px}
+.tf.lead input:focus{padding-inline-start:47px}
+.tf input:focus + label,.tf:focus-within label{color:var(--primary)}
+.tf .support{font-size:12px;color:var(--on-surface-variant);padding:4px 16px 0;display:flex;justify-content:space-between;gap:8px}
+.tf.err input{border:2px solid var(--error)}
+.tf.err label,.tf.err .support,.tf.err .trail-i{color:var(--error)}
+.req{color:var(--error)}
+.reqnote{font-size:12px;color:var(--on-surface-variant);width:100%}
+
+.search{display:flex;align-items:center;gap:12px;height:56px;border-radius:28px;background:var(--surface-container-high);padding-inline:16px 8px;width:100%;max-width:520px}
+.search input{flex:1;min-width:0;border:0;background:transparent;font-size:16px;outline:none;color:var(--on-surface)}
+.search input::placeholder{color:var(--on-surface-variant)}
+.search .ms{color:var(--on-surface-variant)}
+
+.chip{height:32px;display:inline-flex;align-items:center;gap:8px;padding-inline:16px;border-radius:8px;border:1px solid var(--outline-variant);background:transparent;color:var(--on-surface-variant);font-size:14px;font-weight:600;cursor:pointer}
+.chip .ms{font-size:18px;color:var(--primary)}
+.chip.lead{padding-inline-start:8px}
+.chip.trail{padding-inline-end:8px}
+.chip[aria-pressed="true"]{background:var(--secondary-container);color:var(--on-secondary-container);border-color:transparent}
+.chip[aria-pressed="true"] .ms{color:var(--on-secondary-container)}
+.chip.input .x{color:var(--on-surface-variant);font-size:18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+
+.sel{display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+.cb{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;min-height:48px}
+.cb input{appearance:none;width:18px;height:18px;border:2px solid var(--on-surface-variant);border-radius:2px;margin:0;display:grid;place-items:center;cursor:pointer}
+.cb input:checked{background:var(--primary);border-color:var(--primary)}
+.cb input:checked::after{content:"";width:5px;height:10px;border:solid var(--on-primary);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+.cb input[type=radio]{border-radius:50%;width:20px;height:20px}
+.cb input[type=radio]:checked{background:transparent}
+.cb input[type=radio]:checked::after{width:10px;height:10px;border:0;border-radius:50%;background:var(--primary);transform:none}
+.switch{appearance:none;width:52px;height:32px;border-radius:999px;background:var(--surface-container-highest);border:2px solid var(--outline);position:relative;cursor:pointer;margin:0;transition:background .2s}
+.switch::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:var(--outline);top:6px;inset-inline-start:6px;transition:all .35s cubic-bezier(.42,1.67,.21,.9)}
+.switch:checked{background:var(--primary);border-color:var(--primary)}
+.switch:checked::after{width:24px;height:24px;top:2px;inset-inline-start:22px;background:var(--on-primary)}
+
+.slider-row{display:flex;align-items:center;gap:16px;width:100%;max-width:520px}
+.slider-row output{min-width:4ch;font-weight:700;text-align:center}
+input[type=range].m3{flex:1;min-width:0;appearance:none;height:44px;background:transparent;cursor:pointer;--p:50%;--h:16px}
+input[type=range].m3::-webkit-slider-runnable-track{height:var(--h);border-radius:999px;background:linear-gradient(to left,var(--primary) 0 calc(var(--p) - 6px),transparent calc(var(--p) - 6px) calc(var(--p) + 6px),var(--secondary-container) calc(var(--p) + 6px))}
+[dir="ltr"] input[type=range].m3::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--primary) 0 calc(var(--p) - 6px),transparent calc(var(--p) - 6px) calc(var(--p) + 6px),var(--secondary-container) calc(var(--p) + 6px))}
+input[type=range].m3::-webkit-slider-thumb{appearance:none;width:4px;height:44px;border-radius:2px;background:var(--primary);margin-top:calc((var(--h) - 44px)/2)}
+input[type=range].m3:active::-webkit-slider-thumb{width:2px}
+input[type=range].m3::-moz-range-track{height:var(--h);border-radius:999px;background:var(--secondary-container)}
+input[type=range].m3::-moz-range-progress{height:var(--h);border-radius:999px;background:var(--primary)}
+input[type=range].m3::-moz-range-thumb{width:4px;height:44px;border-radius:2px;background:var(--primary);border:0}
+
+.scrollfield{width:100px;height:168px;border-radius:16px;background:var(--surface-container-lowest);overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-weight:600;border:1px solid var(--outline-variant)}
+.scrollfield span{color:var(--outline);font-size:20px;line-height:1.4}
+.scrollfield span.cur{color:var(--on-surface);font-size:32px;background:var(--primary-container);color:var(--on-primary-container);width:84%;text-align:center;border-radius:12px;padding-block:4px}
+
+/* navigation */
+.navbar{display:flex;background:var(--surface-container);height:72px;align-items:center;justify-content:space-around;padding-inline:4px;border-top:1px solid var(--outline-variant)}
+.navbar button{flex:1;min-width:0;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;color:var(--on-surface-variant);font-size:12px;font-weight:600;padding:6px 0}
+.navbar .pill{width:56px;height:32px;border-radius:999px;display:grid;place-items:center;transition:background .2s;position:relative}
+.navbar button[aria-current="page"]{color:var(--on-surface)}
+.navbar button[aria-current="page"] .pill{background:var(--secondary-container);color:var(--on-secondary-container)}
+.navbar button[aria-current="page"] .ms{font-variation-settings:"FILL" 1,"wght" 400,"opsz" 24}
+.badge{position:absolute;top:0;inset-inline-start:30px;min-width:16px;height:16px;border-radius:999px;background:var(--error);color:var(--on-error);font-size:11px;font-weight:700;display:grid;place-items:center;padding-inline:4px;line-height:1}
+.badge.dot{min-width:6px;width:6px;height:6px;padding:0;top:4px;inset-inline-start:34px}
+.rail{width:96px;background:var(--surface-container-low);border-radius:16px;padding-block:12px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.rail .fab{width:56px;height:56px}
+.rail button.dest{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;color:var(--on-surface-variant);font-size:12px;font-weight:600}
+.rail button.dest .pill{width:56px;height:32px;border-radius:999px;display:grid;place-items:center}
+.rail button.dest[aria-current="page"] .pill{background:var(--secondary-container);color:var(--on-secondary-container)}
+.rail button.dest[aria-current="page"]{color:var(--on-surface)}
+.topbar{height:64px;display:flex;align-items:center;gap:4px;padding-inline:4px 4px;background:var(--surface)}
+.topbar .t{flex:1;font-size:22px;font-weight:400;padding-inline:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m3tabs{display:flex;border-bottom:1px solid var(--outline-variant);width:100%}
+.m3tabs button{flex:1;border:0;background:none;height:48px;font-weight:600;color:var(--on-surface-variant);cursor:pointer;position:relative;font-size:14px}
+.m3tabs button[aria-selected="true"]{color:var(--primary)}
+.m3tabs button[aria-selected="true"]::after{content:"";position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:48px;height:3px;border-radius:3px 3px 0 0;background:var(--primary)}
+
+/* containment */
+.card{border-radius:12px;padding:16px;min-width:0}
+.card.filled{background:var(--surface-container-highest)}
+.card.elevated{background:var(--surface-container-low);box-shadow:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15)}
+.card.outlined{background:var(--surface);border:1px solid var(--outline-variant)}
+.card h4{margin:0 0 4px;font-size:16px;font-weight:600}
+.card p{margin:0;font-size:14px;color:var(--on-surface-variant)}
+.list{background:var(--surface);border-radius:12px;overflow:hidden;width:100%}
+.li{display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 16px}
+.li .ms{color:var(--on-surface-variant)}
+.li .txt{flex:1;min-width:0}
+.li .txt b{display:block;font-weight:500;font-size:16px}
+.li .txt small{display:block;color:var(--on-surface-variant);font-size:14px}
+.li .meta{font-size:12px;color:var(--on-surface-variant)}
+.divider{height:1px;background:var(--outline-variant)}
+.divider.inset-icon{margin-inline:56px 16px}
+.divider.inset-thumb{margin-inline:88px 16px}
+
+/* communication */
+.scrim-box{position:relative;border-radius:16px;overflow:hidden;background:color-mix(in srgb,var(--scrim) 32%,var(--surface-container-low));padding:32px 16px;display:grid;place-items:center;width:100%}
+.dialog{background:var(--surface-container-high);border-radius:28px;padding:24px;width:100%;max-width:312px;display:flex;flex-direction:column;gap:16px}
+.dialog .ic{color:var(--secondary);align-self:center}
+.dialog h4{margin:0;font-size:24px;font-weight:400;line-height:1.35;text-align:center}
+.dialog p{margin:0;font-size:14px;color:var(--on-surface-variant)}
+.dialog .acts{display:flex;justify-content:flex-end;gap:8px}
+.snackbar{display:flex;align-items:center;gap:4px;min-height:48px;padding-inline:16px 4px;border-radius:4px;background:var(--inverse-surface);color:var(--inverse-on-surface);font-size:14px;width:100%;max-width:560px;box-shadow:0 2px 6px 2px rgba(0,0,0,.15)}
+.snackbar .msg{flex:1;padding-block:14px}
+.snackbar .act{color:var(--inverse-primary);background:none;border:0;font-weight:700;cursor:pointer;height:40px;padding-inline:12px;border-radius:999px}
+.snackbar .iconbtn{color:var(--inverse-on-surface)}
+.toast-host{position:fixed;inset-inline:max(16px,env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;z-index:40;pointer-events:none}
+.toast-host .snackbar{pointer-events:auto;animation:snackin .3s cubic-bezier(.05,.7,.1,1)}
+@keyframes snackin{from{opacity:0;transform:translateY(16px)}}
+.banner{display:flex;gap:16px;align-items:flex-start;padding:16px;background:var(--surface-container-low);border-bottom:1px solid var(--outline-variant);width:100%;flex-wrap:wrap;border-radius:12px}
+.banner .av{width:40px;height:40px;border-radius:50%;background:var(--warning-container);color:var(--on-warning-container);display:grid;place-items:center;flex:none}
+.banner p{flex:1;min-width:200px;margin:0;font-size:14px}
+.banner .acts{display:flex;gap:8px;margin-inline-start:auto}
+.sheet{background:var(--surface-container-low);border-radius:28px 28px 0 0;width:100%;max-width:360px;padding-bottom:8px;align-self:flex-end}
+.sheet .handle{width:32px;height:4px;border-radius:2px;background:var(--on-surface-variant);opacity:.4;margin:16px auto 8px}
+.sidesheet{background:var(--surface-container-low);border-radius:16px;width:100%;max-width:300px;display:flex;flex-direction:column;min-height:300px}
+.sidesheet header{display:flex;align-items:center;gap:8px;padding:16px 12px 8px 16px}
+.sidesheet header b{flex:1;font-size:22px;font-weight:400}
+.sidesheet .body{padding:8px 24px;flex:1;display:flex;flex-direction:column;gap:12px}
+.sidesheet footer{border-top:1px solid var(--outline-variant);padding:16px 24px 24px;display:flex;gap:8px}
+.progress{width:100%;max-width:400px;height:4px;display:flex;gap:4px;align-items:center}
+.progress .a{height:4px;border-radius:2px;background:var(--primary)}
+.progress .b{height:4px;border-radius:2px;background:var(--secondary-container);flex:1;position:relative}
+.progress .b::after{content:"";position:absolute;inset-inline-end:0;top:0;width:4px;height:4px;border-radius:50%;background:var(--primary)}
+.progress.indet{position:relative;overflow:hidden;background:var(--secondary-container);border-radius:2px;display:block}
+.progress.indet::before{content:"";position:absolute;inset-block:0;width:40%;border-radius:2px;background:var(--primary);animation:indet 1.6s cubic-bezier(.2,0,0,1) infinite}
+@keyframes indet{from{inset-inline-start:-40%}to{inset-inline-start:100%}}
+.circ{width:48px;height:48px}
+.circ circle{fill:none;stroke-width:4;stroke-linecap:round}
+.loader{width:48px;height:48px;border-radius:50%;background:var(--primary-container);display:grid;place-items:center}
+.loader i{width:30px;height:30px;background:var(--on-primary-container);animation:morph 1.8s cubic-bezier(.42,1.67,.21,.9) infinite}
+@keyframes morph{0%{border-radius:50%;transform:rotate(0)}25%{border-radius:30% 70% 30% 70%;transform:rotate(90deg) scale(.9)}50%{border-radius:12px;transform:rotate(180deg)}75%{border-radius:50% 20% 50% 20%;transform:rotate(270deg) scale(.95)}100%{border-radius:50%;transform:rotate(360deg)}}
+.tooltip{background:var(--inverse-surface);color:var(--inverse-on-surface);font-size:12px;padding:4px 8px;border-radius:4px;font-weight:500}
+.rich{background:var(--surface-container);border-radius:12px;padding:12px 16px 8px;max-width:300px;box-shadow:0 2px 6px 2px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.3)}
+.rich b{display:block;font-size:14px;color:var(--on-surface-variant);margin-bottom:4px}
+.rich p{margin:0 0 4px;font-size:14px;color:var(--on-surface-variant)}
+
+/* ---------- Tashil POS ---------- */
+.product{display:flex;align-items:center;gap:16px;padding:8px 16px;min-height:72px}
+.thumb{width:56px;height:56px;border-radius:12px;background:var(--primary-container);color:var(--on-primary-container);display:grid;place-items:center;font-size:24px;font-weight:700;flex:none}
+.product .txt{flex:1;min-width:0}
+.product .name{font-weight:600;font-size:16px;line-height:1.4}
+.product .row{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:4px}
+.price{font-weight:700;font-size:14px;color:var(--on-surface)}
+.stock{display:inline-flex;align-items:center;height:24px;padding-inline:8px;border-radius:8px;font-size:12px;font-weight:600}
+.stock.ok{background:var(--success-container);color:var(--on-success-container)}
+.stock.low{background:var(--warning-container);color:var(--on-warning-container)}
+.stock.out{background:var(--error-container);color:var(--on-error-container)}
+.sync{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.sync .ms{font-size:18px}
+.sync.done{color:var(--success)}.sync.pending{color:var(--on-surface-variant)}.sync.failed{color:var(--error)}
+.cartline{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--surface)}
+.cartline .txt{flex:1;min-width:0}
+.cartline .name{font-weight:600;font-size:15px;line-height:1.4}
+.cartline .unit{font-size:12px;color:var(--on-surface-variant)}
+.cartline .total{font-weight:700;min-width:84px;text-align:end;font-size:15px}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--outline-variant);border-radius:999px;height:40px}
+.qty button{width:40px;height:40px;border:0;background:none;border-radius:999px;cursor:pointer;display:grid;place-items:center;color:var(--on-surface-variant)}
+.qty button:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.qty button .ms{font-size:20px}
+.qty span{min-width:28px;text-align:center;font-weight:700}
+.checkout{display:flex;align-items:center;gap:16px;padding:12px 16px;background:var(--surface-container);border-top:1px solid var(--outline-variant)}
+.checkout .tot{flex:1;min-width:0}
+.checkout .tot small{display:block;font-size:12px;color:var(--on-surface-variant);font-weight:600}
+.checkout .tot b{font-size:22px;font-weight:700;line-height:1.3}
+.keypad{direction:ltr;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;max-width:320px}
+.keypad button{height:64px;border-radius:16px;border:0;background:var(--surface-container-highest);color:var(--on-surface);font-size:24px;font-weight:600;cursor:pointer;transition:border-radius .35s cubic-bezier(.42,1.67,.21,.9)}
+.keypad button:active{border-radius:32px;background:var(--secondary-container)}
+.keypad button.back{background:var(--secondary-container);color:var(--on-secondary-container)}
+.paid{width:100%;max-width:320px;display:flex;flex-direction:column;gap:4px}
+.paid .disp{display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px;border-radius:16px;background:var(--surface-container-lowest);border:1px solid var(--outline-variant)}
+.paid .disp b{font-size:28px;font-weight:700}
+.paid .change{display:flex;justify-content:space-between;font-size:14px;padding-inline:16px;color:var(--on-surface-variant)}
+.paid .change b.pos{color:var(--success)}.paid .change b.neg{color:var(--error)}
+.receipt-wrap{overflow-x:auto;max-width:100%;padding:16px;background:var(--surface-container-highest);border-radius:16px}
+.receipt{width:384px;background:var(--receipt-paper);color:var(--receipt-ink);font-family:"Cairo",sans-serif;font-size:20px;line-height:1.45;padding:16px 12px 24px;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.receipt .c{text-align:center}
+.receipt .store{font-size:26px;font-weight:800}
+.receipt .r{display:flex;justify-content:space-between;gap:8px}
+.receipt .r span:last-child{direction:ltr;font-variant-numeric:tabular-nums}
+.receipt hr{border:0;border-top:2px dashed var(--receipt-ink);margin:8px 0}
+.receipt .item{font-weight:700}
+.receipt .tot{font-size:26px;font-weight:800}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:32px 16px;width:100%}
+.empty .ms{font-size:56px;color:var(--on-surface-variant);opacity:.7}
+.empty b{font-size:22px;font-weight:500}
+.empty p{margin:0 0 8px;color:var(--on-surface-variant);font-size:14px}
+
+/* ---------- foundations specimens ---------- */
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px}
+.pair{border-radius:16px;overflow:hidden;border:1px solid var(--outline-variant);display:flex;flex-direction:column}
+.pair .main{padding:14px 14px 22px;display:flex;flex-direction:column;gap:2px;min-height:86px}
+.pair .main b{font-size:14px;font-weight:700}
+.pair .main code{font:500 12px var(--mono);direction:ltr;text-align:end;opacity:.9}
+.pair .on{padding:8px 14px;font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.ratio{font:600 11px var(--mono);direction:ltr;padding:2px 6px;border-radius:6px;background:color-mix(in srgb,currentColor 14%,transparent)}
+.surfaces{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border-radius:16px;overflow:hidden;border:1px solid var(--outline-variant)}
+.surfaces div{padding:14px 12px 28px;font-size:12px;font-weight:600;color:var(--on-surface)}
+.surfaces code{display:block;font:500 11px var(--mono);color:var(--on-surface-variant);direction:ltr;text-align:end;margin-top:4px}
+.tones{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));border-radius:12px;overflow:hidden;direction:ltr}
+.tones div{height:56px;display:flex;align-items:flex-end;justify-content:center;font:600 11px var(--mono);padding-bottom:6px}
+.palettes{display:flex;flex-direction:column;gap:10px}
+.palettes .lbl{font-size:12px;font-weight:700;color:var(--on-surface-variant);margin-bottom:4px}
+.typescale{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;border:1px solid var(--outline-variant)}
+.ts{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;padding:14px 16px;align-items:baseline;border-bottom:1px solid var(--outline-variant);background:var(--surface-container-lowest)}
+.ts:last-child{border-bottom:0}
+.ts .meta{font-size:12px;color:var(--on-surface-variant);font-weight:600;line-height:1.5}
+.ts .meta b{display:block;color:var(--on-surface);font-size:13px}
+.ts .sample{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@media (max-width:600px){.ts{grid-template-columns:1fr;gap:4px}}
+.space-rows{display:flex;flex-direction:column;gap:10px;width:100%}
+.space-row{display:grid;grid-template-columns:70px 50px minmax(0,1fr);gap:12px;align-items:center;font-size:14px}
+.space-row .bar{height:20px;background:var(--primary);border-radius:4px}
+.radii{display:flex;flex-wrap:wrap;gap:16px}
+.radius{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--on-surface-variant)}
+.radius div{width:88px;height:88px;background:var(--primary-container);border:2px solid var(--primary)}
+.motion-list{display:flex;flex-direction:column;gap:8px;width:100%}
+.mrow{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--surface-container-lowest);border-radius:12px;padding:10px 12px;border:1px solid var(--outline-variant)}
+.mrow .nm{font:600 13px var(--mono);direction:ltr;text-align:start}
+.mrow .nm small{display:block;font:500 12px var(--font);color:var(--on-surface-variant)}
+.track{height:40px;background:var(--surface-container-high);border-radius:999px;position:relative;direction:ltr}
+.track .dot{position:absolute;top:4px;left:4px;width:32px;height:32px;border-radius:50%;background:var(--primary)}
+.track.fx .dot{left:auto;right:4px;opacity:.15}
+@media (max-width:600px){.mrow{grid-template-columns:1fr auto}.mrow .track{grid-column:1/-1;grid-row:2}}
+.bp{display:flex;width:100%;border-radius:12px;overflow:hidden;direction:ltr;font-size:12px;font-weight:700}
+.bp div{padding:12px 8px;text-align:center;border-inline-end:2px solid var(--surface);min-width:0}
+.bp div small{display:block;font:500 11px var(--mono);opacity:.85}
+.need-tbl td:first-child{font-weight:600}
+footer.end{border-top:1px solid var(--outline-variant);margin-top:48px;padding-top:24px;color:var(--on-surface-variant);font-size:14px;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+.sources{font-size:12px;color:var(--on-surface-variant);margin-top:12px}
+</style>
+
+<div id="app" dir="rtl" lang="ar">
+<header class="appbar">
+  <div class="appbar-inner">
+    <div class="appbar-row">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">ت</div>
+        <div><h1>نظام تصميم تسهيل</h1><small>Material Design 3 · Flutter · عربي RTL</small></div>
+      </div>
+      <div class="controls">
+        <label class="ctl" for="src"><span class="ms" aria-hidden="true">palette</span>
+          <select id="src" aria-label="مصدر الألوان">
+            <option value="#0B6E4F">أخضر تسهيل</option>
+            <option value="custom">لون المحل</option>
+            <option value="#6750A4">M3 baseline</option>
+          </select>
+          <input id="seed" type="color" value="#C2185B" aria-label="اختار لون المحل" hidden>
+        </label>
+        <label class="ctl" for="contrast"><span class="ms" aria-hidden="true">contrast</span>
+          <select id="contrast" aria-label="مستوى التباين">
+            <option value="0">تباين عادي</option>
+            <option value="0.5">تباين متوسط</option>
+            <option value="1">تباين عالي</option>
+          </select>
+        </label>
+        <button class="icon-toggle" id="themeBtn" type="button" aria-pressed="false" title="فاتح / غامق"><span class="ms" aria-hidden="true">dark_mode</span><span class="sr" hidden>الوضع الغامق</span></button>
+        <button class="icon-toggle" id="dirBtn" type="button" aria-pressed="false" title="RTL / LTR"><span class="ms" aria-hidden="true">format_textdirection_l_to_r</span></button>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="أقسام">
+      <a href="#overview" class="on">نظرة عامة</a>
+      <a href="#color">الألوان</a>
+      <a href="#type">الخطوط</a>
+      <a href="#space">المسافات والأشكال</a>
+      <a href="#motion">الحركة</a>
+      <a href="#layout">التخطيط</a>
+      <a href="#actions">الأزرار</a>
+      <a href="#inputs">المدخلات</a>
+      <a href="#navigation">التنقل</a>
+      <a href="#containment">الحاويات</a>
+      <a href="#feedback">التنبيهات</a>
+      <a href="#pos">مكونات تسهيل</a>
+      <a href="#choose">محتاج إيه؟</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<!-- ============ OVERVIEW ============ -->
+<section class="spec" id="overview">
+  <div class="hero">
+    <div>
+      <div class="eyebrow">TASHIL DESIGN SYSTEM</div>
+      <h2>واجهة كاشير <span>بإيد واحدة</span>، على شاشة 360dp، بالعربي</h2>
+      <p>كل الألوان والخطوط والمسافات والمكونات اللي تطبيق تسهيل مبني بيها، على <span class="ltr">Material Design 3</span> و<span class="ltr">M3 Expressive</span>. الصفحة دي بتعرض كل حاجة حية: غيّر مصدر الألوان أو التباين أو الاتجاه من فوق وشوف كل المكونات بتتغير.</p>
+      <div class="facts">
+        <div class="fact"><b class="num">20</b><span>أساس (F)</span></div>
+        <div class="fact"><b class="num">34</b><span>مكون M3 (C)</span></div>
+        <div class="fact"><b class="num">6</b><span>مكون نقطة بيع (P)</span></div>
+        <div class="fact"><b class="num">150</b><span>تست ويدجت</span></div>
+      </div>
+      <p class="sources">المصادر بالترتيب: موقع <span class="ltr">m3.material.io</span> لإيه هو المكون وإمتى، ثم ويدجتس <span class="ltr">Material 3</span> في <span class="ltr">Flutter</span> لإزاي يتبني، ثم قواعد تسهيل في <span class="code">docs/design-system.md</span></p>
+    </div>
+    <div class="device" aria-label="معاينة شاشة نقطة البيع على SUNMI V3">
+      <div class="screen">
+        <div class="statusbar num"><span class="ltr">14:32</span><span class="ms" style="font-size:16px" aria-hidden="true">signal_cellular_alt</span></div>
+        <div class="topbar">
+          <button class="iconbtn" type="button" aria-label="القائمة"><span class="ms">menu</span></button>
+          <div class="t">البيع</div>
+          <span class="sync pending" style="margin-inline-end:8px"><span class="ms">cloud_upload</span>في الانتظار</span>
+        </div>
+        <div style="padding:0 16px 8px"><div class="search" style="height:48px"><span class="ms">search</span><input type="text" placeholder="ابحث في الأصناف" aria-label="ابحث في الأصناف" id="heroSearch"><button class="iconbtn" type="button" aria-label="مسح باركود"><span class="ms">barcode_scanner</span></button></div></div>
+        <div style="flex:1;overflow:auto" id="heroCart"></div>
+        <div class="checkout" id="heroCheckout"></div>
+        <nav class="navbar" data-nav>
+          <button aria-current="page" type="button"><span class="pill"><span class="ms">point_of_sale</span></span>البيع</button>
+          <button type="button"><span class="pill"><span class="ms">inventory_2</span><span class="badge num">3</span></span>المخزون</button>
+          <button type="button"><span class="pill"><span class="ms">receipt_long</span></span>الفواتير</button>
+          <button type="button"><span class="pill"><span class="ms">bar_chart</span><span class="badge dot"></span></span>التقارير</button>
+        </nav>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ COLOR ============ -->
+<section class="spec" id="color">
+  <div class="sec-head">
+    <div class="eyebrow">F-01 · F-02 · F-04 · styles/color</div>
+    <h2>الألوان</h2>
+    <p>لون مصدر واحد بيعدّي على Material Color Utilities (tonal spot) ويطلع كل الأدوار للفاتح والغامق ولتلات مستويات تباين. ممنوع hex جوه أي شاشة: الشاشات بتستخدم الأدوار بس، فبتشتغل مع أي مصدر.</p>
+  </div>
+  <div class="sub"><h3>الأدوار وأزواجها</h3><span class="id">F-01</span></div>
+  <p class="rule">"الرسم بالأرقام": كل خلفية مع لون الـ on بتاعها بس. الرقم جنب كل زوج هو نسبة التباين المحسوبة دلوقتي (4.5:1 على الأقل للنص الصغير).</p>
+  <div class="swatches" id="swatches" style="margin-top:12px"></div>
+
+  <div class="sub"><h3>الأسطح</h3><span class="id">F-01</span></div>
+  <p class="rule">الصفحة <b>surface</b>، مناطق التنقل <b>surfaceContainer</b>، والمستويات من lowest لـ highest بتبني التسلسل. النص <b>onSurface</b> والأقل أهمية <b>onSurfaceVariant</b>.</p>
+  <div class="surfaces" id="surfaces" style="margin-top:12px"></div>
+
+  <div class="sub"><h3>الألوان الدلالية لتسهيل</h3><span class="id">F-04</span></div>
+  <p class="rule">M3 فيه error بس. ضفنا نجاح (<span class="code">#2E7D32</span>) وتحذير (<span class="code">#B26A00</span>) ثابتين زي error: أخضر = متوفر، برتقالي = عند الحد الأدنى، أحمر = نفد.</p>
+  <div class="swatches" id="semantic" style="margin-top:12px"></div>
+
+  <div class="sub"><h3>اللوحات اللونية (HCT tones)</h3><span class="id">F-02</span></div>
+  <p class="rule">الدرجة 0 أسود و100 أبيض. الأدوار بتاخد درجات ثابتة من اللوحات دي، فماحدش بيختار درجة بإيده.</p>
+  <div class="palettes" id="palettes" style="margin-top:12px"><p class="cap">اللوحات بتتحسب لما مكتبة الألوان تحمّل.</p></div>
+</section>
+
+<!-- ============ TYPE ============ -->
+<section class="spec" id="type">
+  <div class="sec-head">
+    <div class="eyebrow">F-05 · styles/typography</div>
+    <h2>الخطوط</h2>
+    <p>خط <b>Cairo</b> المتغير (OFL) مدمج في التطبيق لأن الجهاز كتير بيبقى أوفلاين. العربي في فئة "medium" عند M3، فكل ارتفاع سطر أطول 7% من قيم اللاتيني. أرقام Cairo جدولية، فالأسعار في الأعمدة مابتتهزش.</p>
+  </div>
+  <div class="typescale" id="typescale"></div>
+  <div class="grid2" style="margin-top:16px">
+    <div class="stage col">
+      <span class="cap">الأوزان المؤكدة (Expressive): نفس الحجم، وزن أتقل خطوة</span>
+      <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline">
+        <span style="font-size:16px;font-weight:500">Title Medium 500</span>
+        <span style="font-size:16px;font-weight:700">مؤكد 700</span>
+      </div>
+      <span class="cap">للعناصر المختارة، غير المقروءة، الأفعال الرئيسية والشارات</span>
+    </div>
+    <div class="stage col">
+      <span class="cap">المعالجة التحريرية: لحظة بطولية واحدة في الشاشة</span>
+      <div style="font-size:57px;line-height:1.1;font-weight:800;color:var(--primary)" class="num">48,250 <span style="font-size:24px;font-weight:600">ج.م</span></div>
+      <span style="font-size:14px;color:var(--on-surface-variant);font-weight:600">مبيعات النهارده</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SPACE & SHAPE ============ -->
+<section class="spec" id="space">
+  <div class="sec-head">
+    <div class="eyebrow">F-06 · F-11 · F-19</div>
+    <h2>المسافات والأشكال واللمس</h2>
+    <p>شبكة 4dp. Padding جوه العنصر، Gaps بين العناصر، Margins برّه. دايماً <span class="code">EdgeInsetsDirectional</span> عشان البداية والنهاية بيتبدلوا في RTL.</p>
+  </div>
+  <div class="grid2">
+    <div class="stage col">
+      <div class="sub" style="margin:0"><h3 style="margin:0">TashilSpacing</h3><span class="id">F-11</span></div>
+      <div class="space-rows" id="spaceRows"></div>
+    </div>
+    <div class="stage col">
+      <div class="sub" style="margin:0"><h3 style="margin:0">TashilRadius</h3><span class="id">F-06</span></div>
+      <div class="radii" id="radii"></div>
+    </div>
+  </div>
+  <div class="sub"><h3>المقاسات واللمس (TashilSizes)</h3><span class="id">F-19</span></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>القيمة</th><th>ليه</th></tr></thead>
+    <tbody>
+      <tr><td><code>minTouch</code></td><td class="num">48dp</td><td>أقل هدف لمس في M3. كل الأزرار متظبطة عليه (44dp مع الماوس، و8dp بين الأهداف)</td></tr>
+      <tr><td><code>posButtonHeight</code></td><td class="num">56dp</td><td>الدفع والتأكيد أطول من الـ 40dp الافتراضي عشان مايتفوّتوش على الكاونتر</td></tr>
+      <tr><td><code>keypadKey</code></td><td class="num">64dp</td><td>ارتفاع زرار لوحة الأرقام</td></tr>
+      <tr><td><code>thumbnail</code></td><td class="num">56dp</td><td>صورة الصنف في القوائم والشبكات</td></tr>
+      <tr><td><code>receiptDots</code></td><td class="num">384</td><td>ورق 58mm = 384 نقطة طابعة</td></tr>
+    </tbody>
+  </table></div>
+  <div class="sub"><h3>الكثافة</h3><span class="id">F-12</span></div>
+  <p class="rule">من 0 لـ -3، كل خطوة بتشيل 4dp من الحشو، والنص مابيتغيرش. <b>اختيارية بس</b>: إعداد الشخص بيختاره، للقوائم والجداول والجرد، ومش للحوارات والقوائم المنسدلة. أهداف اللمس بتفضل 48dp.</p>
+</section>
+
+<!-- ============ MOTION ============ -->
+<section class="spec" id="motion">
+  <div class="sec-head">
+    <div class="eyebrow">F-15 · F-16 · F-17 · styles/motion</div>
+    <h2>الحركة</h2>
+    <p>جوه الشاشة: Springs من نظام M3 Expressive، محوّلة لـ curve ومدة من جدول M3 الرسمي. دوس على أي صف عشان تشوفها. الـ Spatial ممكن يعدّي الهدف شوية، الـ Effects لأ.</p>
+  </div>
+  <div class="motion-list" id="springs"></div>
+  <div class="sub"><h3>الانتقالات: Easing + مدة</h3><span class="id">F-16</span></div>
+  <div class="motion-list" id="easings"></div>
+  <div class="sub"><h3>أنماط الانتقال</h3><span class="id">F-17</span></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>النمط</th><th>مثال في تسهيل</th><th>في الكود</th></tr></thead>
+    <tbody>
+      <tr><td>Container transform</td><td>كارت الصنف بيفتح لتفاصيل الصنف</td><td><code>OpenContainer</code></td></tr>
+      <tr><td>Forward / backward</td><td>السلة ← الدفع ← الإيصال، معكوس في RTL</td><td><code>Navigator.push</code> (shared X من الثيم)</td></tr>
+      <tr><td>Lateral</td><td>تابات التقارير: مبيعات، مرتجعات، مصروفات</td><td><code>TashilTransitions.sharedX</code></td></tr>
+      <tr><td>Top level</td><td>وجهات شريط التنقل</td><td><code>FadeThroughTransition</code></td></tr>
+      <tr><td>Enter / exit</td><td>الحوارات والقوائم</td><td><code>showModal</code> + fade scale</td></tr>
+      <tr><td>Skeleton</td><td>مزامنة الأصناف، تحميل تقرير</td><td>أشكال رمادي ثم fade للمحتوى</td></tr>
+    </tbody>
+  </table></div>
+  <p class="rule">ممنوع curve أو مدة بالإيد. كل مدة بتعدّي على <span class="code">TashilMotion.scaled</span> عشان إعداد "إيقاف الحركة" يشتغل. "للأمام" في العربي من اليمين للشمال.</p>
+</section>
+
+<!-- ============ LAYOUT ============ -->
+<section class="spec" id="layout">
+  <div class="sec-head">
+    <div class="eyebrow">F-07 · F-08 · F-09 · F-10 · F-13</div>
+    <h2>التخطيط ونقاط التوقف</h2>
+    <p>صمم لنقاط التوقف مش لجهاز: الدوران وتقسيم الشاشة بيحركوا الشباك بينهم. في العربي التنقل والـ Pane الأول على اليمين.</p>
+  </div>
+  <div class="bp" id="bpBar"></div>
+  <div class="tbl-wrap" style="margin-top:16px"><table>
+    <thead><tr><th>نقطة التوقف</th><th>العرض dp</th><th>أعمدة</th><th>هامش</th><th>Panes</th><th>التنقل</th><th>اختيار إضافي</th></tr></thead>
+    <tbody class="num">
+      <tr><td>Compact</td><td class="ltr">&lt; 600</td><td>4</td><td>16</td><td>1</td><td>شريط سفلي، Rail ممدود modal</td><td>ورقة سفلية</td></tr>
+      <tr><td>Medium</td><td class="ltr">600–839</td><td>8</td><td>24</td><td>1 (2 للمحتوى الخفيف)</td><td>Rail مطوي</td><td>قائمة</td></tr>
+      <tr><td>Expanded</td><td class="ltr">840–1199</td><td>8</td><td>24</td><td>2</td><td>Rail مطوي أو ممدود</td><td>قائمة</td></tr>
+      <tr><td>Large</td><td class="ltr">1200–1599</td><td>12</td><td>24</td><td>2</td><td>Rail ممدود</td><td>قائمة</td></tr>
+      <tr><td>Extra-large</td><td class="ltr">1600+</td><td>12</td><td>24</td><td>حتى 3</td><td>Rail ممدود</td><td>قائمة</td></tr>
+    </tbody>
+  </table></div>
+  <div class="sub"><h3>الاتجاه والعربي</h3><span class="id">F-13 · F-20</span></div>
+  <div class="grid2">
+    <div class="stage col">
+      <span class="cap">الأرقام اللاتينية جوه العربي بتتعزل بـ Bidi.ltr</span>
+      <div style="font-size:16px">فاتورة <span class="ltr num" style="font-weight:700">SUNMI01-20261125-0042</span> اتطبعت</div>
+      <div style="font-size:16px">باركود <span class="ltr num" style="font-weight:700">6221234567890</span></div>
+      <span class="cap">الفلوس بالقروش، أرقام غربية، العملة بعد المبلغ</span>
+      <div class="num" style="font-size:22px;font-weight:700">1,250.50 ج.م</div>
+    </div>
+    <div class="stage col">
+      <span class="cap">الأيقونات الاتجاهية بتتعكس، الساعة والصح لأ</span>
+      <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap">
+        <span class="ms mirror" title="رجوع">arrow_back</span>
+        <span class="ms mirror" title="إرسال">send</span>
+        <span class="ms mirror" title="خروج">logout</span>
+        <span style="width:1px;height:24px;background:var(--outline-variant)"></span>
+        <span class="ms" title="ساعة">schedule</span>
+        <span class="ms" title="تحديث">refresh</span>
+        <span class="ms" title="صح">check</span>
+      </div>
+      <span class="cap">الوقت الخطي بيتعكس (شريط التقدم بيتملي من اليمين)، الدائري لأ</span>
+      <div class="progress"><div class="a" style="width:62%"></div><div class="b"></div></div>
+      <span class="cap">تنبيه: Cairo مفيهوش ✓ ✕ ← فاستخدم أيقونات</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ACTIONS ============ -->
+<section class="spec" id="actions">
+  <div class="sec-head">
+    <div class="eyebrow">C-01 → C-07</div>
+    <h2>الأزرار</h2>
+    <p>Filled للفعل الرئيسي (واحد في الشاشة)، Tonal و Outlined للثانوي، Text للإلغاء. كل الأزرار 48dp هدف لمس، وزواياها بتتحول مع الضغط (spring fastSpatial).</p>
+  </div>
+  <div class="sub"><h3>الأزرار العادية</h3><span class="id">C-01</span><span class="code">FilledButton · .tonal · OutlinedButton · TextButton</span></div>
+  <div class="stage">
+    <button class="btn filled" type="button"><span class="ms">add</span>صنف جديد</button>
+    <button class="btn tonal" type="button">حفظ مسودة</button>
+    <button class="btn outlined" type="button">استيراد</button>
+    <button class="btn elevated" type="button">طباعة</button>
+    <button class="btn text" type="button">إلغاء</button>
+    <button class="btn filled" type="button" disabled>معطّل</button>
+  </div>
+  <div class="stage" style="margin-top:12px">
+    <button class="btn filled pos" type="button"><span class="ms">payments</span>دفع</button>
+    <span class="cap">أزرار نقطة البيع الرئيسية: 56dp</span>
+  </div>
+
+  <div class="sub"><h3>أزرار الأيقونات</h3><span class="id">C-02</span></div>
+  <div class="stage">
+    <button class="iconbtn" type="button" title="بحث" aria-label="بحث"><span class="ms">search</span></button>
+    <button class="iconbtn filled" type="button" title="مسح باركود" aria-label="مسح باركود"><span class="ms">barcode_scanner</span></button>
+    <button class="iconbtn tonal" type="button" title="طباعة" aria-label="طباعة"><span class="ms">print</span></button>
+    <button class="iconbtn outlined" type="button" title="تعديل" aria-label="تعديل"><span class="ms">edit</span></button>
+    <span class="tooltip">مسح باركود</span>
+    <span class="cap">لازم tooltip على كل زرار أيقونة</span>
+  </div>
+
+  <div class="sub"><h3>الزر العائم FAB</h3><span class="id">C-03 · C-04 · C-05</span></div>
+  <div class="stage">
+    <button class="fab sm" type="button" aria-label="إضافة"><span class="ms">add</span></button>
+    <button class="fab" type="button" aria-label="مسح باركود"><span class="ms">barcode_scanner</span></button>
+    <button class="fab lg" type="button" aria-label="مسح باركود"><span class="ms">barcode_scanner</span></button>
+    <button class="fab ext" type="button" id="extFab"><span class="ms">add</span><span class="lbl">فاتورة جديدة</span></button>
+    <button class="btn text" type="button" id="extToggle">اطوي / افرد</button>
+  </div>
+  <p class="rule">الـ Extended FAB بيتطوي لأيقونة لما تعمل scroll لتحت ويرجع لما تطلع. <b>FAB menu</b> (مبني بإيدينا) لـ 2–6 أفعال إنشاء، والفوكس بيبدأ على زرار الإغلاق.</p>
+
+  <div class="sub"><h3>مجموعات الأزرار</h3><span class="id">C-06</span><span class="code">ButtonGroup</span></div>
+  <div class="stage col">
+    <span class="cap">Connected: اختيار واحد من 2–5 (بديل SegmentedButton الممنوع)</span>
+    <div class="bgroup" data-single role="group" aria-label="طريقة الدفع">
+      <button type="button" aria-pressed="true"><span class="ms">payments</span>كاش</button>
+      <button type="button" aria-pressed="false"><span class="ms">credit_card</span>فيزا</button>
+      <button type="button" aria-pressed="false"><span class="ms">account_balance_wallet</span>محفظة</button>
+      <button type="button" aria-pressed="false">آجل</button>
+    </div>
+    <span class="cap">Standard: أفعال أو toggles مرتبطة، المضغوط بيوسع وزواياه بتتغير</span>
+    <div class="bgroup standard" data-multi role="group" aria-label="تنسيق الإيصال">
+      <button type="button" aria-pressed="true">اسم المحل</button>
+      <button type="button" aria-pressed="false">اللوجو</button>
+      <button type="button" aria-pressed="true">QR</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ INPUTS ============ -->
+<section class="spec" id="inputs">
+  <div class="sec-head">
+    <div class="eyebrow">C-08 → C-16</div>
+    <h2>المدخلات</h2>
+    <p>Outlined في كل حتة، وكل حقل ليه تسمية. Enter في البحث بيشغّله عشان قارئ الباركود البلوتوث (بيكتب زي الكيبورد ويدوس Enter) يشتغل.</p>
+  </div>
+  <div class="sub"><h3>حقول النص</h3><span class="id">C-08</span><span class="code">TashilTextField · FormColumn</span></div>
+  <div class="stage" style="align-items:flex-start">
+    <p class="reqnote">الحقول اللي عليها <span class="req">*</span> مطلوبة</p>
+    <div class="tf"><input id="tf1" value="سكر أبيض 1 كجم"><label for="tf1">اسم الصنف <span class="req">*</span></label><div class="support"><span>زي ما هيظهر على الإيصال</span><span class="num ltr">14/40</span></div></div>
+    <div class="tf"><input id="tf2" class="num" value="45.50" inputmode="decimal"><label for="tf2">سعر البيع <span class="req">*</span></label><span class="suffix">ج.م</span><div class="support"><span>العملة بعد المبلغ، فهي suffix</span></div></div>
+    <div class="tf lead trail"><span class="ms lead-i">qr_code_2</span><input id="tf3" class="num ltr" value="622123456789" style="text-align:right"><label for="tf3">الباركود</label><span class="ms trail-i">barcode_scanner</span><div class="support"><span>دوس على الأيقونة عشان تمسح</span></div></div>
+    <div class="tf err trail"><input id="tf4" class="num" value="-3"><label for="tf4">الكمية <span class="req">*</span></label><span class="ms trail-i">error</span><div class="support"><span>اكتب رقم أكبر من صفر</span></div></div>
+  </div>
+  <p class="rule">رسالة الخطأ <b>بتحل محل</b> النص المساعد ومعاها أيقونة، وبتقول إزاي تصلح. للقراءة بس شكله عادي، والمعطّل للحقول اللي مش منطبقة دلوقتي بس.</p>
+
+  <div class="sub"><h3>البحث</h3><span class="id">C-09</span><span class="code">TashilSearch</span></div>
+  <div class="stage col">
+    <div class="search"><span class="ms">search</span><input type="text" placeholder="ابحث في الأصناف" aria-label="ابحث في الأصناف"><button class="iconbtn" type="button" aria-label="مسح باركود"><span class="ms">barcode_scanner</span></button></div>
+    <span class="cap">ملء الشاشة على compact، docked تحت الشريط من 600dp. قبل الكتابة "الأخيرة"، وأثناءها نتايج مجمعة: الأصناف، الموردين، العملاء</span>
+  </div>
+
+  <div class="sub"><h3>الشرايح</h3><span class="id">C-11</span></div>
+  <div class="stage col">
+    <span class="cap">Assist: فعل سياقي بيبدأ بفعل</span>
+    <div class="chips"><button class="chip lead" type="button"><span class="ms">print</span>اطبع الإيصال</button><button class="chip lead" type="button"><span class="ms">share</span>ابعت واتساب</button></div>
+    <span class="cap">Filter: مجموعة واحدة إما اختيار واحد أو كذا، مش الاتنين</span>
+    <div class="chips" data-chips><button class="chip lead" type="button" aria-pressed="true"><span class="ms">check</span>متوفر</button><button class="chip" type="button" aria-pressed="false">تحت الحد</button><button class="chip" type="button" aria-pressed="false">نفد</button><button class="chip trail" type="button" aria-pressed="false">الفئة<span class="ms">arrow_drop_down</span></button></div>
+    <span class="cap">Input: قيم المستخدم كتبها، و ✕ في الآخر (شمال في العربي)</span>
+    <div class="chips"><span class="chip input trail num">6221234567890<span class="ms x">close</span></span><span class="chip input trail">بقالة<span class="ms x">close</span></span></div>
+    <span class="cap">Suggestion: اقتراحات النظام، أسماء قصيرة</span>
+    <div class="chips"><button class="chip" type="button">سكر</button><button class="chip" type="button">زيت</button><button class="chip" type="button">رز</button></div>
+  </div>
+  <p class="rule">ممنوع <span class="code">ChoiceChip</span>. الشرايح دايماً في مجموعة، والتسمية 20 حرف بالكتير. الحالات اللي للعرض بس (المخزون، المزامنة) <b>مش شرايح</b>.</p>
+
+  <div class="sub"><h3>الاختيارات</h3><span class="id">C-12</span></div>
+  <div class="stage sel">
+    <label class="cb"><input type="checkbox" checked>اطبع نسختين</label>
+    <label class="cb"><input type="checkbox">ابعت SMS</label>
+    <label class="cb"><input type="radio" name="r1" checked>قطعة</label>
+    <label class="cb"><input type="radio" name="r1">كرتونة</label>
+    <label class="cb"><input type="checkbox" class="switch" checked role="switch">الطابعة التلقائية</label>
+  </div>
+
+  <div class="sub"><h3>المنزلق</h3><span class="id">C-13</span><span class="code">TashilSlider · CenteredSlider · RangeSlider</span></div>
+  <div class="stage col">
+    <span class="cap">للاختيار من مدى والتأثير بيبان فوراً. المقاسات XS 16 · S 24 · M 40 · L 56 · XL 96</span>
+    <div class="slider-row"><span class="cap" style="min-width:70px">خصم %</span><input type="range" class="m3" min="0" max="50" value="10" id="sl1" aria-label="خصم"><output for="sl1" class="num">10</output></div>
+    <div class="slider-row"><span class="cap" style="min-width:70px">درجة الطباعة</span><input type="range" class="m3" min="1" max="5" value="3" id="sl2" style="--h:24px" aria-label="درجة الطباعة"><output for="sl2" class="num">3</output></div>
+  </div>
+
+  <div class="sub"><h3>التاريخ والوقت وحقول التمرير</h3><span class="id">C-14 · C-15 · C-16</span></div>
+  <div class="stage" style="align-items:flex-start">
+    <div class="tf trail" style="max-width:240px"><input id="tf5" class="num ltr" value="25/11/2026" style="text-align:right"><label for="tf5">تاريخ الفاتورة</label><span class="ms trail-i">calendar_today</span><div class="support"><span>يوم/شهر/سنة</span></div></div>
+    <div style="display:flex;gap:8px;align-items:flex-start;direction:ltr">
+      <div style="display:flex;flex-direction:column;gap:4px;align-items:center"><span class="cap">كيلو</span><div class="scrollfield num"><span>0</span><span class="cur">1</span><span>2</span></div></div>
+      <div style="display:flex;flex-direction:column;gap:4px;align-items:center"><span class="cap">جرام</span><div class="scrollfield num" style="width:144px"><span>200</span><span class="cur">250</span><span>300</span></div></div>
+      <button class="iconbtn" type="button" aria-label="اكتب بالكيبورد" style="margin-top:80px"><span class="ms">keyboard</span></button>
+    </div>
+  </div>
+  <p class="rule">التاريخ بيتكتب في الحقل (بيقبل أرقام عربية) + زرار تقويم. الوقت بـ <span class="code">ScrollTimePicker</span> (مبني بإيدينا) inline، والـ Dial جوه الحوارات بس. حقول التمرير لحد 4 أرقام وجنبها زرار كيبورد دايماً.</p>
+
+  <div class="sub"><h3>القوائم المنسدلة</h3><span class="id">C-10</span><span class="code">MenuAnchor · groupedMenuChildren</span></div>
+  <div class="stage" style="align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:4px;width:220px">
+      <div class="list" style="background:var(--surface-container);border-radius:16px;padding-block:4px">
+        <div class="li" style="min-height:44px"><span class="ms">edit</span><span class="txt">تعديل</span></div>
+        <div class="li" style="min-height:44px;background:var(--tertiary-container);color:var(--on-tertiary-container);border-radius:12px;margin-inline:4px"><span class="ms" style="color:inherit">content_copy</span><span class="txt">نسخ</span><span class="ms" style="color:inherit">check</span></div>
+        <div class="li" style="min-height:44px;opacity:.38"><span class="ms">print</span><span class="txt">طباعة<small style="font-size:12px">الطابعة مش متوصلة</small></span></div>
+      </div>
+      <div class="list" style="background:var(--surface-container);border-radius:16px;padding-block:4px">
+        <div class="li" style="min-height:44px;color:var(--error)"><span class="ms" style="color:var(--error)">delete</span><span class="txt">حذف</span></div>
+      </div>
+    </div>
+    <p class="rule" style="flex:1;min-width:220px">مجموعات منفصلة بفجوات. العنصر اللي مش متاح بيفضل مكانه معطّل مع السبب، والحذف آخر حاجة في مجموعة لوحده. نفس العناصر بتفتح بضغطة طويلة أو كليك يمين.</p>
+  </div>
+</section>
+
+<!-- ============ NAVIGATION ============ -->
+<section class="spec" id="navigation">
+  <div class="sec-head">
+    <div class="eyebrow">C-17 → C-21</div>
+    <h2>التنقل</h2>
+    <p>تنقل واحد في الشاشة: الشريط تحت 600dp، والـ Rail من 600dp. الـ Navigation drawer ممنوع (M3 مابقاش بينصح بيه)، والوجهات الثانوية في الـ Rail الممدود.</p>
+  </div>
+  <div class="grid2">
+    <div class="stage col">
+      <div class="sub" style="margin:0"><h3 style="margin:0">شريط التنقل</h3><span class="id">C-17</span></div>
+      <div style="border-radius:16px;overflow:hidden;border:1px solid var(--outline-variant)">
+        <nav class="navbar" data-nav style="border-top:0">
+          <button aria-current="page" type="button"><span class="pill"><span class="ms">point_of_sale</span></span>البيع</button>
+          <button type="button"><span class="pill"><span class="ms">inventory_2</span><span class="badge num">12</span></span>المخزون</button>
+          <button type="button"><span class="pill"><span class="ms">receipt_long</span></span>الفواتير</button>
+          <button type="button"><span class="pill"><span class="ms">bar_chart</span><span class="badge dot"></span></span>التقارير</button>
+        </nav>
+      </div>
+      <span class="cap">3–5 وجهات، التسميات ظاهرة دايماً، 64dp، بيستخبى مع الـ scroll لتحت. الشارة نقطة لـ "في جديد"، ورقم للعدد (999+ بالكتير)</span>
+    </div>
+    <div class="stage" style="align-items:flex-start">
+      <div class="rail" data-rail>
+        <button class="iconbtn" type="button" aria-label="افرد القائمة"><span class="ms">menu</span></button>
+        <button class="fab" type="button" aria-label="فاتورة جديدة"><span class="ms">add</span></button>
+        <button class="dest" aria-current="page" type="button"><span class="pill"><span class="ms">point_of_sale</span></span>البيع</button>
+        <button class="dest" type="button"><span class="pill"><span class="ms">inventory_2</span></span>المخزون</button>
+        <button class="dest" type="button"><span class="pill"><span class="ms">receipt_long</span></span>الفواتير</button>
+      </div>
+      <div style="flex:1;min-width:180px;display:flex;flex-direction:column;gap:8px">
+        <div class="sub" style="margin:0"><h3 style="margin:0">Navigation rail</h3><span class="id">C-18 · C-19</span></div>
+        <span class="cap">مطوي 96dp والتسمية تحت الأيقونة. زرار القائمة بيمدّه (240dp+) ويظهر العملاء والموردين والمصروفات والوردية. الـ FAB تحت زرار القائمة.</span>
+        <span class="cap"><span class="code">AdaptiveNavigationScaffold</span>: شريط تحت 600، Rail مطوي من 600، ممدود من 1200</span>
+      </div>
+    </div>
+  </div>
+  <div class="sub"><h3>App bar والتابات</h3><span class="id">C-20 · C-21</span></div>
+  <div class="stage col" style="padding:0;overflow:hidden">
+    <div class="topbar" style="background:var(--surface-container-low)">
+      <button class="iconbtn" type="button" aria-label="رجوع"><span class="ms mirror">arrow_back</span></button>
+      <div class="t">التقارير</div>
+      <button class="iconbtn" type="button" aria-label="بحث" title="بحث"><span class="ms">search</span></button>
+      <button class="iconbtn" type="button" aria-label="مشاركة" title="مشاركة"><span class="ms">ios_share</span></button>
+    </div>
+    <div class="m3tabs" role="tablist" data-tabs>
+      <button role="tab" aria-selected="true" type="button">المبيعات</button>
+      <button role="tab" aria-selected="false" type="button">المرتجعات</button>
+      <button role="tab" aria-selected="false" type="button">المصروفات</button>
+    </div>
+    <p class="rule" style="padding:12px 16px 16px;margin:0">1–2 أفعال أساسية بس في الـ App bar. التنقل بين التابات بانتقال Lateral (shared X).</p>
+  </div>
+</section>
+
+<!-- ============ CONTAINMENT ============ -->
+<section class="spec" id="containment">
+  <div class="sec-head">
+    <div class="eyebrow">C-22 → C-26</div>
+    <h2>الحاويات</h2>
+    <p>الكروت والقوائم والشارات الرسمية. الجدول للتقارير بس جوه scroll أفقي. الفواصل بقلة: الصفوف المتشابهة يكفيها المسافة.</p>
+  </div>
+  <div class="sub"><h3>الكروت</h3><span class="id">C-22</span></div>
+  <div class="grid2">
+    <div class="card elevated"><h4>Elevated</h4><p>مبيعات الوردية: <b class="num">12,480.00 ج.م</b></p></div>
+    <div class="card filled"><h4>Filled</h4><p>17 صنف تحت الحد الأدنى</p></div>
+    <div class="card outlined"><h4>Outlined</h4><p>آخر مزامنة من 3 دقايق</p></div>
+  </div>
+  <div class="sub"><h3>القوائم والفواصل</h3><span class="id">C-23 · C-26</span></div>
+  <div class="stage col">
+    <div class="list">
+      <div class="li"><span class="ms">person</span><span class="txt"><b>أحمد محمود</b><small>عميل آجل · رصيد 350.00 ج.م</small></span><span class="meta num">اليوم</span></div>
+      <div class="divider inset-icon"></div>
+      <div class="li"><span class="ms">local_shipping</span><span class="txt"><b>شركة النور للتوزيع</b><small>مورد · 14 فاتورة</small></span><span class="meta">الخميس</span></div>
+      <div class="divider"></div>
+      <div class="li"><span class="ms">store</span><span class="txt"><b>فرع المعادي</b><small>جهاز SUNMI V3 · متصل</small></span><span class="ms" style="color:var(--success)">check_circle</span></div>
+    </div>
+    <span class="cap">Inset بين عناصر قائمة واحدة، يبدأ عند النص (56 بعد أيقونة، 88 بعد صورة). Full width بين الأقسام المختلفة.</span>
+  </div>
+  <div class="sub"><h3>جدول البيانات (للتقارير)</h3><span class="id">C-24</span></div>
+  <div class="tbl-wrap"><table class="num">
+    <thead><tr><th>الصنف</th><th style="text-align:end">الكمية</th><th style="text-align:end">المبيعات</th><th style="text-align:end">الربح</th></tr></thead>
+    <tbody>
+      <tr><td>سكر أبيض 1 كجم</td><td style="text-align:end">142</td><td style="text-align:end">6,461.00</td><td style="text-align:end">710.00</td></tr>
+      <tr><td>زيت عباد الشمس 800 مل</td><td style="text-align:end">58</td><td style="text-align:end">4,930.00</td><td style="text-align:end">522.00</td></tr>
+      <tr><td>شاي 100 فتلة</td><td style="text-align:end">37</td><td style="text-align:end">2,405.00</td><td style="text-align:end">296.00</td></tr>
+    </tbody>
+  </table></div>
+  <p class="rule">الأرقام في الأعمدة محاذية للنهاية وجدولية.</p>
+</section>
+
+<!-- ============ FEEDBACK ============ -->
+<section class="spec" id="feedback">
+  <div class="sec-head">
+    <div class="eyebrow">C-27 → C-34</div>
+    <h2>التنبيهات والأوراق</h2>
+    <p>الحوار للحاجات المهمة اللي بتوقف المهمة بس. التحديث القصير Snackbar، والحالة المستمرة (أوفلاين) Banner.</p>
+  </div>
+  <div class="grid2">
+    <div>
+      <div class="sub" style="margin-top:0"><h3>حوار أساسي</h3><span class="id">C-27</span></div>
+      <div class="scrim-box">
+        <div class="dialog" role="dialog" aria-label="إلغاء الفاتورة">
+          <span class="ms ic">receipt_long</span>
+          <h4>تلغي الفاتورة <span class="ltr num">0042</span>؟</h4>
+          <p>الأصناف هترجع للمخزون، والفاتورة هتفضل في السجل كملغية.</p>
+          <div class="acts"><button class="btn text" type="button">رجوع</button><button class="btn text" type="button">إلغاء الفاتورة</button></div>
+        </div>
+      </div>
+      <p class="rule">زرارين Text بالكتير. التأكيد في الآخر (شمال في العربي) وبيسمّي النتيجة. من غير "هل أنت متأكد؟".</p>
+    </div>
+    <div>
+      <div class="sub" style="margin-top:0"><h3>الورقة السفلية</h3><span class="id">C-28</span></div>
+      <div class="scrim-box" style="padding-bottom:0;display:flex;justify-content:center">
+        <div class="sheet">
+          <div class="handle" aria-hidden="true"></div>
+          <div class="li"><span class="ms">print</span><span class="txt"><b>طباعة الإيصال</b></span></div>
+          <div class="li"><span class="ms">sms</span><span class="txt"><b>ابعت SMS</b><small>للرقم المسجل للعميل</small></span></div>
+          <div class="divider"></div>
+          <div class="li"><span class="ms">assignment_return</span><span class="txt"><b>مرتجع</b></span></div>
+        </div>
+      </div>
+      <p class="rule">Modal بتفتح بارتفاع محتواها ومش أكتر من 50%. الدوس على المقبض بينقل للارتفاع اللي بعده. من 840dp بتبقى ورقة جانبية.</p>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:8px">
+    <div>
+      <div class="sub"><h3>الورقة الجانبية</h3><span class="id">C-29</span></div>
+      <div class="scrim-box" style="justify-items:end;padding:16px">
+        <div class="sidesheet">
+          <header><b>فلترة</b><button class="iconbtn" type="button" aria-label="إغلاق"><span class="ms">close</span></button></header>
+          <div class="body">
+            <span class="cap">الحالة</span>
+            <div class="chips"><span class="chip" aria-pressed="true">متوفر</span><span class="chip">نفد</span></div>
+            <span class="cap">الفئة</span>
+            <div class="chips"><span class="chip">بقالة</span><span class="chip">منظفات</span></div>
+          </div>
+          <footer><button class="btn filled" type="button">تطبيق</button><button class="btn outlined" type="button">مسح</button></footer>
+        </div>
+      </div>
+      <p class="rule">على <b>الشمال في العربي</b>، 400dp بالكتير، زرار إغلاق دايماً، والأفعال تحت بعد فاصل.</p>
+    </div>
+    <div>
+      <div class="sub"><h3>Snackbar و Banner</h3><span class="id">C-30 · C-34</span></div>
+      <div class="stage col">
+        <div class="snackbar"><span class="msg">اتشال صنف من السلة</span><button class="act" type="button">تراجع</button><button class="iconbtn" type="button" aria-label="إغلاق"><span class="ms">close</span></button></div>
+        <button class="btn tonal" type="button" id="snackBtn" style="align-self:flex-start">اعرض Snackbar</button>
+        <span class="cap">نص بس، فعل واحد بالكتير، واحد في المرة. من غير فعل بيختفي بعد 4 ثواني، ومع فعل بيفضل وليه زرار إغلاق.</span>
+        <div class="banner"><div class="av"><span class="ms">cloud_off</span></div><p>أنت أوفلاين. البيع شغال عادي، والفواتير هتتزامن لما النت يرجع.</p><div class="acts"><button class="btn text" type="button">التفاصيل</button></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub"><h3>التحميل والتقدم</h3><span class="id">C-31 · C-32</span></div>
+  <div class="stage">
+    <div class="loader" role="progressbar" aria-label="بيحمل"><i></i></div>
+    <svg class="circ" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" style="stroke:var(--secondary-container)"/><circle cx="24" cy="24" r="20" style="stroke:var(--primary)" stroke-dasharray="80 126" transform="rotate(-90 24 24)"/></svg>
+    <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:14px">
+      <div class="progress"><div class="a" style="width:40%"></div><div class="b"></div></div>
+      <div class="progress indet" aria-label="مزامنة"></div>
+    </div>
+  </div>
+  <div class="tbl-wrap" style="margin-top:12px"><table>
+    <thead><tr><th>الانتظار المتوقع</th><th>اعرض</th></tr></thead>
+    <tbody>
+      <tr><td class="num">أقل من 200ms</td><td>ولا حاجة (<code>DelayedLoadingIndicator</code>)</td></tr>
+      <tr><td class="num">200ms لـ 5 ثواني، مدة مش معروفة</td><td><code>LoadingIndicator</code> بالأشكال اللي بتتحول (Expressive)</td></tr>
+      <tr><td>أكتر من 5 ثواني أو التقدم معروف</td><td><code>LinearProgressIndicator</code> / <code>CircularProgressIndicator</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="sub"><h3>التلميحات</h3><span class="id">C-33</span></div>
+  <div class="stage" style="align-items:flex-start">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:4px"><span class="tooltip">مسح باركود</span><button class="iconbtn tonal" type="button" aria-label="مسح باركود"><span class="ms">barcode_scanner</span></button><span class="cap">Plain</span></div>
+    <div class="rich"><b>سعر الجملة</b><p>السعر اللي بيظهر لعملاء الجملة بس، لما الكمية توصل للحد اللي حددته.</p><button class="btn text" type="button" style="padding-inline:8px">اعرف الحد</button></div>
+    <span class="cap" style="flex:1;min-width:180px">Rich (مبني بإيدينا): عنوان فرعي ولحد زرارين. عمره ما يشيل معلومة مهمة.</span>
+  </div>
+</section>
+
+<!-- ============ POS ============ -->
+<section class="spec" id="pos">
+  <div class="sec-head">
+    <div class="eyebrow">P-01 → P-06 · widgets/pos_widgets.dart</div>
+    <h2>مكونات تسهيل لنقطة البيع</h2>
+    <p>مبنية من مكونات M3 والـ Tokens بس. الأمثلة هنا شغالة: غيّر الكميات في السلة، الإجمالي والإيصال ولوحة الأرقام بيتحدثوا.</p>
+  </div>
+  <div class="sub"><h3>ProductTile</h3><span class="id">P-01</span></div>
+  <div class="stage col" style="padding:8px 0;background:var(--surface-container-low)">
+    <div id="products"></div>
+  </div>
+  <p class="rule">صورة أو حرف 56dp، الاسم، السعر، الرصيد، وزرار إضافة. السعر والشارة في <span class="code">Wrap</span> عشان مايحصلش overflow على 360dp.</p>
+
+  <div class="sub"><h3>StockBadge و SyncStatusLabel</h3><span class="id">P-02</span></div>
+  <div class="stage">
+    <span class="stock ok num">50 قطعة</span>
+    <span class="stock low num">3 قطعة</span>
+    <span class="stock out num">0 قطعة</span>
+    <span class="stock ok num">1.25 كجم</span>
+    <span style="width:1px;height:24px;background:var(--outline-variant)"></span>
+    <span class="sync done"><span class="ms">cloud_done</span>تمت المزامنة</span>
+    <span class="sync pending"><span class="ms">cloud_upload</span>في الانتظار</span>
+    <span class="sync failed"><span class="ms">cloud_off</span>فشلت</span>
+  </div>
+  <p class="rule">حالات للعرض بس، مش شرايح. أخضر = متوفر، برتقالي = تحت الحد الأدنى، أحمر = نفد.</p>
+
+  <div class="sub"><h3>CartLine و CheckoutBar</h3><span class="id">P-03</span></div>
+  <div class="grid2">
+    <div style="border-radius:16px;overflow:hidden;border:1px solid var(--outline-variant);display:flex;flex-direction:column;min-width:0">
+      <div id="cart"></div>
+      <div class="checkout" id="checkout"></div>
+    </div>
+    <div class="stage col" style="align-items:center">
+      <div class="paid">
+        <div class="disp"><span class="cap">المدفوع</span><b class="num ltr" id="paidVal">0 ج.م</b></div>
+        <div class="change"><span>الباقي للعميل</span><b class="num" id="changeVal">0.00 ج.م</b></div>
+      </div>
+      <div class="keypad" id="keypad" role="group" aria-label="لوحة الأرقام"></div>
+      <span class="cap">P-04 NumericKeypad: 7-8-9 فوق دايماً ومن الشمال لليمين حتى في RTL، زي أي آلة حاسبة. أزرار 64dp.</span>
+    </div>
+  </div>
+  <p class="rule">اسحب السطر للحذف. الكمية أقلها 1، والكميات الكبيرة من لوحة الأرقام. زرار الدفع 56dp وأكبر حاجة في الشاشة.</p>
+
+  <div class="grid2">
+    <div>
+      <div class="sub"><h3>ReceiptPreview، ورق 58mm</h3><span class="id">P-05</span></div>
+      <div class="receipt-wrap"><div class="receipt" id="receipt"></div></div>
+      <p class="rule">بالعرض الحقيقي للطابعة (384 نقطة)، أبيض وأسود دايماً في الوضعين. نفس الويدجت بيتحول Bitmap للطباعة.</p>
+    </div>
+    <div>
+      <div class="sub"><h3>EmptyState</h3><span class="id">P-06</span></div>
+      <div class="stage">
+        <div class="empty"><span class="ms">inventory_2</span><b>مفيش أصناف لسه</b><p>ابدأ بإضافة أول صنف أو استورد من Excel</p><button class="btn filled" type="button"><span class="ms">add</span>صنف جديد</button></div>
+      </div>
+      <div class="stage" style="margin-top:12px">
+        <div class="empty"><span class="ms">shopping_cart</span><b>السلة فاضية</b><p>امسح باركود أو ابحث عن صنف</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CHOOSE ============ -->
+<section class="spec" id="choose">
+  <div class="sec-head">
+    <div class="eyebrow">دليل الاختيار</div>
+    <h2>محتاج إيه؟</h2>
+    <p>قبل ما تبني حاجة، دوّر على احتياجك هنا وخد المكون المكتوب. لو مش موجود، اتبع خطوات "إضافة مكون" في الدليل.</p>
+  </div>
+  <div class="tbl-wrap"><table class="need-tbl">
+    <thead><tr><th>الاحتياج</th><th>المكون</th><th>القاعدة</th></tr></thead>
+    <tbody>
+      <tr><td>الفعل الرئيسي في الشاشة</td><td><code>FilledButton</code></td><td>واحد بس في الشاشة</td></tr>
+      <tr><td>فعل ثانوي</td><td><code>FilledButton.tonal</code> / <code>OutlinedButton</code></td><td></td></tr>
+      <tr><td>أهم فعل (مسح، إضافة)</td><td><code>FloatingActionButton</code></td><td>Extended لو محتاج تسمية</td></tr>
+      <tr><td>2–5 اختيارات حصرية</td><td><code>ButtonGroup</code> connected</td><td>ممنوع <code>SegmentedButton</code></td></tr>
+      <tr><td>فعل بأيقونة بس</td><td><code>IconButton</code></td><td>لازم <code>tooltip</code></td></tr>
+      <tr><td>إدخال نص</td><td><code>TashilTextField</code> في <code>FormColumn</code></td><td>تسمية دايماً، <code>*</code> للمطلوب</td></tr>
+      <tr><td>بحث في شاشة</td><td><code>TashilSearch</code></td><td>Enter بيشغّل البحث</td></tr>
+      <tr><td>فلترة قائمة</td><td><code>FilterChip</code> / <code>MenuFilterChip</code></td><td>ممنوع <code>ChoiceChip</code></td></tr>
+      <tr><td>حالة للعرض بس</td><td><code>StockBadge</code> / <code>SyncStatusLabel</code></td><td>مش شرايح</td></tr>
+      <tr><td>قيمة من مدى بتأثير فوري</td><td><code>TashilSlider</code></td><td>مش للأرقام الدقيقة</td></tr>
+      <tr><td>تاريخ / وقت في فورم</td><td><code>DateField</code> / <code>ScrollTimePicker</code></td><td>inline، والـ Dial في الحوارات بس</td></tr>
+      <tr><td>وزن أو كمية من قائمة قصيرة</td><td><code>ScrollField</code></td><td>لحد 4 أرقام + زرار كيبورد</td></tr>
+      <tr><td>هيكل التطبيق</td><td><code>AdaptiveNavigationScaffold</code></td><td>ممنوع <code>NavigationDrawer</code></td></tr>
+      <tr><td>تأكيد فعل مالوش رجوع</td><td><code>showTashilDialog</code></td><td>التأكيد بيسمّي النتيجة</td></tr>
+      <tr><td>أفعال على عنصر</td><td><code>MenuButton</code> + <code>groupedMenuChildren</code></td><td>الحذف آخر حاجة</td></tr>
+      <tr><td>أفعال كتير بأيقونات (موبايل)</td><td><code>showActionSheet</code></td><td>50% بالكتير</td></tr>
+      <tr><td>فلاتر فوق الشاشة</td><td><code>showSideSheet</code></td><td>شمال في العربي، 400dp</td></tr>
+      <tr><td>تحديث قصير ممكن بتراجع</td><td><code>showTashilSnackBar</code></td><td>نص بس، فعل واحد</td></tr>
+      <tr><td>حالة مستمرة</td><td><code>MaterialBanner</code></td><td></td></tr>
+      <tr><td>مبلغ أو كمية</td><td><code>NumericKeypad</code></td><td>7-8-9 فوق دايماً</td></tr>
+      <tr><td>الإيصال</td><td><code>ReceiptPreview</code></td><td>384 نقطة، أبيض وأسود</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="sub"><h3>مبني بإيدينا لحد ما Flutter ينزّله</h3></div>
+  <p class="rule">ButtonGroup · FabMenu · TashilSpring · LoadingIndicator · ScrollTimePicker · ScrollField · Side sheets · مقبض الورقة السفلية · أحجام المنزلق · RichTooltip · فجوات القوائم · TashilToolbar · PaneDragHandle. كلهم مبنيين من الويدجتس الرسمية وحسب صفحة المواصفات.</p>
+
+  <footer class="end">
+    <span>نظام تصميم تسهيل · Material Design 3 + Expressive · آخر مراجعة 26 نوفمبر 2026</span>
+    <span>الكود: <span class="code">lib/core/design/</span> · القواعد: <span class="code">docs/design-system.md</span> · الفهرس: <span class="code">docs/m3-catalog.md</span></span>
+  </footer>
+</section>
+</main>
+<div class="toast-host" id="toastHost" aria-live="polite"></div>
+</div>
+
+<script>
+(function(){
+  const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+  const app=$('#app');
+  const fmt=p=>{const neg=p<0;p=Math.abs(Math.round(p));const s=(Math.floor(p/100)).toLocaleString('en-US')+'.'+String(p%100).padStart(2,'0');return (neg?'-':'')+s+' ج.م'};
+  const qtyFmt=q=>String(+q.toFixed(3));
+
+  /* ---------- data ---------- */
+  const products=[
+    {n:'سكر أبيض 1 كجم',p:4550,q:50,min:10,u:'قطعة',c:'س'},
+    {n:'زيت عباد الشمس 800 مل',p:8500,q:3,min:10,u:'قطعة',c:'ز'},
+    {n:'لحمة مفرومة',p:42000,q:0,min:2,u:'كجم',c:'ل'},
+    {n:'شاي 100 فتلة',p:6500,q:24,min:6,u:'قطعة',c:'ش'},
+  ];
+  const cart=[{n:'سكر أبيض 1 كجم',p:4550,q:2},{n:'شاي 100 فتلة',p:6500,q:1},{n:'جبنة بيضا 500 جم',p:3875,q:3}];
+  let entry='';
+
+  const stockCls=(q,min)=>q<=0?'out':q<=min?'low':'ok';
+  function renderProducts(){
+    $('#products').innerHTML=products.map((x,i)=>`
+      ${i?'<div class="divider inset-thumb"></div>':''}
+      <div class="product">
+        <div class="thumb" aria-hidden="true">${x.c}</div>
+        <div class="txt"><div class="name">${x.n}</div>
+          <div class="row"><span class="price num">${fmt(x.p)}</span><span class="stock ${stockCls(x.q,x.min)} num">${qtyFmt(x.q)} ${x.u}</span></div></div>
+        <button class="iconbtn tonal" type="button" data-add="${i}" aria-label="إضافة للسلة" title="إضافة للسلة" ${x.q<=0?'disabled style="opacity:.38"':''}><span class="ms">add_shopping_cart</span></button>
+      </div>`).join('');
+  }
+  const total=()=>cart.reduce((s,l)=>s+l.p*l.q,0);
+  const count=()=>cart.reduce((s,l)=>s+l.q,0);
+  function lineHTML(l,i){return `
+    <div class="cartline">
+      <div class="txt"><div class="name">${l.n}</div><div class="unit num">${fmt(l.p)} للوحدة</div></div>
+      <div class="qty"><button type="button" data-dec="${i}" aria-label="تقليل" title="تقليل"><span class="ms">remove</span></button><span class="num">${l.q}</span><button type="button" data-inc="${i}" aria-label="زيادة" title="زيادة"><span class="ms">add</span></button></div>
+      <div class="total num">${fmt(l.p*l.q)}</div>
+    </div>`}
+  function checkoutHTML(){return `<div class="tot"><small class="num">${count()} صنف</small><b class="num">${fmt(total())}</b></div><button class="btn filled pos" type="button" ${cart.length?'':'disabled'}><span class="ms">payments</span>دفع</button>`}
+  function renderCart(){
+    const empty='<div class="empty"><span class="ms">shopping_cart</span><b>السلة فاضية</b><p>امسح باركود أو ابحث عن صنف</p></div>';
+    const lines=cart.length?cart.map((l,i)=>(i?'<div class="divider"></div>':'')+lineHTML(l,i)).join(''):empty;
+    $('#cart').innerHTML=lines; $('#heroCart').innerHTML=lines;
+    $('#checkout').innerHTML=checkoutHTML(); $('#heroCheckout').innerHTML=checkoutHTML();
+    renderReceipt(); renderPaid();
+  }
+  function renderReceipt(){
+    const sub=total();
+    $('#receipt').innerHTML=`
+      <div class="c store">سوبر ماركت تسهيل</div>
+      <div class="c">فاتورة <span class="ltr">SUNMI01-20261125-0042</span></div>
+      <div class="c ltr">2026-11-25  14:32</div><hr>
+      ${cart.map(l=>`<div class="item">${l.n}</div><div class="r"><span></span><span>${qtyFmt(l.q)} × ${fmt(l.p).replace(' ج.م','')}</span></div>`).join('')}
+      <hr><div class="r"><span>الإجمالي الفرعي</span><span>${fmt(sub).replace(' ج.م','')}</span></div>
+      <div class="r tot"><span>الإجمالي</span><span>${fmt(sub)}</span></div><hr>
+      <div class="c">شكراً لزيارتكم</div>`;
+  }
+  function renderPaid(){
+    const paid=Math.round((parseFloat(entry||'0')||0)*100);
+    $('#paidVal').textContent=(entry||'0')+' ج.م';
+    const ch=paid-total(); const el=$('#changeVal');
+    el.textContent=fmt(ch); el.className='num '+(paid===0?'':ch>=0?'pos':'neg');
+  }
+  function renderKeypad(){
+    const keys=['7','8','9','4','5','6','1','2','3','.','0','⌫'];
+    $('#keypad').innerHTML=keys.map(k=>k==='⌫'?`<button type="button" class="back" data-k="back" aria-label="مسح"><span class="ms">backspace</span></button>`:`<button type="button" class="num" data-k="${k}">${k}</button>`).join('');
+  }
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    if(b.dataset.inc!==undefined){cart[+b.dataset.inc].q++;renderCart()}
+    else if(b.dataset.dec!==undefined){const l=cart[+b.dataset.dec]; if(l.q>1){l.q--;} else {const [r]=cart.splice(+b.dataset.dec,1); showSnack('اتشال '+r.n+' من السلة','تراجع',()=>{cart.push(r);renderCart()});} renderCart()}
+    else if(b.dataset.add!==undefined){const p=products[+b.dataset.add]; const l=cart.find(x=>x.n===p.n); if(l) l.q++; else cart.push({n:p.n,p:p.p,q:1}); renderCart(); showSnack('اتضاف '+p.n+' للسلة')}
+    else if(b.dataset.k){const k=b.dataset.k;
+      if(k==='back') entry=entry.slice(0,-1);
+      else if(k==='.'){ if(!entry.includes('.')) entry=(entry||'0')+'.'; }
+      else { if(entry.includes('.')&&entry.split('.')[1].length>=2) return; if(entry.replace('.','').length>=7) return; entry=(entry==='0'?'':entry)+k; }
+      renderPaid()}
+    else if(b.closest('[data-nav]')&&b.parentElement.matches('[data-nav]')){b.parentElement.querySelectorAll('button').forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','page')}
+    else if(b.classList.contains('dest')){b.parentElement.querySelectorAll('.dest').forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','page')}
+    else if(b.closest('[data-single]')){b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed','true')}
+    else if(b.closest('[data-multi]')||b.closest('[data-chips]')){const on=b.getAttribute('aria-pressed')==='true';b.setAttribute('aria-pressed',String(!on))}
+    else if(b.closest('[data-tabs]')){b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-selected','false'));b.setAttribute('aria-selected','true')}
+  });
+
+  /* snackbar: one at a time, replaces current */
+  let snackTimer;
+  function showSnack(msg,action,fn){
+    clearTimeout(snackTimer);
+    const host=$('#toastHost');
+    host.innerHTML=`<div class="snackbar" role="status"><span class="msg">${msg}</span>${action?`<button class="act" type="button">${action}</button><button class="iconbtn" type="button" aria-label="إغلاق"><span class="ms">close</span></button>`:''}</div>`;
+    const sb=host.firstElementChild;
+    if(action){sb.querySelector('.act').onclick=()=>{fn&&fn();host.innerHTML=''};sb.querySelector('.iconbtn').onclick=()=>host.innerHTML='';snackTimer=setTimeout(()=>host.innerHTML='',10000)}
+    else snackTimer=setTimeout(()=>host.innerHTML='',4000);
+  }
+  $('#snackBtn').onclick=()=>showSnack('اتبعت للطابعة');
+  $('#extToggle').onclick=()=>$('#extFab').classList.toggle('collapsed');
+
+  /* sliders */
+  $$('input[type=range].m3').forEach(r=>{const o=r.nextElementSibling;const up=()=>{const p=(r.value-r.min)/(r.max-r.min)*100;r.style.setProperty('--p',p+'%');o.textContent=r.value};r.addEventListener('input',up);up()});
+
+  /* ---------- foundations specimens ---------- */
+  const typeRows=[
+    ['Display Large',57,64,400],['Display Medium',45,52,400],['Display Small',36,44,400],
+    ['Headline Large',32,40,400],['Headline Medium',28,36,400],['Headline Small',24,32,400],
+    ['Title Large',22,28,400],['Title Medium',16,24,500],['Title Small',14,20,500],
+    ['Body Large',16,24,400],['Body Medium',14,20,400],['Body Small',12,16,400],
+    ['Label Large',14,20,500],['Label Medium',12,16,500],['Label Small',11,16,500]];
+  const samples={Display:'48,250 ج.م',Headline:'مبيعات الوردية',Title:'تفاصيل الصنف',Body:'الأصناف هترجع للمخزون والفاتورة هتفضل في السجل',Label:'إضافة للسلة'};
+  $('#typescale').innerHTML=typeRows.map(([n,s,lh,w])=>{const ar=Math.round(lh*1.07);const role=n.split(' ')[0];return `<div class="ts"><div class="meta"><b>${n}</b><span class="num ltr">${s}/${lh} · ar ${ar} · ${w}</span></div><div class="sample num" style="font-size:${s}px;line-height:${ar}px;font-weight:${w}">${samples[role]}</div></div>`}).join('');
+  $('#spaceRows').innerHTML=[['xs',4],['sm',8],['md',12],['lg',16],['xl',24],['xxl',32]].map(([n,v])=>`<div class="space-row"><code class="code">${n}</code><span class="num">${v}dp</span><div class="bar" style="width:${v*4}px;max-width:100%"></div></div>`).join('');
+  $('#radii').innerHTML=[['none',0],['extraSmall',4],['small',8],['medium',12],['large',16],['extraLarge',28],['full',999]].map(([n,v])=>`<div class="radius"><div style="border-radius:${v}px"></div><span class="code">${n}</span><span class="num">${v===999?'full':v+'dp'}</span></div>`).join('');
+  const springs=[
+    ['fastSpatial','ضغطة، تحول شكل، toggle',[.42,1.67,.21,.90],350,1],
+    ['defaultSpatial','قوائم، كروت، أوراق',[.38,1.21,.22,1.00],500,1],
+    ['slowSpatial','حركة بملء الشاشة',[.39,1.29,.35,.98],650,1],
+    ['fastEffects','لون وشفافية، صغير',[.31,.94,.34,1.00],150,0],
+    ['defaultEffects','لون وشفافية',[.34,.80,.34,1.00],200,0],
+    ['slowEffects','تلاشي بملء الشاشة',[.34,.88,.34,1.00],300,0]];
+  const easings=[
+    ['emphasized','بيبدأ وبيخلص على الشاشة',[.2,0,0,1],500],
+    ['emphasizedDecelerate','داخل الشاشة',[.05,.7,.1,1],400],
+    ['emphasizedAccelerate','خارج من الشاشة',[.3,0,.8,.15],200],
+    ['standard','انتقالات صغيرة',[.2,0,0,1],300],
+    ['standardDecelerate','دخول صغير',[0,0,0,1],250],
+    ['standardAccelerate','خروج صغير',[.3,0,1,1],200]];
+  function motionRows(el,rows,isSpring){
+    el.innerHTML=rows.map(([n,u,c,d,sp],i)=>`<div class="mrow"><div class="nm">${n}<small>${u}</small></div><div class="track ${isSpring&&!sp?'fx':''}"><div class="dot"></div></div><button class="btn tonal" type="button" data-play="${i}" style="height:36px;padding-inline:14px"><span class="ms">play_arrow</span><span class="num ltr">${d}ms</span></button></div>`).join('');
+    el.addEventListener('click',e=>{const b=e.target.closest('[data-play]');if(!b)return;const r=rows[+b.dataset.play];const row=b.closest('.mrow');const dot=row.querySelector('.dot');const tr=row.querySelector('.track');
+      const ease=`cubic-bezier(${r[2].join(',')})`;
+      if(isSpring&&!r[4]){dot.animate([{opacity:.15},{opacity:1}],{duration:r[3],easing:ease,fill:'forwards'});setTimeout(()=>dot.animate([{opacity:1},{opacity:.15}],{duration:r[3],easing:ease,fill:'forwards'}),r[3]+400);return}
+      const dist=tr.clientWidth-40;dot.animate([{transform:'translateX(0)'},{transform:`translateX(${dist}px)`}],{duration:r[3],easing:ease,fill:'forwards'});
+      setTimeout(()=>dot.animate([{transform:`translateX(${dist}px)`},{transform:'translateX(0)'}],{duration:r[3],easing:ease,fill:'forwards'}),r[3]+500)});
+  }
+  motionRows($('#springs'),springs,true); motionRows($('#easings'),easings,false);
+  $('#bpBar').innerHTML=[['Compact','<600',3,'var(--primary-container)','var(--on-primary-container)'],['Medium','600–839',2.4,'var(--secondary-container)','var(--on-secondary-container)'],['Expanded','840–1199',3.6,'var(--tertiary-container)','var(--on-tertiary-container)'],['Large','1200–1599',4,'var(--surface-container-highest)','var(--on-surface)'],['XL','1600+',3,'var(--surface-container-high)','var(--on-surface-variant)']].map(([n,r,f,bg,fg])=>`<div style="flex:${f};background:${bg};color:${fg}">${n}<small>${r}</small></div>`).join('');
+
+  /* ---------- colour ---------- */
+  const roleList=[['primary','onPrimary'],['primaryContainer','onPrimaryContainer'],['secondary','onSecondary'],['secondaryContainer','onSecondaryContainer'],['tertiary','onTertiary'],['tertiaryContainer','onTertiaryContainer'],['error','onError'],['errorContainer','onErrorContainer'],['inverseSurface','inverseOnSurface']];
+  const surfList=['surfaceContainerLowest','surfaceContainerLow','surfaceContainer','surfaceContainerHigh','surfaceContainerHighest','surface'];
+  const kebab=s=>s.replace(/[A-Z]/g,m=>'-'+m.toLowerCase());
+  const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+  const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+  const cssVal=n=>getComputedStyle(document.documentElement).getPropertyValue('--'+kebab(n)).trim().toUpperCase();
+  function renderSwatches(){
+    const card=(bg,on)=>{const b=cssVal(bg),o=cssVal(on);const r=/^#[0-9A-F]{6}$/.test(b)&&/^#[0-9A-F]{6}$/.test(o)?ratio(b,o).toFixed(1)+':1':'';
+      return `<div class="pair"><div class="main" style="background:var(--${kebab(bg)});color:var(--${kebab(on)})"><b>${bg}</b><code>${b}</code></div><div class="on" style="background:var(--${kebab(on)});color:var(--${kebab(bg)})"><span>${on}</span><span class="ratio">${r}</span></div></div>`};
+    $('#swatches').innerHTML=roleList.map(([a,b])=>card(a,b)).join('');
+    $('#semantic').innerHTML=[['success','onSuccess'],['successContainer','onSuccessContainer'],['warning','onWarning'],['warningContainer','onWarningContainer']].map(([a,b])=>card(a,b)).join('');
+    $('#surfaces').innerHTML=surfList.map(s=>`<div style="background:var(--${kebab(s)})">${s}<code>${cssVal(s)}</code></div>`).join('')+`<div style="background:var(--surface);border-inline-start:1px solid var(--outline-variant)"><span style="color:var(--outline)">outline</span><code>${cssVal('outline')}</code></div><div style="background:var(--surface)"><span style="color:var(--on-surface-variant)">outlineVariant</span><code>${cssVal('outlineVariant')}</code></div>`;
+  }
+
+  /* theme + direction controls */
+  const root=document.documentElement; const hostTheme=root.getAttribute('data-theme');
+  const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+  const themeBtn=$('#themeBtn');
+  const syncThemeBtn=()=>{themeBtn.setAttribute('aria-pressed',String(isDark()));themeBtn.querySelector('.ms').textContent=isDark()?'light_mode':'dark_mode'};
+  themeBtn.onclick=()=>{root.setAttribute('data-theme',isDark()?'light':'dark');syncThemeBtn();renderSwatches()};
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{syncThemeBtn();renderSwatches()});
+  new MutationObserver(()=>{syncThemeBtn();renderSwatches()}).observe(root,{attributes:true,attributeFilter:['data-theme']});
+  syncThemeBtn();
+  $('#dirBtn').onclick=e=>{const rtl=app.dir==='rtl';app.dir=rtl?'ltr':'rtl';e.currentTarget.setAttribute('aria-pressed',String(rtl));e.currentTarget.querySelector('.ms').textContent=rtl?'format_textdirection_r_to_l':'format_textdirection_l_to_r';$$('input[type=range].m3').forEach(r=>r.dispatchEvent(new Event('input')))};
+
+  /* active tab on scroll */
+  const links=$$('.tabs a');const secs=links.map(a=>$(a.getAttribute('href')));
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(l=>l.classList.toggle('on',l.getAttribute('href')==='#'+en.target.id));const on=links.find(l=>l.classList.contains('on'));on&&on.scrollIntoView({block:'nearest',inline:'nearest'})}})},{rootMargin:'-45% 0px -50% 0px'});
+  secs.forEach(s=>s&&io.observe(s));
+
+  renderProducts(); renderKeypad(); renderCart(); renderSwatches();
+
+  /* ---------- live scheme generation (Material Color Utilities) ---------- */
+  const ROLES=['primary','onPrimary','primaryContainer','onPrimaryContainer','secondary','onSecondary','secondaryContainer','onSecondaryContainer','tertiary','onTertiary','tertiaryContainer','onTertiaryContainer','error','onError','errorContainer','onErrorContainer','surface','onSurface','onSurfaceVariant','surfaceContainerLowest','surfaceContainerLow','surfaceContainer','surfaceContainerHigh','surfaceContainerHighest','outline','outlineVariant','inverseSurface','inversePrimary','scrim'];
+  let MCU=null;
+  function block(m,dark,c){
+    const s=new m.SchemeTonalSpot(m.Hct.fromInt(m.argbFromHex(c.seed)),dark,c.contrast);
+    const ok=new m.SchemeTonalSpot(m.Hct.fromInt(m.argbFromHex('#2E7D32')),dark,c.contrast);
+    const wa=new m.SchemeTonalSpot(m.Hct.fromInt(m.argbFromHex('#B26A00')),dark,c.contrast);
+    const D=m.MaterialDynamicColors; const g=(n,sc)=>m.hexFromArgb(D[n].getArgb(sc));
+    let out=ROLES.filter(r=>D[r]).map(r=>`--${kebab(r)}:${g(r,s)}`);
+    out.push(`--inverse-on-surface:${g('inverseOnSurface',s)}`);
+    [['success',ok],['warning',wa]].forEach(([n,sc])=>{out.push(`--${n}:${g('primary',sc)}`,`--on-${n}:${g('onPrimary',sc)}`,`--${n}-container:${g('primaryContainer',sc)}`,`--on-${n}-container:${g('onPrimaryContainer',sc)}`)});
+    return {css:out.join(';'),scheme:s};
+  }
+  function applyScheme(){
+    if(!MCU) return;
+    const src=$('#src').value; const seed=src==='custom'?$('#seed').value:src;
+    const c={seed,contrast:parseFloat($('#contrast').value)};
+    try{
+      const L=block(MCU,false,c), D=block(MCU,true,c);
+      let st=$('#dynScheme'); if(!st){st=document.createElement('style');st.id='dynScheme';document.head.appendChild(st)}
+      st.textContent=`:root{${L.css}}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${D.css};color-scheme:dark}}:root[data-theme="dark"]{${D.css};color-scheme:dark}`;
+      const s=isDark()?D.scheme:L.scheme;
+      const tones=[0,10,20,30,40,50,60,70,80,90,95,99,100];
+      const pals=[['primary',s.primaryPalette],['secondary',s.secondaryPalette],['tertiary',s.tertiaryPalette],['neutral',s.neutralPalette],['neutral variant',s.neutralVariantPalette]];
+      $('#palettes').innerHTML=pals.map(([n,p])=>`<div><div class="lbl">${n}</div><div class="tones">${tones.map(t=>`<div style="background:${MCU.hexFromArgb(p.tone(t))};color:${t<60?'#fff':'#000'}">${t}</div>`).join('')}</div></div>`).join('');
+      renderSwatches();
+    }catch(err){console.warn('scheme',err)}
+  }
+  $('#src').addEventListener('change',()=>{$('#seed').hidden=$('#src').value!=='custom';applyScheme()});
+  $('#seed').addEventListener('input',applyScheme);
+  $('#contrast').addEventListener('change',applyScheme);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyScheme);
+  new MutationObserver(applyScheme).observe(root,{attributes:true,attributeFilter:['data-theme']});
+  import('https://cdn.jsdelivr.net/npm/@material/material-color-utilities@0.3.0/+esm').then(m=>{MCU=m;applyScheme()}).catch(()=>{$('#palettes').innerHTML='<p class="cap">مكتبة الألوان ماحمّلتش، فالألوان المعروضة هي قيم تسهيل الثابتة.</p>';$('#src').disabled=true;$('#contrast').disabled=true});
+})();
+</script>
