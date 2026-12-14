@@ -30,10 +30,9 @@ Perform these steps in the [Firebase Console](https://console.firebase.google.co
 4. **Register Android App:**
    - `tashil-erp-dev`: package name `com.tashil.erp.dev` → download `google-services.json` into `android/app/src/dev/google-services.json` (**git-ignored**).
    - `tashil-erp-prod`: package name `com.tashil.erp` → download `google-services.json` into `android/app/src/prod/google-services.json` (**git-ignored**).
-5. **Observability & Security (wired in `TAS2-53` and `TAS2-54`):**
-   - Enable **Crashlytics**, **Google Analytics**, **Performance Monitoring**.
-   - Enable **App Check** (Debug provider for `dev`, **Play Integrity** for `prod`).
-   - Enable **Remote Config** (`min_app_version`, `max_offline_hours`, feature flags).
+5. **Observability & Security:**
+   - Enable **Crashlytics**, **Google Analytics**, and **Performance Monitoring** (wired in `TAS2-53`).
+   - Enable **App Check** (Debug provider for `dev`, **Play Integrity** for `prod`) and **Remote Config** (`min_app_version`, `max_offline_hours`, feature flags) (wired in `TAS2-54`).
 
 ---
 
@@ -60,7 +59,7 @@ base64 -i android/app/src/prod/google-services.json | tr -d '\n' | pbcopy
 # Paste into GitHub Secret: GOOGLE_SERVICES_PROD_B64
 ```
 
-> When `GOOGLE_SERVICES_DEV_B64` is absent (e.g., fork PRs), `android/app/build.gradle.kts` skips applying `com.google.gms.google-services` so debug APK compilation still succeeds in CI.
+> `android/app/build.gradle.kts` checks whether any `google-services.json` file exists on disk (locally or decoded in CI from `GOOGLE_SERVICES_DEV_B64`). When present, it applies the Google Services, Crashlytics, and Performance Gradle plugins automatically; when absent (e.g. secret-less CI runs), debug APK compilation still succeeds without those plugins.
 
 ---
 
@@ -127,7 +126,22 @@ flutter run --flavor prod -t lib/main_prod.dart
 
 ---
 
-## 6. App Check & Remote Config (`TAS2-54`)
+## 6. Crashlytics, Analytics & Performance Monitoring (`TAS2-53`)
+
+- **Offline behavior:** Firebase Crashlytics, Analytics, and Performance SDKs buffer events, crash reports, and traces locally on disk when the device is offline and upload them automatically when connectivity returns.
+- **Native auto-collection disabled by default:** `android/app/src/main/AndroidManifest.xml` sets `firebase_crashlytics_collection_enabled`, `firebase_analytics_collection_enabled`, and `firebase_performance_collection_enabled` to `false` so no early-launch telemetry leaks before Dart initializes.
+- **Runtime collection rules & consent:**
+  - Always `false` when `--dart-define=USE_EMULATOR=true`.
+  - `false` in `kDebugMode` unless explicitly opted in with `--dart-define=TELEMETRY=true`.
+  - Enabled in release/profile builds by default and toggleable at runtime via `TelemetryService.setCollectionEnabled(bool)` (see `docs/decisions.md` #19).
+- **Crashlytics context:** `FirebaseTelemetryService` attaches `flavor`, `app_version`, `app_build`, and `device_id` custom keys (updated via `setDeviceContext` after device activation) and chains both `FlutterError.onError` (non-fatal) and `PlatformDispatcher.instance.onError` (fatal). **`setUserIdentifier` must ONLY receive opaque device ULIDs — never staff phone numbers or emails.**
+- **Analytics events (strict per-event allowlist, zero customer PII):** `shift_opened`, `invoice_created`, `receipt_printed`, and `print_failed` pass through `sanitizeAnalyticsParams(eventName, raw)`, which drops any key outside the event's explicit allowlist and normalizes booleans to `0`/`1`.
+- **Performance traces:** cold-start latency is captured by Firebase Performance's automatic `_app_start` trace; `bootstrap_init` records Dart/Firebase initialization duration (`bootstrap_duration_ms`), and `invoice_save` instruments `SalesService.createSale` (with all SDK calls guarded so telemetry can never fail a committed sale).
+- **Verifying Crashlytics on `tashil-erp-dev`:** Run the `dev` flavor with `--dart-define=TELEMETRY=true` (and without `USE_EMULATOR=true`) on a device/emulator with `android/app/src/dev/google-services.json`, tap the debug-only bug icon in the Home `AppBar` (disabled in `prod`), then relaunch the app so Crashlytics uploads the crash report to `tashil-erp-dev`.
+
+---
+
+## 7. App Check & Remote Config (`TAS2-54`)
 
 ### App Check Console Setup (Owner Action Required Before Production)
 1. **Register SHA-256 fingerprints:**
@@ -139,7 +153,7 @@ flutter run --flavor prod -t lib/main_prod.dart
 3. **Enforce App Check (Ordering Note):**
    - **Important:** Cloud Functions already set `enforceAppCheck: true` in deployed environments (`functions/src/core/config.ts`) and disable enforcement only when `FUNCTIONS_EMULATOR=true`. Register your SHA-256 fingerprints and `dev` Debug tokens in Firebase Console **before** deploying Cloud Functions to `tashil-erp-dev`, otherwise `dev` builds calling `health` (or future callables) will receive `unauthenticated` until their debug token is registered.
    - Once verified in monitoring mode, click **Enforce** on **Cloud Firestore** and **Cloud Functions** in **App Check → APIs**.
-   - **SUNMI V3 GMS note:** Play Integrity requires Google Mobile Services (GMS). Confirm target SUNMI V3 units are GMS-certified; if a non-GMS variant is ever deployed, fallback is `AndroidReCaptchaProvider` or a custom attestation provider — and `DefaultFirebaseBootstrapper` fails open to `NoopAppCheckService` so an offline POS cashier is never locked out at startup.
+   - **SUNMI V3 GMS note:** Play Integrity requires Google Mobile Services (GMS). Confirm target SUNMI V3 units are GMS-certified; if a non-GMS variant is ever deployed, fallback is `AndroidReCaptchaProvider` or a custom attestation provider — and `DefaultFirebaseBootstrapper` fails open to `NoopAppCheckService` (recording a non-fatal Crashlytics error) so an offline POS cashier is never locked out at startup.
 
 ### Remote Config Template & Feature Flags
 - Local offline defaults live in `lib/core/config/remote_config_service.dart` and mirror `remoteconfig.template.json` 1-to-1:

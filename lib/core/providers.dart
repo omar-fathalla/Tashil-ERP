@@ -7,9 +7,11 @@ import '../features/sales/data/sales_service.dart';
 import '../features/sync/data/sync_outbox_dao.dart';
 import 'database/app_database.dart';
 import 'database/database_provider.dart';
+import 'telemetry/telemetry_provider.dart';
 
 export 'config/remote_config_provider.dart';
 export 'database/database_provider.dart';
+export 'telemetry/telemetry_provider.dart';
 
 final productsRepositoryProvider = Provider<ProductsRepository>(
   (ref) => ProductsRepository(
@@ -19,8 +21,11 @@ final productsRepositoryProvider = Provider<ProductsRepository>(
 );
 
 final salesServiceProvider = Provider<SalesService>(
-  (ref) =>
-      SalesService(ref.watch(appDatabaseProvider), ref.watch(clockProvider)),
+  (ref) => SalesService(
+    ref.watch(appDatabaseProvider),
+    ref.watch(clockProvider),
+    telemetry: ref.watch(telemetryServiceProvider),
+  ),
 );
 
 final purchaseServiceProvider = Provider<PurchaseService>(

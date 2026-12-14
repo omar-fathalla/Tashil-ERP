@@ -48,6 +48,10 @@ dependencies:
   firebase_auth: ^7.2.0
   cloud_firestore: ^7.3.0
   cloud_functions: ^7.2.0
+  firebase_crashlytics: ^6.2.0
+  firebase_analytics: ^13.2.0
+  firebase_performance: ^0.12.3
+  package_info_plus: ^10.2.2
   firebase_app_check: ^0.5.3
   firebase_remote_config: ^7.2.0
 

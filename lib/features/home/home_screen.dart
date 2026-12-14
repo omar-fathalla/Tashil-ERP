@@ -20,6 +20,14 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('تسهيل ERP'),
         actions: [
+          // Dev-only Crashlytics verification trigger (disabled in prod builds).
+          if (kDebugMode)
+            IconButton(
+              tooltip: 'اختبار Crashlytics (Dev)',
+              icon: const Icon(Icons.bug_report_outlined),
+              onPressed: () =>
+                  ref.read(telemetryServiceProvider).triggerTestCrash(),
+            ),
           // Component playground is a developer tool, hidden in release.
           if (kDebugMode)
             IconButton(
