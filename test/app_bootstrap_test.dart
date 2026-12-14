@@ -1,13 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tashil_erp/core/config/app_flavor.dart';
-import 'package:tashil_erp/core/database/database_provider.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/firebase/firebase_bootstrap.dart';
+import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/home/home_screen.dart';
 import 'package:tashil_erp/firebase_options_dev.dart';
 import 'package:tashil_erp/firebase_options_prod.dart';
 import 'package:tashil_erp/main.dart';
-
-import 'helpers/test_env.dart';
 
 class _FakeFirebaseBootstrapper implements FirebaseBootstrapper {
   final List<AppConfig> initializedConfigs = [];
@@ -66,9 +65,6 @@ void main() {
     testWidgets('boots TashilApp cleanly with fake Firebase (no network)', (
       tester,
     ) async {
-      final env = TestEnv();
-      addTearDown(env.dispose);
-
       final fakeFirebase = _FakeFirebaseBootstrapper();
       final config = AppConfig.fromEnvironment(
         AppFlavor.dev,
@@ -79,13 +75,16 @@ void main() {
         config: config,
         bootstrapper: fakeFirebase,
         overrides: [
-          appDatabaseProvider.overrideWithValue(env.db),
-          clockProvider.overrideWithValue(env.clock),
+          lowStockProvider.overrideWith(
+            (ref) => Stream.value(const <Product>[]),
+          ),
+          pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
         ],
       );
 
       await tester.pumpWidget(app);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump();
 
       expect(fakeFirebase.initializedConfigs, hasLength(1));
       expect(
@@ -97,6 +96,8 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.text('تسهيل ERP'), findsOneWidget);
       expect(find.text('عمليات في انتظار المزامنة'), findsOneWidget);
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('لا يوجد'), findsOneWidget);
     });
   });
 }
