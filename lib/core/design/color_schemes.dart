@@ -1,8 +1,10 @@
+import 'dart:async' show unawaited;
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'app_theme.dart';
-import 'tokens.dart';
+import 'package:tashil_erp/core/design/app_theme.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Where the app's colour scheme comes from. Follows
 /// m3.material.io/styles/color/choosing-a-scheme and the static and
@@ -41,7 +43,7 @@ const storeColorPresets = <Color>[
 
 @immutable
 class TashilColorSettings {
-  const TashilColorSettings({
+  const new({
     this.source = TashilColorSource.brand,
     this.storeColor = const Color(0xFF1565C0),
     this.fidelity = false,
@@ -130,7 +132,7 @@ TashilThemes themesFor(TashilColorSettings settings, {Color? wallpaper}) {
 /// rebuilds its themes. (Saving the choice per device and the store colour
 /// per company comes with the settings screen.)
 class TashilColorController extends ValueNotifier<TashilColorSettings> {
-  TashilColorController([super.value = const TashilColorSettings()]);
+  new([super._value = const TashilColorSettings()]);
 
   /// Whether the system offers a wallpaper colour (Android 12+). Set by
   /// [TashilColorScope].
@@ -152,11 +154,7 @@ class TashilColorController extends ValueNotifier<TashilColorSettings> {
 /// `dynamic_color` package), builds the themes for the controller's
 /// settings and rebuilds when they change.
 class TashilColorScope extends StatelessWidget {
-  const TashilColorScope({
-    super.key,
-    required this.controller,
-    required this.builder,
-  });
+  const new({super.key, required this.controller, required this.builder});
 
   final TashilColorController controller;
   final Widget Function(BuildContext, TashilThemes) builder;
@@ -177,7 +175,7 @@ class TashilColorScope extends StatelessWidget {
 }
 
 class _ColorScopeInherited extends InheritedNotifier<TashilColorController> {
-  const _ColorScopeInherited({required super.notifier, required super.child});
+  const new({required super.notifier, required super.child});
 }
 
 /// Content-based colour (M3): colours a contained area (a product's
@@ -186,11 +184,7 @@ class _ColorScopeInherited extends InheritedNotifier<TashilColorController> {
 /// [ColorScheme.fromImageProvider] with the content algorithm, which keeps
 /// the tones close to the image while staying accessible.
 class ContentColorScope extends StatefulWidget {
-  const ContentColorScope({
-    super.key,
-    required this.image,
-    required this.child,
-  });
+  const new({super.key, required this.image, required this.child});
 
   final ImageProvider image;
   final Widget child;
@@ -206,13 +200,13 @@ class _ContentColorScopeState extends State<ContentColorScope> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _load();
+    unawaited(_load());
   }
 
   @override
   void didUpdateWidget(ContentColorScope old) {
     super.didUpdateWidget(old);
-    if (old.image != widget.image) _load();
+    if (old.image != widget.image) unawaited(_load());
   }
 
   Future<void> _load() async {

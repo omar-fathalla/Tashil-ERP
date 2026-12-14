@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/button_group.dart';
-import '../../../core/design/widgets/navigation.dart';
-import 'common.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/button_group.dart';
+import 'package:tashil_erp/core/design/widgets/navigation.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
 
 class NavigationSection extends StatefulWidget {
-  const NavigationSection({super.key});
+  const new({super.key});
 
   @override
   State<NavigationSection> createState() => _NavigationSectionState();
@@ -67,7 +67,7 @@ class _NavigationSectionState extends State<NavigationSection> {
     ),
   ];
 
-  static const _all = [..._primary, ..._secondary];
+  static const List<TashilDestination> _all = [..._primary, ..._secondary];
 
   Widget _frame(Widget child, {double height = 200}) => Container(
     height: height,
@@ -90,7 +90,7 @@ class _NavigationSectionState extends State<NavigationSection> {
             'التنقل الرئيسي على SUNMI V3 (compact). 3 لـ 5 وجهات، والاسم '
             'ظاهر دايماً تحت الأيقونة، وارتفاعه 64. بيختفي لما تنزل في '
             'المحتوى ويرجع لما تطلع. ما يتحطش مع القضيب الجانبي في نفس الشاشة.',
-        children: [_frame(_BarDemo(dest: _primary), height: 320)],
+        children: [_frame(const _BarDemo(dest: _primary), height: 320)],
       ),
       SpecSection(
         title: 'القضيب الجانبي',
@@ -266,7 +266,7 @@ class _NavigationSectionState extends State<NavigationSection> {
 
 /// A screen with a long list and the hiding navigation bar.
 class _BarDemo extends StatefulWidget {
-  const _BarDemo({required this.dest});
+  const new({required this.dest});
   final List<TashilDestination> dest;
 
   @override

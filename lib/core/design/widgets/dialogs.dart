@@ -1,8 +1,10 @@
+import 'dart:async' show unawaited;
+
 import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Dialog helpers that follow m3.material.io/components/dialogs/guidelines.
 /// They only arrange official widgets ([AlertDialog], [Dialog.fullscreen],
@@ -72,7 +74,7 @@ Future<bool> confirmDiscard(BuildContext context) async {
 /// Closing with unsaved edits ([dirty]) asks [confirmDiscard] first, for
 /// the ✕, the system back button and the dismiss action alike.
 class FormDialog extends StatelessWidget {
-  const FormDialog({
+  const new({
     super.key,
     required this.title,
     required this.saveLabel,
@@ -113,7 +115,7 @@ class FormDialog extends StatelessWidget {
     final body = PopScope(
       canPop: !dirty,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _close(context);
+        if (!didPop) unawaited(_close(context));
       },
       child: compact
           ? Dialog.fullscreen(
@@ -164,7 +166,7 @@ Future<T?> showChoiceDialog<T>({
   return showTashilDialog<T>(
     context: context,
     builder: (c) {
-      T? chosen = initial;
+      var chosen = initial;
       return StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: Text(title),

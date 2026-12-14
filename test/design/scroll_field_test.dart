@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/design/widgets/scroll_field.dart';
 
-final _nums = List.generate(20, (i) => i);
+final List<int> _nums = List.generate(20, (i) => i);
 
 Future<List<T>> _pump<T>(
   WidgetTester t, {

@@ -6,7 +6,7 @@ import 'package:tashil_erp/features/playground/playground_screen.dart';
 import '../harness.dart';
 
 class _PlaygroundPageGoldenHost extends StatefulWidget {
-  const _PlaygroundPageGoldenHost({required this.page});
+  const new({required this.page});
 
   final PlaygroundPage page;
 

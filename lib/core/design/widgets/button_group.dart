@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
+import 'package:tashil_erp/core/design/motion.dart';
 
 /// M3 Expressive **button groups**
 /// (m3.material.io/components/button-groups), which Flutter's Material
@@ -24,12 +24,7 @@ enum ButtonGroupSize {
   l(96, 8, 16, 48),
   xl(136, 8, 20, 64);
 
-  const ButtonGroupSize(
-    this.height,
-    this.standardGap,
-    this.innerRadius,
-    this.padding,
-  );
+  new(this.height, this.standardGap, this.innerRadius, this.padding);
 
   final double height;
 
@@ -58,12 +53,8 @@ enum ButtonGroupSize {
 }
 
 class ButtonGroupItem<T> {
-  const ButtonGroupItem({
-    required this.value,
-    this.label,
-    this.icon,
-    this.tooltip,
-  }) : assert(label != null || icon != null);
+  const new({required this.value, this.label, this.icon, this.tooltip})
+    : assert(label != null || icon != null, 'Provide either label or icon');
 
   final T value;
   final String? label;
@@ -74,7 +65,7 @@ class ButtonGroupItem<T> {
 }
 
 class ButtonGroup<T> extends StatefulWidget {
-  const ButtonGroup({
+  const new({
     super.key,
     required this.items,
     this.variant = ButtonGroupVariant.standard,
@@ -111,7 +102,7 @@ class _ButtonGroupState<T> extends State<ButtonGroup<T>> {
   int? _pressed;
 
   // Shape and width morph: M3 Expressive fast spatial spring.
-  static const _spring = TashilMotion.fast;
+  static const TashilSpring _spring = TashilMotion.fast;
 
   bool get _connected => widget.variant == ButtonGroupVariant.connected;
 
@@ -237,7 +228,7 @@ class _ButtonGroupState<T> extends State<ButtonGroup<T>> {
         child: button,
       );
       if (item.tooltip != null) {
-        button = Tooltip(message: item.tooltip!, child: button);
+        button = Tooltip(message: item.tooltip, child: button);
       }
       // Keep the 48dp touch target for XS buttons.
       if (size.height < 48) {

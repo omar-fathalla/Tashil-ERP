@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Snackbars that follow m3.material.io/components/snackbar/guidelines,
 /// on Flutter's official [SnackBar] and [ScaffoldMessenger]:
@@ -26,7 +26,10 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showTashilSnackBar(
   VoidCallback? onAction,
   bool replace = true,
 }) {
-  assert((actionLabel == null) == (onAction == null));
+  assert(
+    (actionLabel == null) == (onAction == null),
+    'actionLabel and onAction must both be provided or both omitted',
+  );
   final messenger = ScaffoldMessenger.of(context);
   if (replace) messenger.removeCurrentSnackBar();
   final width = MediaQuery.sizeOf(context).width;

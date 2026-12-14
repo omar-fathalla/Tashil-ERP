@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/sheets.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/sheets.dart';
 
 /// Bottom sheet examples: short and long modal action sheets, a standard
 /// cart sheet over the products, and the adaptive bottom/side sheet.
 class SheetsDemo extends StatefulWidget {
-  const SheetsDemo({super.key});
+  const new({super.key});
 
   @override
   State<SheetsDemo> createState() => _SheetsDemoState();

@@ -62,7 +62,7 @@ RemoteDeviceRecord _sampleRemoteRecord({
 );
 
 class _FakeDeviceAuthClient implements DeviceAuthClient {
-  _FakeDeviceAuthClient({
+  new({
     Map<String, dynamic>? claimsToReturn,
     this.uidOverride,
     this.signInError,
@@ -95,7 +95,7 @@ class _FakeDeviceAuthClient implements DeviceAuthClient {
   Future<Map<String, dynamic>> signInWithCustomToken(String customToken) async {
     signedInTokens.add(customToken);
     if (signInError != null) {
-      throw signInError!;
+      Error.throwWithStackTrace(signInError!, StackTrace.current);
     }
     _uid = uidOverride ?? 'device_${_claimsToReturn['did'] ?? 'unknown'}';
     return _claimsToReturn;
@@ -118,16 +118,12 @@ class _FakeDeviceAuthClient implements DeviceAuthClient {
 }
 
 class _FakeDeviceRecordClient implements DeviceRecordClient {
-  _FakeDeviceRecordClient({RemoteDeviceRecord? record, this.fetchError})
-    : _record = record ?? _sampleRemoteRecord();
+  new({RemoteDeviceRecord? record, this.fetchError})
+    : record = record ?? _sampleRemoteRecord();
 
-  RemoteDeviceRecord? _record;
+  RemoteDeviceRecord? record;
   final Object? fetchError;
   int fetchCalls = 0;
-
-  void setRecord(RemoteDeviceRecord? record) {
-    _record = record;
-  }
 
   @override
   Future<RemoteDeviceRecord?> fetchDeviceRecord({
@@ -136,9 +132,9 @@ class _FakeDeviceRecordClient implements DeviceRecordClient {
   }) async {
     fetchCalls += 1;
     if (fetchError != null) {
-      throw fetchError!;
+      Error.throwWithStackTrace(fetchError!, StackTrace.current);
     }
-    return _record;
+    return record;
   }
 }
 
@@ -156,7 +152,7 @@ class _ThrowingDeviceStorage implements DeviceIdentityStorage {
 }
 
 class _RecordingTelemetry extends NoopTelemetryService {
-  _RecordingTelemetry({this.throwOnSetContext = false});
+  new({this.throwOnSetContext = false});
 
   final bool throwOnSetContext;
   final List<({String deviceId, String? companyId, String? branchId})>
@@ -412,9 +408,7 @@ void main() {
         );
 
         await expectLater(
-          service.activateFromCode(
-            _samplePayload(invoicePrefix: 'D1').toActivationCode(),
-          ),
+          service.activateFromCode(_samplePayload().toActivationCode()),
           throwsA(
             isA<DeviceActivationException>().having(
               (e) => e.code,
@@ -430,7 +424,8 @@ void main() {
       },
     );
 
-    test('rejects activation when server device doc is revoked, missing, or UID mismatches', () async {
+    test('rejects activation when server device doc is revoked, missing, '
+        'or UID mismatches', () async {
       // 1. Revoked on server
       final storage1 = InMemoryDeviceIdentityStorage();
       final auth1 = _FakeDeviceAuthClient();
@@ -657,7 +652,8 @@ void main() {
       },
     );
 
-    test('syncDeviceStatus observes server revocation while preserving local identity', () async {
+    test('syncDeviceStatus observes server revocation while preserving '
+        'local identity', () async {
       final stored = DeviceIdentity(
         companyId: _companyId,
         deviceId: _deviceId,
@@ -696,7 +692,8 @@ void main() {
       expect((await offlineService.syncDeviceStatus())?.deviceId, _deviceId);
     });
 
-    test('deactivate requires manager authorization and blocks when pending outbox rows exist', () async {
+    test('deactivate requires manager authorization and blocks when pending '
+        'outbox rows exist', () async {
       final stored = DeviceIdentity(
         companyId: _companyId,
         deviceId: _deviceId,
@@ -729,7 +726,7 @@ void main() {
       );
       expect(await storage.read(), equals(stored));
 
-      // Authorized call with pending outbox rows is rejected (`sync-strategy §3.2`).
+      // Authorized call with pending outbox fails (`sync-strategy §3.2`).
       await expectLater(
         service.deactivate(managerAuthorized: true),
         throwsA(
@@ -752,232 +749,225 @@ void main() {
   });
 
   group('DeviceActivationScreen & offline bootstrap', () {
-    testWidgets(
-      'activates device from entered code, shows activated details, and hides unlink from cashiers by default',
-      (tester) async {
-        final storage = InMemoryDeviceIdentityStorage();
-        final auth = _FakeDeviceAuthClient();
-        final telemetry = _RecordingTelemetry();
-        DeviceIdentity? callbackIdentity;
+    testWidgets('activates device from entered code, shows activated details, '
+        'and hides unlink from cashiers by default', (tester) async {
+      final storage = InMemoryDeviceIdentityStorage();
+      final auth = _FakeDeviceAuthClient();
+      final telemetry = _RecordingTelemetry();
+      DeviceIdentity? callbackIdentity;
 
-        await tester.pumpWidget(
-          _wrapScreen(
-            storage: storage,
-            authClient: auth,
-            telemetry: telemetry,
-            child: DeviceActivationScreen(
-              onActivated: (identity) => callbackIdentity = identity,
-            ),
+      await tester.pumpWidget(
+        _wrapScreen(
+          storage: storage,
+          authClient: auth,
+          telemetry: telemetry,
+          child: DeviceActivationScreen(
+            onActivated: (identity) => callbackIdentity = identity,
           ),
-        );
-        await tester.pump();
+        ),
+      );
+      await tester.pump();
 
-        expect(find.text('الجهاز غير مفعّل بعد'), findsOneWidget);
+      expect(find.text('الجهاز غير مفعّل بعد'), findsOneWidget);
 
-        await tester.enterText(
-          find.byType(TextField),
-          _samplePayload().toActivationCode(),
-        );
-        final activateBtn = find.widgetWithText(FilledButton, 'تفعيل الجهاز');
-        await tester.ensureVisible(activateBtn);
-        await tester.tap(activateBtn);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
+      await tester.enterText(
+        find.byType(TextField),
+        _samplePayload().toActivationCode(),
+      );
+      final activateBtn = find.widgetWithText(FilledButton, 'تفعيل الجهاز');
+      await tester.ensureVisible(activateBtn);
+      await tester.tap(activateBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
-        expect(find.text('كاشير 1'), findsOneWidget);
-        expect(find.text('فرع المعادي'), findsOneWidget);
-        // No unguarded unlink button for cashiers when onAuthorizeDeactivate is null.
-        expect(find.text('فصل الجهاز (بصلاحية المدير)'), findsNothing);
-        expect(callbackIdentity?.deviceId, _deviceId);
-        expect(telemetry.deviceContexts, hasLength(1));
-      },
-    );
+      expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
+      expect(find.text('كاشير 1'), findsOneWidget);
+      expect(find.text('فرع المعادي'), findsOneWidget);
+      // Hide unlink button when onAuthorizeDeactivate is null (cashiers).
+      expect(find.text('فصل الجهاز (بصلاحية المدير)'), findsNothing);
+      expect(callbackIdentity?.deviceId, _deviceId);
+      expect(telemetry.deviceContexts, hasLength(1));
+    });
 
-    testWidgets(
-      'shows inline Arabic error on invalid code and allows offline continuation',
-      (tester) async {
-        final storage = InMemoryDeviceIdentityStorage();
-        final auth = _FakeDeviceAuthClient(
-          signInError: const DeviceActivationException(
-            code: DeviceActivationErrorCode.networkUnavailable,
-            message: 'لا يوجد اتصال بالإنترنت. يمكنك المتابعة في الوضع الأوفلاين والتفعيل لاحقاً.',
+    testWidgets('shows inline Arabic error on invalid code and allows '
+        'offline continuation', (tester) async {
+      final storage = InMemoryDeviceIdentityStorage();
+      final auth = _FakeDeviceAuthClient(
+        signInError: const DeviceActivationException(
+          code: DeviceActivationErrorCode.networkUnavailable,
+          message:
+              'لا يوجد اتصال بالإنترنت. '
+              'يمكنك المتابعة في الوضع الأوفلاين والتفعيل لاحقاً.',
+        ),
+      );
+      var continuedOffline = false;
+
+      await tester.pumpWidget(
+        _wrapScreen(
+          storage: storage,
+          authClient: auth,
+          child: DeviceActivationScreen(
+            onContinueOffline: () => continuedOffline = true,
           ),
-        );
-        var continuedOffline = false;
+        ),
+      );
+      await tester.pump();
 
-        await tester.pumpWidget(
-          _wrapScreen(
-            storage: storage,
-            authClient: auth,
-            child: DeviceActivationScreen(
-              onContinueOffline: () => continuedOffline = true,
-            ),
+      final activateBtn = find.widgetWithText(FilledButton, 'تفعيل الجهاز');
+      await tester.enterText(find.byType(TextField), 'BAD-CODE');
+      await tester.ensureVisible(activateBtn);
+      await tester.tap(activateBtn);
+      await tester.pump();
+
+      expect(
+        find.text('صيغة كود التفعيل غير معروفة. تأكد من نسخ الكود بالكامل.'),
+        findsOneWidget,
+      );
+
+      // Even when network is unavailable, operator can continue offline.
+      await tester.enterText(
+        find.byType(TextField),
+        _samplePayload().toActivationCode(),
+      );
+      await tester.ensureVisible(activateBtn);
+      await tester.tap(activateBtn);
+      await tester.pump();
+
+      expect(
+        find.text(
+          'لا يوجد اتصال بالإنترنت. '
+          'يمكنك المتابعة في الوضع الأوفلاين والتفعيل لاحقاً.',
+        ),
+        findsOneWidget,
+      );
+
+      final offlineBtn = find.text('متابعة في الوضع الأوفلاين');
+      await tester.ensureVisible(offlineBtn);
+      await tester.tap(offlineBtn);
+      await tester.pump();
+      expect(continuedOffline, isTrue);
+    });
+
+    testWidgets('supports QR scan hook and manager-authorized unlink flow '
+        'with pending outbox guard', (tester) async {
+      final storage = InMemoryDeviceIdentityStorage();
+      final auth = _FakeDeviceAuthClient();
+      var managerApproved = false;
+      var pendingCount = 2;
+
+      await tester.pumpWidget(
+        _wrapScreen(
+          storage: storage,
+          authClient: auth,
+          pendingOutboxCount: () async => pendingCount,
+          child: DeviceActivationScreen(
+            onScanQr: () async => _samplePayload().toActivationCode(),
+            onAuthorizeDeactivate: () async => managerApproved,
           ),
-        );
-        await tester.pump();
+        ),
+      );
+      await tester.pump();
 
-        final activateBtn = find.widgetWithText(FilledButton, 'تفعيل الجهاز');
-        await tester.enterText(find.byType(TextField), 'BAD-CODE');
-        await tester.ensureVisible(activateBtn);
-        await tester.tap(activateBtn);
-        await tester.pump();
+      final scanBtn = find.text('مسح رمز QR');
+      await tester.ensureVisible(scanBtn);
+      await tester.tap(scanBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-        expect(
-          find.text('صيغة كود التفعيل غير معروفة. تأكد من نسخ الكود بالكامل.'),
-          findsOneWidget,
-        );
+      expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
 
-        // Even when network is unavailable, operator can continue offline.
-        await tester.enterText(
-          find.byType(TextField),
-          _samplePayload().toActivationCode(),
-        );
-        await tester.ensureVisible(activateBtn);
-        await tester.tap(activateBtn);
-        await tester.pump();
+      // Clear the activation success SnackBar before tapping the bottom
+      // action button.
+      ScaffoldMessenger.of(tester.element(find.byType(DeviceActivationScreen)))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
 
-        expect(
-          find.text(
-            'لا يوجد اتصال بالإنترنت. يمكنك المتابعة في الوضع الأوفلاين والتفعيل لاحقاً.',
+      // 1. Manager rejects authorization -> stays activated.
+      final unlinkBtn = find.text('فصل الجهاز (بصلاحية المدير)');
+      await tester.scrollUntilVisible(
+        unlinkBtn,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(unlinkBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('فصل الجهاز بصلاحية المدير؟'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
+      await tester.pumpAndSettle();
+      expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
+
+      // 2. Manager approves, but pending outbox rows > 0 -> blocked!
+      managerApproved = true;
+      await tester.tap(unlinkBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
+      await tester.pumpAndSettle();
+      expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
+      expect(await storage.read(), isNotNull);
+
+      // Clear the pending-outbox SnackBar before the next tap.
+      ScaffoldMessenger.of(tester.element(find.byType(DeviceActivationScreen)))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+
+      // 3. Outbox drained -> manager-authorized unlink clears identity.
+      pendingCount = 0;
+      await tester.tap(unlinkBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('الجهاز غير مفعّل بعد'), findsOneWidget);
+      expect(await storage.read(), isNull);
+    });
+
+    testWidgets('buildBootstrappedApp restores persisted device identity '
+        'and shows prefix on HomeScreen', (tester) async {
+      final stored = DeviceIdentity(
+        companyId: _companyId,
+        deviceId: _deviceId,
+        branchId: _branchId,
+        invoicePrefix: 'D3',
+        label: 'كاشير 3',
+        branchName: 'فرع مدينة نصر',
+        activatedAtMs: 1732722368491,
+      );
+      final storage = InMemoryDeviceIdentityStorage(initial: stored);
+      final telemetry = _RecordingTelemetry();
+      final remoteConfig = InMemoryRemoteConfigService();
+      addTearDown(remoteConfig.dispose);
+
+      final bootstrapper = DefaultFirebaseBootstrapper(
+        skipFirebaseCoreInit: true,
+        telemetryFactory: (_) async => telemetry,
+        appCheckFactory: (_) => const NoopAppCheckService(),
+        remoteConfigFactory: (_) => remoteConfig,
+        deviceStorageFactory: (_) => storage,
+      );
+
+      final app = await buildBootstrappedApp(
+        config: AppConfig.fromEnvironment(AppFlavor.dev),
+        bootstrapper: bootstrapper,
+        overrides: [
+          lowStockProvider.overrideWith(
+            (ref) => Stream.value(const <Product>[]),
           ),
-          findsOneWidget,
-        );
+          pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
+        ],
+      );
 
-        final offlineBtn = find.text('متابعة في الوضع الأوفلاين');
-        await tester.ensureVisible(offlineBtn);
-        await tester.tap(offlineBtn);
-        await tester.pump();
-        expect(continuedOffline, isTrue);
-      },
-    );
+      await tester.pumpWidget(app);
+      await tester.pump();
+      await tester.pump();
 
-    testWidgets(
-      'supports QR scan hook and manager-authorized unlink flow with pending outbox guard',
-      (tester) async {
-        final storage = InMemoryDeviceIdentityStorage();
-        final auth = _FakeDeviceAuthClient();
-        var managerApproved = false;
-        var pendingCount = 2;
-
-        await tester.pumpWidget(
-          _wrapScreen(
-            storage: storage,
-            authClient: auth,
-            pendingOutboxCount: () async => pendingCount,
-            child: DeviceActivationScreen(
-              onScanQr: () async => _samplePayload().toActivationCode(),
-              onAuthorizeDeactivate: () async => managerApproved,
-            ),
-          ),
-        );
-        await tester.pump();
-
-        final scanBtn = find.text('مسح رمز QR');
-        await tester.ensureVisible(scanBtn);
-        await tester.tap(scanBtn);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
-
-        expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
-
-        // Clear the activation success SnackBar before tapping the bottom
-        // action button.
-        ScaffoldMessenger.of(
-          tester.element(find.byType(DeviceActivationScreen)),
-        ).clearSnackBars();
-        await tester.pumpAndSettle();
-
-        // 1. Manager rejects authorization -> stays activated.
-        final unlinkBtn = find.text('فصل الجهاز (بصلاحية المدير)');
-        await tester.scrollUntilVisible(
-          unlinkBtn,
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.tap(unlinkBtn);
-        await tester.pumpAndSettle();
-
-        expect(find.text('فصل الجهاز بصلاحية المدير؟'), findsOneWidget);
-        await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
-        await tester.pumpAndSettle();
-        expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
-
-        // 2. Manager approves, but pending outbox rows > 0 -> blocked!
-        managerApproved = true;
-        await tester.tap(unlinkBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
-        await tester.pumpAndSettle();
-        expect(find.text('الجهاز مفعّل ومتصل بالفرع'), findsOneWidget);
-        expect(await storage.read(), isNotNull);
-
-        // Clear the pending-outbox SnackBar before the next tap.
-        ScaffoldMessenger.of(
-          tester.element(find.byType(DeviceActivationScreen)),
-        ).clearSnackBars();
-        await tester.pumpAndSettle();
-
-        // 3. Outbox drained -> manager-authorized unlink clears identity.
-        pendingCount = 0;
-        await tester.tap(unlinkBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, 'فصل الجهاز'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('الجهاز غير مفعّل بعد'), findsOneWidget);
-        expect(await storage.read(), isNull);
-      },
-    );
-
-    testWidgets(
-      'buildBootstrappedApp restores persisted device identity and shows prefix on HomeScreen',
-      (tester) async {
-        final stored = DeviceIdentity(
-          companyId: _companyId,
-          deviceId: _deviceId,
-          branchId: _branchId,
-          invoicePrefix: 'D3',
-          label: 'كاشير 3',
-          branchName: 'فرع مدينة نصر',
-          activatedAtMs: 1732722368491,
-        );
-        final storage = InMemoryDeviceIdentityStorage(initial: stored);
-        final telemetry = _RecordingTelemetry();
-        final remoteConfig = InMemoryRemoteConfigService();
-        addTearDown(remoteConfig.dispose);
-
-        final bootstrapper = DefaultFirebaseBootstrapper(
-          skipFirebaseCoreInit: true,
-          telemetryFactory: (_) async => telemetry,
-          appCheckFactory: (_) => const NoopAppCheckService(),
-          remoteConfigFactory: (_) => remoteConfig,
-          deviceStorageFactory: (_) => storage,
-        );
-
-        final app = await buildBootstrappedApp(
-          config: AppConfig.fromEnvironment(AppFlavor.dev),
-          bootstrapper: bootstrapper,
-          overrides: [
-            lowStockProvider.overrideWith(
-              (ref) => Stream.value(const <Product>[]),
-            ),
-            pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
-          ],
-        );
-
-        await tester.pumpWidget(app);
-        await tester.pump();
-        await tester.pump();
-
-        expect(find.byType(HomeScreen), findsOneWidget);
-        expect(find.textContaining('D3'), findsOneWidget);
-        expect(find.text('فرع مدينة نصر'), findsOneWidget);
-        expect(telemetry.deviceContexts, hasLength(1));
-        expect(telemetry.deviceContexts.single.deviceId, _deviceId);
-        expect(telemetry.deviceContexts.single.companyId, _companyId);
-        expect(telemetry.deviceContexts.single.branchId, _branchId);
-      },
-    );
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.textContaining('D3'), findsOneWidget);
+      expect(find.text('فرع مدينة نصر'), findsOneWidget);
+      expect(telemetry.deviceContexts, hasLength(1));
+      expect(telemetry.deviceContexts.single.deviceId, _deviceId);
+      expect(telemetry.deviceContexts.single.companyId, _companyId);
+      expect(telemetry.deviceContexts.single.branchId, _branchId);
+    });
   });
 }

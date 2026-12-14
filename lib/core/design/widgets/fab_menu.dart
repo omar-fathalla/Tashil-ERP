@@ -2,16 +2,12 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// One action in a [FabMenu].
 class FabMenuItem {
-  const FabMenuItem({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
+  const new({required this.icon, required this.label, required this.onPressed});
 
   final IconData icon;
   final String label;
@@ -33,12 +29,15 @@ class FabMenuItem {
 /// Motion: the toggle morphs with the fast spatial spring, items enter with
 /// the default spatial spring, staggered from the bottom.
 class FabMenu extends StatefulWidget {
-  const FabMenu({
+  const new({
     super.key,
     required this.items,
     this.icon = Icons.add,
     this.tooltip = 'قائمة الإجراءات',
-  }) : assert(items.length >= 2 && items.length <= 6);
+  }) : assert(
+         items.length >= 2 && items.length <= 6,
+         'FabMenu supports 2 to 6 items',
+       );
 
   final List<FabMenuItem> items;
 

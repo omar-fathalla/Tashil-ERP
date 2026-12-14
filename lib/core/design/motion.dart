@@ -31,17 +31,17 @@ import 'package:material_ui/material_ui.dart';
 enum TashilSpring {
   // Expressive scheme: Tashil's default.
   fastSpatial(0.6, 800, Cubic(0.42, 1.67, 0.21, 0.90), 350),
-  defaultSpatial(0.8, 380, Cubic(0.38, 1.21, 0.22, 1.00), 500),
+  defaultSpatial(0.8, 380, Cubic(0.38, 1.21, 0.22, 1), 500),
   slowSpatial(0.8, 200, Cubic(0.39, 1.29, 0.35, 0.98), 650),
-  fastEffects(1.0, 3800, Cubic(0.31, 0.94, 0.34, 1.00), 150),
-  defaultEffects(1.0, 1600, Cubic(0.34, 0.80, 0.34, 1.00), 200),
-  slowEffects(1.0, 800, Cubic(0.34, 0.88, 0.34, 1.00), 300),
+  fastEffects(1, 3800, Cubic(0.31, 0.94, 0.34, 1), 150),
+  defaultEffects(1, 1600, Cubic(0.34, 0.80, 0.34, 1), 200),
+  slowEffects(1, 800, Cubic(0.34, 0.88, 0.34, 1), 300),
   // Standard scheme: calmer, no visible bounce. For dense data screens.
-  standardFastSpatial(0.9, 1400, Cubic(0.27, 1.06, 0.18, 1.00), 350),
-  standardDefaultSpatial(0.9, 700, Cubic(0.27, 1.06, 0.18, 1.00), 500),
-  standardSlowSpatial(0.9, 300, Cubic(0.27, 1.06, 0.18, 1.00), 750);
+  standardFastSpatial(0.9, 1400, Cubic(0.27, 1.06, 0.18, 1), 350),
+  standardDefaultSpatial(0.9, 700, Cubic(0.27, 1.06, 0.18, 1), 500),
+  standardSlowSpatial(0.9, 300, Cubic(0.27, 1.06, 0.18, 1), 750);
 
-  const TashilSpring(this.dampingRatio, this.stiffness, this.curve, this._ms);
+  new(this.dampingRatio, this.stiffness, this.curve, this._ms);
 
   final double dampingRatio;
   final double stiffness;
@@ -82,7 +82,7 @@ enum TashilEasing {
   /// 200ms.
   standardAccelerate(Easing.standardAccelerate, Durations.short4);
 
-  const TashilEasing(this.curve, this.duration);
+  new(this.curve, this.duration);
 
   final Curve curve;
   final Duration duration;
@@ -90,10 +90,10 @@ enum TashilEasing {
 
 /// Shortcuts and helpers.
 abstract final class TashilMotion {
-  static const fast = TashilSpring.fastSpatial;
-  static const normal = TashilSpring.defaultSpatial;
-  static const slow = TashilSpring.slowSpatial;
-  static const fade = TashilSpring.defaultEffects;
+  static const TashilSpring fast = TashilSpring.fastSpatial;
+  static const TashilSpring normal = TashilSpring.defaultSpatial;
+  static const TashilSpring slow = TashilSpring.slowSpatial;
+  static const TashilSpring fade = TashilSpring.defaultEffects;
 
   /// Delay between items that enter one after another (FAB menu, lists).
   static const stagger = Duration(milliseconds: 30);
@@ -113,11 +113,11 @@ abstract final class TashilMotion {
 ///
 /// | Pattern | When | Widget |
 /// | --- | --- | --- |
-/// | Container transform | an element opens into its details | [OpenContainer] |
-/// | Forward and backward | deeper or back in a flow (cart, pay, receipt) | page transition (shared X axis) |
-/// | Lateral | siblings on one level (tabs) | [SharedAxisTransition] horizontal |
-/// | Top level | switching main destinations (navigation bar) | [FadeThroughTransition] |
-/// | Enter and exit | dialogs and menus inside the screen | [FadeScaleTransition] |
+/// | Container transform | opens details | [OpenContainer] |
+/// | Forward/backward | deeper/back in flow (cart, pay) | shared X axis |
+/// | Lateral | siblings on one level (tabs) | [SharedAxisTransition] H |
+/// | Top level | main destinations (nav bar) | [FadeThroughTransition] |
+/// | Enter and exit | dialogs and menus | [FadeScaleTransition] |
 abstract final class TashilTransitions {
   static const _sharedX = _DirectionalSharedAxisBuilder();
 
@@ -179,7 +179,7 @@ Widget _mirrorInRtl(
 }
 
 class _DirectionalSharedAxisBuilder extends PageTransitionsBuilder {
-  const _DirectionalSharedAxisBuilder();
+  const new();
 
   static const _inner = SharedAxisPageTransitionsBuilder(
     transitionType: SharedAxisTransitionType.horizontal,

@@ -31,7 +31,8 @@ void main() {
       expect(Bidi.auto('أحمد محمود'), '\u2068أحمد محمود\u2069');
     });
 
-    test('Money keeps negative sign before digits and Arabic currency after amount', () {
+    test('Money keeps negative sign before digits and '
+        'Arabic currency after amount', () {
       expect(Money.format(125050), '1,250.50 ج.م');
       expect(Money.format(-125050), '-1,250.50 ج.م');
       expect(Money.amount(-50), '-0.50');

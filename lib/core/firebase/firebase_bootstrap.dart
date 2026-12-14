@@ -5,18 +5,17 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart';
-
-import '../../main.dart' show TashilApp;
-import '../auth/device_activation_provider.dart';
-import '../auth/device_identity.dart';
-import '../auth/device_storage.dart';
-import '../config/app_flavor.dart';
-import '../config/remote_config_provider.dart';
-import '../config/remote_config_service.dart';
-import '../telemetry/firebase_telemetry_service.dart';
-import '../telemetry/telemetry_provider.dart';
-import '../telemetry/telemetry_service.dart';
-import 'app_check_service.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/auth/device_storage.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
+import 'package:tashil_erp/core/config/remote_config_provider.dart';
+import 'package:tashil_erp/core/config/remote_config_service.dart';
+import 'package:tashil_erp/core/firebase/app_check_service.dart';
+import 'package:tashil_erp/core/telemetry/firebase_telemetry_service.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
+import 'package:tashil_erp/main.dart' show TashilApp;
 
 /// Active [AppConfig] exposed to the widget tree and services via Riverpod.
 ///
@@ -35,7 +34,7 @@ final appCheckServiceProvider = Provider<AppCheckService>(
 
 /// Handles returned by [FirebaseBootstrapper.initialize] for Riverpod wiring.
 class FirebaseBootstrapResult {
-  const FirebaseBootstrapResult({
+  const new({
     required this.telemetry,
     required this.appCheck,
     required this.remoteConfig,
@@ -61,7 +60,7 @@ abstract interface class FirebaseBootstrapper {
 
 /// Default production/development Firebase bootstrapper.
 class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
-  const DefaultFirebaseBootstrapper({
+  const new({
     this.telemetryFactory,
     this.appCheckFactory,
     this.remoteConfigFactory,
@@ -111,7 +110,7 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
         await telemetry.initialize();
         activeTelemetry = telemetry;
       }
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint(
         'Telemetry initialization failed; falling back to Noop: $error',
       );
@@ -128,13 +127,12 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
           FirebaseAppCheckService(config: config);
       await candidate.activate();
       activeAppCheck = candidate;
-    } catch (error, stackTrace) {
+    } on Object catch (error, stackTrace) {
       debugPrint('App Check activation failed; falling back to Noop: $error');
       await activeTelemetry.recordError(
         error,
         stackTrace,
         reason: 'App Check activation failed at startup',
-        fatal: false,
       );
       activeAppCheck = const NoopAppCheckService();
     }
@@ -146,7 +144,7 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
           FirebaseRemoteConfigService(config: config);
       await candidate.initialize();
       activeRemoteConfig = candidate;
-    } catch (error, stackTrace) {
+    } on Object catch (error, stackTrace) {
       debugPrint(
         'Remote Config initialization failed; falling back to local defaults: '
         '$error',
@@ -155,7 +153,6 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
         error,
         stackTrace,
         reason: 'Remote Config initialization failed at startup',
-        fatal: false,
       );
       final fallback = InMemoryRemoteConfigService();
       await fallback.initialize();
@@ -177,7 +174,7 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
           branchId: storedIdentity.branchId,
         );
       }
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint(
         'Device identity restoration failed; continuing unactivated: $error',
       );
@@ -209,7 +206,7 @@ Future<Widget> buildBootstrappedApp({
       durationMs: stopwatch.elapsedMilliseconds,
       flavor: config.flavor.name,
     );
-  } catch (error) {
+  } on Object catch (error) {
     debugPrint('Telemetry ignored bootstrap_init failure: $error');
   }
   return ProviderScope(
@@ -229,7 +226,8 @@ Future<Widget> buildBootstrappedApp({
   );
 }
 
-/// Entry-point helper shared by `main_dev.dart`, `main_prod.dart`, and `main.dart`.
+/// Entry-point helper shared by `main_dev.dart`, `main_prod.dart`, and
+/// `main.dart`.
 Future<void> bootstrapAndRun(
   AppConfig config, {
   FirebaseBootstrapper? bootstrapper,

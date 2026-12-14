@@ -1,5 +1,5 @@
-import 'core/config/app_flavor.dart';
-import 'core/firebase/firebase_bootstrap.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
+import 'package:tashil_erp/core/firebase/firebase_bootstrap.dart';
 
 /// Development flavor entry point (`tashil-erp-dev`).
 ///

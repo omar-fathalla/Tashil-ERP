@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Layout that follows m3.material.io/foundations/layout (overview, parts of
 /// layout, adaptive design, breakpoints).
@@ -34,7 +34,7 @@ enum TashilBreakpoint {
   /// 1600dp and wider: desktop, ultra-wide monitors.
   extraLarge(1600);
 
-  const TashilBreakpoint(this.minWidth);
+  new(this.minWidth);
 
   /// Smallest window width (dp) in this breakpoint.
   final double minWidth;
@@ -132,7 +132,7 @@ enum TashilHeightBreakpoint {
   medium(480),
   expanded(900);
 
-  const TashilHeightBreakpoint(this.minHeight);
+  new(this.minHeight);
 
   final double minHeight;
 
@@ -177,7 +177,7 @@ enum PaneResizing { persistent, temporary }
 /// on every breakpoint until the person brings the other pane back.
 class PaneLayoutController extends ChangeNotifier {
   /// `sizedWidth:` and `collapse:` (private named parameters).
-  PaneLayoutController({this._sizedWidth, this._collapse = PaneCollapse.none});
+  new({this._sizedWidth, this._collapse = PaneCollapse.none});
 
   double? _sizedWidth;
   PaneCollapse _collapse;
@@ -209,10 +209,10 @@ class PaneLayoutController extends ChangeNotifier {
 }
 
 /// Width of the navigation rail next to a [PaneLayout], so a split layout
-/// keeps its spacer centred in the window. [AdaptiveNavigationScaffold]
+/// keeps its spacer centred in the window. `AdaptiveNavigationScaffold`
 /// provides it.
 class NavigationInset extends InheritedWidget {
-  const NavigationInset({super.key, required this.width, required super.child});
+  const new({super.key, required this.width, required super.child});
 
   final double width;
 
@@ -244,7 +244,7 @@ class NavigationInset extends InheritedWidget {
 ///   split layout) when released near them, collapses a pane when dragged
 ///   to an edge, and a tap toggles between one and two panes.
 class PaneLayout extends StatefulWidget {
-  const PaneLayout({
+  const new({
     super.key,
     required this.first,
     this.second,
@@ -314,7 +314,6 @@ class _PaneLayoutState extends State<PaneLayout> {
 
   static const _minPane = 240.0;
   static const _thirdWidth = 400.0;
-  static const _keyStep = 24.0;
 
   @override
   void initState() {
@@ -505,7 +504,6 @@ class _PaneLayoutState extends State<PaneLayout> {
                     ? PaneDragHandle(
                         onDrag: drag,
                         onDragEnd: release,
-                        step: _keyStep,
                         onToggle: toggle,
                         onReset: _c.reset,
                       )
@@ -530,7 +528,7 @@ class _PaneLayoutState extends State<PaneLayout> {
 /// A tap (or Enter / Space) toggles between one and two panes, arrow keys
 /// resize, Home resets, and screen readers get increase, decrease and tap.
 class PaneDragHandle extends StatefulWidget {
-  const PaneDragHandle({
+  const new({
     super.key,
     required this.onDrag,
     this.onDragEnd,
@@ -642,18 +640,18 @@ class _PaneDragHandleState extends State<PaneDragHandle> {
 }
 
 class _GrowIntent extends Intent {
-  const _GrowIntent(this.sign);
+  const new(this.sign);
   final int sign;
 }
 
 class _ResetIntent extends Intent {
-  const _ResetIntent();
+  const new();
 }
 
 /// Keeps long text at a readable line length (M3: 40 to 60 characters per
 /// line at every breakpoint) and at the start edge.
 class ReadingWidth extends StatelessWidget {
-  const ReadingWidth({super.key, required this.child, this.characters = 60});
+  const new({super.key, required this.child, this.characters = 60});
 
   final Widget child;
   final int characters;
@@ -682,7 +680,7 @@ class ReadingWidth extends StatelessWidget {
 /// components): standard FAB on compact and medium, extended FAB with its
 /// label from expanded. Same action either way.
 class AdaptiveFab extends StatelessWidget {
-  const AdaptiveFab({
+  const new({
     super.key,
     required this.icon,
     required this.label,
@@ -719,21 +717,20 @@ class AdaptiveFab extends StatelessWidget {
 /// line up on its columns.
 @immutable
 class ColumnGrid {
-  const ColumnGrid({
+  const new({
     required this.width,
     required this.columns,
     required this.gutter,
     required this.margin,
-  }) : assert(columns > 0);
+  }) : assert(columns > 0, 'columns must be > 0');
 
   /// The grid of [breakpoint] across a [width] that still includes margins.
-  factory ColumnGrid.of(double width, TashilBreakpoint breakpoint) =>
-      ColumnGrid(
-        width: width,
-        columns: breakpoint.columns,
-        gutter: breakpoint.gutter,
-        margin: breakpoint.margin,
-      );
+  factory of(double width, TashilBreakpoint breakpoint) => ColumnGrid(
+    width: width,
+    columns: breakpoint.columns,
+    gutter: breakpoint.gutter,
+    margin: breakpoint.margin,
+  );
 
   final double width;
   final int columns;
@@ -759,7 +756,7 @@ class ColumnGrid {
 /// Debug overlay that tints the columns of the grid, for the playground
 /// and for checking alignment. Ignores pointers.
 class ColumnGridOverlay extends StatelessWidget {
-  const ColumnGridOverlay({super.key, this.breakpoint});
+  const new({super.key, this.breakpoint});
 
   final TashilBreakpoint? breakpoint;
 
@@ -803,7 +800,7 @@ enum TashilDensity {
   compact(-2),
   dense(-3);
 
-  const TashilDensity(this.step);
+  new(this.step);
 
   /// 0, -1, -2 or -3; each step is 4dp.
   final int step;
@@ -832,7 +829,7 @@ enum TashilDensity {
 /// `DensityScope(density: TashilDensity.standard)`: M3 never densifies
 /// focused tasks and alerts.
 class DensityScope extends StatelessWidget {
-  const DensityScope({super.key, required this.density, required this.child});
+  const new({super.key, required this.density, required this.child});
 
   final TashilDensity density;
   final Widget child;

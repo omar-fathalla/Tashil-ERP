@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart';
 
-import '../converters/enums.dart';
+import 'package:tashil_erp/core/database/converters/enums.dart';
 
 /// Columns every syncable table carries from day one, so the schema never
 /// needs restructuring when cloud sync is switched on.

@@ -1,14 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/text_fields.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 
 /// Text field examples from Tashil's "new item" form: required fields
 /// with the asterisk note, a counter, live barcode validation with valid
 /// and error icons, clear icon, prefix and suffix text, multi-line notes,
 /// a text area, a read-only field, and an opt-in dense layout.
 class TextFieldsDemo extends StatefulWidget {
-  const TextFieldsDemo({super.key});
+  const new({super.key});
 
   @override
   State<TextFieldsDemo> createState() => _TextFieldsDemoState();

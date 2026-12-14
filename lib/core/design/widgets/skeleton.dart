@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// **Skeleton loader** (playground «هيكل التحميل», motion transition
 /// patterns; TAS-387, user decision 2026-11-27). Grey shapes where the
@@ -12,7 +12,7 @@ import '../tokens.dart';
 /// One shape in `surfaceContainerHighest`, pulsing 0.5 → 1. With "remove
 /// animations" on, it stays still.
 class Skeleton extends StatefulWidget {
-  const Skeleton({
+  const new({
     super.key,
     this.width,
     this.height = 14,
@@ -21,7 +21,7 @@ class Skeleton extends StatefulWidget {
   });
 
   /// A circle of [height] (avatars, card icons).
-  const Skeleton.circle({super.key, required double size})
+  const new circle({super.key, required double size})
     : width = size,
       height = size,
       radius = 0,
@@ -64,7 +64,7 @@ class _SkeletonState extends State<Skeleton>
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return FadeTransition(
-      opacity: Tween(begin: 0.5, end: 1.0).animate(_pulse),
+      opacity: Tween<double>(begin: 0.5, end: 1).animate(_pulse),
       child: Container(
         width: widget.width,
         height: widget.height,
@@ -83,7 +83,7 @@ class _SkeletonState extends State<Skeleton>
 /// The skeleton of a `SummaryCard` (P-07): icon circle, two lines, the
 /// trailing value and, when [facts] is above zero, the facts row.
 class SummaryCardSkeleton extends StatelessWidget {
-  const SummaryCardSkeleton({
+  const new({
     super.key,
     this.facts = 2,
     this.margin = const EdgeInsetsDirectional.only(bottom: TashilSpacing.sm),
@@ -147,7 +147,7 @@ class SummaryCardSkeleton extends StatelessWidget {
 /// Shows [skeleton] while [loading], then fades to [child] (the effects
 /// spring, scaled by the system animation setting).
 class SkeletonSwitcher extends StatelessWidget {
-  const SkeletonSwitcher({
+  const new({
     super.key,
     required this.loading,
     required this.skeleton,
@@ -163,10 +163,8 @@ class SkeletonSwitcher extends StatelessWidget {
     return AnimatedSwitcher(
       duration: TashilMotion.scaled(context, TashilMotion.fade.duration),
       switchInCurve: TashilMotion.fade.curve,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: AlignmentDirectional.topStart,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) =>
+          Stack(children: [...previous, ?current]),
       child: KeyedSubtree(
         key: ValueKey(loading),
         child: loading ? skeleton : child,

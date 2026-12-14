@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// How a [TashilTextField] shows long input (M3 "Input text").
 enum TextFieldLines {
@@ -34,7 +34,7 @@ enum TextFieldLines {
 ///   currency goes after the amount, so it is a suffix.
 /// * Read-only fields look like normal fields and say they are read-only.
 class TashilTextField extends StatefulWidget {
-  const TashilTextField({
+  const new({
     super.key,
     required this.label,
     this.controller,
@@ -208,7 +208,7 @@ class _TashilTextFieldState extends State<TashilTextField> {
 
 /// A label with the required asterisk. Read out as "مطلوب", not "star".
 class RequiredLabel extends StatelessWidget {
-  const RequiredLabel(this.text, {super.key});
+  const new(this.text, {super.key});
 
   final String text;
 
@@ -223,7 +223,7 @@ class RequiredLabel extends StatelessWidget {
 /// One note at the top of a form that explains the asterisk (M3: explain
 /// it once, either here or in supporting text).
 class RequiredFieldsNote extends StatelessWidget {
-  const RequiredFieldsNote({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -240,7 +240,7 @@ class RequiredFieldsNote extends StatelessWidget {
 /// the fields stop at [maxWidth] and stay at the start edge, so they never
 /// stretch across a large screen.
 class FormColumn extends StatelessWidget {
-  const FormColumn({
+  const new({
     super.key,
     required this.children,
     this.maxWidth = 560,

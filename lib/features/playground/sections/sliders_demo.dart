@@ -1,15 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/sliders.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/sliders.dart';
 
 /// Slider examples from Tashil: invoice discount with stops, reorder level
 /// with a synced text field, beep volume and print darkness with inset
 /// icons, a centered price change, a price range, the five sizes and
 /// vertical sliders.
 class SlidersDemo extends StatefulWidget {
-  const SlidersDemo({super.key});
+  const new({super.key});
 
   @override
   State<SlidersDemo> createState() => _SlidersDemoState();
@@ -124,7 +124,8 @@ class _SlidersDemoState extends State<SlidersDemo> {
           onChanged: (v) => setState(() => _dark = v),
         ),
         _caption(
-          'تعديل الأسعار (centered): ${_change > 0 ? '+' : ''}${_change.round()}%',
+          'تعديل الأسعار (centered): '
+          '${_change > 0 ? '+' : ''}${_change.round()}%',
         ),
         CenteredSlider(
           value: _change,
@@ -135,7 +136,8 @@ class _SlidersDemoState extends State<SlidersDemo> {
           onChanged: (v) => setState(() => _change = v),
         ),
         _caption(
-          'نطاق السعر (range): ${_price.start.round()} لـ ${_price.end.round()} ج',
+          'نطاق السعر (range): '
+          '${_price.start.round()} لـ ${_price.end.round()} ج',
         ),
         SliderTheme(
           data: sliderThemeFor(context, SliderSize.xs),

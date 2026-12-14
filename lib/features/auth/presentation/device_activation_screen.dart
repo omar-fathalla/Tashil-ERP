@@ -1,14 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/auth/device_activation_provider.dart';
-import '../../../core/auth/device_identity.dart';
-import '../../../core/design/bidi.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/dialogs.dart';
-import '../../../core/design/widgets/loading_indicator.dart';
-import '../../../core/design/widgets/snackbars.dart';
-import '../../../core/design/widgets/text_fields.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/design/bidi.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/dialogs.dart';
+import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
+import 'package:tashil_erp/core/design/widgets/snackbars.dart';
+import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 
 /// Arabic-first Material Design 3 screen for linking a SUNMI POS terminal to a
 /// company store branch using a manager-issued QR or activation code
@@ -17,7 +17,7 @@ import '../../../core/design/widgets/text_fields.dart';
 /// Offline-first: operators can always choose to continue in offline mode even
 /// before activation or when no internet connection is available.
 class DeviceActivationScreen extends ConsumerStatefulWidget {
-  const DeviceActivationScreen({
+  const new({
     super.key,
     this.onScanQr,
     this.onContinueOffline,
@@ -28,7 +28,8 @@ class DeviceActivationScreen extends ConsumerStatefulWidget {
   /// Optional QR scanner hook (SUNMI camera / barcode scanner integration).
   final Future<String?> Function()? onScanQr;
 
-  /// Optional callback invoked when the operator taps "متابعة في الوضع الأوفلاين".
+  /// Optional callback invoked when the operator taps
+  /// "متابعة في الوضع الأوفلاين".
   final VoidCallback? onContinueOffline;
 
   /// Optional callback invoked after a successful device activation.
@@ -38,7 +39,8 @@ class DeviceActivationScreen extends ConsumerStatefulWidget {
   /// `TAS2-36`) required before allowing local device unlinking.
   ///
   /// When `null`, the unlink action is hidden from cashiers so local device
-  /// identity cannot be wiped without manager authorization (`sync-strategy §3.2`).
+  /// identity cannot be wiped without manager authorization
+  /// (`sync-strategy §3.2`).
   final Future<bool> Function()? onAuthorizeDeactivate;
 
   @override
@@ -102,7 +104,8 @@ class _DeviceActivationScreenState
         title: const Text('فصل الجهاز بصلاحية المدير؟'),
         content: const Text(
           'يتم إلغاء التفعيل رسمياً من لوحة الإدارة عبر revokeDevice. '
-          'فصل الجهاز محلياً مسموح فقط بعد رفع كل العمليات المعلّقة وبموافقة المدير.',
+          'فصل الجهاز محلياً مسموح فقط بعد رفع كل العمليات المعلّقة '
+          'وبموافقة المدير.',
         ),
         actions: [
           TextButton(
@@ -174,7 +177,8 @@ class _DeviceActivationScreenState
                   ),
                   const SizedBox(height: TashilSpacing.xs),
                   Text(
-                    'اطلب من مدير الفرع إنشاء كود التفعيل من لوحة الإدارة ثم امسح رمز QR أو الصق الكود بالأسفل.',
+                    'اطلب من مدير الفرع إنشاء كود التفعيل من لوحة الإدارة '
+                    'ثم امسح رمز QR أو الصق الكود بالأسفل.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -277,7 +281,9 @@ class _DeviceActivationScreenState
                             const SizedBox(width: TashilSpacing.sm),
                             Expanded(
                               child: Text(
-                                'لإلغاء ربط الجهاز أو نقله لفرع آخر، يقوم مدير الفرع بإلغاء التفعيل من لوحة الإدارة بعد رفع كل العمليات المعلّقة.',
+                                'لإلغاء ربط الجهاز أو نقله لفرع آخر، يقوم '
+                                'مدير الفرع بإلغاء التفعيل من لوحة الإدارة بعد '
+                                'رفع كل العمليات المعلّقة.',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: scheme.onSurfaceVariant,
                                 ),
@@ -298,7 +304,7 @@ class _DeviceActivationScreenState
 }
 
 class _StatusHeaderCard extends StatelessWidget {
-  const _StatusHeaderCard({
+  const new({
     required this.state,
     required this.scheme,
     required this.semantic,
@@ -345,7 +351,8 @@ class _StatusHeaderCard extends StatelessWidget {
         semantic.onWarningContainer,
         Icons.point_of_sale_outlined,
         'الجهاز غير مفعّل بعد',
-        'يمكنك البيع والعمل أوفلاين بالكامل، أو ربط الجهاز الآن للمزامنة السحابية.',
+        'يمكنك البيع والعمل أوفلاين بالكامل، '
+            'أو ربط الجهاز الآن للمزامنة السحابية.',
       ),
     };
 
@@ -390,7 +397,7 @@ class _StatusHeaderCard extends StatelessWidget {
 }
 
 class _DeviceDetailsCard extends StatelessWidget {
-  const _DeviceDetailsCard({required this.identity, required this.textTheme});
+  const new({required this.identity, required this.textTheme});
 
   final DeviceIdentity identity;
   final TextTheme textTheme;

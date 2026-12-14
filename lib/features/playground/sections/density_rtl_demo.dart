@@ -1,15 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/bidi.dart';
-import '../../../core/design/layout.dart';
-import '../../../core/design/money.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/button_group.dart';
+import 'package:tashil_erp/core/design/bidi.dart';
+import 'package:tashil_erp/core/design/layout.dart';
+import 'package:tashil_erp/core/design/money.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/button_group.dart';
 
 /// M3 density: the person picks it (here, as a setting would); the list,
 /// table and field get shorter, the buttons and their 48dp targets don't.
 class DensityDemo extends StatefulWidget {
-  const DensityDemo({super.key});
+  const new({super.key});
 
   @override
   State<DensityDemo> createState() => _DensityDemoState();
@@ -62,10 +62,10 @@ class _DensityDemoState extends State<DensityDemo> {
                       icon: const Icon(Icons.edit_outlined),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.all(TashilSpacing.lg),
+                const Padding(
+                  padding: EdgeInsets.all(TashilSpacing.lg),
                   child: TextField(
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'بحث في الأصناف',
                       border: OutlineInputBorder(),
                     ),
@@ -102,7 +102,7 @@ class _DensityDemoState extends State<DensityDemo> {
 /// flips (arrows, send, logout, badge, progress, chips, toolbar order) and
 /// what stays LTR (clocks, refresh, media controls, phone and email runs).
 class RtlDemo extends StatefulWidget {
-  const RtlDemo({super.key});
+  const new({super.key});
 
   @override
   State<RtlDemo> createState() => _RtlDemoState();

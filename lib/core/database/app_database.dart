@@ -1,11 +1,11 @@
 import 'package:drift/drift.dart';
 
-import 'converters/enums.dart';
-import 'tables/catalog_tables.dart';
-import 'tables/inventory_tables.dart';
-import 'tables/purchase_tables.dart';
-import 'tables/sales_tables.dart';
-import 'tables/sync_outbox_table.dart';
+import 'package:tashil_erp/core/database/converters/enums.dart';
+import 'package:tashil_erp/core/database/tables/catalog_tables.dart';
+import 'package:tashil_erp/core/database/tables/inventory_tables.dart';
+import 'package:tashil_erp/core/database/tables/purchase_tables.dart';
+import 'package:tashil_erp/core/database/tables/sales_tables.dart';
+import 'package:tashil_erp/core/database/tables/sync_outbox_table.dart';
 
 export 'converters/enums.dart';
 
@@ -24,7 +24,7 @@ part 'app_database.g.dart';
   ],
 )
 class AppDatabase extends _$AppDatabase {
-  AppDatabase(super.e);
+  new(super.e);
 
   @override
   int get schemaVersion => 1;
@@ -34,7 +34,8 @@ class AppDatabase extends _$AppDatabase {
     onCreate: (m) async {
       await m.createAll();
       await customStatement(
-        'CREATE INDEX idx_movements_product ON stock_movements (product_id, created_at)',
+        'CREATE INDEX idx_movements_product '
+        'ON stock_movements (product_id, created_at)',
       );
       await customStatement('CREATE INDEX idx_sales_date ON sales (date)');
       await customStatement(

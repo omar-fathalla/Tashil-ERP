@@ -48,11 +48,11 @@ String encodeUlidTimestamp(int timestampMs) {
 
 /// Monotonic ULID generator (core-schema §1.1, sync-strategy §10.6).
 ///
-/// Supports persisting [lastTimestampMs] via [initialLastMs] and
+/// Supports persisting `lastTimestampMs` via `initialLastMs` and
 /// [onTimestampAdvanced] so ULIDs stay monotonic across restarts even if the
 /// device wall clock moves backwards.
 class UlidFactory {
-  UlidFactory({
+  new({
     int initialLastMs = -1,
     int Function()? nowMs,
     Random? random,

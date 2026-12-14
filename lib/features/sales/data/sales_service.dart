@@ -1,21 +1,16 @@
 import 'dart:async' show unawaited;
 
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/errors.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
+import 'package:tashil_erp/features/inventory/data/stock_ledger.dart';
+import 'package:tashil_erp/features/sync/data/outbox_writer.dart';
+import 'package:tashil_erp/features/sync/data/payloads.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/database/app_database.dart';
-import '../../../core/errors.dart';
-import '../../../core/telemetry/telemetry_service.dart';
-import '../../inventory/data/stock_ledger.dart';
-import '../../sync/data/outbox_writer.dart';
-import '../../sync/data/payloads.dart';
-
 class SaleLine {
-  const SaleLine({
-    required this.productId,
-    required this.quantity,
-    this.unitPrice,
-  });
+  const new({required this.productId, required this.quantity, this.unitPrice});
   final int productId;
   final double quantity;
 
@@ -24,7 +19,7 @@ class SaleLine {
 }
 
 class SaleDraft {
-  const SaleDraft({
+  const new({
     required this.lines,
     this.paymentMethod = PaymentMethod.cash,
     this.discount = 0,
@@ -43,15 +38,16 @@ class SaleDraft {
 }
 
 class SaleResult {
-  SaleResult(this.sale, this.items);
+  new(this.sale, this.items);
   final Sale sale;
   final List<SaleItem> items;
 }
 
 /// Completes and cancels sales. Each call is ONE database transaction:
-/// invoice + items + stock + movements + outbox all commit together or not at all.
+/// invoice + items + stock + movements + outbox all commit together or fail
+/// together.
 class SalesService {
-  SalesService(
+  new(
     this._db,
     this._now, {
     this.deviceCode = 'POS1',
@@ -153,7 +149,7 @@ class SalesService {
                       ),
                     ),
               );
-              // Re-read so repeated lines of the same product see the latest stock.
+              // Re-read so repeated lines see the latest stock.
               await _ledger.apply(
                 product: await _product(p.id),
                 delta: -line.quantity,
@@ -176,10 +172,9 @@ class SalesService {
             return SaleResult(sale, items);
           }),
           lineCount: draft.lines.length,
-          isOffline: true,
         )
         .then((result) {
-          // Non-blocking analytics event after commit; never passes customer PII
+          // Non-blocking analytics event after commit; never passes PII.
           // and never lets a telemetry failure fail a committed sale.
           unawaited(
             telemetry

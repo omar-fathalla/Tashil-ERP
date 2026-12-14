@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// M3 Expressive menus (m3.material.io/components/menus/guidelines).
 ///
@@ -21,7 +21,7 @@ enum MenuColorStyle { standard, vibrant }
 
 /// Colours for a menu style, shared by the container and its items.
 class _MenuColors {
-  _MenuColors(ColorScheme s, MenuColorStyle style)
+  new(ColorScheme s, MenuColorStyle style)
     : container = style == MenuColorStyle.vibrant
           ? s.tertiaryContainer
           : s.surfaceContainerLow,
@@ -95,16 +95,16 @@ const groupedMenuStyle = MenuStyle(
 /// trailing text, rounded highlight + check when [selected], and shown
 /// disabled (not removed) when [onPressed] is null.
 class MenuOption extends StatelessWidget {
-  const MenuOption({
-    super.key,
+  const new({
     required this.label,
+    required this.onPressed,
+    super.key,
     this.icon,
     this.supportingText,
     this.trailingText,
     this.selected = false,
     this.style = MenuColorStyle.standard,
     this.closeOnActivate = true,
-    required this.onPressed,
   });
 
   final String label;
@@ -183,7 +183,7 @@ class MenuOption extends StatelessWidget {
 /// An icon button that opens a menu and stays pressed (selected) while the
 /// menu is open, as M3 asks. Choosing an item does not change the icon.
 class MenuButton extends StatefulWidget {
-  const MenuButton({
+  const new({
     super.key,
     required this.icon,
     required this.tooltip,
@@ -229,7 +229,7 @@ class _MenuButtonState extends State<MenuButton> {
 /// Opens a menu where the person long-pressed (touch) or right-clicked
 /// (mouse): the M3 **context menu**.
 class ContextMenuRegion extends StatefulWidget {
-  const ContextMenuRegion({
+  const new({
     super.key,
     required this.menuChildren,
     required this.child,

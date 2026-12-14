@@ -3,7 +3,6 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_performance/firebase_performance.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tashil_erp/core/config/app_flavor.dart';
-import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/errors.dart';
 import 'package:tashil_erp/core/telemetry/firebase_telemetry_service.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
@@ -142,7 +141,7 @@ class _ThrowingPerf extends Fake implements FirebasePerformance {
   Trace newTrace(String name) => _ThrowingTrace();
 }
 
-class _SilentCrashlytics extends Fake implements FirebaseCrashlytics {}
+class _SilentCrashlytics extends Fake implements FirebaseCrashlytics;
 
 class _ThrowingAnalytics extends Fake implements FirebaseAnalytics {
   @override
@@ -221,11 +220,10 @@ void main() {
         final spy = _SpyTelemetryService();
         final sales = SalesService(env.db, env.clock, telemetry: spy);
 
-        final product = await env.productWithStock(price: 1500, stock: 10);
+        final product = await env.productWithStock(stock: 10);
         await sales.createSale(
           SaleDraft(
             lines: [SaleLine(productId: product.id, quantity: 2)],
-            paymentMethod: PaymentMethod.cash,
             customerName: 'Sensitive Customer Name',
             notes: 'Sensitive phone 01000000000',
           ),
@@ -256,7 +254,7 @@ void main() {
         final spy = _SpyTelemetryService();
         final sales = SalesService(env.db, env.clock, telemetry: spy);
 
-        final product = await env.productWithStock(price: 1500, stock: 1);
+        final product = await env.productWithStock(stock: 1);
         await expectLater(
           () => sales.createSale(
             SaleDraft(lines: [SaleLine(productId: product.id, quantity: 5)]),
@@ -271,7 +269,8 @@ void main() {
       },
     );
 
-    test('createSale still returns SaleResult when trace.stop() and analytics throw', () async {
+    test('createSale still returns SaleResult when trace.stop() '
+        'and analytics throw', () async {
       final env = TestEnv();
       addTearDown(env.dispose);
       final failingTelemetry = FirebaseTelemetryService(
@@ -301,7 +300,8 @@ void main() {
     // Snapshot guard: any new Analytics event, parameter, or Crashlytics custom
     // key added to `telemetry_service.dart` MUST undergo a PII review before
     // updating this audited snapshot.
-    test('allowlist constants match audited PII-free snapshot (any change requires PII review)', () {
+    test('allowlist constants match audited PII-free snapshot '
+        '(any change requires PII review)', () {
       expect(allowedAnalyticsParamsByEvent, <String, Set<String>>{
         'shift_opened': <String>{
           'branch_id',
@@ -339,7 +339,8 @@ void main() {
       });
     });
 
-    test('FakeTelemetry passes allowlist and PII value checks across all events and setDeviceContext', () async {
+    test('FakeTelemetry passes allowlist and PII value checks across '
+        'all events and setDeviceContext', () async {
       final fake = _SpyTelemetryService();
 
       await fake.setDeviceContext(
@@ -375,7 +376,8 @@ void main() {
       assertCrashlyticsKeysPiiFree(fake.crashlyticsKeys);
     });
 
-    test('guard fails on unallowlisted events, unallowlisted params, and PII values', () {
+    test('guard fails on unallowlisted events, unallowlisted params, '
+        'and PII values', () {
       // 1. Unknown event outside allowlist
       expect(
         () => assertTelemetryEventPiiFree(

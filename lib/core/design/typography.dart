@@ -39,7 +39,7 @@ abstract final class TashilType {
 /// M3 language height categories (Aug 2026). Multiplies line heights.
 enum TashilLanguageHeight {
   /// Latin, Cyrillic, Greek, Hebrew.
-  small(1.0),
+  small(1),
 
   /// Arabic, Chinese, Hindi, Thai and most others. Our default.
   medium(1.07),
@@ -48,9 +48,9 @@ enum TashilLanguageHeight {
   large(1.30),
 
   /// Nastaliq.
-  extraLarge(2.0);
+  extraLarge(2);
 
-  const TashilLanguageHeight(this.factor);
+  new(this.factor);
   final double factor;
 }
 
@@ -152,7 +152,17 @@ abstract final class TashilTypeScale {
 /// labels or plain information, and one treatment per layout.
 @immutable
 class TashilEditorial {
-  const TashilEditorial({required this.heroNumber, required this.heroCaption});
+  const new({required this.heroNumber, required this.heroCaption});
+
+  factory from(TextTheme baseline, TextTheme emphasized) => TashilEditorial(
+    heroNumber: baseline.displayLarge!.copyWith(
+      fontWeight: FontWeight.w800,
+      fontVariations: const [FontVariation.weight(800)],
+      height: 1.1,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+    heroCaption: emphasized.titleLarge!,
+  );
 
   /// A big figure: display large, heavy, tabular digits, tight line.
   final TextStyle heroNumber;
@@ -170,17 +180,6 @@ class TashilEditorial {
     );
   }
 
-  static TashilEditorial from(TextTheme baseline, TextTheme emphasized) =>
-      TashilEditorial(
-        heroNumber: baseline.displayLarge!.copyWith(
-          fontWeight: FontWeight.w800,
-          fontVariations: const [FontVariation.weight(800)],
-          height: 1.1,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-        heroCaption: emphasized.titleLarge!,
-      );
-
   TashilEditorial lerp(TashilEditorial other, double t) => TashilEditorial(
     heroNumber: TextStyle.lerp(heroNumber, other.heroNumber, t)!,
     heroCaption: TextStyle.lerp(heroCaption, other.heroCaption, t)!,
@@ -188,7 +187,7 @@ class TashilEditorial {
 }
 
 class TashilTypeExtension extends ThemeExtension<TashilTypeExtension> {
-  const TashilTypeExtension({
+  const new({
     required this.emphasized,
     required this.editorial,
     required this.languageHeight,
@@ -223,7 +222,7 @@ class TashilTypeExtension extends ThemeExtension<TashilTypeExtension> {
 /// Hyperlink text (M3: primary colour, or tertiary for a quieter link,
 /// always underlined). Announced as a link.
 class LinkText extends StatelessWidget {
-  const LinkText(
+  const new(
     this.text, {
     super.key,
     required this.onTap,

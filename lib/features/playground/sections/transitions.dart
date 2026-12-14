@@ -2,18 +2,17 @@ import 'dart:async';
 
 import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
-
-import '../../../core/design/motion.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/button_group.dart';
-import '../../../core/design/widgets/skeleton.dart';
-import '../../../core/design/widgets/pos_widgets.dart';
-import 'common.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/button_group.dart';
+import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
+import 'package:tashil_erp/core/design/widgets/skeleton.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
 
 /// Easing/duration pairs and the M3 transition patterns, each on a real
 /// Tashil flow.
 class TransitionsSection extends StatelessWidget {
-  const TransitionsSection({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +91,7 @@ Widget _frame(BuildContext context, Widget child, {double height = 260}) =>
 // ---------------------------------------------------------------- easing
 
 class _EasingDemo extends StatefulWidget {
-  const _EasingDemo();
+  const new();
 
   @override
   State<_EasingDemo> createState() => _EasingDemoState();
@@ -106,9 +105,9 @@ class _EasingDemoState extends State<_EasingDemo> {
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final enter = TashilEasing.emphasizedDecelerate;
-    final exit = TashilEasing.emphasizedAccelerate;
-    final both = TashilEasing.emphasized;
+    const enter = TashilEasing.emphasizedDecelerate;
+    const exit = TashilEasing.emphasizedAccelerate;
+    const both = TashilEasing.emphasized;
 
     Widget caption(String t) => Text(
       t,
@@ -135,8 +134,10 @@ class _EasingDemoState extends State<_EasingDemo> {
         const SizedBox(height: TashilSpacing.md),
         caption(
           _shown
-              ? 'enter · emphasized decelerate · ${enter.duration.inMilliseconds}ms'
-              : 'exit · emphasized accelerate · ${exit.duration.inMilliseconds}ms',
+              ? 'enter · emphasized decelerate · '
+                    '${enter.duration.inMilliseconds}ms'
+              : 'exit · emphasized accelerate · '
+                    '${exit.duration.inMilliseconds}ms',
         ),
         SizedBox(
           height: 56,
@@ -191,7 +192,7 @@ class _EasingDemoState extends State<_EasingDemo> {
 // ------------------------------------------------------ container transform
 
 class _ContainerTransformDemo extends StatelessWidget {
-  const _ContainerTransformDemo();
+  const new();
 
   static const _products = [
     ('سكر أبيض 1 كجم', 4550, 34000),
@@ -278,7 +279,7 @@ class _ContainerTransformDemo extends StatelessWidget {
 // ------------------------------------------------------- forward/backward
 
 class _ForwardBackwardDemo extends StatelessWidget {
-  const _ForwardBackwardDemo();
+  const new();
 
   @override
   Widget build(BuildContext context) {
@@ -296,12 +297,12 @@ class _ForwardBackwardDemo extends StatelessWidget {
 }
 
 class _FlowStep extends StatelessWidget {
-  const _FlowStep({required this.step});
+  const new({required this.step});
 
   final int step;
 
   static const _titles = ['السلة', 'الدفع', 'الإيصال'];
-  static const _icons = [
+  static const List<IconData> _icons = [
     Icons.shopping_cart_outlined,
     Icons.payments_outlined,
     Icons.receipt_long_outlined,
@@ -343,7 +344,7 @@ class _FlowStep extends StatelessWidget {
 // ---------------------------------------------------------------- lateral
 
 class _LateralDemo extends StatefulWidget {
-  const _LateralDemo();
+  const new();
 
   @override
   State<_LateralDemo> createState() => _LateralDemoState();
@@ -353,7 +354,7 @@ class _LateralDemoState extends State<_LateralDemo> {
   int _index = 0;
   bool _reverse = false;
 
-  static const _pages = [
+  static const List<(String, IconData, int)> _pages = [
     ('المبيعات', Icons.point_of_sale_outlined, 345000),
     ('المرتجعات', Icons.undo, 12000),
     ('المصروفات', Icons.receipt_long_outlined, 45000),
@@ -407,7 +408,7 @@ class _LateralDemoState extends State<_LateralDemo> {
 // -------------------------------------------------------------- top level
 
 class _TopLevelDemo extends StatefulWidget {
-  const _TopLevelDemo();
+  const new();
 
   @override
   State<_TopLevelDemo> createState() => _TopLevelDemoState();
@@ -416,7 +417,7 @@ class _TopLevelDemo extends StatefulWidget {
 class _TopLevelDemoState extends State<_TopLevelDemo> {
   int _index = 0;
 
-  static const _dest = [
+  static const List<(IconData, String)> _dest = [
     (Icons.point_of_sale, 'البيع'),
     (Icons.inventory_2, 'المخزون'),
     (Icons.bar_chart, 'التقارير'),
@@ -464,7 +465,7 @@ class _TopLevelDemoState extends State<_TopLevelDemo> {
 // ------------------------------------------------------------- enter/exit
 
 class _EnterExitDemo extends StatelessWidget {
-  const _EnterExitDemo();
+  const new();
 
   @override
   Widget build(BuildContext context) {
@@ -504,7 +505,7 @@ class _EnterExitDemo extends StatelessWidget {
 // --------------------------------------------------------------- skeleton
 
 class _SkeletonDemo extends StatefulWidget {
-  const _SkeletonDemo();
+  const new();
 
   @override
   State<_SkeletonDemo> createState() => _SkeletonDemoState();

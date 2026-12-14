@@ -185,7 +185,7 @@ void main() {
           ),
           tashilScenario(
             name: 'NumericKeypad decimal',
-            child: NumericKeypad(onKey: (_) {}, allowDecimal: true),
+            child: NumericKeypad(onKey: (_) {}),
           ),
           tashilScenario(
             name: 'NumericKeypad integer (00)',

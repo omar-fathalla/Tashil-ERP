@@ -1,12 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
-
-import '../ids/ulid_factory.dart';
-import '../telemetry/telemetry_service.dart';
-import 'device_activation_payload.dart';
-import 'device_identity.dart';
-import 'device_storage.dart';
+import 'package:tashil_erp/core/auth/device_activation_payload.dart';
+import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/auth/device_storage.dart';
+import 'package:tashil_erp/core/ids/ulid_factory.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 
 /// Authoritative server-side device record read from
 /// `companies/{companyId}/devices/{deviceId}` (`core-schema §2.6`).
@@ -14,7 +13,7 @@ import 'device_storage.dart';
 /// Firestore Security Rules allow a device to read its own document even when
 /// revoked (`firestore.rules` `match /devices/{deviceId}`).
 class RemoteDeviceRecord {
-  const RemoteDeviceRecord({
+  const new({
     required this.companyId,
     required this.deviceId,
     required this.branchId,
@@ -77,7 +76,7 @@ abstract interface class DeviceRecordClient {
 /// Production/development Firestore implementation reading
 /// `companies/{companyId}/devices/{deviceId}` lazily from [FirebaseFirestore].
 class FirestoreDeviceRecordClient implements DeviceRecordClient {
-  FirestoreDeviceRecordClient({this._firestore});
+  new({this._firestore});
 
   final FirebaseFirestore? _firestore;
 
@@ -105,7 +104,9 @@ class FirestoreDeviceRecordClient implements DeviceRecordClient {
       if (error.code == 'unavailable') {
         throw DeviceActivationException(
           code: DeviceActivationErrorCode.networkUnavailable,
-          message: 'تعذّر التحقق من سجل الجهاز لعدم توفر اتصال بالإنترنت. يمكنك المتابعة أوفلاين والتفعيل لاحقاً.',
+          message:
+              'تعذّر التحقق من سجل الجهاز لعدم توفر اتصال بالإنترنت. '
+              'يمكنك المتابعة أوفلاين والتفعيل لاحقاً.',
           debugDetail: '${error.code}: ${error.message}',
         );
       }
@@ -142,7 +143,7 @@ abstract interface class DeviceAuthClient {
 /// Resolves [FirebaseAuth.instance] lazily so constructing the client never
 /// requires `Firebase.initializeApp()` during tests.
 class FirebaseDeviceAuthClient implements DeviceAuthClient {
-  FirebaseDeviceAuthClient({this._auth});
+  new({this._auth});
 
   final FirebaseAuth? _auth;
 
@@ -152,7 +153,7 @@ class FirebaseDeviceAuthClient implements DeviceAuthClient {
   String? get currentUid {
     try {
       return _resolvedAuth.currentUser?.uid;
-    } catch (_) {
+    } on Object catch (_) {
       return null;
     }
   }
@@ -179,7 +180,9 @@ class FirebaseDeviceAuthClient implements DeviceAuthClient {
       if (error.code == 'network-request-failed') {
         throw DeviceActivationException(
           code: DeviceActivationErrorCode.networkUnavailable,
-          message: 'لا يوجد اتصال بالإنترنت. يمكنك المتابعة في الوضع الأوفلاين والتفعيل لاحقاً.',
+          message:
+              'لا يوجد اتصال بالإنترنت. يمكنك المتابعة في الوضع الأوفلاين '
+              'والتفعيل لاحقاً.',
           debugDetail: '${error.code}: ${error.message}',
         );
       }
@@ -188,7 +191,7 @@ class FirebaseDeviceAuthClient implements DeviceAuthClient {
         message: 'فشل التحقق من رمز التفعيل. اطلب رمزاً جديداً من المدير.',
         debugDetail: '${error.code}: ${error.message}',
       );
-    } catch (error) {
+    } on Object catch (error) {
       throw DeviceActivationException(
         code: DeviceActivationErrorCode.authFailed,
         message: 'تعذّر تفعيل الجهاز حالياً. حاول مرة أخرى لاحقاً.',
@@ -217,7 +220,7 @@ class FirebaseDeviceAuthClient implements DeviceAuthClient {
 /// persistence, Crashlytics device context wiring, revocation sync, and
 /// offline boot.
 class DeviceActivationService {
-  DeviceActivationService({
+  new({
     required this._storage,
     required this._authClient,
     required this._deviceRecordClient,
@@ -234,7 +237,7 @@ class DeviceActivationService {
 
   /// Returns the count of local `sync_outbox` rows still waiting to upload.
   ///
-  /// TODO(step-04): Wire to Drift `SyncOutboxDao.countPending()` once the
+  // TODO(step-04): Wire to Drift `SyncOutboxDao.countPending()` once the
   /// Step 04 device schema lands so deactivation is strictly blocked whenever
   /// unsynced documents exist on the terminal (`sync-strategy §3.2`).
   final Future<int> Function() _pendingOutboxCount;
@@ -250,7 +253,7 @@ class DeviceActivationService {
     DeviceIdentity? identity;
     try {
       identity = await _storage.read();
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint('DeviceActivationService.loadStoredIdentity failed: $error');
       return null;
     }
@@ -278,14 +281,18 @@ class DeviceActivationService {
       if (existing.companyId != payload.companyId) {
         throw const DeviceActivationException(
           code: DeviceActivationErrorCode.alreadyActivated,
-          message: 'هذا الجهاز مربوط بشركة أخرى بالفعل. يجب فصل الجهاز بصلاحية المدير بعد رفع كل العمليات المعلّقة أولاً.',
+          message:
+              'هذا الجهاز مربوط بشركة أخرى بالفعل. يجب فصل الجهاز بصلاحية '
+              'المدير بعد رفع كل العمليات المعلّقة أولاً.',
           debugDetail: 'Refused cross-company reactivation',
         );
       }
       if (existing.deviceId != payload.deviceId && !existing.isRevoked) {
         throw const DeviceActivationException(
           code: DeviceActivationErrorCode.alreadyActivated,
-          message: 'هذا الجهاز مفعّل بالفعل بمعرّف آخر. يجب إلغاء تفعيله أو فصله بصلاحية المدير قبل ربطه من جديد.',
+          message:
+              'هذا الجهاز مفعّل بالفعل بمعرّف آخر. يجب إلغاء تفعيله أو فصله '
+              'بصلاحية المدير قبل ربطه من جديد.',
           debugDetail: 'Refused overwriting active device identity',
         );
       }
@@ -297,7 +304,9 @@ class DeviceActivationService {
       await _signOutSafe();
       throw const DeviceActivationException(
         code: DeviceActivationErrorCode.claimsMismatch,
-        message: 'بيانات رمز التفعيل لا تطابق صلاحيات الجهاز. اطلب رمزاً جديداً من المدير.',
+        message:
+            'بيانات رمز التفعيل لا تطابق صلاحيات الجهاز. اطلب رمزاً جديداً من '
+            'المدير.',
         debugDetail: 'ID token claims or UID did not match activation payload',
       );
     }
@@ -330,7 +339,9 @@ class DeviceActivationService {
       await _signOutSafe();
       throw const DeviceActivationException(
         code: DeviceActivationErrorCode.deviceRevoked,
-        message: 'تم إلغاء تفعيل هذا الجهاز على السيرفر. اطلب رمزاً جديداً من المدير.',
+        message:
+            'تم إلغاء تفعيل هذا الجهاز على السيرفر. اطلب رمزاً جديداً من '
+            'المدير.',
         debugDetail: 'Authoritative device status is revoked',
       );
     }
@@ -349,7 +360,9 @@ class DeviceActivationService {
       await _signOutSafe();
       throw const DeviceActivationException(
         code: DeviceActivationErrorCode.claimsMismatch,
-        message: 'بيانات بادئة الفاتورة أو الفرع في كود التفعيل لا تطابق سجل الجهاز على السيرفر.',
+        message:
+            'بيانات بادئة الفاتورة أو الفرع في كود التفعيل لا تطابق سجل الجهاز '
+            'على السيرفر.',
         debugDetail: 'Payload branchId/invoicePrefix mismatch vs server record',
       );
     }
@@ -365,7 +378,6 @@ class DeviceActivationService {
       companyName: payload.companyName,
       branchName: payload.branchName,
       activatedAtMs: _clock().toUtc().millisecondsSinceEpoch,
-      isRevoked: false,
     );
 
     await _storage.write(identity);
@@ -385,7 +397,7 @@ class DeviceActivationService {
 
     try {
       await _authClient.refreshIdTokenClaims();
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint(
         'DeviceActivationService.refreshIdTokenClaims skipped: $error',
       );
@@ -406,7 +418,7 @@ class DeviceActivationService {
         return updated;
       }
       return existing;
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint(
         'DeviceActivationService.syncDeviceStatus failed open: $error',
       );
@@ -446,7 +458,8 @@ class DeviceActivationService {
       throw DeviceActivationException(
         code: DeviceActivationErrorCode.pendingSyncExists,
         message:
-            'لا يمكن فصل الجهاز لوجود $pendingCount عملية في انتظار المزامنة. يجب رفع العمليات المعلّقة أولاً.',
+            'لا يمكن فصل الجهاز لوجود $pendingCount عملية في انتظار '
+            'المزامنة. يجب رفع العمليات المعلّقة أولاً.',
         debugDetail: 'pendingOutboxCount=$pendingCount',
       );
     }
@@ -473,7 +486,7 @@ class DeviceActivationService {
         companyId: identity.companyId,
         branchId: identity.branchId,
       );
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint('Telemetry.setDeviceContext failed open: $error');
     }
   }
@@ -481,7 +494,7 @@ class DeviceActivationService {
   Future<void> _signOutSafe() async {
     try {
       await _authClient.signOut();
-    } catch (error) {
+    } on Object catch (error) {
       debugPrint('DeviceAuthClient.signOut failed open: $error');
     }
   }

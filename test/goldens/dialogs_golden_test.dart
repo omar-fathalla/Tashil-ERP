@@ -11,7 +11,7 @@ void main() {
     tashilBrightnessGoldenTests(
       description: 'AlertDialog, choice dialog & FormDialog RTL/LTR',
       fileNamePrefix: 'dialogs',
-      // FormDialog(saving: true) animates CircularProgressIndicator indefinitely.
+      // FormDialog(saving: true) animates CircularProgressIndicator forever.
       pumpBeforeTest: pumpNTimes(2, const Duration(milliseconds: 50)),
       builder: (_) => GoldenTestGroup(
         columns: 2,
@@ -41,7 +41,6 @@ void main() {
                   children: [
                     const Divider(),
                     RadioGroup<String>(
-                      groupValue: null,
                       onChanged: (_) {},
                       child: const Column(
                         mainAxisSize: MainAxisSize.min,

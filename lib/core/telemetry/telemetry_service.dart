@@ -199,7 +199,7 @@ abstract interface class TelemetryService {
 /// Safe no-op implementation used in unit tests and as a fallback if telemetry
 /// initialization fails at boot.
 class NoopTelemetryService implements TelemetryService {
-  const NoopTelemetryService();
+  const new();
 
   @override
   Future<void> setCollectionEnabled(bool enabled) async {}

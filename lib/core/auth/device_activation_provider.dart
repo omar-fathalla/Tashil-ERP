@@ -1,10 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../telemetry/telemetry_provider.dart';
-import 'device_activation_payload.dart';
-import 'device_activation_service.dart';
-import 'device_identity.dart';
-import 'device_storage.dart';
+import 'package:tashil_erp/core/auth/device_activation_payload.dart';
+import 'package:tashil_erp/core/auth/device_activation_service.dart';
+import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/auth/device_storage.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
 
 /// Lifecycle states of POS device activation.
 enum DeviceActivationStatus {
@@ -14,7 +13,8 @@ enum DeviceActivationStatus {
   /// Signing in with the activation token and verifying server record + claims.
   activating,
 
-  /// Device is bound to a company & branch with a server-verified invoice prefix.
+  /// Device is bound to a company & branch with a server-verified invoice
+  /// prefix.
   activated,
 
   /// Device was revoked by an owner/manager; local identifiers remain intact
@@ -24,14 +24,14 @@ enum DeviceActivationStatus {
 
 /// Immutable state exposed by [deviceActivationProvider].
 class DeviceActivationState {
-  const DeviceActivationState({
+  const new({
     required this.status,
     this.identity,
     this.offlineBypass = false,
     this.errorMessage,
   });
 
-  factory DeviceActivationState.fromIdentity(DeviceIdentity? identity) {
+  factory fromIdentity(DeviceIdentity? identity) {
     if (identity == null) {
       return const DeviceActivationState(
         status: DeviceActivationStatus.unactivated,
@@ -77,7 +77,7 @@ class DeviceActivationState {
   }
 }
 
-/// Initial [DeviceIdentity] loaded fail-open during [buildBootstrappedApp].
+/// Initial [DeviceIdentity] loaded fail-open during `buildBootstrappedApp`.
 final initialDeviceIdentityProvider = Provider<DeviceIdentity?>((ref) => null);
 
 /// Hardware-backed secure storage for the device identity (overridable in tests
@@ -98,7 +98,7 @@ final deviceRecordClientProvider = Provider<DeviceRecordClient>(
 
 /// Returns the number of local outbox rows still pending upload.
 ///
-/// TODO(step-04): Override with Drift `SyncOutboxDao.countPending()` once the
+// TODO(step-04): Override with Drift `SyncOutboxDao.countPending()` once the
 /// Step 04 device database lands (`sync-strategy §3.2`).
 final pendingOutboxCountProvider = Provider<Future<int> Function()>(
   (ref) =>
@@ -167,7 +167,6 @@ class DeviceActivationNotifier extends Notifier<DeviceActivationState> {
       state = DeviceActivationState(
         status: DeviceActivationStatus.activated,
         identity: identity,
-        offlineBypass: false,
       );
       return true;
     } on DeviceActivationException catch (error) {
@@ -176,7 +175,7 @@ class DeviceActivationNotifier extends Notifier<DeviceActivationState> {
         errorMessage: error.message,
       );
       return false;
-    } catch (_) {
+    } on Object catch (_) {
       state = state.copyWith(
         status: previousStatus,
         errorMessage: 'حدث خطأ غير متوقع أثناء تفعيل الجهاز. حاول مرة أخرى.',
@@ -216,7 +215,7 @@ class DeviceActivationNotifier extends Notifier<DeviceActivationState> {
     } on DeviceActivationException catch (error) {
       state = state.copyWith(errorMessage: error.message);
       return false;
-    } catch (_) {
+    } on Object catch (_) {
       state = state.copyWith(
         errorMessage: 'تعذّر فصل الجهاز حالياً. حاول مرة أخرى.',
       );

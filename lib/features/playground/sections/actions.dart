@@ -1,16 +1,16 @@
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/button_group.dart';
-import '../../../core/design/widgets/fab_menu.dart';
-import '../../../core/design/widgets/snackbars.dart';
-import 'common.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/button_group.dart';
+import 'package:tashil_erp/core/design/widgets/fab_menu.dart';
+import 'package:tashil_erp/core/design/widgets/snackbars.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
 
 enum _Pay { cash, card, credit }
 
 class ActionsSection extends StatefulWidget {
-  const ActionsSection({super.key});
+  const new({super.key});
 
   @override
   State<ActionsSection> createState() => _ActionsSectionState();
@@ -183,7 +183,6 @@ class _ActionsSectionState extends State<ActionsSection> {
           ),
           const SizedBox(height: TashilSpacing.md),
           ButtonGroup<String>(
-            size: ButtonGroupSize.s,
             onPressed: (_) {},
             items: const [
               ButtonGroupItem(
@@ -240,7 +239,6 @@ class _ActionsSectionState extends State<ActionsSection> {
           const SizedBox(height: TashilSpacing.md),
           ButtonGroup<String>(
             variant: ButtonGroupVariant.connected,
-            size: ButtonGroupSize.s,
             expand: true,
             selected: _range,
             onSelectionChanged: (v) => setState(() => _range = v),
@@ -285,7 +283,7 @@ class _ActionsSectionState extends State<ActionsSection> {
 /// Extended FAB that collapses to an icon-only FAB while the list scrolls
 /// down and expands again when it scrolls up (M3 extended FAB guidelines).
 class _ExtendedFabDemo extends StatefulWidget {
-  const _ExtendedFabDemo();
+  const new();
 
   @override
   State<_ExtendedFabDemo> createState() => _ExtendedFabDemoState();
@@ -313,7 +311,7 @@ class _ExtendedFabDemoState extends State<_ExtendedFabDemo> {
     final extend = switch (n.direction) {
       ScrollDirection.reverse => false, // scrolling down the list
       ScrollDirection.forward => true,
-      ScrollDirection.idle => n.metrics.pixels <= 0 ? true : _extended,
+      ScrollDirection.idle => n.metrics.pixels <= 0 || _extended,
     };
     if (extend != _extended) setState(() => _extended = extend);
     return false;
@@ -355,7 +353,7 @@ class _ExtendedFabDemoState extends State<_ExtendedFabDemo> {
 }
 
 class _FabMenuDemo extends StatelessWidget {
-  const _FabMenuDemo();
+  const new();
 
   @override
   Widget build(BuildContext context) {

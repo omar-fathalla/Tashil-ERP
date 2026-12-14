@@ -1,9 +1,9 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pull_to_refresh.dart';
 import 'package:tashil_erp/core/design/widgets/skeleton.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 /// TAS-387: the playground loading patterns as kit widgets (skeleton loader,
 /// pull to refresh with a contained loading indicator).
@@ -22,7 +22,10 @@ void main() {
       ),
     );
     final cs = TashilTheme.light().colorScheme;
-    expect((box.decoration as BoxDecoration).color, cs.surfaceContainerHighest);
+    expect(
+      (box.decoration! as BoxDecoration).color,
+      cs.surfaceContainerHighest,
+    );
   });
 
   testWidgets('SkeletonSwitcher fades from skeleton to content', (t) async {

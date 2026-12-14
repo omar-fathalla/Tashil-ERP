@@ -21,7 +21,7 @@ enum SliderSize {
   l(56, 68),
   xl(96, 108);
 
-  const SliderSize(this.trackHeight, this.handleHeight);
+  new(this.trackHeight, this.handleHeight);
 
   final double trackHeight;
   final double handleHeight;
@@ -53,7 +53,7 @@ double _height(SliderSize size) =>
 /// vertical orientation. Changes apply immediately (M3: people see the
 /// effect while moving it).
 class TashilSlider extends StatelessWidget {
-  const TashilSlider({
+  const new({
     super.key,
     required this.value,
     required this.onChanged,
@@ -159,7 +159,7 @@ class TashilSlider extends StatelessWidget {
 /// from -20% to +20%). The active track runs from the centre to the
 /// handle. No inset icon (M3).
 class CenteredSlider extends StatelessWidget {
-  const CenteredSlider({
+  const new({
     super.key,
     required this.value,
     required this.onChanged,
@@ -212,7 +212,7 @@ class CenteredSlider extends StatelessWidget {
 /// handle.
 class CenteredSliderTrackShape extends SliderTrackShape
     with BaseSliderTrackShape {
-  const CenteredSliderTrackShape();
+  const new();
 
   @override
   void paint(

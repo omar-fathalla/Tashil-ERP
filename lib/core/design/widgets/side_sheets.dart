@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../motion.dart';
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Side sheets that follow m3.material.io/components/side-sheets
 /// (guidelines + specs). Flutter has no side sheet widget yet, so these
@@ -37,7 +37,7 @@ abstract final class SideSheetSpec {
 /// The inside of a side sheet: headline row, scrolling content and
 /// optional bottom actions.
 class SideSheetPanel extends StatelessWidget {
-  const SideSheetPanel({
+  const new({
     super.key,
     required this.title,
     required this.child,
@@ -179,7 +179,7 @@ Future<T?> showSideSheet<T>({
           end: Offset.zero,
         ).animate(curved),
         child: FadeTransition(
-          opacity: Tween(begin: 0.4, end: 1.0).animate(curved),
+          opacity: Tween<double>(begin: 0.4, end: 1).animate(curved),
           child: child,
         ),
       );
@@ -188,11 +188,7 @@ Future<T?> showSideSheet<T>({
 }
 
 class _ModalSideSheet extends StatefulWidget {
-  const _ModalSideSheet({
-    required this.detached,
-    required this.width,
-    required this.panel,
-  });
+  const new({required this.detached, required this.width, required this.panel});
 
   final bool detached;
   final double width;
@@ -228,7 +224,7 @@ class _ModalSideSheetState extends State<_ModalSideSheet>
       return;
     }
     // Cancel: spring back into place.
-    final s = TashilSpring.fastSpatial;
+    const s = TashilSpring.fastSpatial;
     _drag.animateWith(
       SpringSimulation(
         SpringDescription.withDampingRatio(
@@ -286,8 +282,8 @@ class _ModalSideSheetState extends State<_ModalSideSheet>
                 shape: RoundedRectangleBorder(
                   borderRadius: widget.detached
                       ? BorderRadius.circular(TashilRadius.large)
-                      : BorderRadiusDirectional.horizontal(
-                          start: const Radius.circular(TashilRadius.large),
+                      : const BorderRadiusDirectional.horizontal(
+                          start: Radius.circular(TashilRadius.large),
                         ).resolve(rtl ? TextDirection.rtl : TextDirection.ltr),
                 ),
                 child: SizedBox(
@@ -307,7 +303,7 @@ class _ModalSideSheetState extends State<_ModalSideSheet>
 /// A body with a standard side sheet at its end edge. Opening the sheet
 /// shrinks the body (animated) to make room; both stay usable.
 class StandardSideSheetLayout extends StatelessWidget {
-  const StandardSideSheetLayout({
+  const new({
     super.key,
     required this.body,
     required this.open,
@@ -316,7 +312,10 @@ class StandardSideSheetLayout extends StatelessWidget {
     required this.onClose,
     this.actions = const [],
     this.width = 320,
-  }) : assert(width <= SideSheetSpec.maxWidth);
+  }) : assert(
+         width <= SideSheetSpec.maxWidth,
+         'Side sheet width must not exceed SideSheetSpec.maxWidth',
+       );
 
   final Widget body;
   final bool open;

@@ -1,14 +1,13 @@
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/errors.dart';
+import 'package:tashil_erp/features/inventory/data/stock_ledger.dart';
+import 'package:tashil_erp/features/sync/data/outbox_writer.dart';
+import 'package:tashil_erp/features/sync/data/payloads.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/database/app_database.dart';
-import '../../../core/errors.dart';
-import '../../inventory/data/stock_ledger.dart';
-import '../../sync/data/outbox_writer.dart';
-import '../../sync/data/payloads.dart';
-
 class PurchaseLine {
-  const PurchaseLine({
+  const new({
     required this.productId,
     required this.quantity,
     required this.unitCost,
@@ -21,7 +20,7 @@ class PurchaseLine {
 }
 
 class PurchaseDraft {
-  const PurchaseDraft({
+  const new({
     required this.lines,
     this.supplierName,
     this.referenceNumber,
@@ -34,7 +33,7 @@ class PurchaseDraft {
 }
 
 class PurchaseResult {
-  PurchaseResult(this.purchase, this.items);
+  new(this.purchase, this.items);
   final Purchase purchase;
   final List<PurchaseItem> items;
 }
@@ -42,7 +41,7 @@ class PurchaseResult {
 /// Goods receipt: raises stock, records IN movements and updates the product
 /// cost using a weighted average, all in ONE transaction.
 class PurchaseService {
-  PurchaseService(this._db, this._now)
+  new(this._db, this._now)
     : _ledger = StockLedger(_db, _now),
       _outbox = OutboxWriter(_db, _now);
 

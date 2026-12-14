@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart';
 
-import '../converters/enums.dart';
-import 'catalog_tables.dart';
-import 'sync_columns.dart';
+import 'package:tashil_erp/core/database/converters/enums.dart';
+import 'package:tashil_erp/core/database/tables/catalog_tables.dart';
+import 'package:tashil_erp/core/database/tables/sync_columns.dart';
 
 class Sales extends Table with SyncColumns {
   IntColumn get id => integer().autoIncrement()();

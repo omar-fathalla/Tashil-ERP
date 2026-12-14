@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/bidi.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/pos_widgets.dart';
-import '../../../core/design/widgets/summary_card.dart';
-import 'common.dart';
+import 'package:tashil_erp/core/design/bidi.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
+import 'package:tashil_erp/core/design/widgets/summary_card.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
 
 class ContainmentSection extends StatelessWidget {
-  const ContainmentSection({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +109,7 @@ class ContainmentSection extends StatelessWidget {
                   endIndent: TashilDividerInset.both,
                 ),
                 ExpansionTile(
-                  leading: Icon(Icons.receipt_long_outlined),
+                  leading: const Icon(Icons.receipt_long_outlined),
                   title: Text('فاتورة ${Bidi.ltr('SUNMI01-20261125-0042')}'),
                   children: const [
                     ListTile(title: Text('سكر ×2'), trailing: MoneyText(9100)),
@@ -164,12 +164,12 @@ class ContainmentSection extends StatelessWidget {
           ),
         ],
       ),
-      SpecSection(
+      const SpecSection(
         title: 'الشارات',
         m3: 'Badges',
         spec: 'components/badges',
         children: [
-          const Demo([
+          Demo([
             Badge(child: Icon(Icons.notifications_outlined)),
             Badge(label: Text('7'), child: Icon(Icons.inventory_2_outlined)),
             Badge(label: Text('99+'), child: Icon(Icons.cloud_upload_outlined)),
@@ -289,7 +289,7 @@ class ContainmentSection extends StatelessWidget {
 }
 
 class _GroupTitle extends StatelessWidget {
-  const _GroupTitle(this.text);
+  const new(this.text);
   final String text;
 
   @override

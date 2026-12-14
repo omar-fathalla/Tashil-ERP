@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// The M3 colour roles grouped like m3.material.io/styles/color/roles:
 /// each swatch shows a fill with its "on" colour and their contrast ratio,
 /// so switching light/dark and the three contrast levels (app bar) shows
 /// every pair staying readable.
 class ColorRolesDemo extends StatelessWidget {
-  const ColorRolesDemo({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +134,7 @@ class ColorRolesDemo extends StatelessWidget {
 }
 
 class _S {
-  const _S(this.name, this.bg, this.fg, {this.line = false});
+  const new(this.name, this.bg, this.fg, {this.line = false});
 
   final String name;
   final Color bg;
@@ -145,11 +145,7 @@ class _S {
 }
 
 class _Group extends StatelessWidget {
-  const _Group({
-    required this.title,
-    required this.use,
-    required this.swatches,
-  });
+  const new({required this.title, required this.use, required this.swatches});
 
   final String title;
   final String use;

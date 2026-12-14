@@ -7,7 +7,7 @@ import 'package:tashil_erp/core/design/widgets/navigation.dart';
 import 'package:tashil_erp/core/design/widgets/toolbar.dart';
 
 class _Pane extends StatelessWidget {
-  const _Pane(this.name);
+  const new(this.name);
   final String name;
   @override
   Widget build(BuildContext context) =>
@@ -53,7 +53,9 @@ void main() {
       1600.0: TashilBreakpoint.extraLarge,
       2400.0: TashilBreakpoint.extraLarge,
     };
-    cases.forEach((w, b) => expect(TashilBreakpoint.fromWidth(w), b));
+    for (final MapEntry(key: w, value: b) in cases.entries) {
+      expect(TashilBreakpoint.fromWidth(w), b);
+    }
     expect(TashilBreakpoint.medium.minWidth, TashilSizes.compactMax);
     expect(TashilBreakpoint.expanded.minWidth, TashilSizes.mediumMax);
     expect(
@@ -82,11 +84,7 @@ void main() {
   });
 
   testWidgets('compact: one pane, the open item replaces the list', (t) async {
-    await _app(
-      t,
-      360,
-      const PaneLayout(first: _first, second: _second, showSecond: false),
-    );
+    await _app(t, 360, const PaneLayout(first: _first, second: _second));
     expect(find.text('القايمة'), findsOneWidget);
     expect(find.text('التفاصيل'), findsNothing);
     expect(_rect(t, 'القايمة').right, closeTo(360 - 16, 0.5));

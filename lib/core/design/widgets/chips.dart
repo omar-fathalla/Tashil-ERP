@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// M3 filter chip that opens a menu of options
 /// (m3.material.io/components/chips/guidelines, "Filter chips").
@@ -9,7 +9,7 @@ import '../tokens.dart';
 /// stays large on compact screens. Selected when a value is chosen; the menu
 /// has a "الكل" entry that clears it.
 class MenuFilterChip<T> extends StatelessWidget {
-  const MenuFilterChip({
+  const new({
     super.key,
     required this.label,
     required this.options,
@@ -70,7 +70,7 @@ class MenuFilterChip<T> extends StatelessWidget {
 ///   zero-width sentinel sits before the text so Android reports the key.
 /// * Each chip has a ✕ to remove it.
 class InputChipField extends StatefulWidget {
-  const InputChipField({
+  const new({
     super.key,
     required this.values,
     required this.onChanged,

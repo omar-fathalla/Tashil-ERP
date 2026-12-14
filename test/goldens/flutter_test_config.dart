@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'harness.dart';
 
-Future<void> testExecutable(FutureOr<void> Function() testMain) async {
+Future<void> testExecutable(FutureOr<void> Function() testMain) {
   final lightTheme = tashilGoldenTheme(Brightness.light);
   return AlchemistConfig.runWithConfig(
     config: AlchemistConfig(
@@ -25,6 +25,8 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
         theme: lightTheme,
       ),
     ),
-    run: testMain,
+    run: () async {
+      await testMain();
+    },
   );
 }

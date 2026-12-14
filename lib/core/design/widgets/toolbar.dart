@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// One action in a [TashilToolbar].
 class ToolbarAction {
-  const ToolbarAction({
+  const new({
     required this.icon,
     required this.label,
     required this.onPressed,
@@ -26,7 +26,7 @@ class ToolbarAction {
 /// for the current screen, floating above the content.
 ///
 /// * Compact: horizontal, in the bottom rail, above the navigation bar
-///   ([AdaptiveNavigationScaffold.toolbar] places it).
+///   (`AdaptiveNavigationScaffold.toolbar` places it).
 /// * Medium and up: vertical, in the trailing rail beside the panes.
 ///
 /// Hand-built: Flutter has no toolbar component yet (Compose has
@@ -34,11 +34,7 @@ class ToolbarAction {
 /// surface-container with level 3 elevation, 48dp icon buttons, 8dp
 /// padding. Keep it to a few actions; more go in an overflow menu.
 class TashilToolbar extends StatelessWidget {
-  const TashilToolbar({
-    super.key,
-    required this.actions,
-    this.axis = Axis.horizontal,
-  });
+  const new({super.key, required this.actions, this.axis = Axis.horizontal});
 
   final List<ToolbarAction> actions;
   final Axis axis;

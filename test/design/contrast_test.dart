@@ -127,9 +127,10 @@ void main() {
                 greaterThanOrEqualTo(minTextRatio),
                 reason:
                     '$name in ${brightness.name}/${contrast.name} had contrast '
-                    '${ratio.toStringAsFixed(2)}:1 (required >= $minTextRatio:1)',
+                    '${ratio.toStringAsFixed(2)}:1 '
+                    '(required >= $minTextRatio:1)',
               );
-              // Cross-check our independent formula against tokens.contrastRatio.
+              // Cross-check independent formula against tokens.contrastRatio.
               expect(ratio, closeTo(contrastRatio(bg, fg), 0.05));
             }
 

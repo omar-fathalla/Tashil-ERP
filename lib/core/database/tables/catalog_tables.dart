@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart';
 
-import 'sync_columns.dart';
+import 'package:tashil_erp/core/database/tables/sync_columns.dart';
 
 class Categories extends Table with SyncColumns {
   IntColumn get id => integer().autoIncrement()();

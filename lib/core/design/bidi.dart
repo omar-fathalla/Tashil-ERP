@@ -29,13 +29,7 @@ abstract final class Bidi {
 /// Do not use it for icons that keep their direction: clocks, refresh and
 /// other clockwise arrows, media controls, check marks, logos.
 class MirroredIcon extends StatelessWidget {
-  const MirroredIcon(
-    this.icon, {
-    super.key,
-    this.size,
-    this.color,
-    this.semanticLabel,
-  });
+  const new(this.icon, {super.key, this.size, this.color, this.semanticLabel});
 
   final IconData icon;
   final double? size;
@@ -60,7 +54,7 @@ class MirroredIcon extends StatelessWidget {
 /// content is LTR: phone, email, URL, barcode, IBAN. Text inside still
 /// reads correctly; only the order of the parts stays LTR.
 class LtrIsland extends StatelessWidget {
-  const LtrIsland({super.key, required this.child});
+  const new({super.key, required this.child});
 
   final Widget child;
 

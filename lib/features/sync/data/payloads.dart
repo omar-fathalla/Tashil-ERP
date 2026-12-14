@@ -1,4 +1,4 @@
-import '../../../core/database/app_database.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
 
 /// JSON shapes sent to the cloud. Ids are UUIDs; local integer ids never leave
 /// the device. Money is in piastres, dates are ISO-8601 UTC.

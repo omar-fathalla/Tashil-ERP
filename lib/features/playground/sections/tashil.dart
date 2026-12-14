@@ -1,15 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/money.dart';
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/pos_widgets.dart';
-import '../../../core/design/widgets/receipt_preview.dart';
-import '../../../core/money/money_math.dart';
-import 'common.dart';
+import 'package:tashil_erp/core/design/money.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
+import 'package:tashil_erp/core/design/widgets/receipt_preview.dart';
+import 'package:tashil_erp/core/money/money_math.dart';
+import 'package:tashil_erp/features/playground/sections/common.dart';
 
 /// Project-specific composites built only from M3 parts + tokens.
 class TashilSection extends StatefulWidget {
-  const TashilSection({super.key});
+  const new({super.key});
 
   /// Line total in integer piastres using core-schema §1.4 half-away-from-zero
   /// rounding (never truncating division).
@@ -100,13 +100,13 @@ class _TashilSectionState extends State<TashilSection> {
           ),
         ],
       ),
-      SpecSection(
+      const SpecSection(
         title: 'StockBadge · SyncStatusLabel',
         spec: 'styles/color/roles',
         rule:
             'أخضر = متوفر، برتقالي = تحت الحد الأدنى، أحمر = نفد. '
             'دي حالات للعرض بس، مش شرايح: الشريحة في M3 لازم تتداس.',
-        children: const [
+        children: [
           Demo([
             StockBadge(
               quantityMilli: 50000,
@@ -223,13 +223,13 @@ class _TashilSectionState extends State<TashilSection> {
           NumericKeypad(onKey: _onKey),
         ],
       ),
-      SpecSection(
+      const SpecSection(
         title: 'ReceiptPreview، 58mm',
         spec: 'styles/typography',
         rule:
             'معاينة الإيصال بعرض الطابعة الحقيقي (384 نقطة)، أبيض وأسود '
             'دايماً. نفس الويدجت هيتحول Bitmap للطباعة.',
-        children: const [
+        children: [
           Center(
             child: ReceiptPreview(
               storeName: 'سوبر ماركت تسهيل',

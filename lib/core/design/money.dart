@@ -1,5 +1,6 @@
 /// Display and parsing helpers for money stored as integer piastres
-/// (1 EGP = 100) and quantities stored as integer thousandths (`quantityMilli`).
+/// (1 EGP = 100) and quantities stored as integer thousandths
+/// (`quantityMilli`).
 ///
 /// Rule: amounts are shown with Western digits and two decimals, followed by
 /// the currency label, e.g. `1,250.50 ج.م`. Never format or parse through
@@ -27,7 +28,8 @@ abstract final class Money {
   /// digits (`U+06F0`–`U+06F9`), Arabic decimal separator (`٫`, `U+066B`), and
   /// Arabic thousands separator (`٬`, `U+066C`) into their ASCII equivalents.
   ///
-  /// Preserves string length 1-to-1 so text-field cursor positions remain valid.
+  /// Preserves string length 1-to-1 so text-field cursor positions remain
+  /// valid.
   static String normalizeInput(String raw) {
     final buffer = StringBuffer();
     for (final codeUnit in raw.codeUnits) {

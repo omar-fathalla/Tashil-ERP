@@ -12,7 +12,7 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 class _Field extends StatefulWidget {
-  const _Field();
+  const new();
   @override
   State<_Field> createState() => _FieldState();
 }
@@ -59,10 +59,7 @@ void main() {
 
     Future<void> backspace() async {
       tester.testTextInput.updateEditingValue(
-        const TextEditingValue(
-          text: '',
-          selection: TextSelection.collapsed(offset: 0),
-        ),
+        const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
       );
       await tester.pump();
     }

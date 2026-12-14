@@ -10,7 +10,7 @@ import 'package:tashil_erp/core/config/remote_config_provider.dart';
 import 'package:tashil_erp/core/config/remote_config_service.dart';
 
 class _FakeFirebaseRemoteConfig extends Fake implements FirebaseRemoteConfig {
-  _FakeFirebaseRemoteConfig({
+  new({
     this.throwOnActivate = false,
     this.throwOnFetch = false,
     Map<String, Object>? remoteValues,
@@ -85,7 +85,7 @@ void main() {
 
         final decoded =
             jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
-        final parameters = decoded['parameters'] as Map<String, Object?>;
+        final parameters = decoded['parameters']! as Map<String, Object?>;
 
         expect(
           parameters.keys.toSet(),

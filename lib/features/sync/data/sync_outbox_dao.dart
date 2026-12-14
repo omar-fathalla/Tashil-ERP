@@ -1,10 +1,10 @@
 import 'package:drift/drift.dart';
 
-import '../../../core/database/app_database.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
 
 /// Read side of the outbox, used by the background sync worker (phase 3).
 class SyncOutboxDao {
-  SyncOutboxDao(this._db, this._now);
+  new(this._db, this._now);
   final AppDatabase _db;
   final DateTime Function() _now;
 
@@ -34,7 +34,7 @@ class SyncOutboxDao {
     final now = _now();
     await (_db.update(_db.syncOutbox)..where((o) => o.id.isIn(ids))).write(
       SyncOutboxCompanion(
-        status: Value(SyncStatus.synced),
+        status: const Value(SyncStatus.synced),
         syncedAt: Value(now),
       ),
     );

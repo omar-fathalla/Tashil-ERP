@@ -1,16 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// A titled block in the playground: M3 component name, where its spec lives
 /// on m3.material.io, the rule for using it in Tashil, then live examples.
 class SpecSection extends StatelessWidget {
-  const SpecSection({
-    super.key,
+  const new({
     required this.title,
-    this.m3,
     required this.spec,
     required this.children,
+    super.key,
+    this.m3,
     this.rule,
   });
 
@@ -63,7 +63,7 @@ class SpecSection extends StatelessWidget {
 
 /// Wraps children with consistent spacing.
 class Demo extends StatelessWidget {
-  const Demo(this.children, {super.key});
+  const new(this.children, {super.key});
   final List<Widget> children;
 
   @override
@@ -77,7 +77,7 @@ class Demo extends StatelessWidget {
 
 /// Scrollable list of sections with bottom padding for FABs.
 class SectionList extends StatelessWidget {
-  const SectionList(this.children, {super.key});
+  const new(this.children, {super.key});
   final List<Widget> children;
 
   @override

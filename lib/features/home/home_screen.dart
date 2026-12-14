@@ -2,18 +2,18 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/auth/device_activation_provider.dart';
-import '../../core/design/bidi.dart';
-import '../../core/design/tokens.dart';
-import '../../core/design/widgets/loading_indicator.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/design/bidi.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 
-import '../../core/providers.dart';
-import '../auth/presentation/device_activation_screen.dart';
-import '../playground/playground_screen.dart';
+import 'package:tashil_erp/core/providers.dart';
+import 'package:tashil_erp/features/auth/presentation/device_activation_screen.dart';
+import 'package:tashil_erp/features/playground/playground_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
 class HomeScreen extends ConsumerWidget {
-  const HomeScreen({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,7 +38,7 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
           ),
-          // Dev-only Crashlytics verification trigger (disabled in prod builds).
+          // Dev-only Crashlytics trigger (disabled in prod builds).
           if (kDebugMode)
             IconButton(
               tooltip: 'اختبار Crashlytics (Dev)',
@@ -71,7 +71,8 @@ class HomeScreen extends ConsumerWidget {
               ),
               title: Text(
                 activation.isActivated
-                    ? 'جهاز مفعّل (${Bidi.ltr(activation.identity!.invoicePrefix)})'
+                    ? 'جهاز مفعّل '
+                          '(${Bidi.ltr(activation.identity!.invoicePrefix)})'
                     : activation.isRevoked
                     ? 'تم إلغاء تفعيل الجهاز'
                     : 'وضع أوفلاين (الجهاز غير مفعّل)',

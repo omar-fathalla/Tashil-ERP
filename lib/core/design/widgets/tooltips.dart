@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../tokens.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
 
 /// Tooltips that follow m3.material.io/components/tooltips/guidelines.
 ///
@@ -48,7 +48,9 @@ const plainTooltipTheme = TooltipThemeData(
 );
 
 /// For app bars: plain tooltips go below the element there.
-final appBarTooltipTheme = plainTooltipTheme.copyWith(preferBelow: true);
+final TooltipThemeData appBarTooltipTheme = plainTooltipTheme.copyWith(
+  preferBelow: true,
+);
 
 /// Where a rich tooltip goes for a [target] rect: below it, starting at
 /// its centre and growing towards the end side; moved back in 8dp steps
@@ -98,14 +100,14 @@ class RichTooltipController extends ChangeNotifier {
 }
 
 class RichTooltip extends StatefulWidget {
-  const RichTooltip({
+  const new({
+    required this.text,
+    required this.child,
     super.key,
     this.subhead,
-    required this.text,
     this.actions = const [],
     this.persistent = false,
     this.controller,
-    required this.child,
   });
 
   /// One line that sums up the message. Include it when the tooltip opens
@@ -262,7 +264,6 @@ class _RichTooltipState extends State<RichTooltip> {
       return RawTooltip(
         semanticsTooltip: semantics,
         hoverDelay: const Duration(milliseconds: 300),
-        touchDelay: TashilTooltip.linger,
         dismissDelay: TashilTooltip.linger,
         positionDelegate: _position(direction),
         tooltipBuilder: (c, animation) =>
@@ -303,7 +304,7 @@ class _RichTooltipState extends State<RichTooltip> {
 }
 
 class _RichLayout extends SingleChildLayoutDelegate {
-  _RichLayout(this.target, this.direction);
+  new(this.target, this.direction);
 
   final Rect target;
   final TextDirection direction;

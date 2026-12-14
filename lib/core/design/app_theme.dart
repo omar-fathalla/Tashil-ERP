@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'motion.dart';
-import 'tokens.dart';
-import 'typography.dart';
-import 'widgets/tooltips.dart';
+import 'package:tashil_erp/core/design/motion.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/typography.dart';
+import 'package:tashil_erp/core/design/widgets/tooltips.dart';
 
 /// Builds the single Material 3 theme used by the app and the playground.
 ///

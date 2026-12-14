@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/design/tokens.dart';
-import '../../../core/design/widgets/snackbars.dart';
+import 'package:tashil_erp/core/design/tokens.dart';
+import 'package:tashil_erp/core/design/widgets/snackbars.dart';
 
 /// Snackbar examples from Tashil, inside a small framed screen with a FAB
 /// and a navigation bar so the snackbar can be seen above both: remove an
@@ -11,7 +11,7 @@ import '../../../core/design/widgets/snackbars.dart';
 /// the progress message), save (the button also says "اتحفظ") and a long
 /// message whose action moves to its own line.
 class SnackbarsDemo extends StatefulWidget {
-  const SnackbarsDemo({super.key});
+  const new({super.key});
 
   @override
   State<SnackbarsDemo> createState() => _SnackbarsDemoState();
@@ -80,7 +80,6 @@ class _SnackbarsDemoState extends State<SnackbarsDemo> {
               ),
               bottomNavigationBar: NavigationBar(
                 height: 64,
-                selectedIndex: 0,
                 destinations: const [
                   NavigationDestination(
                     icon: Icon(Icons.point_of_sale_outlined),
