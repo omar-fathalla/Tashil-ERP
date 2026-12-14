@@ -10,9 +10,11 @@
     "lint": "eslint src test",
     "build": "tsc && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:emulators": "firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions \"npm test\"",
     "test:with-rules-coverage": "node scripts/run_with_rules_coverage.mjs",
-    "test:emulators:rules-coverage": "firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions \"npm run test:with-rules-coverage\""
+    "test:emulators:rules-coverage": "firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions \"npm run test:with-rules-coverage\"",
+    "test:emulators:coverage": "firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions \"npm run test:with-rules-coverage -- --coverage\""
   },
   "dependencies": {
     "firebase-admin": "^13.4.0",

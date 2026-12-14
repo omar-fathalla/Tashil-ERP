@@ -9,7 +9,8 @@ export default defineConfig({
     fileParallelism: false,
     coverage: {
       provider: "v8",
-      reporter: ["text", "lcov"],
+      reporter: ["text", "lcovonly", "html", "json-summary"],
+      reportsDirectory: "coverage/functions",
       include: ["src/**/*.ts"],
     },
   },
