@@ -29,6 +29,62 @@
       },
       "expectedCanonical": "{\"branchId\":\"01JDQ4T7ZB5M8K2W9X3N6R1P0D\",\"businessDay\":\"20261129\",\"deviceSeq\":42,\"deviceTime\":\"2026-11-29T07:34:51.123Z\",\"id\":\"01JDQ4T7ZB5M8K2W9X3N6R1P0C\",\"total\":11400}",
       "expectedSha256": "01984ee05e971396becc78b789b645ee7fd595d03ead308b2c32ffb2f3fe1c53"
+    },
+    {
+      "name": "negative_numbers_zero_and_safe_int_bounds",
+      "input": {
+        "total": -11400,
+        "discount": -250,
+        "qtyMilli": -5,
+        "zero": 0,
+        "minSafe": -9007199254740991,
+        "maxSafe": 9007199254740991,
+        "deltas": [-500, 0, 500],
+        "meta": {
+          "adjustment": -1,
+          "reversed": true
+        }
+      },
+      "expectedCanonical": "{\"deltas\":[-500,0,500],\"discount\":-250,\"maxSafe\":9007199254740991,\"meta\":{\"adjustment\":-1,\"reversed\":true},\"minSafe\":-9007199254740991,\"qtyMilli\":-5,\"total\":-11400,\"zero\":0}",
+      "expectedSha256": "55b9b2731033b52660cecde7f1c93889dacb982279e5b880c81aa3fac7f82218"
+    },
+    {
+      "name": "arabic_tashkeel_deep_nesting_and_escapes",
+      "input": {
+        "الفرع": "فرع المعادي — ١",
+        "Z_note": "سطر 1\nسطر 2\t\"عرض خاص\" \\ خصم",
+        "a_items": [
+          {
+            "unitPrice": 1250,
+            "quantityMilli": 5,
+            "name": "شَايُ الْعَرُوسَةِ — ٥ جم"
+          },
+          {
+            "unitPrice": 3000,
+            "quantityMilli": 1500,
+            "name": "سُكَّرٌ أَبْيَضُ ١.٥ كجم"
+          }
+        ],
+        "B_emptyMap": {},
+        "emptyList": []
+      },
+      "expectedCanonical": "{\"B_emptyMap\":{},\"Z_note\":\"سطر 1\\nسطر 2\\t\\\"عرض خاص\\\" \\\\ خصم\",\"a_items\":[{\"name\":\"شَايُ الْعَرُوسَةِ — ٥ جم\",\"quantityMilli\":5,\"unitPrice\":1250},{\"name\":\"سُكَّرٌ أَبْيَضُ ١.٥ كجم\",\"quantityMilli\":1500,\"unitPrice\":3000}],\"emptyList\":[],\"الفرع\":\"فرع المعادي — ١\"}",
+      "expectedSha256": "d7ed79ce37b4a6fb4f69dccf8d633356fdebff0c7f5a77b73d11231d17755e44"
+    },
+    {
+      "name": "nested_server_only_fields_preserved_while_top_level_stripped",
+      "input": {
+        "id": "01JDQ4T7ZB5M8K2W9X3N6R1P0C",
+        "serverReceivedAt": "2026-11-29T07:34:55.000Z",
+        "flags": ["oversold"],
+        "nested": {
+          "serverReceivedAt": "2026-11-29T07:34:55.000Z",
+          "flags": ["kept_nested"],
+          "amount": -100
+        }
+      },
+      "expectedCanonical": "{\"id\":\"01JDQ4T7ZB5M8K2W9X3N6R1P0C\",\"nested\":{\"amount\":-100,\"flags\":[\"kept_nested\"],\"serverReceivedAt\":\"2026-11-29T07:34:55.000Z\"}}",
+      "expectedSha256": "38e38d968a88fe7da405ff7033fd233425251efcfb25e0a96f87e126e1d11f75"
     }
   ]
 }

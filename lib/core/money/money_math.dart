@@ -120,9 +120,13 @@ List<int> allocateInvoiceDiscount(List<int> linePreNets, int invoiceDiscount) {
     throw RangeError('Cannot allocate invoiceDiscount across zero total');
   }
 
+  final effectiveDiscount = totalPreNet < 0
+      ? -invoiceDiscount
+      : invoiceDiscount;
+  final effectiveTotal = totalPreNet < 0 ? -totalPreNet : totalPreNet;
   final allocated = [
     for (final net in linePreNets)
-      roundMulDiv(invoiceDiscount, net, totalPreNet),
+      roundMulDiv(effectiveDiscount, net, effectiveTotal),
   ];
   var allocatedSum = 0;
   for (final a in allocated) {

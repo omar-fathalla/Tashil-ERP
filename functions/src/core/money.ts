@@ -111,8 +111,10 @@ export function allocateInvoiceDiscount(
     throw new RangeError("Cannot allocate invoiceDiscount across zero total");
   }
 
+  const effectiveDiscount = totalPreNet < 0 ? -invoiceDiscount : invoiceDiscount;
+  const effectiveTotal = totalPreNet < 0 ? -totalPreNet : totalPreNet;
   const allocated = linePreNets.map((net) =>
-    roundMulDiv(invoiceDiscount, net, totalPreNet)
+    roundMulDiv(effectiveDiscount, net, effectiveTotal)
   );
   const allocatedSum = allocated.reduce((acc, v) => acc + v, 0);
   const remainder = invoiceDiscount - allocatedSum;

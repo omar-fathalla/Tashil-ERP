@@ -44,5 +44,32 @@ void main() {
       expect(extractUlidTimestampMs(id2), 1732722368491);
       expect(persisted, [1732722368491]);
     });
+
+    test('UlidFactory is strictly monotonic inside the same millisecond', () {
+      const fixedMs = 1732722368491;
+      final factory = UlidFactory(nowMs: () => fixedMs, random: Random(95));
+      final ids = List<String>.generate(256, (_) => factory.next());
+      final expectedPrefix = encodeUlidTimestamp(fixedMs);
+
+      for (var i = 0; i < ids.length; i++) {
+        expect(isValidUlid(ids[i]), isTrue);
+        expect(ids[i].substring(0, 10), expectedPrefix);
+        expect(extractUlidTimestampMs(ids[i]), fixedMs);
+        if (i > 0) {
+          expect(ids[i].compareTo(ids[i - 1]), greaterThan(0));
+        }
+      }
+    });
+
+    test('UlidFactory default timestamp matches device UTC time closely', () {
+      final beforeMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+      final id = UlidFactory().next();
+      final afterMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+
+      expect(isValidUlid(id), isTrue);
+      final encodedMs = extractUlidTimestampMs(id);
+      expect(encodedMs, greaterThanOrEqualTo(beforeMs));
+      expect(encodedMs, lessThanOrEqualTo(afterMs));
+    });
   });
 }
