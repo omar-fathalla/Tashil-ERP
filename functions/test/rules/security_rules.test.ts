@@ -57,17 +57,20 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
   let testEnv: RulesTestEnvironment;
 
   beforeAll(async () => {
-    const rules = fs.readFileSync(
-      path.resolve(__dirname, "../../../firestore.rules"),
-      "utf8"
-    );
+    const preloaded = process.env.FIRESTORE_RULES_PRELOADED === "1";
+    const firestoreConfig = preloaded
+      ? { host: HOST, port: PORT }
+      : {
+          host: HOST,
+          port: PORT,
+          rules: fs.readFileSync(
+            path.resolve(__dirname, "../../../firestore.rules"),
+            "utf8"
+          ),
+        };
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,
-      firestore: {
-        host: HOST,
-        port: PORT,
-        rules,
-      },
+      firestore: firestoreConfig,
     });
   });
 

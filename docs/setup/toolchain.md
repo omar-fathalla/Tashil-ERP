@@ -16,4 +16,4 @@
 
 ## Local Verification
 
-Run `flutter --version` locally and confirm it reports **Flutter 3.50.1** (Dart 3.14.0). For Firebase emulator and environment setup, see [`docs/setup/firebase.md`](./firebase.md). For Alchemist golden tests (tags, CI vs. Mac platform goldens, and `--update-goldens`), see [`docs/setup/goldens.md`](./goldens.md).
+Run `flutter --version` locally and confirm it reports **Flutter 3.50.1** (Dart 3.14.0). For Firebase emulator and environment setup, see [`docs/setup/firebase.md`](./firebase.md). For Firestore Security Rules coverage reports (local Mac run and CI artifacts), see [`docs/setup/rules-coverage.md`](./rules-coverage.md). For Alchemist golden tests (tags, CI vs. Mac platform goldens, and `--update-goldens`), see [`docs/setup/goldens.md`](./goldens.md).

@@ -92,8 +92,10 @@ curl -sS -X POST \
 ### Run automated Functions & Security Rules tests (same command as CI)
 ```bash
 cd functions && npm run lint && npm run build && cd ..
-firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions "npm --prefix functions test"
+firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions \
+  "npm --prefix functions run test:with-rules-coverage"
 ```
+This runs all Functions and Security Rules tests and writes the Firestore rules coverage reports (`HTML`, `LCOV`, `JSON`, `summary.md`) to `functions/coverage/rules/`. See [`docs/setup/rules-coverage.md`](./rules-coverage.md) for how to read the report and download it from CI.
 
 ---
 
