@@ -167,8 +167,17 @@ jobs:
           key: firebase-emulators-${{ runner.os }}-15.39.0
       - name: Install Firebase CLI
         run: npm install -g firebase-tools@15.39.0
-      - name: Run functions and Firestore rules tests on Emulator Suite
-        run: firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions "npm --prefix functions test"
+      - name: Run functions and Firestore rules tests with rules coverage on Emulator Suite
+        id: emulator-tests
+        run: firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions "npm --prefix functions run test:with-rules-coverage"
+      - name: Upload Firestore rules coverage report artifact
+        if: ${{ !cancelled() && steps.emulator-tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: firestore-rules-coverage
+          path: functions/coverage/rules/
+          if-no-files-found: error
+          retention-days: 14
 
   ci-ok:
     name: ci-ok

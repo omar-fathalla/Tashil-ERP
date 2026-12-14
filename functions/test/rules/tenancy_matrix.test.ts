@@ -427,13 +427,20 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
   beforeAll(async () => {
     // Suppress expected PERMISSION_DENIED gRPC log noise during matrix runs.
     setLogLevel("silent");
-    const rules = fs.readFileSync(
-      path.resolve(__dirname, "../../../firestore.rules"),
-      "utf8"
-    );
+    const preloaded = process.env.FIRESTORE_RULES_PRELOADED === "1";
+    const firestoreConfig = preloaded
+      ? { host: HOST, port: PORT }
+      : {
+          host: HOST,
+          port: PORT,
+          rules: fs.readFileSync(
+            path.resolve(__dirname, "../../../firestore.rules"),
+            "utf8"
+          ),
+        };
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,
-      firestore: { host: HOST, port: PORT, rules },
+      firestore: firestoreConfig,
     });
     await seedTenancyMatrixFixture(testEnv);
 
