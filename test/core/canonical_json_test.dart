@@ -29,9 +29,11 @@ void main() {
     });
 
     test(
-      'rejects non-integer doubles and formats DateTime as ISO-8601 UTC ms',
+      'rejects non-integer doubles, handles -0.0, and formats UTC DateTime',
       () {
         expect(() => canonicalJson({'price': 12.5}), throwsArgumentError);
+        expect(() => canonicalJson({'nan': double.nan}), throwsArgumentError);
+        expect(canonicalJson({'negZero': -0.0}), '{"negZero":0}');
         expect(
           canonicalJson({
             'deviceTime': DateTime.utc(2026, 11, 29, 7, 34, 51, 123),

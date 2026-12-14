@@ -3,15 +3,32 @@
     { "numerator": 0, "denominator": 1000, "expected": 0 },
     { "numerator": 5, "denominator": 2, "expected": 3 },
     { "numerator": 4, "denominator": 2, "expected": 2 },
+    { "numerator": 3, "denominator": 2, "expected": 2 },
     { "numerator": 1, "denominator": 2, "expected": 1 },
+    { "numerator": 500, "denominator": 1000, "expected": 1 },
     { "numerator": 1499, "denominator": 1000, "expected": 1 },
     { "numerator": 1500, "denominator": 1000, "expected": 2 },
+    { "numerator": 2500, "denominator": 1000, "expected": 3 },
     { "numerator": -5, "denominator": 2, "expected": -3 },
+    { "numerator": -3, "denominator": 2, "expected": -2 },
     { "numerator": -1, "denominator": 2, "expected": -1 },
+    { "numerator": -500, "denominator": 1000, "expected": -1 },
     { "numerator": -1499, "denominator": 1000, "expected": -1 },
     { "numerator": -1500, "denominator": 1000, "expected": -2 },
+    { "numerator": -2500, "denominator": 1000, "expected": -3 },
     { "numerator": 125000, "denominator": 1000, "expected": 125 },
     { "numerator": 100000000000, "denominator": 3, "expected": 33333333333 }
+  ],
+  "roundMulDiv": [
+    { "a": 100000000, "b": 1500, "denominator": 1000, "expected": 150000000 },
+    { "a": 1000000000, "b": 5, "denominator": 1000, "expected": 5000000 },
+    { "a": 101, "b": 5, "denominator": 1000, "expected": 1 },
+    { "a": -101, "b": 5, "denominator": 1000, "expected": -1 },
+    { "a": 100, "b": 5, "denominator": 1000, "expected": 1 },
+    { "a": -100, "b": 5, "denominator": 1000, "expected": -1 },
+    { "a": 99, "b": 5, "denominator": 1000, "expected": 0 },
+    { "a": -99, "b": 5, "denominator": 1000, "expected": 0 },
+    { "a": 99999999999, "b": 1400, "denominator": 11400, "expected": 12280701754 }
   ],
   "computeLine": [
     {
@@ -83,6 +100,118 @@
         "lineTax": 0,
         "lineTotal": 500
       }
+    },
+    {
+      "name": "weight_5g_0_005kg_exclusive_vat_14",
+      "unitPrice": 10000,
+      "quantityMilli": 5,
+      "lineDiscount": 0,
+      "vatRateBp": 1400,
+      "pricesIncludeVat": false,
+      "expected": {
+        "lineGross": 50,
+        "lineNet": 50,
+        "lineTax": 7,
+        "lineTotal": 57
+      }
+    },
+    {
+      "name": "weight_5g_0_005kg_half_piastre_tie_away_from_zero",
+      "unitPrice": 100,
+      "quantityMilli": 5,
+      "lineDiscount": 0,
+      "vatRateBp": 1400,
+      "pricesIncludeVat": true,
+      "expected": {
+        "lineGross": 1,
+        "lineNet": 1,
+        "lineTax": 0,
+        "lineTotal": 1
+      }
+    },
+    {
+      "name": "weight_5g_0_005kg_negative_half_piastre_tie_away_from_zero",
+      "unitPrice": 100,
+      "quantityMilli": -5,
+      "lineDiscount": 0,
+      "vatRateBp": 1400,
+      "pricesIncludeVat": true,
+      "expected": {
+        "lineGross": -1,
+        "lineNet": -1,
+        "lineTax": 0,
+        "lineTotal": -1
+      }
+    },
+    {
+      "name": "weight_1_005kg_vat_inclusive_half_tie_gross",
+      "unitPrice": 2500,
+      "quantityMilli": 1005,
+      "lineDiscount": 0,
+      "vatRateBp": 1400,
+      "pricesIncludeVat": true,
+      "expected": {
+        "lineGross": 2513,
+        "lineNet": 2513,
+        "lineTax": 309,
+        "lineTotal": 2513
+      }
+    },
+    {
+      "name": "exclusive_vat_14_tax_half_tie_away_from_zero",
+      "unitPrice": 25,
+      "quantityMilli": 1000,
+      "lineDiscount": 0,
+      "vatRateBp": 1400,
+      "pricesIncludeVat": false,
+      "expected": {
+        "lineGross": 25,
+        "lineNet": 25,
+        "lineTax": 4,
+        "lineTotal": 29
+      }
+    },
+    {
+      "name": "exclusive_vat_14_negative_tax_half_tie_away_from_zero",
+      "unitPrice": 25,
+      "quantityMilli": -1000,
+      "lineDiscount": 0,
+      "vatRateBp": 1400,
+      "pricesIncludeVat": false,
+      "expected": {
+        "lineGross": -25,
+        "lineNet": -25,
+        "lineTax": -4,
+        "lineTotal": -29
+      }
+    },
+    {
+      "name": "inclusive_vat_12_tax_half_tie_away_from_zero",
+      "unitPrice": 14,
+      "quantityMilli": 1000,
+      "lineDiscount": 0,
+      "vatRateBp": 1200,
+      "pricesIncludeVat": true,
+      "expected": {
+        "lineGross": 14,
+        "lineNet": 14,
+        "lineTax": 2,
+        "lineTotal": 14
+      }
+    },
+    {
+      "name": "inclusive_vat_12_negative_tax_half_tie_away_from_zero",
+      "unitPrice": 14,
+      "quantityMilli": -1000,
+      "lineDiscount": 0,
+      "vatRateBp": 1200,
+      "pricesIncludeVat": true,
+      "expected": {
+        "lineGross": -14,
+        "lineNet": -14,
+        "lineTax": -2,
+        "lineTotal": -14
+      }
     }
   ],
   "computeInvoice": [
@@ -96,6 +225,11 @@
         { "unitPrice": 1000, "quantityMilli": 1000, "lineDiscount": 0, "vatRateBp": 1400 }
       ],
       "expected": {
+        "lines": [
+          { "lineGross": 1000, "lineNet": 966, "lineTax": 119, "lineTotal": 966 },
+          { "lineGross": 1000, "lineNet": 967, "lineTax": 119, "lineTotal": 967 },
+          { "lineGross": 1000, "lineNet": 967, "lineTax": 119, "lineTotal": 967 }
+        ],
         "allocatedInvoiceDiscounts": [34, 33, 33],
         "subTotal": 3000,
         "discount": 100,
@@ -113,11 +247,102 @@
         { "unitPrice": 3000, "quantityMilli": 1000, "lineDiscount": 0, "vatRateBp": 1400 }
       ],
       "expected": {
+        "lines": [
+          { "lineGross": 1000, "lineNet": 833, "lineTax": 117, "lineTotal": 950 },
+          { "lineGross": 2000, "lineNet": 1667, "lineTax": 0, "lineTotal": 1667 },
+          { "lineGross": 3000, "lineNet": 2500, "lineTax": 350, "lineTotal": 2850 }
+        ],
         "allocatedInvoiceDiscounts": [167, 333, 500],
         "subTotal": 6000,
         "discount": 1000,
         "tax": 467,
         "total": 5467
+      }
+    },
+    {
+      "name": "vat_inclusive_weighted_0_005kg_with_invoice_discount",
+      "pricesIncludeVat": true,
+      "invoiceDiscount": 200,
+      "lines": [
+        { "unitPrice": 120000, "quantityMilli": 5, "lineDiscount": 0, "vatRateBp": 1400 },
+        { "unitPrice": 11400, "quantityMilli": 1000, "lineDiscount": 0, "vatRateBp": 1400 },
+        { "unitPrice": 350, "quantityMilli": 2500, "lineDiscount": 25, "vatRateBp": 0 }
+      ],
+      "expected": {
+        "lines": [
+          { "lineGross": 600, "lineNet": 591, "lineTax": 73, "lineTotal": 591 },
+          { "lineGross": 11400, "lineNet": 11222, "lineTax": 1378, "lineTotal": 11222 },
+          { "lineGross": 875, "lineNet": 837, "lineTax": 0, "lineTotal": 837 }
+        ],
+        "allocatedInvoiceDiscounts": [9, 178, 13],
+        "subTotal": 12875,
+        "discount": 225,
+        "tax": 1451,
+        "total": 12650
+      }
+    },
+    {
+      "name": "negative_return_invoice_weighted_0_005kg_symmetric",
+      "pricesIncludeVat": true,
+      "invoiceDiscount": -200,
+      "lines": [
+        { "unitPrice": 120000, "quantityMilli": -5, "lineDiscount": 0, "vatRateBp": 1400 },
+        { "unitPrice": 11400, "quantityMilli": -1000, "lineDiscount": 0, "vatRateBp": 1400 },
+        { "unitPrice": 350, "quantityMilli": -2500, "lineDiscount": -25, "vatRateBp": 0 }
+      ],
+      "expected": {
+        "lines": [
+          { "lineGross": -600, "lineNet": -591, "lineTax": -73, "lineTotal": -591 },
+          { "lineGross": -11400, "lineNet": -11222, "lineTax": -1378, "lineTotal": -11222 },
+          { "lineGross": -875, "lineNet": -837, "lineTax": 0, "lineTotal": -837 }
+        ],
+        "allocatedInvoiceDiscounts": [-9, -178, -13],
+        "subTotal": -12875,
+        "discount": -225,
+        "tax": -1451,
+        "total": -12650
+      }
+    },
+    {
+      "name": "exclusive_vat_mixed_small_weights_with_invoice_discount",
+      "pricesIncludeVat": false,
+      "invoiceDiscount": 50,
+      "lines": [
+        { "unitPrice": 10000, "quantityMilli": 5, "lineDiscount": 0, "vatRateBp": 1400 },
+        { "unitPrice": 2500, "quantityMilli": 1005, "lineDiscount": 13, "vatRateBp": 1400 }
+      ],
+      "expected": {
+        "lines": [
+          { "lineGross": 50, "lineNet": 49, "lineTax": 7, "lineTotal": 56 },
+          { "lineGross": 2513, "lineNet": 2451, "lineTax": 343, "lineTotal": 2794 }
+        ],
+        "allocatedInvoiceDiscounts": [1, 49],
+        "subTotal": 2563,
+        "discount": 63,
+        "tax": 350,
+        "total": 2850
+      }
+    },
+    {
+      "name": "zero_vat_weighted_0_005kg_with_invoice_discount",
+      "pricesIncludeVat": true,
+      "invoiceDiscount": 75,
+      "lines": [
+        { "unitPrice": 10000, "quantityMilli": 5, "lineDiscount": 0, "vatRateBp": 0 },
+        { "unitPrice": 250, "quantityMilli": 2000, "lineDiscount": 10, "vatRateBp": 0 },
+        { "unitPrice": 999, "quantityMilli": 1005, "lineDiscount": 0, "vatRateBp": 0 }
+      ],
+      "expected": {
+        "lines": [
+          { "lineGross": 50, "lineNet": 48, "lineTax": 0, "lineTotal": 48 },
+          { "lineGross": 500, "lineNet": 466, "lineTax": 0, "lineTotal": 466 },
+          { "lineGross": 1004, "lineNet": 955, "lineTax": 0, "lineTotal": 955 }
+        ],
+        "allocatedInvoiceDiscounts": [2, 24, 49],
+        "subTotal": 1554,
+        "discount": 85,
+        "tax": 0,
+        "total": 1469
       }
     }
   ]
