@@ -367,42 +367,34 @@ void main() {
         );
 
         expect(analytics.events, hasLength(4));
-        expect(analytics.events[0], (
-          AnalyticsEvents.shiftOpened,
-          <String, Object>{
-            'branch_id': '01JBRANCH01',
-            'opening_float_piastres': 50000,
-            'flavor': 'dev',
-          },
-        ));
-        expect(analytics.events[1], (
-          AnalyticsEvents.invoiceCreated,
-          <String, Object>{
-            'payment_method': 'cash',
-            'line_count': 2,
-            'total_piastres': 3500,
-            'is_offline': 1,
-            'flavor': 'dev',
-          },
-        ));
-        expect(analytics.events[2], (
-          AnalyticsEvents.receiptPrinted,
-          <String, Object>{
-            'document_type': 'sale',
-            'attempt_count': 1,
-            'duration_ms': 420,
-            'flavor': 'dev',
-          },
-        ));
-        expect(analytics.events[3], (
-          AnalyticsEvents.printFailed,
-          <String, Object>{
-            'document_type': 'sale',
-            'error_code': 'PAPER_OUT',
-            'attempt_count': 2,
-            'flavor': 'dev',
-          },
-        ));
+        expect(analytics.events[0].$1, AnalyticsEvents.shiftOpened);
+        expect(analytics.events[0].$2, <String, Object>{
+          'branch_id': '01JBRANCH01',
+          'opening_float_piastres': 50000,
+          'flavor': 'dev',
+        });
+        expect(analytics.events[1].$1, AnalyticsEvents.invoiceCreated);
+        expect(analytics.events[1].$2, <String, Object>{
+          'payment_method': 'cash',
+          'line_count': 2,
+          'total_piastres': 3500,
+          'is_offline': 1,
+          'flavor': 'dev',
+        });
+        expect(analytics.events[2].$1, AnalyticsEvents.receiptPrinted);
+        expect(analytics.events[2].$2, <String, Object>{
+          'document_type': 'sale',
+          'attempt_count': 1,
+          'duration_ms': 420,
+          'flavor': 'dev',
+        });
+        expect(analytics.events[3].$1, AnalyticsEvents.printFailed);
+        expect(analytics.events[3].$2, <String, Object>{
+          'document_type': 'sale',
+          'error_code': 'PAPER_OUT',
+          'attempt_count': 2,
+          'flavor': 'dev',
+        });
       },
     );
 
