@@ -19,6 +19,7 @@ All canonical logic docs are on `main`:
 | Core schema, printable | `docs/reference/Tashil-Core-Schema.pdf` (snapshot of 2026-11-29) |
 | Sync protocol | `docs/database/sync-strategy.md` |
 | Firestore multi-tenant layout, claims, rules | `docs/database/multi-tenant-plan.md`, `docs/database/tashil-erp.dbml` |
+| Firebase environments, flavors, and local Emulator Suite runbook | `docs/setup/firebase.md` |
 
 ## 3. Design: Material Design 3
 All design docs, tokens, widgets, playground, and tests are live on `main`:

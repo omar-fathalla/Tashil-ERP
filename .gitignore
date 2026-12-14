@@ -49,6 +49,7 @@ app.*.map.json
 .widget_preview/
 
 # Secrets: never commit these (public repo)
+.firebase/
 .env
 .env.*
 **/google-services.json

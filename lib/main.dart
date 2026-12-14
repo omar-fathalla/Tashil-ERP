@@ -1,16 +1,20 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/config/app_flavor.dart';
 import 'core/design/app_localizations.dart';
 import 'core/design/color_schemes.dart';
+import 'core/firebase/firebase_bootstrap.dart';
 import 'features/home/home_screen.dart';
 
-void main() {
-  runApp(const ProviderScope(child: TashilApp()));
-}
+/// Default entry point (delegates to the `dev` flavor so plain `flutter run`
+/// never accidentally targets production).
+Future<void> main() =>
+    bootstrapAndRun(AppConfig.fromEnvironment(AppFlavor.dev));
 
 class TashilApp extends StatefulWidget {
-  const TashilApp({super.key});
+  const TashilApp({super.key, this.config});
+
+  final AppConfig? config;
 
   @override
   State<TashilApp> createState() => _TashilAppState();
@@ -27,10 +31,11 @@ class _TashilAppState extends State<TashilApp> {
 
   @override
   Widget build(BuildContext context) {
+    final isDev = widget.config?.isDev ?? false;
     return TashilColorScope(
       controller: _colors,
       builder: (context, themes) => MaterialApp(
-        title: 'Tashil ERP',
+        title: isDev ? 'تسهيل ERP (Dev)' : 'تسهيل ERP',
         debugShowCheckedModeBanner: false,
         theme: themes.light,
         darkTheme: themes.dark,

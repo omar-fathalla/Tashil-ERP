@@ -1,4 +1,4 @@
-package com.tashil.tashil_erp
+package com.tashil.erp
 
 import io.flutter.embedding.android.FlutterActivity
 

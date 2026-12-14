@@ -5,11 +5,49 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
-  test:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      flutter: ${{ steps.filter.outputs.flutter }}
+      functions: ${{ steps.filter.outputs.functions }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            flutter:
+              - 'lib/**'
+              - 'test/**'
+              - 'android/**'
+              - 'assets/**'
+              - 'pubspec.yaml'
+              - 'pubspec.lock'
+              - 'analysis_options.yaml'
+              - '.github/workflows/ci.yml'
+            functions:
+              - 'functions/**'
+              - 'firestore.rules'
+              - 'firestore.indexes.json'
+              - 'firebase.json'
+              - '.firebaserc'
+              - '.github/workflows/ci.yml'
+
+  flutter:
+    needs: changes
+    if: ${{ needs.changes.outputs.flutter == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -22,3 +60,44 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+      - name: Decode dev google-services.json (if configured in secrets)
+        env:
+          GOOGLE_SERVICES_DEV_B64: ${{ secrets.GOOGLE_SERVICES_DEV_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_DEV_B64" ]; then
+            mkdir -p android/app/src/dev
+            echo "$GOOGLE_SERVICES_DEV_B64" | base64 --decode > android/app/src/dev/google-services.json
+          else
+            echo "GOOGLE_SERVICES_DEV_B64 secret not set; building without native google-services.json"
+          fi
+      - name: Build dev Android debug APK
+        run: flutter build apk --debug --flavor dev -t lib/main_dev.dart
+
+  functions:
+    needs: changes
+    if: ${{ needs.changes.outputs.functions == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install functions dependencies
+        working-directory: functions
+        run: npm ci
+      - name: Lint functions
+        working-directory: functions
+        run: npm run lint
+      - name: Build functions
+        working-directory: functions
+        run: npm run build
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools
+      - name: Run functions and Firestore rules tests on Emulator Suite
+        run: firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions "npm --prefix functions test"
