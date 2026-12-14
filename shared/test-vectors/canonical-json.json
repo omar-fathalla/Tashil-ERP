@@ -1,0 +1,34 @@
+{
+  "hashVersion": "hash_v1",
+  "cases": [
+    {
+      "name": "sorted_keys_nested_and_arabic",
+      "input": {
+        "z": 1,
+        "a": "سكر 1 كيلو",
+        "nested": {
+          "b": true,
+          "a": null,
+          "c": [3, 1, 2]
+        }
+      },
+      "expectedCanonical": "{\"a\":\"سكر 1 كيلو\",\"nested\":{\"a\":null,\"b\":true,\"c\":[3,1,2]},\"z\":1}",
+      "expectedSha256": "d8e01bf816a31bf137f2c4051ce23f8b633952cbb7261f7dffefc5060be7929e"
+    },
+    {
+      "name": "strips_server_only_fields_for_sale_document",
+      "input": {
+        "id": "01JDQ4T7ZB5M8K2W9X3N6R1P0C",
+        "branchId": "01JDQ4T7ZB5M8K2W9X3N6R1P0D",
+        "deviceSeq": 42,
+        "deviceTime": "2026-11-29T07:34:51.123Z",
+        "businessDay": "20261129",
+        "total": 11400,
+        "serverReceivedAt": "2026-11-29T07:34:55.000Z",
+        "flags": ["oversold"]
+      },
+      "expectedCanonical": "{\"branchId\":\"01JDQ4T7ZB5M8K2W9X3N6R1P0D\",\"businessDay\":\"20261129\",\"deviceSeq\":42,\"deviceTime\":\"2026-11-29T07:34:51.123Z\",\"id\":\"01JDQ4T7ZB5M8K2W9X3N6R1P0C\",\"total\":11400}",
+      "expectedSha256": "01984ee05e971396becc78b789b645ee7fd595d03ead308b2c32ffb2f3fe1c53"
+    }
+  ]
+}
