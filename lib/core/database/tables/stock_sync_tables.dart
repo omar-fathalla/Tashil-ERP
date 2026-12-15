@@ -47,6 +47,10 @@ class LocalStockMovements extends Table {
   IntColumn get deviceSeq => integer()();
   IntColumn get deviceTime => integer()();
 
+  /// Actor `memberId` from the originating document (`core-schema §5.4`,
+  /// `docs/decisions.md` #22). Nullable for rows migrated from schema v2.
+  TextColumn get createdBy => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

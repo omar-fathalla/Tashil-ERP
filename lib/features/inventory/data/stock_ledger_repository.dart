@@ -1,30 +1,39 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide Query;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
 import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
 import 'package:tashil_erp/features/inventory/domain/inventory_models.dart';
 import 'package:tashil_erp/features/inventory/domain/stock_ledger_models.dart';
 
 /// Read-only remote source for server-projected `stockMovements`
 /// (`core-schema §5.1`, `09-inventory.md Task 4`, `TAS2-16`).
 abstract interface class StockMovementsRemoteSource {
-  Future<List<StockMovementEntry>> fetchProductMovements({
+  Future<RemoteMovementsPage> fetchProductMovements({
     required String companyId,
     required String branchId,
     required String productId,
-    int limit = 200,
+    String? sourceTypeCode,
+    int? fromMs,
+    int? toMs,
+    Object? cursor,
+    int limit = 50,
   });
 }
 
 /// Production Cloud Firestore reader for `companies/{cid}/stockMovements`.
 ///
 /// Strictly read-only, matching `firestore.rules` (`hasModule('inventory') &&
-/// inBranch(cid, resource.data.branchId)`).
+/// inBranch(cid, resource.data.branchId)`) and backed by the composite indexes
+/// in `firestore.indexes.json`
+/// (`(branchId, productId, [sourceType], occurredAt DESC)`).
 class FirestoreStockMovementsRemoteSource
     implements StockMovementsRemoteSource {
   new({this.firestore});
@@ -34,22 +43,50 @@ class FirestoreStockMovementsRemoteSource
   FirebaseFirestore get _fs => firestore ?? FirebaseFirestore.instance;
 
   @override
-  Future<List<StockMovementEntry>> fetchProductMovements({
+  Future<RemoteMovementsPage> fetchProductMovements({
     required String companyId,
     required String branchId,
     required String productId,
-    int limit = 200,
+    String? sourceTypeCode,
+    int? fromMs,
+    int? toMs,
+    Object? cursor,
+    int limit = 50,
   }) async {
-    final snap = await _fs
+    Query<Map<String, Object?>> q = _fs
         .collection('companies/$companyId/stockMovements')
         .where('branchId', isEqualTo: branchId)
-        .where('productId', isEqualTo: productId)
-        .orderBy('occurredAt', descending: true)
-        .limit(limit)
-        .get();
+        .where('productId', isEqualTo: productId);
+
+    if (sourceTypeCode != null && sourceTypeCode.isNotEmpty) {
+      q = q.where('sourceType', isEqualTo: sourceTypeCode);
+    }
+    if (fromMs != null) {
+      q = q.where(
+        'occurredAt',
+        isGreaterThanOrEqualTo: Timestamp.fromMillisecondsSinceEpoch(fromMs),
+      );
+    }
+    if (toMs != null) {
+      q = q.where(
+        'occurredAt',
+        isLessThanOrEqualTo: Timestamp.fromMillisecondsSinceEpoch(toMs),
+      );
+    }
+
+    q = q.orderBy('occurredAt', descending: true);
+    if (cursor is DocumentSnapshot<Object?>) {
+      q = q.startAfterDocument(cursor);
+    }
+    q = q.limit(limit + 1);
+
+    final snap = await q.get();
+    final hasMore = snap.docs.length > limit;
+    final pageDocs = hasMore ? snap.docs.sublist(0, limit) : snap.docs;
+    final nextCursor = hasMore ? pageDocs.last : null;
 
     final entries = <StockMovementEntry>[];
-    for (final doc in snap.docs) {
+    for (final doc in pageDocs) {
       final d = doc.data();
       final sourceType = (d['sourceType'] as String?) ?? '';
       final sourceId = (d['sourceId'] as String?) ?? '';
@@ -58,6 +95,7 @@ class FirestoreStockMovementsRemoteSource
           FirestoreSyncPullSource.parseEpochMs(d['occurredAt']) ??
           FirestoreSyncPullSource.parseEpochMs(d['createdAt']) ??
           0;
+      final createdBy = _parseNonEmptyString(d['createdBy']);
       entries.add(
         StockMovementEntry(
           id: doc.id,
@@ -71,19 +109,28 @@ class FirestoreStockMovementsRemoteSource
           deviceSeq: _parseInt(d['deviceSeq']),
           occurredAtMs: occurredMs,
           isLocalPending: false,
-          businessDay: d['businessDay'] as String?,
-          actorName: d['actorName'] as String?,
-          referenceNote: d['notes'] as String?,
+          businessDay: _parseNonEmptyString(d['businessDay']),
+          createdBy: createdBy,
         ),
       );
     }
-    return entries;
+    return RemoteMovementsPage(
+      entries: List<StockMovementEntry>.unmodifiable(entries),
+      hasMore: hasMore,
+      nextCursor: nextCursor,
+    );
   }
 
   static int _parseInt(Object? raw, {int fallback = 0}) {
     if (raw is int) return raw;
     if (raw is num) return raw.toInt();
     return fallback;
+  }
+
+  static String? _parseNonEmptyString(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
 }
 
@@ -94,12 +141,19 @@ class FirestoreStockMovementsRemoteSource
 /// (`core-schema §5.4`) and merges unprojected `local_stock_movements` with
 /// pulled server `stockMovements`.
 class StockLedgerRepository {
-  new(this._db, {StockReader? stockReader, this.remoteSource})
-    : _stockReader = stockReader ?? StockReader(_db);
+  new(
+    this._db, {
+    StockReader? stockReader,
+    this.remoteSource,
+    this.telemetry,
+    this.onRemoteError,
+  }) : _stockReader = stockReader ?? StockReader(_db);
 
   final AppDatabase _db;
   final StockReader _stockReader;
   final StockMovementsRemoteSource? remoteSource;
+  final TelemetryService? telemetry;
+  final void Function(Object error, StackTrace stackTrace)? onRemoteError;
 
   /// Reactively watches branch-level stock balances and exact integer cost
   /// valuation across all active stock-tracked products.
@@ -130,21 +184,23 @@ class StockLedgerRepository {
     }
   }
 
-  /// One-shot branch stock balance computation using
-  /// [StockReader.availableMany].
+  /// Loads branch-level stock balances for all active stock-tracked products.
   Future<BranchStockSnapshot> loadBranchProductStock({
     required String branchId,
     String query = '',
     StockListFilter filter = StockListFilter.all,
   }) async {
     final products =
-        await (_db.select(_db.products)..where(
-              (p) =>
-                  p.deletedAt.isNull() &
-                  p.isActive.equals(true) &
-                  p.trackStock.equals(true),
-            ))
+        await (_db.select(_db.products)
+              ..where(
+                (p) =>
+                    p.deletedAt.isNull() &
+                    p.isActive.equals(true) &
+                    p.trackStock.equals(true),
+              )
+              ..orderBy([(p) => OrderingTerm.asc(p.name)]))
             .get();
+
     if (products.isEmpty) {
       return const BranchStockSnapshot(
         items: <ProductStockItem>[],
@@ -155,34 +211,41 @@ class StockLedgerRepository {
       );
     }
 
-    final units = await _db.select(_db.units).get();
-    final unitNameById = <String, String>{for (final u in units) u.id: u.name};
+    final unitRows = await _db.select(_db.units).get();
+    final unitNameById = <String, String>{
+      for (final u in unitRows) u.id: u.name,
+    };
 
-    final availableByProduct = await _stockReader.availableMany(
+    final trimmedQuery = query.trim();
+    final normalizedQuery = normalizeArabicForFts(trimmedQuery);
+    final lowerQuery = trimmedQuery.toLowerCase();
+
+    Map<String, List<String>>? barcodesByProduct;
+    if (trimmedQuery.isNotEmpty) {
+      final barcodeRows = await _db.select(_db.productBarcodes).get();
+      barcodesByProduct = <String, List<String>>{};
+      for (final b in barcodeRows) {
+        barcodesByProduct
+            .putIfAbsent(b.productId, () => <String>[])
+            .add(b.barcode.toLowerCase());
+      }
+    }
+
+    final availableMap = await _stockReader.availableMany(
       branchId: branchId,
       productIds: products.map((p) => p.id),
     );
 
-    final trimmedQuery = query.trim();
-    final normQuery = normalizeArabicForFts(trimmedQuery);
-    Set<String>? barcodeMatchProductIds;
-    if (trimmedQuery.isNotEmpty) {
-      final barcodeRows = await (_db.select(
-        _db.productBarcodes,
-      )..where((b) => b.barcode.contains(trimmedQuery))).get();
-      barcodeMatchProductIds = barcodeRows.map((b) => b.productId).toSet();
-    }
-
-    var lowStockCount = 0;
-    var outOfStockCount = 0;
+    final allItems = <ProductStockItem>[];
+    var lowCount = 0;
+    var outCount = 0;
     var totalCostValue = 0;
-    final filteredItems = <ProductStockItem>[];
 
     for (final p in products) {
-      final avail = availableByProduct[p.id] ?? 0;
-      final valuePiastres = roundMulDiv(p.costPrice, avail, 1000);
-      totalCostValue += valuePiastres;
-
+      final avail = availableMap[p.id] ?? 0;
+      // Exact integer valuation (`core-schema §1.4` half-away-from-zero):
+      // valuePiastres = round(availableMilli * costPricePiastres / 1000).
+      final costVal = roundMulDiv(p.costPrice, avail, 1000);
       final item = ProductStockItem(
         productId: p.id,
         name: p.name,
@@ -192,157 +255,177 @@ class StockLedgerRepository {
         availableMilli: avail,
         minStockMilli: p.minStockMilli,
         costPricePiastres: p.costPrice,
-        costValuePiastres: valuePiastres,
+        costValuePiastres: costVal,
       );
-      if (item.isOutOrNegative) outOfStockCount++;
-      if (item.isLowStock) lowStockCount++;
-
-      final matchesFilter = switch (filter) {
-        StockListFilter.all => true,
-        StockListFilter.low => item.isLowStock,
-        StockListFilter.outOrNegative => item.isOutOrNegative,
-      };
-      if (!matchesFilter) continue;
-
-      if (trimmedQuery.isNotEmpty) {
-        final matchesName = normalizeArabicForFts(p.name).contains(normQuery);
-        final matchesNameEn =
-            p.nameEn != null &&
-            p.nameEn!.toLowerCase().contains(trimmedQuery.toLowerCase());
-        final matchesSku =
-            p.sku != null &&
-            p.sku!.toLowerCase().contains(trimmedQuery.toLowerCase());
-        final matchesBarcode =
-            barcodeMatchProductIds != null &&
-            barcodeMatchProductIds.contains(p.id);
-        if (!matchesName && !matchesNameEn && !matchesSku && !matchesBarcode) {
-          continue;
-        }
-      }
-
-      filteredItems.add(item);
+      allItems.add(item);
+      if (item.isOutOrNegative) outCount++;
+      if (item.isLowStock) lowCount++;
+      totalCostValue += costVal;
     }
 
-    filteredItems.sort((a, b) => a.name.compareTo(b.name));
+    final filtered = allItems.where((item) {
+      if (filter == StockListFilter.low && !item.isLowStock) {
+        return false;
+      }
+      if (filter == StockListFilter.outOrNegative && !item.isOutOrNegative) {
+        return false;
+      }
+      if (trimmedQuery.isEmpty) return true;
+
+      if (normalizeArabicForFts(item.name).contains(normalizedQuery)) {
+        return true;
+      }
+      if (item.sku != null && item.sku!.toLowerCase().contains(lowerQuery)) {
+        return true;
+      }
+      final barcodes = barcodesByProduct?[item.productId];
+      if (barcodes != null && barcodes.any((b) => b.contains(lowerQuery))) {
+        return true;
+      }
+      return false;
+    }).toList();
 
     return BranchStockSnapshot(
-      items: List<ProductStockItem>.unmodifiable(filteredItems),
-      totalTrackedProducts: products.length,
-      lowStockCount: lowStockCount,
-      outOfStockCount: outOfStockCount,
+      items: List<ProductStockItem>.unmodifiable(filtered),
+      totalTrackedProducts: allItems.length,
+      lowStockCount: lowCount,
+      outOfStockCount: outCount,
       totalCostValuePiastres: totalCostValue,
     );
   }
 
   /// Loads merged movement history (local `local_stock_movements` + pulled
-  /// server `stockMovements`), deduplicated by
-  /// `{sourceType}_{sourceId}_{lineNo}`, enriched with actor names & document
-  /// references, and filtered by [filter] (`TAS2-16`).
+  /// server `stockMovements` when online) for one product in [branchId].
+  ///
+  /// Filters (`sourceTypeCode`, `fromMs`, `toMs`) are pushed into
+  /// [StockMovementsRemoteSource.fetchProductMovements] so older date ranges
+  /// are never clipped behind a pre-filter cap. Pass [remoteCursor] to fetch
+  /// subsequent paginated server pages.
   Future<ProductMovementsResult> loadProductMovements({
     required String branchId,
     required String productId,
     required bool isOnline,
     String? companyId,
     StockMovementFilter filter = const StockMovementFilter(),
+    Object? remoteCursor,
+    int pageSize = 50,
   }) async {
-    final localMetaByDocId = await _loadLocalDocumentMeta(branchId);
     final memberNameById = await _loadMemberNames();
+    final localMetaByDocId = await _loadLocalDocumentMeta(branchId);
     final productRow = await (_db.select(
       _db.products,
     )..where((p) => p.id.equals(productId))).getSingleOrNull();
     final fallbackCost = productRow?.costPrice ?? 0;
 
-    final localRows =
-        await (_db.select(_db.localStockMovements)
-              ..where(
-                (m) =>
-                    m.branchId.equals(branchId) & m.productId.equals(productId),
-              )
-              ..orderBy([(m) => OrderingTerm.desc(m.deviceTime)]))
-            .get();
-
     final byCanonicalId = <String, StockMovementEntry>{};
 
-    // 1. Insert local movements first.
-    for (final row in localRows) {
-      final canonicalId = '${row.sourceType}_${row.sourceId}_${row.lineNo}';
-      final docMeta = localMetaByDocId[row.sourceId];
-      final actorName = docMeta != null
-          ? (memberNameById[docMeta.createdBy] ?? docMeta.createdBy)
-          : null;
-      final lineCost = docMeta?.costByProductId[row.productId] ?? fallbackCost;
+    // Include local movements + committed local docs on the initial page only;
+    // subsequent pagination pages append older server movements.
+    if (remoteCursor == null) {
+      final localRows =
+          await (_db.select(_db.localStockMovements)
+                ..where(
+                  (m) =>
+                      m.branchId.equals(branchId) &
+                      m.productId.equals(productId),
+                )
+                ..orderBy([(m) => OrderingTerm.desc(m.deviceTime)]))
+              .get();
 
-      byCanonicalId[canonicalId] = StockMovementEntry(
-        id: canonicalId,
-        branchId: row.branchId,
-        productId: row.productId,
-        quantityMilli: row.quantityMilli,
-        unitCostPiastres: lineCost,
-        sourceTypeCode: row.sourceType,
-        sourceId: row.sourceId,
-        lineNo: row.lineNo,
-        deviceSeq: row.deviceSeq,
-        occurredAtMs: row.deviceTime,
-        isLocalPending: true,
-        businessDay: docMeta?.businessDay,
-        actorName: actorName,
-        referenceNote: docMeta?.referenceNote,
-      );
-    }
+      // 1. Insert un-projected local movements first.
+      for (final row in localRows) {
+        final canonicalId = '${row.sourceType}_${row.sourceId}_${row.lineNo}';
+        final docMeta = localMetaByDocId[row.sourceId];
+        final createdBy = _firstNonEmpty(row.createdBy, docMeta?.createdBy);
+        final actorDisplayName = createdBy != null
+            ? memberNameById[createdBy]
+            : null;
+        final lineCost =
+            docMeta?.costByProductId[row.productId] ?? fallbackCost;
 
-    // 2. Also hydrate locally committed inventory docs whose movements were
-    //    already compacted after sync (so offline users still see recent
-    //    local inventory documents even when offline!).
-    for (final entry in localMetaByDocId.entries) {
-      final meta = entry.value;
-      final lineDelta = meta.deltaByProductId[productId];
-      if (lineDelta == null || lineDelta.quantityMilli == 0) continue;
-      final canonicalId =
-          '${meta.sourceType}_${meta.docId}_${lineDelta.lineNo}';
-      byCanonicalId.putIfAbsent(
-        canonicalId,
-        () => StockMovementEntry(
+        byCanonicalId[canonicalId] = StockMovementEntry(
           id: canonicalId,
-          branchId: branchId,
-          productId: productId,
-          quantityMilli: lineDelta.quantityMilli,
-          unitCostPiastres: meta.costByProductId[productId] ?? fallbackCost,
-          sourceTypeCode: meta.sourceType,
-          sourceId: meta.docId,
-          lineNo: lineDelta.lineNo,
-          deviceSeq: meta.deviceSeq,
-          occurredAtMs: meta.deviceTimeMs,
-          isLocalPending: false,
-          businessDay: meta.businessDay,
-          actorName: memberNameById[meta.createdBy] ?? meta.createdBy,
-          referenceNote: meta.referenceNote,
-        ),
-      );
+          branchId: row.branchId,
+          productId: row.productId,
+          quantityMilli: row.quantityMilli,
+          unitCostPiastres: lineCost,
+          sourceTypeCode: row.sourceType,
+          sourceId: row.sourceId,
+          lineNo: row.lineNo,
+          deviceSeq: row.deviceSeq,
+          occurredAtMs: row.deviceTime,
+          isLocalPending: true,
+          businessDay: docMeta?.businessDay,
+          createdBy: createdBy,
+          actorDisplayName: actorDisplayName,
+        );
+      }
+
+      // 2. Also hydrate locally committed inventory docs whose movements were
+      //    already compacted after sync (so offline users still see recent
+      //    local inventory documents even when offline).
+      for (final entry in localMetaByDocId.entries) {
+        final meta = entry.value;
+        final lineDelta = meta.deltaByProductId[productId];
+        if (lineDelta == null || lineDelta.quantityMilli == 0) continue;
+        final canonicalId =
+            '${meta.sourceType}_${meta.docId}_${lineDelta.lineNo}';
+        final createdBy = _firstNonEmpty(meta.createdBy, null);
+        byCanonicalId.putIfAbsent(
+          canonicalId,
+          () => StockMovementEntry(
+            id: canonicalId,
+            branchId: branchId,
+            productId: productId,
+            quantityMilli: lineDelta.quantityMilli,
+            unitCostPiastres: meta.costByProductId[productId] ?? fallbackCost,
+            sourceTypeCode: meta.sourceType,
+            sourceId: meta.docId,
+            lineNo: lineDelta.lineNo,
+            deviceSeq: meta.deviceSeq,
+            occurredAtMs: meta.deviceTimeMs,
+            isLocalPending: false,
+            businessDay: meta.businessDay,
+            createdBy: createdBy,
+            actorDisplayName: createdBy != null
+                ? memberNameById[createdBy]
+                : null,
+          ),
+        );
+      }
     }
 
-    // 3. When online + activated company, merge authoritative server movements.
+    // 3. When online + activated company, query authoritative server movements
+    //    with date/type predicates pushed down to Firestore.
     var loadedRemote = false;
-    String? remoteError;
+    var remoteLoadFailed = false;
+    var hasMoreRemote = false;
+    Object? nextRemoteCursor;
     if (isOnline &&
         companyId != null &&
         companyId.isNotEmpty &&
         remoteSource != null) {
       try {
-        final remoteEntries = await remoteSource!.fetchProductMovements(
+        final page = await remoteSource!.fetchProductMovements(
           companyId: companyId,
           branchId: branchId,
           productId: productId,
+          sourceTypeCode: filter.sourceTypeCode,
+          fromMs: filter.fromMs,
+          toMs: filter.toMs,
+          cursor: remoteCursor,
+          limit: pageSize,
         );
         loadedRemote = true;
-        for (final r in remoteEntries) {
+        hasMoreRemote = page.hasMore;
+        nextRemoteCursor = page.nextCursor;
+        for (final r in page.entries) {
           final canonicalId = '${r.sourceTypeCode}_${r.sourceId}_${r.lineNo}';
           final localDoc = localMetaByDocId[r.sourceId];
-          final resolvedActor =
-              r.actorName ??
-              (localDoc != null
-                  ? (memberNameById[localDoc.createdBy] ?? localDoc.createdBy)
-                  : null);
-          final resolvedNote = r.referenceNote ?? localDoc?.referenceNote;
+          final createdBy = _firstNonEmpty(r.createdBy, localDoc?.createdBy);
+          final actorDisplayName = createdBy != null
+              ? memberNameById[createdBy]
+              : null;
 
           byCanonicalId[canonicalId] = StockMovementEntry(
             id: canonicalId,
@@ -357,17 +440,32 @@ class StockLedgerRepository {
             occurredAtMs: r.occurredAtMs,
             isLocalPending: false,
             businessDay: r.businessDay ?? localDoc?.businessDay,
-            actorName: resolvedActor,
-            referenceNote: resolvedNote,
+            createdBy: createdBy,
+            actorDisplayName: actorDisplayName,
           );
         }
-      } on Object {
-        remoteError =
-            'تعذّر تحميل سجل الحركات من السحابة — يتم عرض الحركات المحلية فقط.';
+      } on Object catch (error, stackTrace) {
+        remoteLoadFailed = true;
+        debugPrint(
+          'StockLedgerRepository.loadProductMovements remote fetch failed: '
+          '$error',
+        );
+        onRemoteError?.call(error, stackTrace);
+        final activeTelemetry = telemetry;
+        if (activeTelemetry != null) {
+          unawaited(
+            activeTelemetry.recordError(
+              error,
+              stackTrace,
+              reason: 'stock_movements_remote_fetch',
+            ),
+          );
+        }
       }
     }
 
-    // 4. Filter by sourceType and date range, then sort newest first.
+    // 4. Filter local rows (and guarantee exact bounds) by sourceType and date
+    //    range, then sort newest first.
     final filtered =
         byCanonicalId.values.where((m) {
           if (filter.sourceTypeCode != null &&
@@ -391,8 +489,18 @@ class StockLedgerRepository {
     return ProductMovementsResult(
       movements: List<StockMovementEntry>.unmodifiable(filtered),
       loadedRemote: loadedRemote,
-      remoteErrorMessage: remoteError,
+      remoteLoadFailed: remoteLoadFailed,
+      hasMoreRemote: hasMoreRemote,
+      nextRemoteCursor: nextRemoteCursor,
     );
+  }
+
+  static String? _firstNonEmpty(String? primary, String? fallback) {
+    final p = primary?.trim();
+    if (p != null && p.isNotEmpty) return p;
+    final f = fallback?.trim();
+    if (f != null && f.isNotEmpty) return f;
+    return null;
   }
 
   Future<Map<String, String>> _loadMemberNames() async {
@@ -429,7 +537,6 @@ class StockLedgerRepository {
         businessDay: row.businessDay,
         deviceSeq: row.deviceSeq,
         deviceTimeMs: row.deviceTime,
-        referenceNote: row.notes,
         costByProductId: costMap,
         deltaByProductId: deltaMap,
       );
@@ -461,7 +568,6 @@ class StockLedgerRepository {
         businessDay: row.businessDay,
         deviceSeq: row.deviceSeq,
         deviceTimeMs: row.deviceTime,
-        referenceNote: row.notes,
         costByProductId: costMap,
         deltaByProductId: deltaMap,
       );
@@ -484,10 +590,6 @@ class StockLedgerRepository {
           quantityMilli: -line.quantityMilli,
         );
       }
-      final reasonLabel = WasteReason.fromCode(row.reason).labelAr;
-      final note = row.notes == null || row.notes!.isEmpty
-          ? reasonLabel
-          : '$reasonLabel — ${row.notes}';
       map[row.id] = _LocalDocMeta(
         docId: row.id,
         sourceType: StockMovementSourceType.waste.code,
@@ -495,7 +597,6 @@ class StockLedgerRepository {
         businessDay: row.businessDay,
         deviceSeq: row.deviceSeq,
         deviceTimeMs: row.deviceTime,
-        referenceNote: note,
         costByProductId: costMap,
         deltaByProductId: deltaMap,
       );
@@ -515,7 +616,6 @@ class _LocalDocMeta {
     required this.deviceTimeMs,
     required this.costByProductId,
     required this.deltaByProductId,
-    this.referenceNote,
   });
 
   final String docId;
@@ -524,7 +624,6 @@ class _LocalDocMeta {
   final String businessDay;
   final int deviceSeq;
   final int deviceTimeMs;
-  final String? referenceNote;
   final Map<String, int> costByProductId;
   final Map<String, ({int lineNo, int quantityMilli})> deltaByProductId;
 }

@@ -333,9 +333,11 @@ describe("Step 09 Inventory syncPush + projector E2E (Emulators, TAS2-15)", () =
       .get();
     expect(m1.exists).toBe(true);
     expect(m1.data()?.quantityMilli).toBe(2000);
+    expect(m1.data()?.createdBy).toBe(ownerMemberId);
     expect(m2.exists).toBe(false);
     expect(m3.exists).toBe(true);
     expect(m3.data()?.quantityMilli).toBe(-1000);
+    expect(m3.data()?.createdBy).toBe(ownerMemberId);
 
     expect((await levelARef.get()).data()?.quantityMilli).toBe(12000);
     expect((await levelBRef.get()).data()?.quantityMilli).toBe(5000);

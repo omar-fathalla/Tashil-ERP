@@ -392,6 +392,7 @@ invoice.total    = Σ lineTotal
 | `sourceId` | string | id المستند الأصلي |
 | `lineNo` | int | رقم السطر في المستند |
 | `deviceId`, `deviceSeq` | | من المستند الأصلي |
+| `createdBy` | string? | `memberId` من المستند الأصلي (الصفوف القديمة بدونه تُعرض كـ `—` بدون backfill) |
 | `occurredAt` | timestamp | = `deviceTime` بتاع المستند |
 | `businessDay` | string | `yyyyMMdd` |
 | `createdAt` | server timestamp | |
@@ -426,7 +427,7 @@ invoice.total    = Σ lineTotal
 
 ```
 stock_snapshot(branch_id, product_id, quantity_milli, applied_seq, revision)   ← من stockLevels، applied_seq = lastSeqByDevice[thisDevice]
-local_stock_movements(id, product_id, quantity_milli, source_type, source_id, line_no, device_seq, device_time)
+local_stock_movements(id, product_id, quantity_milli, source_type, source_id, line_no, device_seq, device_time, created_by)
                                                                                ← بتتكتب في نفس transaction المستند
 
 available(product) = snapshot.quantity_milli

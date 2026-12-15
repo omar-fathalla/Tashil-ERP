@@ -18,17 +18,18 @@ final stockLedgerRepositoryProvider = Provider<StockLedgerRepository>((ref) {
     ref.watch(appDatabaseProvider),
     stockReader: ref.watch(stockReaderProvider),
     remoteSource: ref.watch(stockMovementsRemoteSourceProvider),
+    telemetry: ref.watch(telemetryServiceProvider),
   );
 });
 
 /// Resolves the active branch ID for inventory screens from the activated
-/// device identity (falling back to `'local-branch'` in offline preview).
-final activeInventoryBranchIdProvider = Provider<String>((ref) {
+/// device identity, or `null` when the device has not been activated yet.
+final activeInventoryBranchIdProvider = Provider<String?>((ref) {
   final identity = ref.watch(deviceActivationProvider).identity;
   if (identity != null && identity.branchId.isNotEmpty) {
     return identity.branchId;
   }
-  return 'local-branch';
+  return null;
 });
 
 /// Parameters for [branchProductStockStreamProvider].
@@ -58,7 +59,7 @@ typedef ProductMovementsRequest = ({
   StockMovementFilter filter,
 });
 
-/// Loads merged local + pulled movements for one product (`TAS2-16`).
+/// Loads merged local + pulled movements (page 1) for one product (`TAS2-16`).
 final FutureProviderFamily<ProductMovementsResult, ProductMovementsRequest>
 productMovementsProvider = FutureProvider.autoDispose
     .family<ProductMovementsResult, ProductMovementsRequest>((ref, req) {

@@ -84,7 +84,7 @@ class BranchStockSnapshot {
 
 /// One stock movement entry in a product's ledger — merged from local
 /// `local_stock_movements` (pending projection) and server `stockMovements`
-/// (`core-schema §5.1`, `09-inventory.md Task 4`, `TAS2-16`).
+/// (`core-schema §5.1`, `09-inventory.md Task 4`, `TAS2-16`, Decision #22).
 @immutable
 class StockMovementEntry {
   const new({
@@ -100,8 +100,8 @@ class StockMovementEntry {
     required this.occurredAtMs,
     required this.isLocalPending,
     this.businessDay,
-    this.actorName,
-    this.referenceNote,
+    this.createdBy,
+    this.actorDisplayName,
   });
 
   /// Deterministic movement ID: `{SOURCE}_{sourceId}_{lineNo}`.
@@ -128,13 +128,35 @@ class StockMovementEntry {
   /// server.
   final bool isLocalPending;
   final String? businessDay;
-  final String? actorName;
-  final String? referenceNote;
+
+  /// Actor `memberId` from the originating document (`core-schema §5.1` / `§5.4`).
+  /// Nullable for legacy rows created before Decision #22.
+  final String? createdBy;
+
+  /// Display name resolved strictly from the locally synced `members` table
+  /// using [createdBy]; `null` when unknown or legacy (UI renders `'—'`).
+  final String? actorDisplayName;
 
   StockMovementSourceType? get sourceType =>
       StockMovementSourceType.tryFromCode(sourceTypeCode);
 
   String get sourceTypeLabelAr => sourceType?.labelAr ?? sourceTypeCode;
+
+  /// Short suffix of [sourceId] suitable for compact 58mm/360dp display.
+  String get shortSourceId {
+    final trimmed = sourceId.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.length <= 8) return trimmed;
+    return trimmed.substring(trimmed.length - 8);
+  }
+
+  /// Non-empty reference derived strictly from source document fields
+  /// (`sourceType` + `sourceId`, Decision #22).
+  String get referenceLabel {
+    final shortId = shortSourceId;
+    if (shortId.isEmpty) return sourceTypeLabelAr;
+    return '$sourceTypeLabelAr #$shortId';
+  }
 }
 
 /// Filter parameters for querying a product's movement history (`TAS2-16`).
@@ -163,18 +185,39 @@ class StockMovementFilter {
   int get hashCode => Object.hash(sourceTypeCode, fromMs, toMs);
 }
 
+/// One paginated page returned by `StockMovementsRemoteSource`.
+@immutable
+class RemoteMovementsPage {
+  const new({required this.entries, required this.hasMore, this.nextCursor});
+
+  final List<StockMovementEntry> entries;
+  final bool hasMore;
+  final Object? nextCursor;
+}
+
 /// Result of loading a product's merged movement history.
 @immutable
 class ProductMovementsResult {
   const new({
     required this.movements,
     required this.loadedRemote,
-    this.remoteErrorMessage,
+    this.remoteLoadFailed = false,
+    this.hasMoreRemote = false,
+    this.nextRemoteCursor,
   });
 
   final List<StockMovementEntry> movements;
 
   /// `true` if server `stockMovements` were successfully fetched and merged.
   final bool loadedRemote;
-  final String? remoteErrorMessage;
+
+  /// `true` if the remote server fetch failed and only local rows are shown.
+  final bool remoteLoadFailed;
+
+  /// `true` when additional older server movements can be fetched with
+  /// [nextRemoteCursor].
+  final bool hasMoreRemote;
+
+  /// Opaque pagination cursor for the next remote page.
+  final Object? nextRemoteCursor;
 }

@@ -63,6 +63,24 @@ class _StockBalanceScreenState extends ConsumerState<StockBalanceScreen> {
       );
     }
 
+    if (branchId == null || branchId.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('أرصدة المخزون وحركاته')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(TashilSpacing.page),
+            child: Text(
+              'الجهاز غير مربوط بفرع حالياً — يرجى تفعيل الجهاز أولاً لعرض '
+              'أرصدة المخزون.',
+              key: const Key('stock_balance_unactivated_state'),
+              style: textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
     final snapshotAsync = ref.watch(
       branchProductStockStreamProvider((
         branchId: branchId,

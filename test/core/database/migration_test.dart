@@ -15,24 +15,59 @@ void main() {
     });
 
     test(
-      'drift_schema_v2.json matches live AppDatabase at version 2',
+      'drift_schema_v3.json matches live AppDatabase at version 3',
       () async {
-        final connection = await verifier.startAt(2);
+        final connection = await verifier.startAt(3);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 2);
+        await verifier.migrateAndValidate(db, 3);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v2 preserving existing data (TAS2-15)',
+      'migrates cleanly from v1 to v3 preserving existing data (TAS2-16)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 2);
+        await verifier.migrateAndValidate(db, 3);
+      },
+    );
+
+    test(
+      'migrates cleanly from v2 to v3 preserving legacy local_stock_movements '
+      'with null createdBy (TAS2-16)',
+      () async {
+        final schema = await verifier.schemaAt(2);
+        final rawDb = schema.newConnection();
+        final legacyDb = AppDatabase(rawDb);
+        // Seed a legacy v2 row directly before upgrading to v3.
+        schema.rawDatabase.execute('''
+          INSERT INTO local_stock_movements (
+            id, branch_id, product_id, quantity_milli,
+            source_type, source_id, line_no, device_seq, device_time
+          ) VALUES (
+            '01J0000000LEGACYM0VE000001',
+            '01J0000000BRANCH0000000001',
+            '01J0000000PR0DCT0000000001',
+            -1000,
+            'SALE',
+            '01J0000000LEGACYSALE000001',
+            1,
+            1,
+            1700000000000
+          )
+        ''');
+        addTearDown(legacyDb.close);
+
+        await verifier.migrateAndValidate(legacyDb, 3);
+
+        final rows = await legacyDb.select(legacyDb.localStockMovements).get();
+        expect(rows, hasLength(1));
+        expect(rows.single.id, '01J0000000LEGACYM0VE000001');
+        expect(rows.single.createdBy, isNull);
       },
     );
 

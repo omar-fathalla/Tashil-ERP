@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
@@ -17,7 +18,7 @@ import 'package:tashil_erp/features/inventory/presentation/stock_ledger_provider
 ///
 /// Displays live available stock (`StockReader.watchAvailable`), unit cost,
 /// exact integer stock value, and the merged local + pulled movement ledger
-/// with source-type and date-range filters.
+/// with server-pushed source-type & date-range filters and pagination.
 class ProductMovementsScreen extends ConsumerStatefulWidget {
   const new({
     super.key,
@@ -37,11 +38,30 @@ class ProductMovementsScreen extends ConsumerStatefulWidget {
 
 class _ProductMovementsScreenState
     extends ConsumerState<ProductMovementsScreen> {
+  static const String _remoteLoadFailedText =
+      'تعذّر تحميل سجل الحركات من السحابة — يتم عرض الحركات المحلية فقط.';
+  static const String _unknownActorPlaceholder = '—';
+
   String? _selectedSourceType;
   StockDatePreset _datePreset = StockDatePreset.all;
   DateTimeRange? _customRange;
 
+  // Extra paginated remote rows beyond page 1 for the active filter.
+  final List<StockMovementEntry> _extraPages = <StockMovementEntry>[];
+  bool _loadingMore = false;
+  bool? _hasMoreOverride;
+  Object? _cursorOverride;
+  bool _loadMoreFailed = false;
+
   DateTime get _nowUtc => (widget.now?.call() ?? DateTime.now()).toUtc();
+
+  void _resetPagination() {
+    _extraPages.clear();
+    _loadingMore = false;
+    _hasMoreOverride = null;
+    _cursorOverride = null;
+    _loadMoreFailed = false;
+  }
 
   StockMovementFilter _buildFilter() {
     final nowLocal = _nowUtc.toLocal();
@@ -117,6 +137,38 @@ class _ProductMovementsScreenState
     setState(() {
       _customRange = picked;
       _datePreset = StockDatePreset.custom;
+      _resetPagination();
+    });
+  }
+
+  Future<void> _loadMore(StockMovementFilter filter, Object? cursor) async {
+    if (_loadingMore || cursor == null) return;
+    setState(() {
+      _loadingMore = true;
+      _loadMoreFailed = false;
+    });
+    final repo = ref.read(stockLedgerRepositoryProvider);
+    final isOnline = ref.read(isOnlineProvider);
+    final companyId = ref.read(deviceActivationProvider).identity?.companyId;
+
+    final nextPage = await repo.loadProductMovements(
+      branchId: widget.branchId,
+      productId: widget.product.productId,
+      isOnline: isOnline,
+      companyId: companyId,
+      filter: filter,
+      remoteCursor: cursor,
+    );
+    if (!mounted) return;
+    setState(() {
+      _loadingMore = false;
+      if (nextPage.remoteLoadFailed) {
+        _loadMoreFailed = true;
+      } else {
+        _extraPages.addAll(nextPage.movements);
+        _hasMoreOverride = nextPage.hasMoreRemote;
+        _cursorOverride = nextPage.nextRemoteCursor;
+      }
     });
   }
 
@@ -130,47 +182,77 @@ class _ProductMovementsScreenState
     final d = dt.day.toString().padLeft(2, '0');
     final h = dt.hour.toString().padLeft(2, '0');
     final min = dt.minute.toString().padLeft(2, '0');
-    return '$y/$m/$d $h:$min';
+    return '$y-$m-$d $h:$min';
   }
 
-  static String _shortRef(String sourceId) {
-    if (sourceId.length <= 8) return sourceId;
-    return '#${sourceId.substring(sourceId.length - 8)}';
+  List<StockMovementEntry> _mergePages(List<StockMovementEntry> firstPage) {
+    if (_extraPages.isEmpty) return firstPage;
+    final byId = <String, StockMovementEntry>{
+      for (final m in firstPage) m.id: m,
+    };
+    for (final m in _extraPages) {
+      byId.putIfAbsent(m.id, () => m);
+    }
+    final list = byId.values.toList()
+      ..sort((a, b) {
+        final tCmp = b.occurredAtMs.compareTo(a.occurredAtMs);
+        if (tCmp != 0) return tCmp;
+        return b.deviceSeq.compareTo(a.deviceSeq);
+      });
+    return list;
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final sem = TashilSemanticColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final isOnline = ref.watch(isOnlineProvider);
+
     final filter = _buildFilter();
-    final req = (
+    final request = (
       branchId: widget.branchId,
       productId: widget.product.productId,
       filter: filter,
     );
-    final movementsAsync = ref.watch(productMovementsProvider(req));
-    final isOnline = ref.watch(isOnlineProvider);
-    final scheme = Theme.of(context).colorScheme;
-    final sem = TashilSemanticColors.of(context);
-    final textTheme = Theme.of(context).textTheme;
+    final movementsAsync = ref.watch(productMovementsProvider(request));
+
+    final liveStockAsync = ref.watch(
+      branchProductStockStreamProvider((
+        branchId: widget.branchId,
+        query: '',
+        filter: StockListFilter.all,
+      )),
+    );
+    final currentItem =
+        liveStockAsync.value?.items
+            .where((i) => i.productId == widget.product.productId)
+            .firstOrNull ??
+        widget.product;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.product.name,
+          currentItem.name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
             key: const Key('product_movements_refresh_button'),
-            tooltip: 'تحديث السجل',
+            tooltip: 'تحديث الحركات',
             icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(productMovementsProvider(req)),
+            onPressed: () {
+              setState(_resetPagination);
+              ref.invalidate(productMovementsProvider(request));
+            },
           ),
         ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Live balance & cost header card.
           Padding(
             padding: const EdgeInsets.fromLTRB(
               TashilSpacing.page,
@@ -186,41 +268,18 @@ class _ProductMovementsScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'الرصيد المتاح',
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: TashilSpacing.xs),
-                              StockBadge(
-                                quantityMilli: widget.product.availableMilli,
-                                minStockMilli: widget.product.minStockMilli,
-                                unit: widget.product.unitName,
-                              ),
-                            ],
+                        Text(
+                          'الرصيد الحالي',
+                          style: textTheme.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
                           ),
                         ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              'القيمة بالتكلفة',
-                              style: textTheme.labelMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: TashilSpacing.xs),
-                            MoneyText(
-                              widget.product.costValuePiastres,
-                              style: textTheme.titleMedium,
-                            ),
-                          ],
+                        StockBadge(
+                          quantityMilli: currentItem.availableMilli,
+                          minStockMilli: currentItem.minStockMilli,
+                          unit: currentItem.unitName,
                         ),
                       ],
                     ),
@@ -229,17 +288,38 @@ class _ProductMovementsScreenState
                       children: [
                         Expanded(
                           child: Text(
-                            'متوسط التكلفة للوحدة',
+                            'تكلفة الوحدة',
                             style: textTheme.bodySmall?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: TashilSpacing.xs),
                         MoneyText(
-                          widget.product.costPricePiastres,
-                          style: textTheme.labelLarge,
+                          currentItem.costPricePiastres,
+                          style: textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TashilSpacing.xs),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'قيمة الرصيد بالتكلفة',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: TashilSpacing.xs),
+                        MoneyText(
+                          currentItem.costValuePiastres,
+                          style: textTheme.titleMedium,
                         ),
                       ],
                     ),
@@ -300,7 +380,10 @@ class _ProductMovementsScreenState
                       if (preset == StockDatePreset.custom) {
                         unawaited(_pickCustomRange());
                       } else {
-                        setState(() => _datePreset = preset);
+                        setState(() {
+                          _datePreset = preset;
+                          _resetPagination();
+                        });
                       }
                     },
                   ),
@@ -323,7 +406,10 @@ class _ProductMovementsScreenState
                   key: const Key('movements_type_chip_all'),
                   selected: _selectedSourceType == null,
                   label: const Text('كل الحركات'),
-                  onSelected: (_) => setState(() => _selectedSourceType = null),
+                  onSelected: (_) => setState(() {
+                    _selectedSourceType = null;
+                    _resetPagination();
+                  }),
                 ),
                 const SizedBox(width: TashilSpacing.xs),
                 for (final type in const <StockMovementSourceType>[
@@ -341,10 +427,12 @@ class _ProductMovementsScreenState
                     key: Key('movements_type_chip_${type.code}'),
                     selected: _selectedSourceType == type.code,
                     label: Text(type.labelAr),
-                    onSelected: (_) => setState(
-                      () => _selectedSourceType =
-                          _selectedSourceType == type.code ? null : type.code,
-                    ),
+                    onSelected: (_) => setState(() {
+                      _selectedSourceType = _selectedSourceType == type.code
+                          ? null
+                          : type.code;
+                      _resetPagination();
+                    }),
                   ),
                   const SizedBox(width: TashilSpacing.xs),
                 ],
@@ -362,16 +450,25 @@ class _ProductMovementsScreenState
                 ),
               ),
               data: (result) {
-                if (result.movements.isEmpty) {
+                final movements = _mergePages(result.movements);
+                final showRemoteError =
+                    result.remoteLoadFailed || _loadMoreFailed;
+                final hasMore = _hasMoreOverride ?? result.hasMoreRemote;
+                final nextCursor = _hasMoreOverride != null
+                    ? _cursorOverride
+                    : result.nextRemoteCursor;
+
+                if (movements.isEmpty) {
                   return Center(
                     child: Padding(
                       padding: const EdgeInsets.all(TashilSpacing.page),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (result.remoteErrorMessage != null) ...[
+                          if (showRemoteError) ...[
                             Text(
-                              result.remoteErrorMessage!,
+                              _remoteLoadFailedText,
+                              key: const Key('product_movements_remote_error'),
                               style: textTheme.bodySmall?.copyWith(
                                 color: scheme.error,
                               ),
@@ -391,6 +488,8 @@ class _ProductMovementsScreenState
                   );
                 }
 
+                final extraHeader = showRemoteError ? 1 : 0;
+                final extraFooter = hasMore ? 1 : 0;
                 return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(
                     TashilSpacing.page,
@@ -398,19 +497,18 @@ class _ProductMovementsScreenState
                     TashilSpacing.page,
                     TashilSpacing.xl,
                   ),
-                  itemCount:
-                      result.movements.length +
-                      (result.remoteErrorMessage != null ? 1 : 0),
+                  itemCount: movements.length + extraHeader + extraFooter,
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: TashilSpacing.xs),
                   itemBuilder: (context, index) {
-                    if (result.remoteErrorMessage != null && index == 0) {
+                    if (showRemoteError && index == 0) {
                       return Card(
+                        key: const Key('product_movements_remote_error'),
                         color: scheme.errorContainer,
                         child: Padding(
                           padding: const EdgeInsets.all(TashilSpacing.sm),
                           child: Text(
-                            result.remoteErrorMessage!,
+                            _remoteLoadFailedText,
                             style: textTheme.bodySmall?.copyWith(
                               color: scheme.onErrorContainer,
                             ),
@@ -418,14 +516,42 @@ class _ProductMovementsScreenState
                         ),
                       );
                     }
-                    final entry =
-                        result.movements[index -
-                            (result.remoteErrorMessage != null ? 1 : 0)];
+
+                    final entryIndex = index - extraHeader;
+                    if (hasMore && entryIndex == movements.length) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: TashilSpacing.sm,
+                        ),
+                        child: OutlinedButton(
+                          key: const Key('movements_load_more_button'),
+                          onPressed: _loadingMore
+                              ? null
+                              : () => unawaited(_loadMore(filter, nextCursor)),
+                          child: _loadingMore
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('تحميل المزيد'),
+                        ),
+                      );
+                    }
+
+                    final entry = movements[entryIndex];
                     final isPositive = entry.quantityMilli > 0;
                     final qtyText =
                         '${isPositive ? '+' : ''}'
                         '${Money.qty(entry.quantityMilli)}';
                     final qtyColor = isPositive ? sem.success : scheme.error;
+                    final actorText =
+                        (entry.actorDisplayName != null &&
+                            entry.actorDisplayName!.isNotEmpty)
+                        ? entry.actorDisplayName!
+                        : _unknownActorPlaceholder;
 
                     return Card(
                       key: Key('movement_card_${entry.id}'),
@@ -481,20 +607,17 @@ class _ProductMovementsScreenState
                               runSpacing: TashilSpacing.xs,
                               children: [
                                 Text(
-                                  'المرجع: '
-                                  '${Bidi.ltr(_shortRef(entry.sourceId))}',
+                                  'المرجع: ${entry.referenceLabel}',
                                   style: textTheme.bodySmall?.copyWith(
                                     color: scheme.onSurfaceVariant,
                                   ),
                                 ),
-                                if (entry.actorName != null &&
-                                    entry.actorName!.isNotEmpty)
-                                  Text(
-                                    'بواسطة: ${entry.actorName}',
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: scheme.onSurfaceVariant,
-                                    ),
+                                Text(
+                                  'المستخدم: $actorText',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
                                   ),
+                                ),
                                 if (entry.isLocalPending)
                                   Text(
                                     'قيد المزامنة',
@@ -504,14 +627,6 @@ class _ProductMovementsScreenState
                                   ),
                               ],
                             ),
-                            if (entry.referenceNote != null &&
-                                entry.referenceNote!.isNotEmpty) ...[
-                              const SizedBox(height: TashilSpacing.xs),
-                              Text(
-                                entry.referenceNote!,
-                                style: textTheme.bodySmall,
-                              ),
-                            ],
                           ],
                         ),
                       ),

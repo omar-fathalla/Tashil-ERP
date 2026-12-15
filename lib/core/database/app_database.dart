@@ -82,8 +82,10 @@ class AppDatabase extends _$AppDatabase {
   /// Starts at `1` on the canonical `core-schema §6` layout (`§6.4`).
   /// Version `2` (`TAS2-15`, Step 09): adds `opening_balances`, `stock_counts`,
   /// `stock_waste`, `stock_count_drafts`, and `stock_alerts`.
+  /// Version `3` (`TAS2-16`, Step 09): adds nullable `created_by` to
+  /// `local_stock_movements` (`docs/decisions.md` #22).
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -102,6 +104,9 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(idxStockCountDraftsBranchUpdated);
         await m.createTable(stockAlerts);
         await m.createIndex(idxStockAlertsBranchResolved);
+      }
+      if (from < 3) {
+        await m.addColumn(localStockMovements, localStockMovements.createdBy);
       }
     },
     beforeOpen: (details) async {
