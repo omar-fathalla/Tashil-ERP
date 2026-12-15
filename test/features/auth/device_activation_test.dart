@@ -953,6 +953,7 @@ void main() {
             (ref) => Stream.value(const <LowStockItem>[]),
           ),
           pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
+          lastSyncAtProvider.overrideWith((ref) => Stream.value(null)),
         ],
       );
 

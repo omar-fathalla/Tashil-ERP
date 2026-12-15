@@ -20,6 +20,7 @@ const EXPECTED_CALLABLES = [
   "refreshClaims",
   "revokeDevice",
   "setCompanyModules",
+  "syncPush",
   "upsertMember",
   "upsertRole",
 ] as const;

@@ -51,6 +51,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lowStock = ref.watch(lowStockProvider);
     final pending = ref.watch(pendingSyncCountProvider);
+    final lastSyncAt = ref.watch(lastSyncAtProvider);
     final activation = ref.watch(deviceActivationProvider);
     final session = ref.watch(memberSessionProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
@@ -202,8 +203,16 @@ class HomeScreen extends ConsumerWidget {
           const SizedBox(height: TashilSpacing.md),
           Card(
             child: ListTile(
+              key: const Key('home_sync_status_tile'),
               leading: const Icon(Icons.cloud_upload_outlined),
               title: const Text('عمليات في انتظار المزامنة'),
+              subtitle: Text(
+                lastSyncAt.when(
+                  data: _formatLastSyncSubtitle,
+                  loading: () => 'جاري التحقق من آخر مزامنة…',
+                  error: (_, _) => 'تعذّر قراءة وقت آخر مزامنة',
+                ),
+              ),
               trailing: Text(
                 pending.when(
                   data: (n) => '$n',
@@ -244,6 +253,22 @@ class HomeScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Formats the last sync timestamp in Western digits wrapped in LTR marks
+  /// (`TAS2-32`).
+  static String _formatLastSyncSubtitle(int? lastSyncAtMs) {
+    if (lastSyncAtMs == null) return 'لم تتم المزامنة بعد';
+    final dt = DateTime.fromMillisecondsSinceEpoch(
+      lastSyncAtMs,
+      isUtc: true,
+    ).toLocal();
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return 'آخر مزامنة: ${Bidi.ltr('$y-$m-$d $hh:$mm')}';
   }
 
   /// Formats an integer thousandths-of-unit quantity (`*Milli`) without floats.

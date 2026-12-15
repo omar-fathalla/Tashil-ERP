@@ -82,6 +82,11 @@ void main() {
               ]),
             ),
             pendingSyncCountProvider.overrideWith((_) => Stream.value(4)),
+            lastSyncAtProvider.overrideWith(
+              (_) => Stream.value(
+                DateTime.utc(2026, 12, 15, 10, 30).millisecondsSinceEpoch,
+              ),
+            ),
           ],
           child: MaterialApp(
             locale: TashilLocale.arabic,
@@ -112,6 +117,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('4'), findsOneWidget);
+      expect(find.textContaining('آخر مزامنة:'), findsOneWidget);
       // Falls back to identity.label when branchName is null.
       expect(find.text('كاشير 1'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -161,6 +167,7 @@ void main() {
               pendingSyncCountProvider.overrideWith(
                 (_) => Stream<int>.error('sync-err'),
               ),
+              lastSyncAtProvider.overrideWith((_) => Stream.value(null)),
             ],
             child: TashilColorScope(
               controller: colorController,
@@ -178,6 +185,7 @@ void main() {
         await tester.pump();
 
         expect(find.text('تم إلغاء تفعيل الجهاز'), findsOneWidget);
+        expect(find.text('لم تتم المزامنة بعد'), findsOneWidget);
         expect(find.text('!'), findsOneWidget);
 
         // Push error into lowStock stream.

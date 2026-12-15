@@ -360,6 +360,7 @@ void main() {
               (_) => Stream.value(const <LowStockItem>[]),
             ),
             pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+            lastSyncAtProvider.overrideWith((_) => Stream.value(null)),
             memberRepositoryProvider.overrideWithValue(
               InMemoryMemberRepository(),
             ),

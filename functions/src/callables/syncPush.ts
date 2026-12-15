@@ -1,0 +1,412 @@
+import {
+  FieldValue,
+  getFirestore,
+  Timestamp,
+} from "firebase-admin/firestore";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { getEnabledCompanyModules } from "../core/claims";
+import { REGION, shouldEnforceAppCheck } from "../core/config";
+import { HASH_VERSION, SERVER_ONLY_FIELDS } from "../core/canonicalJson";
+import {
+  computeDocumentFlags,
+  evaluateDeviceSyncProgress,
+  extractDeviceClaims,
+  parseSyncPushBatch,
+  type SyncPushFlag,
+  type SyncPushItemResult,
+  validateSyncPushItem,
+} from "../core/syncPushLogic";
+import { nextUlid } from "../core/ulid";
+
+function timestampToMillis(value: unknown): number | null {
+  if (value instanceof Timestamp) {
+    return value.toMillis();
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.trunc(value);
+  }
+  return null;
+}
+
+function sanitizeClientPayload(
+  payload: Record<string, unknown>
+): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (SERVER_ONLY_FIELDS.has(key)) continue;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+function readExistingFlags(data: Record<string, unknown>): SyncPushFlag[] {
+  if (!Array.isArray(data.flags)) return [];
+  return data.flags.filter((f): f is SyncPushFlag => typeof f === "string");
+}
+
+/**
+ * Device-to-cloud immutable document push callable (`sync-strategy §3`, `§10`,
+ * `§11.3`, `docs/plan/steps/05-sync-engine.md` PR A, `TAS2-32`).
+ *
+ * Accepts an ordered batch of up to 20 immutable documents from an activated
+ * POS device, verifies canonical JSON (`hash_v1`) SHA-256 integrity, and
+ * commits each document in its own minimal Firestore transaction (never
+ * touching projections such as `stockLevels` or `dailySummaries`).
+ */
+export const syncPush = onCall(
+  {
+    region: REGION,
+    enforceAppCheck: shouldEnforceAppCheck(),
+  },
+  async (request) => {
+    const claims = extractDeviceClaims(
+      request.auth
+        ? {
+            uid: request.auth.uid,
+            token: request.auth.token as Record<string, unknown>,
+          }
+        : undefined
+    );
+
+    const batch = parseSyncPushBatch(request.data);
+    const db = getFirestore();
+    const companyRef = db.doc(`companies/${claims.companyId}`);
+    const deviceRef = db.doc(
+      `companies/${claims.companyId}/devices/${claims.deviceId}`
+    );
+
+    const [companySnap, deviceSnap, enabledModulesList] = await Promise.all([
+      companyRef.get(),
+      deviceRef.get(),
+      getEnabledCompanyModules(db, claims.companyId),
+    ]);
+
+    if (!companySnap.exists) {
+      throw new HttpsError("not-found", "Company not found.");
+    }
+    const companyData = companySnap.data()!;
+    if (companyData.status !== "active") {
+      throw new HttpsError(
+        "failed-precondition",
+        `Company is ${String(companyData.status)}; sync push is blocked.`
+      );
+    }
+
+    if (!deviceSnap.exists) {
+      throw new HttpsError("permission-denied", "Device record not found.");
+    }
+    const deviceData = deviceSnap.data()!;
+    const deviceStatus = String(deviceData.status ?? "");
+    if (deviceData.branchId !== claims.branchId) {
+      throw new HttpsError(
+        "permission-denied",
+        "Device branch claim does not match registered device branch."
+      );
+    }
+    if (deviceData.immediateLockout === true) {
+      throw new HttpsError(
+        "permission-denied",
+        "Device is immediately locked out."
+      );
+    }
+    if (deviceStatus !== "active" && deviceStatus !== "revoked") {
+      throw new HttpsError(
+        "permission-denied",
+        `Device status '${deviceStatus}' cannot push documents.`
+      );
+    }
+
+    const deviceRevokedAtMs =
+      deviceStatus === "revoked"
+        ? timestampToMillis(deviceData.revokedAt) ?? 0
+        : null;
+    const enabledModules = new Set(enabledModulesList);
+    const serverNowMs = Date.now();
+
+    const results: SyncPushItemResult[] = [];
+    const acceptedDocs: Array<{
+      seq: number;
+      hash: string;
+      prevHash: string;
+      status: "created" | "duplicate";
+    }> = [];
+    const alertEvents: Array<{
+      action: string;
+      targetType: string;
+      targetId: string;
+      details: Record<string, unknown>;
+    }> = [];
+
+    let lastValidDeviceTimeMs: number | undefined;
+
+    for (const rawItem of batch.docs) {
+      const validation = validateSyncPushItem(rawItem, {
+        deviceId: claims.deviceId,
+        branchId: claims.branchId,
+        enabledModules,
+      });
+
+      if (!validation.ok) {
+        results.push({
+          seq: validation.seq,
+          status: "failed",
+          reason: validation.reason,
+        });
+        continue;
+      }
+
+      const item = validation.item;
+      lastValidDeviceTimeMs = item.deviceTime;
+
+      const docRef = db.doc(
+        `companies/${claims.companyId}/${item.collection}/${item.docId}`
+      );
+      const docNumberRef = item.printedNumber
+        ? db.doc(
+            `companies/${claims.companyId}/documentNumbers/${item.printedNumber}`
+          )
+        : null;
+      const deadLetterRef = db.doc(
+        `companies/${claims.companyId}/syncDeadLetters/${claims.deviceId}_${item.seq}`
+      );
+
+      const txOutcome = await db.runTransaction(async (tx) => {
+        const docSnap = await tx.get(docRef);
+        const docNumberSnap = docNumberRef ? await tx.get(docNumberRef) : null;
+
+        if (!docSnap.exists) {
+          const duplicateNumber =
+            docNumberSnap !== null &&
+            docNumberSnap.exists &&
+            docNumberSnap.data()?.docId !== item.docId;
+
+          const flags = computeDocumentFlags({
+            docId: item.docId,
+            deviceTimeMs: item.deviceTime,
+            serverNowMs,
+            deviceRevokedAtMs,
+            duplicateNumber,
+            payload: item.payload,
+          });
+
+          const nowTs = FieldValue.serverTimestamp();
+
+          if (docNumberRef && docNumberSnap && !docNumberSnap.exists) {
+            tx.create(docNumberRef, {
+              id: item.printedNumber,
+              companyId: claims.companyId,
+              collection: item.collection,
+              docId: item.docId,
+              deviceId: claims.deviceId,
+              branchId: item.resolvedBranchId,
+              createdAt: nowTs,
+            });
+          }
+
+          const cleanPayload = sanitizeClientPayload(item.payload);
+          const docToWrite: Record<string, unknown> = {
+            ...cleanPayload,
+            id: item.docId,
+            companyId: claims.companyId,
+            deviceId: claims.deviceId,
+            deviceSeq: item.seq,
+            deviceTime: Timestamp.fromMillis(item.deviceTime),
+            deviceTimeMs: item.deviceTime,
+            payloadHash: item.hash,
+            prevHash: item.prevHash,
+            hashVersion: HASH_VERSION,
+            serverReceivedAt: nowTs,
+            flags,
+          };
+          if (item.resolvedBranchId !== null) {
+            docToWrite.branchId = item.resolvedBranchId;
+          }
+          if (item.docType !== undefined) {
+            docToWrite.docType = item.docType;
+          }
+
+          tx.create(docRef, docToWrite);
+
+          return {
+            seq: item.seq,
+            status: "created" as const,
+            flags,
+          };
+        }
+
+        const existingData = docSnap.data()!;
+        const existingHash =
+          typeof existingData.payloadHash === "string"
+            ? existingData.payloadHash
+            : "";
+
+        if (existingHash === item.hash) {
+          return {
+            seq: item.seq,
+            status: "duplicate" as const,
+            flags: readExistingFlags(existingData),
+          };
+        }
+
+        tx.set(deadLetterRef, {
+          id: `${claims.deviceId}_${item.seq}`,
+          companyId: claims.companyId,
+          deviceId: claims.deviceId,
+          branchId: claims.branchId,
+          seq: item.seq,
+          collection: item.collection,
+          docId: item.docId,
+          reason: "hash_conflict",
+          existingHash,
+          incomingHash: item.hash,
+          incomingPayload: sanitizeClientPayload(item.payload),
+          deviceTime: Timestamp.fromMillis(item.deviceTime),
+          deviceTimeMs: item.deviceTime,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+
+        return {
+          seq: item.seq,
+          status: "conflict" as const,
+          reason: "hash_conflict",
+        };
+      });
+
+      results.push(txOutcome);
+
+      if (txOutcome.status === "created" || txOutcome.status === "duplicate") {
+        acceptedDocs.push({
+          seq: item.seq,
+          hash: item.hash,
+          prevHash: item.prevHash,
+          status: txOutcome.status,
+        });
+      }
+
+      if (
+        txOutcome.status === "created" &&
+        item.collection !== "auditLogs" &&
+        txOutcome.flags
+      ) {
+        if (txOutcome.flags.includes("device_revoked")) {
+          alertEvents.push({
+            action: "sync.revoked_device_doc",
+            targetType: item.collection,
+            targetId: item.docId,
+            details: {
+              deviceId: claims.deviceId,
+              branchId: claims.branchId,
+              seq: item.seq,
+              deviceTimeMs: item.deviceTime,
+            },
+          });
+        }
+        if (txOutcome.flags.includes("duplicate_number")) {
+          alertEvents.push({
+            action: "sync.duplicate_document_number",
+            targetType: item.collection,
+            targetId: item.docId,
+            details: {
+              deviceId: claims.deviceId,
+              branchId: claims.branchId,
+              seq: item.seq,
+              printedNumber: item.printedNumber ?? null,
+            },
+          });
+        }
+      }
+    }
+
+    const effectiveDeviceNowMs =
+      batch.deviceNowMs ?? lastValidDeviceTimeMs ?? serverNowMs;
+
+    const deviceProgress = await db.runTransaction(async (tx) => {
+      const freshDeviceSnap = await tx.get(deviceRef);
+      const freshData = freshDeviceSnap.exists ? freshDeviceSnap.data()! : {};
+      const previousLastAckedSeq =
+        typeof freshData.lastAckedSeq === "number"
+          ? freshData.lastAckedSeq
+          : 0;
+      const previousLastChainHash =
+        typeof freshData.lastChainHash === "string"
+          ? freshData.lastChainHash
+          : "";
+
+      const progress = evaluateDeviceSyncProgress({
+        previousLastAckedSeq,
+        previousLastChainHash,
+        serverNowMs,
+        deviceNowMs: effectiveDeviceNowMs,
+        acceptedDocs,
+      });
+
+      const nowTs = FieldValue.serverTimestamp();
+      tx.update(deviceRef, {
+        lastAckedSeq: progress.nextLastAckedSeq,
+        lastChainHash: progress.nextLastChainHash,
+        clockOffsetMs: progress.clockOffsetMs,
+        clockSkew: progress.clockSkew,
+        lastPushAt: nowTs,
+        updatedAt: nowTs,
+      });
+
+      return progress;
+    });
+
+    if (deviceProgress.seqGapDetected) {
+      alertEvents.push({
+        action: "sync.seq_gap",
+        targetType: "device",
+        targetId: claims.deviceId,
+        details: {
+          deviceId: claims.deviceId,
+          branchId: claims.branchId,
+          lastAckedSeq: deviceProgress.nextLastAckedSeq,
+        },
+      });
+    }
+    if (deviceProgress.chainBreakDetected) {
+      alertEvents.push({
+        action: "sync.chain_break",
+        targetType: "device",
+        targetId: claims.deviceId,
+        details: {
+          deviceId: claims.deviceId,
+          branchId: claims.branchId,
+          lastAckedSeq: deviceProgress.nextLastAckedSeq,
+        },
+      });
+    }
+
+    if (alertEvents.length > 0) {
+      const writeBatch = db.batch();
+      for (const alert of alertEvents) {
+        const auditId = nextUlid();
+        writeBatch.create(
+          db.doc(`companies/${claims.companyId}/auditLogs/${auditId}`),
+          {
+            id: auditId,
+            companyId: claims.companyId,
+            branchId: claims.branchId,
+            action: alert.action,
+            targetType: alert.targetType,
+            targetId: alert.targetId,
+            actorMemberId: `device_${claims.deviceId}`,
+            details: alert.details,
+            createdAt: FieldValue.serverTimestamp(),
+          }
+        );
+      }
+      await writeBatch.commit();
+    }
+
+    return {
+      serverTimeMs: serverNowMs,
+      clockOffsetMs: deviceProgress.clockOffsetMs,
+      clockSkew: deviceProgress.clockSkew,
+      deviceStatus: deviceStatus as "active" | "revoked",
+      lastAckedSeq: deviceProgress.nextLastAckedSeq,
+      results,
+    };
+  }
+);
