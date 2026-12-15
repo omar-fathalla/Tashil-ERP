@@ -11557,6 +11557,3833 @@ class LocalStockMovementsCompanion
   }
 }
 
+class $OpeningBalancesTable extends OpeningBalances
+    with TableInfo<$OpeningBalancesTable, OpeningBalanceRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OpeningBalancesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _linesJsonMeta = const VerificationMeta(
+    'linesJson',
+  );
+  @override
+  late final GeneratedColumn<String> linesJson = GeneratedColumn<String>(
+    'lines_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lineCountMeta = const VerificationMeta(
+    'lineCount',
+  );
+  @override
+  late final GeneratedColumn<int> lineCount = GeneratedColumn<int>(
+    'line_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    notes,
+    linesJson,
+    lineCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'opening_balances';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OpeningBalanceRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('lines_json')) {
+      context.handle(
+        _linesJsonMeta,
+        linesJson.isAcceptableOrUnknown(data['lines_json']!, _linesJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_linesJsonMeta);
+    }
+    if (data.containsKey('line_count')) {
+      context.handle(
+        _lineCountMeta,
+        lineCount.isAcceptableOrUnknown(data['line_count']!, _lineCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lineCountMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OpeningBalanceRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OpeningBalanceRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      linesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lines_json'],
+      )!,
+      lineCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}line_count'],
+      )!,
+    );
+  }
+
+  @override
+  $OpeningBalancesTable createAlias(String alias) {
+    return $OpeningBalancesTable(attachedDatabase, alias);
+  }
+}
+
+class OpeningBalanceRow extends DataClass
+    implements Insertable<OpeningBalanceRow> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`= sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` business day in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+  final String? notes;
+
+  /// Canonical JSON array of opening-balance line snapshots:
+  /// `[{lineNo, productId, productName, quantityMilli, unitCost}]`.
+  final String linesJson;
+  final int lineCount;
+  const OpeningBalanceRow({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    this.notes,
+    required this.linesJson,
+    required this.lineCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['lines_json'] = Variable<String>(linesJson);
+    map['line_count'] = Variable<int>(lineCount);
+    return map;
+  }
+
+  OpeningBalancesCompanion toCompanion(bool nullToAbsent) {
+    return OpeningBalancesCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      linesJson: Value(linesJson),
+      lineCount: Value(lineCount),
+    );
+  }
+
+  factory OpeningBalanceRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OpeningBalanceRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      linesJson: serializer.fromJson<String>(json['linesJson']),
+      lineCount: serializer.fromJson<int>(json['lineCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'notes': serializer.toJson<String?>(notes),
+      'linesJson': serializer.toJson<String>(linesJson),
+      'lineCount': serializer.toJson<int>(lineCount),
+    };
+  }
+
+  OpeningBalanceRow copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    String? linesJson,
+    int? lineCount,
+  }) => OpeningBalanceRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    notes: notes.present ? notes.value : this.notes,
+    linesJson: linesJson ?? this.linesJson,
+    lineCount: lineCount ?? this.lineCount,
+  );
+  OpeningBalanceRow copyWithCompanion(OpeningBalancesCompanion data) {
+    return OpeningBalanceRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      linesJson: data.linesJson.present ? data.linesJson.value : this.linesJson,
+      lineCount: data.lineCount.present ? data.lineCount.value : this.lineCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OpeningBalanceRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('lineCount: $lineCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    notes,
+    linesJson,
+    lineCount,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OpeningBalanceRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.notes == this.notes &&
+          other.linesJson == this.linesJson &&
+          other.lineCount == this.lineCount);
+}
+
+class OpeningBalancesCompanion extends UpdateCompanion<OpeningBalanceRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String?> notes;
+  final Value<String> linesJson;
+  final Value<int> lineCount;
+  final Value<int> rowid;
+  const OpeningBalancesCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.linesJson = const Value.absent(),
+    this.lineCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OpeningBalancesCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.notes = const Value.absent(),
+    required String linesJson,
+    required int lineCount,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       linesJson = Value(linesJson),
+       lineCount = Value(lineCount);
+  static Insertable<OpeningBalanceRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? notes,
+    Expression<String>? linesJson,
+    Expression<int>? lineCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (notes != null) 'notes': notes,
+      if (linesJson != null) 'lines_json': linesJson,
+      if (lineCount != null) 'line_count': lineCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OpeningBalancesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String?>? notes,
+    Value<String>? linesJson,
+    Value<int>? lineCount,
+    Value<int>? rowid,
+  }) {
+    return OpeningBalancesCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      notes: notes ?? this.notes,
+      linesJson: linesJson ?? this.linesJson,
+      lineCount: lineCount ?? this.lineCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (linesJson.present) {
+      map['lines_json'] = Variable<String>(linesJson.value);
+    }
+    if (lineCount.present) {
+      map['line_count'] = Variable<int>(lineCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OpeningBalancesCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('lineCount: $lineCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $StockCountsTable extends StockCounts
+    with TableInfo<$StockCountsTable, StockCountRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StockCountsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _categoryIdMeta = const VerificationMeta(
+    'categoryId',
+  );
+  @override
+  late final GeneratedColumn<String> categoryId = GeneratedColumn<String>(
+    'category_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _linesJsonMeta = const VerificationMeta(
+    'linesJson',
+  );
+  @override
+  late final GeneratedColumn<String> linesJson = GeneratedColumn<String>(
+    'lines_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _diffLineCountMeta = const VerificationMeta(
+    'diffLineCount',
+  );
+  @override
+  late final GeneratedColumn<int> diffLineCount = GeneratedColumn<int>(
+    'diff_line_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalDiffValuePiastresMeta =
+      const VerificationMeta('totalDiffValuePiastres');
+  @override
+  late final GeneratedColumn<int> totalDiffValuePiastres = GeneratedColumn<int>(
+    'total_diff_value_piastres',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    categoryId,
+    notes,
+    linesJson,
+    diffLineCount,
+    totalDiffValuePiastres,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'stock_counts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StockCountRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('category_id')) {
+      context.handle(
+        _categoryIdMeta,
+        categoryId.isAcceptableOrUnknown(data['category_id']!, _categoryIdMeta),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('lines_json')) {
+      context.handle(
+        _linesJsonMeta,
+        linesJson.isAcceptableOrUnknown(data['lines_json']!, _linesJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_linesJsonMeta);
+    }
+    if (data.containsKey('diff_line_count')) {
+      context.handle(
+        _diffLineCountMeta,
+        diffLineCount.isAcceptableOrUnknown(
+          data['diff_line_count']!,
+          _diffLineCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('total_diff_value_piastres')) {
+      context.handle(
+        _totalDiffValuePiastresMeta,
+        totalDiffValuePiastres.isAcceptableOrUnknown(
+          data['total_diff_value_piastres']!,
+          _totalDiffValuePiastresMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StockCountRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StockCountRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      categoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category_id'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      linesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lines_json'],
+      )!,
+      diffLineCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}diff_line_count'],
+      )!,
+      totalDiffValuePiastres: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_diff_value_piastres'],
+      )!,
+    );
+  }
+
+  @override
+  $StockCountsTable createAlias(String alias) {
+    return $StockCountsTable(attachedDatabase, alias);
+  }
+}
+
+class StockCountRow extends DataClass implements Insertable<StockCountRow> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`= sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` business day in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+
+  /// Optional category ULID for partial category counts (`null` = full count).
+  final String? categoryId;
+  final String? notes;
+
+  /// Canonical JSON array of counted line snapshots:
+  /// `[{lineNo, productId, productName, expectedMilli, countedMilli,
+  /// diffMilli, unitCost}]`.
+  final String linesJson;
+
+  /// Number of counted lines with `diffMilli != 0`.
+  final int diffLineCount;
+
+  /// Signed valuation of count variances in integer piastres.
+  final int totalDiffValuePiastres;
+  const StockCountRow({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    this.categoryId,
+    this.notes,
+    required this.linesJson,
+    required this.diffLineCount,
+    required this.totalDiffValuePiastres,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    if (!nullToAbsent || categoryId != null) {
+      map['category_id'] = Variable<String>(categoryId);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['lines_json'] = Variable<String>(linesJson);
+    map['diff_line_count'] = Variable<int>(diffLineCount);
+    map['total_diff_value_piastres'] = Variable<int>(totalDiffValuePiastres);
+    return map;
+  }
+
+  StockCountsCompanion toCompanion(bool nullToAbsent) {
+    return StockCountsCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      categoryId: categoryId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoryId),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      linesJson: Value(linesJson),
+      diffLineCount: Value(diffLineCount),
+      totalDiffValuePiastres: Value(totalDiffValuePiastres),
+    );
+  }
+
+  factory StockCountRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StockCountRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      categoryId: serializer.fromJson<String?>(json['categoryId']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      linesJson: serializer.fromJson<String>(json['linesJson']),
+      diffLineCount: serializer.fromJson<int>(json['diffLineCount']),
+      totalDiffValuePiastres: serializer.fromJson<int>(
+        json['totalDiffValuePiastres'],
+      ),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'categoryId': serializer.toJson<String?>(categoryId),
+      'notes': serializer.toJson<String?>(notes),
+      'linesJson': serializer.toJson<String>(linesJson),
+      'diffLineCount': serializer.toJson<int>(diffLineCount),
+      'totalDiffValuePiastres': serializer.toJson<int>(totalDiffValuePiastres),
+    };
+  }
+
+  StockCountRow copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    Value<String?> categoryId = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    String? linesJson,
+    int? diffLineCount,
+    int? totalDiffValuePiastres,
+  }) => StockCountRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    categoryId: categoryId.present ? categoryId.value : this.categoryId,
+    notes: notes.present ? notes.value : this.notes,
+    linesJson: linesJson ?? this.linesJson,
+    diffLineCount: diffLineCount ?? this.diffLineCount,
+    totalDiffValuePiastres:
+        totalDiffValuePiastres ?? this.totalDiffValuePiastres,
+  );
+  StockCountRow copyWithCompanion(StockCountsCompanion data) {
+    return StockCountRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      categoryId: data.categoryId.present
+          ? data.categoryId.value
+          : this.categoryId,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      linesJson: data.linesJson.present ? data.linesJson.value : this.linesJson,
+      diffLineCount: data.diffLineCount.present
+          ? data.diffLineCount.value
+          : this.diffLineCount,
+      totalDiffValuePiastres: data.totalDiffValuePiastres.present
+          ? data.totalDiffValuePiastres.value
+          : this.totalDiffValuePiastres,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockCountRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('diffLineCount: $diffLineCount, ')
+          ..write('totalDiffValuePiastres: $totalDiffValuePiastres')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    categoryId,
+    notes,
+    linesJson,
+    diffLineCount,
+    totalDiffValuePiastres,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StockCountRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.categoryId == this.categoryId &&
+          other.notes == this.notes &&
+          other.linesJson == this.linesJson &&
+          other.diffLineCount == this.diffLineCount &&
+          other.totalDiffValuePiastres == this.totalDiffValuePiastres);
+}
+
+class StockCountsCompanion extends UpdateCompanion<StockCountRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String?> categoryId;
+  final Value<String?> notes;
+  final Value<String> linesJson;
+  final Value<int> diffLineCount;
+  final Value<int> totalDiffValuePiastres;
+  final Value<int> rowid;
+  const StockCountsCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.categoryId = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.linesJson = const Value.absent(),
+    this.diffLineCount = const Value.absent(),
+    this.totalDiffValuePiastres = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  StockCountsCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.categoryId = const Value.absent(),
+    this.notes = const Value.absent(),
+    required String linesJson,
+    this.diffLineCount = const Value.absent(),
+    this.totalDiffValuePiastres = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       linesJson = Value(linesJson);
+  static Insertable<StockCountRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? categoryId,
+    Expression<String>? notes,
+    Expression<String>? linesJson,
+    Expression<int>? diffLineCount,
+    Expression<int>? totalDiffValuePiastres,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (categoryId != null) 'category_id': categoryId,
+      if (notes != null) 'notes': notes,
+      if (linesJson != null) 'lines_json': linesJson,
+      if (diffLineCount != null) 'diff_line_count': diffLineCount,
+      if (totalDiffValuePiastres != null)
+        'total_diff_value_piastres': totalDiffValuePiastres,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  StockCountsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String?>? categoryId,
+    Value<String?>? notes,
+    Value<String>? linesJson,
+    Value<int>? diffLineCount,
+    Value<int>? totalDiffValuePiastres,
+    Value<int>? rowid,
+  }) {
+    return StockCountsCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      categoryId: categoryId ?? this.categoryId,
+      notes: notes ?? this.notes,
+      linesJson: linesJson ?? this.linesJson,
+      diffLineCount: diffLineCount ?? this.diffLineCount,
+      totalDiffValuePiastres:
+          totalDiffValuePiastres ?? this.totalDiffValuePiastres,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (categoryId.present) {
+      map['category_id'] = Variable<String>(categoryId.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (linesJson.present) {
+      map['lines_json'] = Variable<String>(linesJson.value);
+    }
+    if (diffLineCount.present) {
+      map['diff_line_count'] = Variable<int>(diffLineCount.value);
+    }
+    if (totalDiffValuePiastres.present) {
+      map['total_diff_value_piastres'] = Variable<int>(
+        totalDiffValuePiastres.value,
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockCountsCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('diffLineCount: $diffLineCount, ')
+          ..write('totalDiffValuePiastres: $totalDiffValuePiastres, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $StockWasteTable extends StockWaste
+    with TableInfo<$StockWasteTable, StockWasteRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StockWasteTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _linesJsonMeta = const VerificationMeta(
+    'linesJson',
+  );
+  @override
+  late final GeneratedColumn<String> linesJson = GeneratedColumn<String>(
+    'lines_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _totalCostPiastresMeta = const VerificationMeta(
+    'totalCostPiastres',
+  );
+  @override
+  late final GeneratedColumn<int> totalCostPiastres = GeneratedColumn<int>(
+    'total_cost_piastres',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    reason,
+    notes,
+    linesJson,
+    totalCostPiastres,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'stock_waste';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StockWasteRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_reasonMeta);
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('lines_json')) {
+      context.handle(
+        _linesJsonMeta,
+        linesJson.isAcceptableOrUnknown(data['lines_json']!, _linesJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_linesJsonMeta);
+    }
+    if (data.containsKey('total_cost_piastres')) {
+      context.handle(
+        _totalCostPiastresMeta,
+        totalCostPiastres.isAcceptableOrUnknown(
+          data['total_cost_piastres']!,
+          _totalCostPiastresMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StockWasteRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StockWasteRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      )!,
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      linesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lines_json'],
+      )!,
+      totalCostPiastres: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_cost_piastres'],
+      )!,
+    );
+  }
+
+  @override
+  $StockWasteTable createAlias(String alias) {
+    return $StockWasteTable(attachedDatabase, alias);
+  }
+}
+
+class StockWasteRow extends DataClass implements Insertable<StockWasteRow> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`= sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` business day in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+
+  /// `damaged | expired | spoilage | theft | other`.
+  final String reason;
+  final String? notes;
+
+  /// Canonical JSON array of waste line snapshots:
+  /// `[{lineNo, productId, productName, quantityMilli, unitCost, reason}]`.
+  final String linesJson;
+
+  /// Total cost value of wasted items in integer piastres (`>= 0`).
+  final int totalCostPiastres;
+  const StockWasteRow({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    required this.reason,
+    this.notes,
+    required this.linesJson,
+    required this.totalCostPiastres,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    map['reason'] = Variable<String>(reason);
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['lines_json'] = Variable<String>(linesJson);
+    map['total_cost_piastres'] = Variable<int>(totalCostPiastres);
+    return map;
+  }
+
+  StockWasteCompanion toCompanion(bool nullToAbsent) {
+    return StockWasteCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      reason: Value(reason),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      linesJson: Value(linesJson),
+      totalCostPiastres: Value(totalCostPiastres),
+    );
+  }
+
+  factory StockWasteRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StockWasteRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      reason: serializer.fromJson<String>(json['reason']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      linesJson: serializer.fromJson<String>(json['linesJson']),
+      totalCostPiastres: serializer.fromJson<int>(json['totalCostPiastres']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'reason': serializer.toJson<String>(reason),
+      'notes': serializer.toJson<String?>(notes),
+      'linesJson': serializer.toJson<String>(linesJson),
+      'totalCostPiastres': serializer.toJson<int>(totalCostPiastres),
+    };
+  }
+
+  StockWasteRow copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    String? reason,
+    Value<String?> notes = const Value.absent(),
+    String? linesJson,
+    int? totalCostPiastres,
+  }) => StockWasteRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    reason: reason ?? this.reason,
+    notes: notes.present ? notes.value : this.notes,
+    linesJson: linesJson ?? this.linesJson,
+    totalCostPiastres: totalCostPiastres ?? this.totalCostPiastres,
+  );
+  StockWasteRow copyWithCompanion(StockWasteCompanion data) {
+    return StockWasteRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      linesJson: data.linesJson.present ? data.linesJson.value : this.linesJson,
+      totalCostPiastres: data.totalCostPiastres.present
+          ? data.totalCostPiastres.value
+          : this.totalCostPiastres,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockWasteRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('reason: $reason, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('totalCostPiastres: $totalCostPiastres')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    reason,
+    notes,
+    linesJson,
+    totalCostPiastres,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StockWasteRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.reason == this.reason &&
+          other.notes == this.notes &&
+          other.linesJson == this.linesJson &&
+          other.totalCostPiastres == this.totalCostPiastres);
+}
+
+class StockWasteCompanion extends UpdateCompanion<StockWasteRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String> reason;
+  final Value<String?> notes;
+  final Value<String> linesJson;
+  final Value<int> totalCostPiastres;
+  final Value<int> rowid;
+  const StockWasteCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.linesJson = const Value.absent(),
+    this.totalCostPiastres = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  StockWasteCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    required String reason,
+    this.notes = const Value.absent(),
+    required String linesJson,
+    this.totalCostPiastres = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       reason = Value(reason),
+       linesJson = Value(linesJson);
+  static Insertable<StockWasteRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? reason,
+    Expression<String>? notes,
+    Expression<String>? linesJson,
+    Expression<int>? totalCostPiastres,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (reason != null) 'reason': reason,
+      if (notes != null) 'notes': notes,
+      if (linesJson != null) 'lines_json': linesJson,
+      if (totalCostPiastres != null) 'total_cost_piastres': totalCostPiastres,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  StockWasteCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String>? reason,
+    Value<String?>? notes,
+    Value<String>? linesJson,
+    Value<int>? totalCostPiastres,
+    Value<int>? rowid,
+  }) {
+    return StockWasteCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      reason: reason ?? this.reason,
+      notes: notes ?? this.notes,
+      linesJson: linesJson ?? this.linesJson,
+      totalCostPiastres: totalCostPiastres ?? this.totalCostPiastres,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (linesJson.present) {
+      map['lines_json'] = Variable<String>(linesJson.value);
+    }
+    if (totalCostPiastres.present) {
+      map['total_cost_piastres'] = Variable<int>(totalCostPiastres.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockWasteCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('reason: $reason, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('totalCostPiastres: $totalCostPiastres, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $StockCountDraftsTable extends StockCountDrafts
+    with TableInfo<$StockCountDraftsTable, StockCountDraftRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StockCountDraftsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryIdMeta = const VerificationMeta(
+    'categoryId',
+  );
+  @override
+  late final GeneratedColumn<String> categoryId = GeneratedColumn<String>(
+    'category_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _itemsJsonMeta = const VerificationMeta(
+    'itemsJson',
+  );
+  @override
+  late final GeneratedColumn<String> itemsJson = GeneratedColumn<String>(
+    'items_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    categoryId,
+    notes,
+    createdBy,
+    createdAt,
+    updatedAt,
+    itemsJson,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'stock_count_drafts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StockCountDraftRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('category_id')) {
+      context.handle(
+        _categoryIdMeta,
+        categoryId.isAcceptableOrUnknown(data['category_id']!, _categoryIdMeta),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('items_json')) {
+      context.handle(
+        _itemsJsonMeta,
+        itemsJson.isAcceptableOrUnknown(data['items_json']!, _itemsJsonMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StockCountDraftRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StockCountDraftRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      categoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category_id'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      itemsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}items_json'],
+      )!,
+    );
+  }
+
+  @override
+  $StockCountDraftsTable createAlias(String alias) {
+    return $StockCountDraftsTable(attachedDatabase, alias);
+  }
+}
+
+class StockCountDraftRow extends DataClass
+    implements Insertable<StockCountDraftRow> {
+  final String id;
+  final String branchId;
+  final String? categoryId;
+  final String? notes;
+  final String createdBy;
+  final int createdAt;
+  final int updatedAt;
+
+  /// JSON array of in-progress counted items:
+  /// `[{productId, countedMilli, expectedMilli, unitCost, updatedAt}]`.
+  final String itemsJson;
+  const StockCountDraftRow({
+    required this.id,
+    required this.branchId,
+    this.categoryId,
+    this.notes,
+    required this.createdBy,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.itemsJson,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    if (!nullToAbsent || categoryId != null) {
+      map['category_id'] = Variable<String>(categoryId);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['created_by'] = Variable<String>(createdBy);
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['items_json'] = Variable<String>(itemsJson);
+    return map;
+  }
+
+  StockCountDraftsCompanion toCompanion(bool nullToAbsent) {
+    return StockCountDraftsCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      categoryId: categoryId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoryId),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      createdBy: Value(createdBy),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      itemsJson: Value(itemsJson),
+    );
+  }
+
+  factory StockCountDraftRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StockCountDraftRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      categoryId: serializer.fromJson<String?>(json['categoryId']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      itemsJson: serializer.fromJson<String>(json['itemsJson']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'categoryId': serializer.toJson<String?>(categoryId),
+      'notes': serializer.toJson<String?>(notes),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'itemsJson': serializer.toJson<String>(itemsJson),
+    };
+  }
+
+  StockCountDraftRow copyWith({
+    String? id,
+    String? branchId,
+    Value<String?> categoryId = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    String? createdBy,
+    int? createdAt,
+    int? updatedAt,
+    String? itemsJson,
+  }) => StockCountDraftRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    categoryId: categoryId.present ? categoryId.value : this.categoryId,
+    notes: notes.present ? notes.value : this.notes,
+    createdBy: createdBy ?? this.createdBy,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    itemsJson: itemsJson ?? this.itemsJson,
+  );
+  StockCountDraftRow copyWithCompanion(StockCountDraftsCompanion data) {
+    return StockCountDraftRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      categoryId: data.categoryId.present
+          ? data.categoryId.value
+          : this.categoryId,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      itemsJson: data.itemsJson.present ? data.itemsJson.value : this.itemsJson,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockCountDraftRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('notes: $notes, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('itemsJson: $itemsJson')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    branchId,
+    categoryId,
+    notes,
+    createdBy,
+    createdAt,
+    updatedAt,
+    itemsJson,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StockCountDraftRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.categoryId == this.categoryId &&
+          other.notes == this.notes &&
+          other.createdBy == this.createdBy &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.itemsJson == this.itemsJson);
+}
+
+class StockCountDraftsCompanion extends UpdateCompanion<StockCountDraftRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String?> categoryId;
+  final Value<String?> notes;
+  final Value<String> createdBy;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<String> itemsJson;
+  final Value<int> rowid;
+  const StockCountDraftsCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.categoryId = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.itemsJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  StockCountDraftsCompanion.insert({
+    required String id,
+    required String branchId,
+    this.categoryId = const Value.absent(),
+    this.notes = const Value.absent(),
+    required String createdBy,
+    required int createdAt,
+    required int updatedAt,
+    this.itemsJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       createdBy = Value(createdBy),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<StockCountDraftRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? categoryId,
+    Expression<String>? notes,
+    Expression<String>? createdBy,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<String>? itemsJson,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (categoryId != null) 'category_id': categoryId,
+      if (notes != null) 'notes': notes,
+      if (createdBy != null) 'created_by': createdBy,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (itemsJson != null) 'items_json': itemsJson,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  StockCountDraftsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String?>? categoryId,
+    Value<String?>? notes,
+    Value<String>? createdBy,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<String>? itemsJson,
+    Value<int>? rowid,
+  }) {
+    return StockCountDraftsCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      categoryId: categoryId ?? this.categoryId,
+      notes: notes ?? this.notes,
+      createdBy: createdBy ?? this.createdBy,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      itemsJson: itemsJson ?? this.itemsJson,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (categoryId.present) {
+      map['category_id'] = Variable<String>(categoryId.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (itemsJson.present) {
+      map['items_json'] = Variable<String>(itemsJson.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockCountDraftsCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('notes: $notes, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('itemsJson: $itemsJson, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $StockAlertsTable extends StockAlerts
+    with TableInfo<$StockAlertsTable, StockAlertRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StockAlertsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _productIdMeta = const VerificationMeta(
+    'productId',
+  );
+  @override
+  late final GeneratedColumn<String> productId = GeneratedColumn<String>(
+    'product_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _typeMeta = const VerificationMeta('type');
+  @override
+  late final GeneratedColumn<String> type = GeneratedColumn<String>(
+    'type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _flagMeta = const VerificationMeta('flag');
+  @override
+  late final GeneratedColumn<String> flag = GeneratedColumn<String>(
+    'flag',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _quantityMilliMeta = const VerificationMeta(
+    'quantityMilli',
+  );
+  @override
+  late final GeneratedColumn<int> quantityMilli = GeneratedColumn<int>(
+    'quantity_milli',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _triggeredByDocIdMeta = const VerificationMeta(
+    'triggeredByDocId',
+  );
+  @override
+  late final GeneratedColumn<String> triggeredByDocId = GeneratedColumn<String>(
+    'triggered_by_doc_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _triggeredByDeviceIdMeta =
+      const VerificationMeta('triggeredByDeviceId');
+  @override
+  late final GeneratedColumn<String> triggeredByDeviceId =
+      GeneratedColumn<String>(
+        'triggered_by_device_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _triggeredByDeviceSeqMeta =
+      const VerificationMeta('triggeredByDeviceSeq');
+  @override
+  late final GeneratedColumn<int> triggeredByDeviceSeq = GeneratedColumn<int>(
+    'triggered_by_device_seq',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _resolvedMeta = const VerificationMeta(
+    'resolved',
+  );
+  @override
+  late final GeneratedColumn<bool> resolved = GeneratedColumn<bool>(
+    'resolved',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("resolved" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _resolvedAtMeta = const VerificationMeta(
+    'resolvedAt',
+  );
+  @override
+  late final GeneratedColumn<int> resolvedAt = GeneratedColumn<int>(
+    'resolved_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    productId,
+    type,
+    flag,
+    quantityMilli,
+    triggeredByDocId,
+    triggeredByDeviceId,
+    triggeredByDeviceSeq,
+    resolved,
+    resolvedAt,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'stock_alerts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StockAlertRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('product_id')) {
+      context.handle(
+        _productIdMeta,
+        productId.isAcceptableOrUnknown(data['product_id']!, _productIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_productIdMeta);
+    }
+    if (data.containsKey('type')) {
+      context.handle(
+        _typeMeta,
+        type.isAcceptableOrUnknown(data['type']!, _typeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_typeMeta);
+    }
+    if (data.containsKey('flag')) {
+      context.handle(
+        _flagMeta,
+        flag.isAcceptableOrUnknown(data['flag']!, _flagMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_flagMeta);
+    }
+    if (data.containsKey('quantity_milli')) {
+      context.handle(
+        _quantityMilliMeta,
+        quantityMilli.isAcceptableOrUnknown(
+          data['quantity_milli']!,
+          _quantityMilliMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_quantityMilliMeta);
+    }
+    if (data.containsKey('triggered_by_doc_id')) {
+      context.handle(
+        _triggeredByDocIdMeta,
+        triggeredByDocId.isAcceptableOrUnknown(
+          data['triggered_by_doc_id']!,
+          _triggeredByDocIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('triggered_by_device_id')) {
+      context.handle(
+        _triggeredByDeviceIdMeta,
+        triggeredByDeviceId.isAcceptableOrUnknown(
+          data['triggered_by_device_id']!,
+          _triggeredByDeviceIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('triggered_by_device_seq')) {
+      context.handle(
+        _triggeredByDeviceSeqMeta,
+        triggeredByDeviceSeq.isAcceptableOrUnknown(
+          data['triggered_by_device_seq']!,
+          _triggeredByDeviceSeqMeta,
+        ),
+      );
+    }
+    if (data.containsKey('resolved')) {
+      context.handle(
+        _resolvedMeta,
+        resolved.isAcceptableOrUnknown(data['resolved']!, _resolvedMeta),
+      );
+    }
+    if (data.containsKey('resolved_at')) {
+      context.handle(
+        _resolvedAtMeta,
+        resolvedAt.isAcceptableOrUnknown(data['resolved_at']!, _resolvedAtMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StockAlertRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StockAlertRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      productId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}product_id'],
+      )!,
+      type: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}type'],
+      )!,
+      flag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}flag'],
+      )!,
+      quantityMilli: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}quantity_milli'],
+      )!,
+      triggeredByDocId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}triggered_by_doc_id'],
+      ),
+      triggeredByDeviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}triggered_by_device_id'],
+      ),
+      triggeredByDeviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}triggered_by_device_seq'],
+      ),
+      resolved: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}resolved'],
+      )!,
+      resolvedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}resolved_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $StockAlertsTable createAlias(String alias) {
+    return $StockAlertsTable(attachedDatabase, alias);
+  }
+}
+
+class StockAlertRow extends DataClass implements Insertable<StockAlertRow> {
+  /// Deterministic ID from projector: `{branchId}_{productId}_negative`.
+  final String id;
+  final String branchId;
+  final String productId;
+  final String type;
+  final String flag;
+
+  /// Signed stock quantity in base-unit thousandths when alert updated.
+  final int quantityMilli;
+  final String? triggeredByDocId;
+  final String? triggeredByDeviceId;
+  final int? triggeredByDeviceSeq;
+  final bool resolved;
+  final int? resolvedAt;
+  final int createdAt;
+  final int updatedAt;
+  const StockAlertRow({
+    required this.id,
+    required this.branchId,
+    required this.productId,
+    required this.type,
+    required this.flag,
+    required this.quantityMilli,
+    this.triggeredByDocId,
+    this.triggeredByDeviceId,
+    this.triggeredByDeviceSeq,
+    required this.resolved,
+    this.resolvedAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['product_id'] = Variable<String>(productId);
+    map['type'] = Variable<String>(type);
+    map['flag'] = Variable<String>(flag);
+    map['quantity_milli'] = Variable<int>(quantityMilli);
+    if (!nullToAbsent || triggeredByDocId != null) {
+      map['triggered_by_doc_id'] = Variable<String>(triggeredByDocId);
+    }
+    if (!nullToAbsent || triggeredByDeviceId != null) {
+      map['triggered_by_device_id'] = Variable<String>(triggeredByDeviceId);
+    }
+    if (!nullToAbsent || triggeredByDeviceSeq != null) {
+      map['triggered_by_device_seq'] = Variable<int>(triggeredByDeviceSeq);
+    }
+    map['resolved'] = Variable<bool>(resolved);
+    if (!nullToAbsent || resolvedAt != null) {
+      map['resolved_at'] = Variable<int>(resolvedAt);
+    }
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  StockAlertsCompanion toCompanion(bool nullToAbsent) {
+    return StockAlertsCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      productId: Value(productId),
+      type: Value(type),
+      flag: Value(flag),
+      quantityMilli: Value(quantityMilli),
+      triggeredByDocId: triggeredByDocId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(triggeredByDocId),
+      triggeredByDeviceId: triggeredByDeviceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(triggeredByDeviceId),
+      triggeredByDeviceSeq: triggeredByDeviceSeq == null && nullToAbsent
+          ? const Value.absent()
+          : Value(triggeredByDeviceSeq),
+      resolved: Value(resolved),
+      resolvedAt: resolvedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resolvedAt),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory StockAlertRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StockAlertRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      productId: serializer.fromJson<String>(json['productId']),
+      type: serializer.fromJson<String>(json['type']),
+      flag: serializer.fromJson<String>(json['flag']),
+      quantityMilli: serializer.fromJson<int>(json['quantityMilli']),
+      triggeredByDocId: serializer.fromJson<String?>(json['triggeredByDocId']),
+      triggeredByDeviceId: serializer.fromJson<String?>(
+        json['triggeredByDeviceId'],
+      ),
+      triggeredByDeviceSeq: serializer.fromJson<int?>(
+        json['triggeredByDeviceSeq'],
+      ),
+      resolved: serializer.fromJson<bool>(json['resolved']),
+      resolvedAt: serializer.fromJson<int?>(json['resolvedAt']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'productId': serializer.toJson<String>(productId),
+      'type': serializer.toJson<String>(type),
+      'flag': serializer.toJson<String>(flag),
+      'quantityMilli': serializer.toJson<int>(quantityMilli),
+      'triggeredByDocId': serializer.toJson<String?>(triggeredByDocId),
+      'triggeredByDeviceId': serializer.toJson<String?>(triggeredByDeviceId),
+      'triggeredByDeviceSeq': serializer.toJson<int?>(triggeredByDeviceSeq),
+      'resolved': serializer.toJson<bool>(resolved),
+      'resolvedAt': serializer.toJson<int?>(resolvedAt),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  StockAlertRow copyWith({
+    String? id,
+    String? branchId,
+    String? productId,
+    String? type,
+    String? flag,
+    int? quantityMilli,
+    Value<String?> triggeredByDocId = const Value.absent(),
+    Value<String?> triggeredByDeviceId = const Value.absent(),
+    Value<int?> triggeredByDeviceSeq = const Value.absent(),
+    bool? resolved,
+    Value<int?> resolvedAt = const Value.absent(),
+    int? createdAt,
+    int? updatedAt,
+  }) => StockAlertRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    productId: productId ?? this.productId,
+    type: type ?? this.type,
+    flag: flag ?? this.flag,
+    quantityMilli: quantityMilli ?? this.quantityMilli,
+    triggeredByDocId: triggeredByDocId.present
+        ? triggeredByDocId.value
+        : this.triggeredByDocId,
+    triggeredByDeviceId: triggeredByDeviceId.present
+        ? triggeredByDeviceId.value
+        : this.triggeredByDeviceId,
+    triggeredByDeviceSeq: triggeredByDeviceSeq.present
+        ? triggeredByDeviceSeq.value
+        : this.triggeredByDeviceSeq,
+    resolved: resolved ?? this.resolved,
+    resolvedAt: resolvedAt.present ? resolvedAt.value : this.resolvedAt,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  StockAlertRow copyWithCompanion(StockAlertsCompanion data) {
+    return StockAlertRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      productId: data.productId.present ? data.productId.value : this.productId,
+      type: data.type.present ? data.type.value : this.type,
+      flag: data.flag.present ? data.flag.value : this.flag,
+      quantityMilli: data.quantityMilli.present
+          ? data.quantityMilli.value
+          : this.quantityMilli,
+      triggeredByDocId: data.triggeredByDocId.present
+          ? data.triggeredByDocId.value
+          : this.triggeredByDocId,
+      triggeredByDeviceId: data.triggeredByDeviceId.present
+          ? data.triggeredByDeviceId.value
+          : this.triggeredByDeviceId,
+      triggeredByDeviceSeq: data.triggeredByDeviceSeq.present
+          ? data.triggeredByDeviceSeq.value
+          : this.triggeredByDeviceSeq,
+      resolved: data.resolved.present ? data.resolved.value : this.resolved,
+      resolvedAt: data.resolvedAt.present
+          ? data.resolvedAt.value
+          : this.resolvedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockAlertRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('productId: $productId, ')
+          ..write('type: $type, ')
+          ..write('flag: $flag, ')
+          ..write('quantityMilli: $quantityMilli, ')
+          ..write('triggeredByDocId: $triggeredByDocId, ')
+          ..write('triggeredByDeviceId: $triggeredByDeviceId, ')
+          ..write('triggeredByDeviceSeq: $triggeredByDeviceSeq, ')
+          ..write('resolved: $resolved, ')
+          ..write('resolvedAt: $resolvedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    branchId,
+    productId,
+    type,
+    flag,
+    quantityMilli,
+    triggeredByDocId,
+    triggeredByDeviceId,
+    triggeredByDeviceSeq,
+    resolved,
+    resolvedAt,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StockAlertRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.productId == this.productId &&
+          other.type == this.type &&
+          other.flag == this.flag &&
+          other.quantityMilli == this.quantityMilli &&
+          other.triggeredByDocId == this.triggeredByDocId &&
+          other.triggeredByDeviceId == this.triggeredByDeviceId &&
+          other.triggeredByDeviceSeq == this.triggeredByDeviceSeq &&
+          other.resolved == this.resolved &&
+          other.resolvedAt == this.resolvedAt &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class StockAlertsCompanion extends UpdateCompanion<StockAlertRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> productId;
+  final Value<String> type;
+  final Value<String> flag;
+  final Value<int> quantityMilli;
+  final Value<String?> triggeredByDocId;
+  final Value<String?> triggeredByDeviceId;
+  final Value<int?> triggeredByDeviceSeq;
+  final Value<bool> resolved;
+  final Value<int?> resolvedAt;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<int> rowid;
+  const StockAlertsCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.productId = const Value.absent(),
+    this.type = const Value.absent(),
+    this.flag = const Value.absent(),
+    this.quantityMilli = const Value.absent(),
+    this.triggeredByDocId = const Value.absent(),
+    this.triggeredByDeviceId = const Value.absent(),
+    this.triggeredByDeviceSeq = const Value.absent(),
+    this.resolved = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  StockAlertsCompanion.insert({
+    required String id,
+    required String branchId,
+    required String productId,
+    required String type,
+    required String flag,
+    required int quantityMilli,
+    this.triggeredByDocId = const Value.absent(),
+    this.triggeredByDeviceId = const Value.absent(),
+    this.triggeredByDeviceSeq = const Value.absent(),
+    this.resolved = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+    required int createdAt,
+    required int updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       productId = Value(productId),
+       type = Value(type),
+       flag = Value(flag),
+       quantityMilli = Value(quantityMilli),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<StockAlertRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? productId,
+    Expression<String>? type,
+    Expression<String>? flag,
+    Expression<int>? quantityMilli,
+    Expression<String>? triggeredByDocId,
+    Expression<String>? triggeredByDeviceId,
+    Expression<int>? triggeredByDeviceSeq,
+    Expression<bool>? resolved,
+    Expression<int>? resolvedAt,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (productId != null) 'product_id': productId,
+      if (type != null) 'type': type,
+      if (flag != null) 'flag': flag,
+      if (quantityMilli != null) 'quantity_milli': quantityMilli,
+      if (triggeredByDocId != null) 'triggered_by_doc_id': triggeredByDocId,
+      if (triggeredByDeviceId != null)
+        'triggered_by_device_id': triggeredByDeviceId,
+      if (triggeredByDeviceSeq != null)
+        'triggered_by_device_seq': triggeredByDeviceSeq,
+      if (resolved != null) 'resolved': resolved,
+      if (resolvedAt != null) 'resolved_at': resolvedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  StockAlertsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? productId,
+    Value<String>? type,
+    Value<String>? flag,
+    Value<int>? quantityMilli,
+    Value<String?>? triggeredByDocId,
+    Value<String?>? triggeredByDeviceId,
+    Value<int?>? triggeredByDeviceSeq,
+    Value<bool>? resolved,
+    Value<int?>? resolvedAt,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return StockAlertsCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      productId: productId ?? this.productId,
+      type: type ?? this.type,
+      flag: flag ?? this.flag,
+      quantityMilli: quantityMilli ?? this.quantityMilli,
+      triggeredByDocId: triggeredByDocId ?? this.triggeredByDocId,
+      triggeredByDeviceId: triggeredByDeviceId ?? this.triggeredByDeviceId,
+      triggeredByDeviceSeq: triggeredByDeviceSeq ?? this.triggeredByDeviceSeq,
+      resolved: resolved ?? this.resolved,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (productId.present) {
+      map['product_id'] = Variable<String>(productId.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(type.value);
+    }
+    if (flag.present) {
+      map['flag'] = Variable<String>(flag.value);
+    }
+    if (quantityMilli.present) {
+      map['quantity_milli'] = Variable<int>(quantityMilli.value);
+    }
+    if (triggeredByDocId.present) {
+      map['triggered_by_doc_id'] = Variable<String>(triggeredByDocId.value);
+    }
+    if (triggeredByDeviceId.present) {
+      map['triggered_by_device_id'] = Variable<String>(
+        triggeredByDeviceId.value,
+      );
+    }
+    if (triggeredByDeviceSeq.present) {
+      map['triggered_by_device_seq'] = Variable<int>(
+        triggeredByDeviceSeq.value,
+      );
+    }
+    if (resolved.present) {
+      map['resolved'] = Variable<bool>(resolved.value);
+    }
+    if (resolvedAt.present) {
+      map['resolved_at'] = Variable<int>(resolvedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StockAlertsCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('productId: $productId, ')
+          ..write('type: $type, ')
+          ..write('flag: $flag, ')
+          ..write('quantityMilli: $quantityMilli, ')
+          ..write('triggeredByDocId: $triggeredByDocId, ')
+          ..write('triggeredByDeviceId: $triggeredByDeviceId, ')
+          ..write('triggeredByDeviceSeq: $triggeredByDeviceSeq, ')
+          ..write('resolved: $resolved, ')
+          ..write('resolvedAt: $resolvedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SyncOutboxTable extends SyncOutbox
     with TableInfo<$SyncOutboxTable, OutboxRow> {
   @override
@@ -13144,6 +16971,15 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $StockSnapshotTable stockSnapshot = $StockSnapshotTable(this);
   late final $LocalStockMovementsTable localStockMovements =
       $LocalStockMovementsTable(this);
+  late final $OpeningBalancesTable openingBalances = $OpeningBalancesTable(
+    this,
+  );
+  late final $StockCountsTable stockCounts = $StockCountsTable(this);
+  late final $StockWasteTable stockWaste = $StockWasteTable(this);
+  late final $StockCountDraftsTable stockCountDrafts = $StockCountDraftsTable(
+    this,
+  );
+  late final $StockAlertsTable stockAlerts = $StockAlertsTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
   late final $SyncCursorsTable syncCursors = $SyncCursorsTable(this);
   late final $SyncStateTable syncState = $SyncStateTable(this);
@@ -13176,6 +17012,26 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_local_movements_product_seq',
     'CREATE INDEX idx_local_movements_product_seq ON local_stock_movements (branch_id, product_id, device_seq)',
   );
+  late final Index idxOpeningBalancesBranchTime = Index(
+    'idx_opening_balances_branch_time',
+    'CREATE INDEX idx_opening_balances_branch_time ON opening_balances (branch_id, device_time)',
+  );
+  late final Index idxStockCountsBranchTime = Index(
+    'idx_stock_counts_branch_time',
+    'CREATE INDEX idx_stock_counts_branch_time ON stock_counts (branch_id, device_time)',
+  );
+  late final Index idxStockWasteBranchTime = Index(
+    'idx_stock_waste_branch_time',
+    'CREATE INDEX idx_stock_waste_branch_time ON stock_waste (branch_id, device_time)',
+  );
+  late final Index idxStockCountDraftsBranchUpdated = Index(
+    'idx_stock_count_drafts_branch_updated',
+    'CREATE INDEX idx_stock_count_drafts_branch_updated ON stock_count_drafts (branch_id, updated_at)',
+  );
+  late final Index idxStockAlertsBranchResolved = Index(
+    'idx_stock_alerts_branch_resolved',
+    'CREATE INDEX idx_stock_alerts_branch_resolved ON stock_alerts (branch_id, resolved)',
+  );
   late final Index idxOutboxStatusSeq = Index(
     'idx_outbox_status_seq',
     'CREATE INDEX idx_outbox_status_seq ON sync_outbox (status, seq)',
@@ -13203,6 +17059,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     partyBalances,
     stockSnapshot,
     localStockMovements,
+    openingBalances,
+    stockCounts,
+    stockWaste,
+    stockCountDrafts,
+    stockAlerts,
     syncOutbox,
     syncCursors,
     syncState,
@@ -13214,6 +17075,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxBranchPricesLookup,
     idxCustomersPhone,
     idxLocalMovementsProductSeq,
+    idxOpeningBalancesBranchTime,
+    idxStockCountsBranchTime,
+    idxStockWasteBranchTime,
+    idxStockCountDraftsBranchUpdated,
+    idxStockAlertsBranchResolved,
     idxOutboxStatusSeq,
   ];
 }
@@ -18895,6 +22761,1833 @@ typedef $$LocalStockMovementsTableProcessedTableManager =
       LocalStockMovementRow,
       PrefetchHooks Function()
     >;
+typedef $$OpeningBalancesTableCreateCompanionBuilder =
+    OpeningBalancesCompanion Function({
+      required String id,
+      required String branchId,
+      required String deviceId,
+      required int deviceSeq,
+      required int deviceTime,
+      required String businessDay,
+      required String createdBy,
+      required String payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      Value<String?> notes,
+      required String linesJson,
+      required int lineCount,
+      Value<int> rowid,
+    });
+typedef $$OpeningBalancesTableUpdateCompanionBuilder =
+    OpeningBalancesCompanion Function({
+      Value<String> id,
+      Value<String> branchId,
+      Value<String> deviceId,
+      Value<int> deviceSeq,
+      Value<int> deviceTime,
+      Value<String> businessDay,
+      Value<String> createdBy,
+      Value<String> payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      Value<String?> notes,
+      Value<String> linesJson,
+      Value<int> lineCount,
+      Value<int> rowid,
+    });
+
+class $$OpeningBalancesTableFilterComposer
+    extends Composer<_$AppDatabase, $OpeningBalancesTable> {
+  $$OpeningBalancesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OpeningBalancesTableOrderingComposer
+    extends Composer<_$AppDatabase, $OpeningBalancesTable> {
+  $$OpeningBalancesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OpeningBalancesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $OpeningBalancesTable> {
+  $$OpeningBalancesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get linesJson =>
+      $composableBuilder(column: $table.linesJson, builder: (column) => column);
+
+  GeneratedColumn<int> get lineCount =>
+      $composableBuilder(column: $table.lineCount, builder: (column) => column);
+}
+
+class $$OpeningBalancesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OpeningBalancesTable,
+          OpeningBalanceRow,
+          $$OpeningBalancesTableFilterComposer,
+          $$OpeningBalancesTableOrderingComposer,
+          $$OpeningBalancesTableAnnotationComposer,
+          $$OpeningBalancesTableCreateCompanionBuilder,
+          $$OpeningBalancesTableUpdateCompanionBuilder,
+          (
+            OpeningBalanceRow,
+            BaseReferences<
+              _$AppDatabase,
+              $OpeningBalancesTable,
+              OpeningBalanceRow
+            >,
+          ),
+          OpeningBalanceRow,
+          PrefetchHooks Function()
+        > {
+  $$OpeningBalancesTableTableManager(
+    _$AppDatabase db,
+    $OpeningBalancesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OpeningBalancesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OpeningBalancesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OpeningBalancesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> linesJson = const Value.absent(),
+                Value<int> lineCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OpeningBalancesCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                notes: notes,
+                linesJson: linesJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                required String linesJson,
+                required int lineCount,
+                Value<int> rowid = const Value.absent(),
+              }) => OpeningBalancesCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                notes: notes,
+                linesJson: linesJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$OpeningBalancesTable, OpeningBalanceRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $OpeningBalancesTable,
+                    OpeningBalanceRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OpeningBalancesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OpeningBalancesTable,
+      OpeningBalanceRow,
+      $$OpeningBalancesTableFilterComposer,
+      $$OpeningBalancesTableOrderingComposer,
+      $$OpeningBalancesTableAnnotationComposer,
+      $$OpeningBalancesTableCreateCompanionBuilder,
+      $$OpeningBalancesTableUpdateCompanionBuilder,
+      (
+        OpeningBalanceRow,
+        BaseReferences<_$AppDatabase, $OpeningBalancesTable, OpeningBalanceRow>,
+      ),
+      OpeningBalanceRow,
+      PrefetchHooks Function()
+    >;
+typedef $$StockCountsTableCreateCompanionBuilder =
+    StockCountsCompanion Function({
+      required String id,
+      required String branchId,
+      required String deviceId,
+      required int deviceSeq,
+      required int deviceTime,
+      required String businessDay,
+      required String createdBy,
+      required String payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      Value<String?> categoryId,
+      Value<String?> notes,
+      required String linesJson,
+      Value<int> diffLineCount,
+      Value<int> totalDiffValuePiastres,
+      Value<int> rowid,
+    });
+typedef $$StockCountsTableUpdateCompanionBuilder =
+    StockCountsCompanion Function({
+      Value<String> id,
+      Value<String> branchId,
+      Value<String> deviceId,
+      Value<int> deviceSeq,
+      Value<int> deviceTime,
+      Value<String> businessDay,
+      Value<String> createdBy,
+      Value<String> payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      Value<String?> categoryId,
+      Value<String?> notes,
+      Value<String> linesJson,
+      Value<int> diffLineCount,
+      Value<int> totalDiffValuePiastres,
+      Value<int> rowid,
+    });
+
+class $$StockCountsTableFilterComposer
+    extends Composer<_$AppDatabase, $StockCountsTable> {
+  $$StockCountsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get diffLineCount => $composableBuilder(
+    column: $table.diffLineCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalDiffValuePiastres => $composableBuilder(
+    column: $table.totalDiffValuePiastres,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$StockCountsTableOrderingComposer
+    extends Composer<_$AppDatabase, $StockCountsTable> {
+  $$StockCountsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get diffLineCount => $composableBuilder(
+    column: $table.diffLineCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalDiffValuePiastres => $composableBuilder(
+    column: $table.totalDiffValuePiastres,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$StockCountsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $StockCountsTable> {
+  $$StockCountsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get linesJson =>
+      $composableBuilder(column: $table.linesJson, builder: (column) => column);
+
+  GeneratedColumn<int> get diffLineCount => $composableBuilder(
+    column: $table.diffLineCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalDiffValuePiastres => $composableBuilder(
+    column: $table.totalDiffValuePiastres,
+    builder: (column) => column,
+  );
+}
+
+class $$StockCountsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $StockCountsTable,
+          StockCountRow,
+          $$StockCountsTableFilterComposer,
+          $$StockCountsTableOrderingComposer,
+          $$StockCountsTableAnnotationComposer,
+          $$StockCountsTableCreateCompanionBuilder,
+          $$StockCountsTableUpdateCompanionBuilder,
+          (
+            StockCountRow,
+            BaseReferences<_$AppDatabase, $StockCountsTable, StockCountRow>,
+          ),
+          StockCountRow,
+          PrefetchHooks Function()
+        > {
+  $$StockCountsTableTableManager(_$AppDatabase db, $StockCountsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$StockCountsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$StockCountsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$StockCountsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String?> categoryId = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> linesJson = const Value.absent(),
+                Value<int> diffLineCount = const Value.absent(),
+                Value<int> totalDiffValuePiastres = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StockCountsCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                categoryId: categoryId,
+                notes: notes,
+                linesJson: linesJson,
+                diffLineCount: diffLineCount,
+                totalDiffValuePiastres: totalDiffValuePiastres,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String?> categoryId = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                required String linesJson,
+                Value<int> diffLineCount = const Value.absent(),
+                Value<int> totalDiffValuePiastres = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StockCountsCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                categoryId: categoryId,
+                notes: notes,
+                linesJson: linesJson,
+                diffLineCount: diffLineCount,
+                totalDiffValuePiastres: totalDiffValuePiastres,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$StockCountsTable, StockCountRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $StockCountsTable,
+                    StockCountRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$StockCountsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $StockCountsTable,
+      StockCountRow,
+      $$StockCountsTableFilterComposer,
+      $$StockCountsTableOrderingComposer,
+      $$StockCountsTableAnnotationComposer,
+      $$StockCountsTableCreateCompanionBuilder,
+      $$StockCountsTableUpdateCompanionBuilder,
+      (
+        StockCountRow,
+        BaseReferences<_$AppDatabase, $StockCountsTable, StockCountRow>,
+      ),
+      StockCountRow,
+      PrefetchHooks Function()
+    >;
+typedef $$StockWasteTableCreateCompanionBuilder = StockWasteCompanion Function({
+  required String id,
+  required String branchId,
+  required String deviceId,
+  required int deviceSeq,
+  required int deviceTime,
+  required String businessDay,
+  required String createdBy,
+  required String payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  required String reason,
+  Value<String?> notes,
+  required String linesJson,
+  Value<int> totalCostPiastres,
+  Value<int> rowid,
+});
+typedef $$StockWasteTableUpdateCompanionBuilder = StockWasteCompanion Function({
+  Value<String> id,
+  Value<String> branchId,
+  Value<String> deviceId,
+  Value<int> deviceSeq,
+  Value<int> deviceTime,
+  Value<String> businessDay,
+  Value<String> createdBy,
+  Value<String> payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  Value<String> reason,
+  Value<String?> notes,
+  Value<String> linesJson,
+  Value<int> totalCostPiastres,
+  Value<int> rowid,
+});
+
+class $$StockWasteTableFilterComposer
+    extends Composer<_$AppDatabase, $StockWasteTable> {
+  $$StockWasteTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalCostPiastres => $composableBuilder(
+    column: $table.totalCostPiastres,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$StockWasteTableOrderingComposer
+    extends Composer<_$AppDatabase, $StockWasteTable> {
+  $$StockWasteTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalCostPiastres => $composableBuilder(
+    column: $table.totalCostPiastres,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$StockWasteTableAnnotationComposer
+    extends Composer<_$AppDatabase, $StockWasteTable> {
+  $$StockWasteTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get linesJson =>
+      $composableBuilder(column: $table.linesJson, builder: (column) => column);
+
+  GeneratedColumn<int> get totalCostPiastres => $composableBuilder(
+    column: $table.totalCostPiastres,
+    builder: (column) => column,
+  );
+}
+
+class $$StockWasteTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $StockWasteTable,
+          StockWasteRow,
+          $$StockWasteTableFilterComposer,
+          $$StockWasteTableOrderingComposer,
+          $$StockWasteTableAnnotationComposer,
+          $$StockWasteTableCreateCompanionBuilder,
+          $$StockWasteTableUpdateCompanionBuilder,
+          (
+            StockWasteRow,
+            BaseReferences<_$AppDatabase, $StockWasteTable, StockWasteRow>,
+          ),
+          StockWasteRow,
+          PrefetchHooks Function()
+        > {
+  $$StockWasteTableTableManager(_$AppDatabase db, $StockWasteTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$StockWasteTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$StockWasteTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$StockWasteTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String> reason = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> linesJson = const Value.absent(),
+                Value<int> totalCostPiastres = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StockWasteCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                reason: reason,
+                notes: notes,
+                linesJson: linesJson,
+                totalCostPiastres: totalCostPiastres,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                required String reason,
+                Value<String?> notes = const Value.absent(),
+                required String linesJson,
+                Value<int> totalCostPiastres = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StockWasteCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                reason: reason,
+                notes: notes,
+                linesJson: linesJson,
+                totalCostPiastres: totalCostPiastres,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$StockWasteTable, StockWasteRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $StockWasteTable,
+                    StockWasteRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$StockWasteTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $StockWasteTable,
+      StockWasteRow,
+      $$StockWasteTableFilterComposer,
+      $$StockWasteTableOrderingComposer,
+      $$StockWasteTableAnnotationComposer,
+      $$StockWasteTableCreateCompanionBuilder,
+      $$StockWasteTableUpdateCompanionBuilder,
+      (
+        StockWasteRow,
+        BaseReferences<_$AppDatabase, $StockWasteTable, StockWasteRow>,
+      ),
+      StockWasteRow,
+      PrefetchHooks Function()
+    >;
+typedef $$StockCountDraftsTableCreateCompanionBuilder =
+    StockCountDraftsCompanion Function({
+      required String id,
+      required String branchId,
+      Value<String?> categoryId,
+      Value<String?> notes,
+      required String createdBy,
+      required int createdAt,
+      required int updatedAt,
+      Value<String> itemsJson,
+      Value<int> rowid,
+    });
+typedef $$StockCountDraftsTableUpdateCompanionBuilder =
+    StockCountDraftsCompanion Function({
+      Value<String> id,
+      Value<String> branchId,
+      Value<String?> categoryId,
+      Value<String?> notes,
+      Value<String> createdBy,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<String> itemsJson,
+      Value<int> rowid,
+    });
+
+class $$StockCountDraftsTableFilterComposer
+    extends Composer<_$AppDatabase, $StockCountDraftsTable> {
+  $$StockCountDraftsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemsJson => $composableBuilder(
+    column: $table.itemsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$StockCountDraftsTableOrderingComposer
+    extends Composer<_$AppDatabase, $StockCountDraftsTable> {
+  $$StockCountDraftsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemsJson => $composableBuilder(
+    column: $table.itemsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$StockCountDraftsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $StockCountDraftsTable> {
+  $$StockCountDraftsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get categoryId => $composableBuilder(
+    column: $table.categoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get itemsJson =>
+      $composableBuilder(column: $table.itemsJson, builder: (column) => column);
+}
+
+class $$StockCountDraftsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $StockCountDraftsTable,
+          StockCountDraftRow,
+          $$StockCountDraftsTableFilterComposer,
+          $$StockCountDraftsTableOrderingComposer,
+          $$StockCountDraftsTableAnnotationComposer,
+          $$StockCountDraftsTableCreateCompanionBuilder,
+          $$StockCountDraftsTableUpdateCompanionBuilder,
+          (
+            StockCountDraftRow,
+            BaseReferences<
+              _$AppDatabase,
+              $StockCountDraftsTable,
+              StockCountDraftRow
+            >,
+          ),
+          StockCountDraftRow,
+          PrefetchHooks Function()
+        > {
+  $$StockCountDraftsTableTableManager(
+    _$AppDatabase db,
+    $StockCountDraftsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$StockCountDraftsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$StockCountDraftsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$StockCountDraftsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String?> categoryId = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<String> itemsJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StockCountDraftsCompanion(
+                id: id,
+                branchId: branchId,
+                categoryId: categoryId,
+                notes: notes,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                itemsJson: itemsJson,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                Value<String?> categoryId = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                required String createdBy,
+                required int createdAt,
+                required int updatedAt,
+                Value<String> itemsJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StockCountDraftsCompanion.insert(
+                id: id,
+                branchId: branchId,
+                categoryId: categoryId,
+                notes: notes,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                itemsJson: itemsJson,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$StockCountDraftsTable, StockCountDraftRow>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $StockCountDraftsTable,
+                    StockCountDraftRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$StockCountDraftsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $StockCountDraftsTable,
+      StockCountDraftRow,
+      $$StockCountDraftsTableFilterComposer,
+      $$StockCountDraftsTableOrderingComposer,
+      $$StockCountDraftsTableAnnotationComposer,
+      $$StockCountDraftsTableCreateCompanionBuilder,
+      $$StockCountDraftsTableUpdateCompanionBuilder,
+      (
+        StockCountDraftRow,
+        BaseReferences<
+          _$AppDatabase,
+          $StockCountDraftsTable,
+          StockCountDraftRow
+        >,
+      ),
+      StockCountDraftRow,
+      PrefetchHooks Function()
+    >;
+typedef $$StockAlertsTableCreateCompanionBuilder =
+    StockAlertsCompanion Function({
+      required String id,
+      required String branchId,
+      required String productId,
+      required String type,
+      required String flag,
+      required int quantityMilli,
+      Value<String?> triggeredByDocId,
+      Value<String?> triggeredByDeviceId,
+      Value<int?> triggeredByDeviceSeq,
+      Value<bool> resolved,
+      Value<int?> resolvedAt,
+      required int createdAt,
+      required int updatedAt,
+      Value<int> rowid,
+    });
+typedef $$StockAlertsTableUpdateCompanionBuilder =
+    StockAlertsCompanion Function({
+      Value<String> id,
+      Value<String> branchId,
+      Value<String> productId,
+      Value<String> type,
+      Value<String> flag,
+      Value<int> quantityMilli,
+      Value<String?> triggeredByDocId,
+      Value<String?> triggeredByDeviceId,
+      Value<int?> triggeredByDeviceSeq,
+      Value<bool> resolved,
+      Value<int?> resolvedAt,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$StockAlertsTableFilterComposer
+    extends Composer<_$AppDatabase, $StockAlertsTable> {
+  $$StockAlertsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get productId => $composableBuilder(
+    column: $table.productId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get flag => $composableBuilder(
+    column: $table.flag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get quantityMilli => $composableBuilder(
+    column: $table.quantityMilli,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get triggeredByDocId => $composableBuilder(
+    column: $table.triggeredByDocId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get triggeredByDeviceId => $composableBuilder(
+    column: $table.triggeredByDeviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get triggeredByDeviceSeq => $composableBuilder(
+    column: $table.triggeredByDeviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get resolved => $composableBuilder(
+    column: $table.resolved,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$StockAlertsTableOrderingComposer
+    extends Composer<_$AppDatabase, $StockAlertsTable> {
+  $$StockAlertsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get productId => $composableBuilder(
+    column: $table.productId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get flag => $composableBuilder(
+    column: $table.flag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get quantityMilli => $composableBuilder(
+    column: $table.quantityMilli,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get triggeredByDocId => $composableBuilder(
+    column: $table.triggeredByDocId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get triggeredByDeviceId => $composableBuilder(
+    column: $table.triggeredByDeviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get triggeredByDeviceSeq => $composableBuilder(
+    column: $table.triggeredByDeviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get resolved => $composableBuilder(
+    column: $table.resolved,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$StockAlertsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $StockAlertsTable> {
+  $$StockAlertsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get productId =>
+      $composableBuilder(column: $table.productId, builder: (column) => column);
+
+  GeneratedColumn<String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<String> get flag =>
+      $composableBuilder(column: $table.flag, builder: (column) => column);
+
+  GeneratedColumn<int> get quantityMilli => $composableBuilder(
+    column: $table.quantityMilli,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get triggeredByDocId => $composableBuilder(
+    column: $table.triggeredByDocId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get triggeredByDeviceId => $composableBuilder(
+    column: $table.triggeredByDeviceId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get triggeredByDeviceSeq => $composableBuilder(
+    column: $table.triggeredByDeviceSeq,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get resolved =>
+      $composableBuilder(column: $table.resolved, builder: (column) => column);
+
+  GeneratedColumn<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$StockAlertsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $StockAlertsTable,
+          StockAlertRow,
+          $$StockAlertsTableFilterComposer,
+          $$StockAlertsTableOrderingComposer,
+          $$StockAlertsTableAnnotationComposer,
+          $$StockAlertsTableCreateCompanionBuilder,
+          $$StockAlertsTableUpdateCompanionBuilder,
+          (
+            StockAlertRow,
+            BaseReferences<_$AppDatabase, $StockAlertsTable, StockAlertRow>,
+          ),
+          StockAlertRow,
+          PrefetchHooks Function()
+        > {
+  $$StockAlertsTableTableManager(_$AppDatabase db, $StockAlertsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$StockAlertsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$StockAlertsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$StockAlertsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> productId = const Value.absent(),
+                Value<String> type = const Value.absent(),
+                Value<String> flag = const Value.absent(),
+                Value<int> quantityMilli = const Value.absent(),
+                Value<String?> triggeredByDocId = const Value.absent(),
+                Value<String?> triggeredByDeviceId = const Value.absent(),
+                Value<int?> triggeredByDeviceSeq = const Value.absent(),
+                Value<bool> resolved = const Value.absent(),
+                Value<int?> resolvedAt = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StockAlertsCompanion(
+                id: id,
+                branchId: branchId,
+                productId: productId,
+                type: type,
+                flag: flag,
+                quantityMilli: quantityMilli,
+                triggeredByDocId: triggeredByDocId,
+                triggeredByDeviceId: triggeredByDeviceId,
+                triggeredByDeviceSeq: triggeredByDeviceSeq,
+                resolved: resolved,
+                resolvedAt: resolvedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String productId,
+                required String type,
+                required String flag,
+                required int quantityMilli,
+                Value<String?> triggeredByDocId = const Value.absent(),
+                Value<String?> triggeredByDeviceId = const Value.absent(),
+                Value<int?> triggeredByDeviceSeq = const Value.absent(),
+                Value<bool> resolved = const Value.absent(),
+                Value<int?> resolvedAt = const Value.absent(),
+                required int createdAt,
+                required int updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => StockAlertsCompanion.insert(
+                id: id,
+                branchId: branchId,
+                productId: productId,
+                type: type,
+                flag: flag,
+                quantityMilli: quantityMilli,
+                triggeredByDocId: triggeredByDocId,
+                triggeredByDeviceId: triggeredByDeviceId,
+                triggeredByDeviceSeq: triggeredByDeviceSeq,
+                resolved: resolved,
+                resolvedAt: resolvedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$StockAlertsTable, StockAlertRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $StockAlertsTable,
+                    StockAlertRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$StockAlertsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $StockAlertsTable,
+      StockAlertRow,
+      $$StockAlertsTableFilterComposer,
+      $$StockAlertsTableOrderingComposer,
+      $$StockAlertsTableAnnotationComposer,
+      $$StockAlertsTableCreateCompanionBuilder,
+      $$StockAlertsTableUpdateCompanionBuilder,
+      (
+        StockAlertRow,
+        BaseReferences<_$AppDatabase, $StockAlertsTable, StockAlertRow>,
+      ),
+      StockAlertRow,
+      PrefetchHooks Function()
+    >;
 typedef $$SyncOutboxTableCreateCompanionBuilder = SyncOutboxCompanion Function({
   Value<int> seq,
   required String docType,
@@ -19806,6 +25499,16 @@ class $AppDatabaseManager {
       $$StockSnapshotTableTableManager(_db, _db.stockSnapshot);
   $$LocalStockMovementsTableTableManager get localStockMovements =>
       $$LocalStockMovementsTableTableManager(_db, _db.localStockMovements);
+  $$OpeningBalancesTableTableManager get openingBalances =>
+      $$OpeningBalancesTableTableManager(_db, _db.openingBalances);
+  $$StockCountsTableTableManager get stockCounts =>
+      $$StockCountsTableTableManager(_db, _db.stockCounts);
+  $$StockWasteTableTableManager get stockWaste =>
+      $$StockWasteTableTableManager(_db, _db.stockWaste);
+  $$StockCountDraftsTableTableManager get stockCountDrafts =>
+      $$StockCountDraftsTableTableManager(_db, _db.stockCountDrafts);
+  $$StockAlertsTableTableManager get stockAlerts =>
+      $$StockAlertsTableTableManager(_db, _db.stockAlerts);
   $$SyncOutboxTableTableManager get syncOutbox =>
       $$SyncOutboxTableTableManager(_db, _db.syncOutbox);
   $$SyncCursorsTableTableManager get syncCursors =>

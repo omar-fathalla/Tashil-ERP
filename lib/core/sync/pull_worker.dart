@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
+import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
 import 'package:tashil_erp/core/sync/pull_models.dart';
 
 /// Device-side reference and projection pull worker (`sync-strategy §4 & §5`,
@@ -581,6 +582,7 @@ class PullWorker {
         fallbackBranchId: branchId,
         deviceId: deviceId,
       ),
+      'stockAlerts' => _applyStockAlert(doc, fallbackBranchId: branchId),
       'partyBalances' => _applyPartyBalance(doc),
       _ => const _DocApplyOutcome(applied: false),
     };
@@ -1165,6 +1167,63 @@ class PullWorker {
     return _DocApplyOutcome(applied: true, compactedMovements: compacted);
   }
 
+  Future<_DocApplyOutcome> _applyStockAlert(
+    PullDocument doc, {
+    required String fallbackBranchId,
+  }) async {
+    final existing = await (_db.select(
+      _db.stockAlerts,
+    )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+    if (existing != null && doc.updatedAtMs < existing.updatedAt) {
+      return const _DocApplyOutcome(applied: false);
+    }
+
+    final d = doc.data;
+    final branchId = _readString(d['branchId'], fallback: fallbackBranchId);
+    final productId = _readString(d['productId']);
+    if (productId.isEmpty) {
+      throw const _InvalidPullDocumentException(
+        'stockAlerts document missing productId',
+      );
+    }
+    final quantityMilli = _readStrictInt(
+      d['quantityMilli'],
+      field: 'quantityMilli',
+      fallback: 0,
+    );
+    final triggeredSeq = _readStrictNullableInt(
+      d['triggeredByDeviceSeq'],
+      field: 'triggeredByDeviceSeq',
+    );
+    final resolvedAt = _readOptionalTimestampMs(
+      d['resolvedAt'],
+      field: 'resolvedAt',
+    );
+
+    await _db
+        .into(_db.stockAlerts)
+        .insertOnConflictUpdate(
+          StockAlertsCompanion.insert(
+            id: doc.id,
+            branchId: branchId,
+            productId: productId,
+            type: _readString(d['type'], fallback: 'negative_stock'),
+            flag: _readString(d['flag'], fallback: 'oversold'),
+            quantityMilli: quantityMilli,
+            triggeredByDocId: Value(_readNullableString(d['triggeredByDocId'])),
+            triggeredByDeviceId: Value(
+              _readNullableString(d['triggeredByDeviceId']),
+            ),
+            triggeredByDeviceSeq: Value(triggeredSeq),
+            resolved: Value(_readBool(d['resolved'])),
+            resolvedAt: Value(resolvedAt),
+            createdAt: doc.createdAtMs,
+            updatedAt: doc.updatedAtMs,
+          ),
+        );
+    return const _DocApplyOutcome(applied: true);
+  }
+
   Future<_DocApplyOutcome> _applyPartyBalance(PullDocument doc) async {
     final existing = await (_db.select(
       _db.partyBalances,
@@ -1260,6 +1319,20 @@ class PullWorker {
   static int? _readStrictNullableInt(Object? value, {required String field}) {
     if (value == null) return null;
     return _readStrictInt(value, field: field);
+  }
+
+  /// Parses an optional timestamp field that may arrive from Firestore as a
+  /// `Timestamp`, `DateTime`, epoch ms `int`/integral `double`, or ISO-8601
+  /// string (`FirestoreSyncPullSource.parseEpochMs`).
+  static int? _readOptionalTimestampMs(Object? value, {required String field}) {
+    if (value == null) return null;
+    final parsed = FirestoreSyncPullSource.parseEpochMs(value);
+    if (parsed == null) {
+      throw _InvalidPullDocumentException(
+        'Invalid timestamp value "$value" for "$field"',
+      );
+    }
+    return parsed;
   }
 
   static bool _readBool(Object? value, {bool fallback = false}) =>

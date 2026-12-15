@@ -10,7 +10,8 @@
    `transferReceipts`.
 2. Device: commit via `DocumentCommitter` (doc + local movements + outbox).
    Count screen (draft local only, scan to count, post → document with
-   differences as `COUNT` movements).
+   differences as `COUNT` movements — canonical per `core-schema §5.1`,
+   superseding legacy `ADJUST` in older ticket titles).
 3. Projector mappings for `OPENING`, `COUNT`, `WASTE` (+ transfers).
 4. Screens: stock per product (available per §5.4), movement history (local +
    pulled), low-stock list (`minStockMilli`), `stockAlerts` from server flags.

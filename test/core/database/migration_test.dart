@@ -15,13 +15,24 @@ void main() {
     });
 
     test(
-      'drift_schema_v1.json matches live AppDatabase at version 1',
+      'drift_schema_v2.json matches live AppDatabase at version 2',
+      () async {
+        final connection = await verifier.startAt(2);
+        final db = AppDatabase(connection);
+        addTearDown(db.close);
+
+        await verifier.migrateAndValidate(db, 2);
+      },
+    );
+
+    test(
+      'migrates cleanly from v1 to v2 preserving existing data (TAS2-15)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 1);
+        await verifier.migrateAndValidate(db, 2);
       },
     );
 
@@ -53,6 +64,11 @@ void main() {
             'idx_local_movements_product_seq',
             'idx_outbox_status_seq',
             'idx_sensitive_audit_occurred',
+            'idx_opening_balances_branch_time',
+            'idx_stock_counts_branch_time',
+            'idx_stock_waste_branch_time',
+            'idx_stock_count_drafts_branch_updated',
+            'idx_stock_alerts_branch_resolved',
           }),
         );
       },

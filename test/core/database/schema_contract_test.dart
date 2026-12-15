@@ -50,6 +50,11 @@ void main() {
           'party_balances',
           'stock_snapshot',
           'local_stock_movements',
+          'opening_balances',
+          'stock_counts',
+          'stock_waste',
+          'stock_count_drafts',
+          'stock_alerts',
           'sync_outbox',
           'sync_cursors',
           'sync_state',
@@ -57,7 +62,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 1);
+      expect(db.schemaVersion, 2);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '
@@ -151,8 +156,6 @@ void main() {
     });
 
     test('DocumentColumns tables carry immutable document + outbox fields', () {
-      final table = db.sensitiveAuditLogs;
-      final colMap = {for (final c in table.$columns) c.name: c};
       const expected = <String, DriftSqlType>{
         'id': DriftSqlType.string,
         'branch_id': DriftSqlType.string,
@@ -165,11 +168,23 @@ void main() {
         'sync_status': DriftSqlType.string,
         'synced_at': DriftSqlType.int,
       };
-      for (final entry in expected.entries) {
-        expect(colMap[entry.key]?.type, entry.value);
+      for (final table in <TableInfo<Table, Object?>>[
+        db.sensitiveAuditLogs,
+        db.openingBalances,
+        db.stockCounts,
+        db.stockWaste,
+      ]) {
+        final colMap = {for (final c in table.$columns) c.name: c};
+        for (final entry in expected.entries) {
+          expect(
+            colMap[entry.key]?.type,
+            entry.value,
+            reason: '${table.actualTableName}.${entry.key}',
+          );
+        }
+        expect(colMap['synced_at']!.$nullable, isTrue);
+        expect(table.$primaryKey.map((c) => c.name).toSet(), equals({'id'}));
       }
-      expect(colMap['synced_at']!.$nullable, isTrue);
-      expect(table.$primaryKey.map((c) => c.name).toSet(), equals({'id'}));
     });
 
     test('sync_outbox matches core-schema §6.3 exactly (no operation column, '
