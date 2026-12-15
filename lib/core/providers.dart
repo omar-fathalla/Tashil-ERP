@@ -74,11 +74,12 @@ final documentCommitterProvider = Provider<DocumentCommitter>((ref) {
     onAfterCommit: () async {
       try {
         final backupPath = await resolveBackupPath();
-        if (backupPath == null || backupPath.isEmpty) return;
-        await backupService.backupUnsynced(
-          sourceDb: db,
-          backupPath: backupPath,
-        );
+        if (backupPath != null && backupPath.isNotEmpty) {
+          await backupService.backupUnsynced(
+            sourceDb: db,
+            backupPath: backupPath,
+          );
+        }
       } on Object catch (error, stackTrace) {
         await telemetry.recordError(
           error,

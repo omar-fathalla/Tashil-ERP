@@ -686,6 +686,14 @@ void main() {
       );
       addTearDown(container.dispose);
 
+      final lastSyncSub = container.listen(lastSyncAtProvider, (_, _) {});
+      final snapshotSub = container.listen(
+        syncStatusSnapshotProvider,
+        (_, _) {},
+      );
+      addTearDown(lastSyncSub.close);
+      addTearDown(snapshotSub.close);
+
       expect(await container.read(lastSyncAtProvider.future), isNull);
 
       // Committing via documentCommitterProvider automatically triggers push!
@@ -708,19 +716,27 @@ void main() {
         writeDocument: (_) async {},
       );
 
-      // Allow microtasks / async auto-push to complete.
-      for (var i = 0; i < 20; i++) {
-        if (transport.stored.isNotEmpty) break;
-        await Future<void>.delayed(const Duration(milliseconds: 10));
+      // Allow microtasks / async auto-push and Drift stream notifications to
+      // settle cleanly.
+      int? lastSyncAt;
+      SyncStatusSnapshot? snapshot;
+      for (var i = 0; i < 50; i++) {
+        lastSyncAt = container.read(lastSyncAtProvider).asData?.value;
+        snapshot = container.read(syncStatusSnapshotProvider).asData?.value;
+        if (transport.stored.isNotEmpty &&
+            lastSyncAt == now.millisecondsSinceEpoch &&
+            snapshot != null &&
+            snapshot.lastPushAtMs == now.millisecondsSinceEpoch &&
+            snapshot.pendingCount == 0) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
       }
 
       expect(transport.stored.length, 1);
-
-      final lastSyncAt = await container.read(lastSyncAtProvider.future);
       expect(lastSyncAt, now.millisecondsSinceEpoch);
-
-      final snapshot = await container.read(syncStatusSnapshotProvider.future);
-      expect(snapshot.pendingCount, 0);
+      expect(snapshot, isNotNull);
+      expect(snapshot!.pendingCount, 0);
       expect(snapshot.attentionCount, 0);
       expect(snapshot.lastPushAtMs, now.millisecondsSinceEpoch);
       expect(snapshot.clockSkew, isFalse);

@@ -956,6 +956,9 @@ void main() {
           syncStatusSnapshotProvider.overrideWith(
             (ref) => Stream.value(const SyncStatusSnapshot(pendingCount: 0)),
           ),
+          syncLifecycleProvider.overrideWithValue(
+            SyncLifecycleController(isActive: false),
+          ),
         ],
       );
 
