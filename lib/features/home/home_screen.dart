@@ -19,6 +19,7 @@ import 'package:tashil_erp/features/catalog/presentation/categories_units_screen
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_screen.dart';
+import 'package:tashil_erp/features/sync/presentation/sync_inspector_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
 class HomeScreen extends ConsumerWidget {
@@ -112,6 +113,18 @@ class HomeScreen extends ConsumerWidget {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const PlaygroundScreen(),
+                ),
+              ),
+            ),
+          // Dev-only Sync Inspector screen (Step 06 / TAS2-110).
+          if (isDevFlavor)
+            IconButton(
+              key: const Key('home_sync_inspector_button'),
+              tooltip: 'فاحص المزامنة (Dev)',
+              icon: const Icon(Icons.sync_alt_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SyncInspectorScreen(),
                 ),
               ),
             ),
