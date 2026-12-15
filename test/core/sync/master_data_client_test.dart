@@ -163,6 +163,44 @@ void main() {
             ),
           );
         }
+
+        // Structured server catalog-integrity details.reason maps to
+        // integrityViolation with specific Arabic copy.
+        for (final (reason, expectedAr) in const <(String, String)>[
+          ('unit_in_use', 'لا يمكن حذف الوحدة'),
+          ('category_in_use', 'لا يمكن حذف التصنيف'),
+          ('unit_decimals_lowered', 'لا يمكن تقليل المنازل العشرية'),
+        ]) {
+          final client = FirebaseMasterDataClient(
+            invokeCallable: (_) async {
+              throw FirebaseFunctionsException(
+                message: 'blocked $reason',
+                code: 'failed-precondition',
+                details: <String, Object?>{'reason': reason},
+              );
+            },
+          );
+          await expectLater(
+            client.tombstone(
+              collection: 'units',
+              id: '01J0000000000000000000VN01',
+              expectedRevision: 1,
+            ),
+            throwsA(
+              isA<UpsertMasterException>()
+                  .having(
+                    (e) => e.kind,
+                    'kind',
+                    UpsertMasterErrorKind.integrityViolation,
+                  )
+                  .having(
+                    (e) => e.messageAr,
+                    'messageAr',
+                    contains(expectedAr),
+                  ),
+            ),
+          );
+        }
       },
     );
 

@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show StreamProviderFamily;
+import 'package:tashil_erp/core/auth/member_session_provider.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/catalog/data/catalog_repository.dart';
@@ -86,3 +89,26 @@ final filteredProductsByCategoryProvider =
           .watch(catalogRepositoryProvider)
           .watchProductsByCategory(selectedCategoryId);
     });
+
+/// Whether the active member has `products.edit` permission (and the
+/// `products` module is enabled) to mutate categories and units (`TAS2-9`).
+///
+/// When a member is signed in, checks their resolved role strictly via
+/// [hasPermission] so cashiers see a read-only UI instead of hitting a server
+/// `permission-denied` error on save. When no local member session is signed in
+/// yet, allows access as long as `products` is enabled (the server still
+/// enforces `products.edit` on `upsertMaster`).
+final canEditCatalogProvider = Provider<bool>((ref) {
+  final enabledModules = ref.watch(enabledModulesProvider);
+  if (!enabledModules.contains(AppModule.products)) return false;
+  final session = ref.watch(memberSessionProvider);
+  if (!session.isSignedIn) return true;
+  final role = ref.watch(activeMemberRoleProvider).value;
+  if (role == null) return false;
+  return hasPermission(
+    roleId: role.id,
+    rolePermissions: role.permissions,
+    enabledModules: enabledModules,
+    permission: AppPermission.productsEdit,
+  );
+});

@@ -503,3 +503,90 @@ export function enforceSecondaryMasterGuards(options: {
     }
   }
 }
+
+export interface CatalogDependantCounts {
+  readonly referencedProductCount: number;
+  readonly childCategoryCount: number;
+}
+
+/**
+ * Enforces catalog referential & quantity-precision integrity (`TAS2-9`):
+ * - Tombstoning a `units` doc is blocked while non-deleted `products` reference
+ *   it as `baseUnitId`.
+ * - Tombstoning a `categories` doc is blocked while non-deleted `products`
+ *   reference it as `categoryId` or non-deleted child `categories` reference it
+ *   as `parentId`.
+ * - Lowering `decimals` on an existing `units` doc is blocked while non-deleted
+ *   `products` reference it (raising `decimals` remains allowed).
+ */
+export function enforceCatalogIntegrityGuards(options: {
+  collection: MasterCollection;
+  isDelete: boolean;
+  incomingData?: Record<string, unknown>;
+  existingData?: Record<string, unknown>;
+  dependants: CatalogDependantCounts;
+}): void {
+  const { collection, isDelete, incomingData, existingData, dependants } =
+    options;
+
+  if (collection === "units" && isDelete) {
+    if (dependants.referencedProductCount > 0) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Cannot delete unit because non-deleted products still reference it.",
+        {
+          reason: "unit_in_use",
+          dependantProductCount: dependants.referencedProductCount,
+        }
+      );
+    }
+    return;
+  }
+
+  if (collection === "categories" && isDelete) {
+    if (
+      dependants.referencedProductCount > 0 ||
+      dependants.childCategoryCount > 0
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Cannot delete category because products or child categories still reference it.",
+        {
+          reason: "category_in_use",
+          dependantProductCount: dependants.referencedProductCount,
+          dependantCategoryCount: dependants.childCategoryCount,
+        }
+      );
+    }
+    return;
+  }
+
+  if (
+    collection === "units" &&
+    !isDelete &&
+    existingData !== undefined &&
+    incomingData !== undefined
+  ) {
+    const existingDecimals =
+      typeof existingData.decimals === "number" ? existingData.decimals : 0;
+    const incomingDecimals =
+      typeof incomingData.decimals === "number"
+        ? incomingData.decimals
+        : existingDecimals;
+    if (
+      incomingDecimals < existingDecimals &&
+      dependants.referencedProductCount > 0
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Cannot lower unit decimals from ${existingDecimals} to ${incomingDecimals} while products reference this unit.`,
+        {
+          reason: "unit_decimals_lowered",
+          existingDecimals,
+          requestedDecimals: incomingDecimals,
+          dependantProductCount: dependants.referencedProductCount,
+        }
+      );
+    }
+  }
+}

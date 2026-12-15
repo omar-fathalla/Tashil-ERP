@@ -344,3 +344,42 @@ String? validateUnitDecimals(int decimals) {
   }
   return null;
 }
+
+/// Reason a catalog reference write was blocked by local referential or
+/// quantity-precision integrity checks (`TAS2-9`).
+enum CatalogIntegrityErrorKind {
+  categoryInUse,
+  unitInUse,
+  unitDecimalsCannotBeLowered,
+}
+
+/// Thrown when deleting a category/unit that still has non-deleted dependants
+/// or lowering `decimals` on a unit already referenced by products.
+@immutable
+class CatalogIntegrityException implements Exception {
+  const new({
+    required this.kind,
+    required this.messageAr,
+    this.dependantProductCount = 0,
+    this.dependantCategoryCount = 0,
+  });
+
+  final CatalogIntegrityErrorKind kind;
+  final String messageAr;
+  final int dependantProductCount;
+  final int dependantCategoryCount;
+
+  @override
+  String toString() => 'CatalogIntegrityException($kind): $messageAr';
+}
+
+/// Dependant counts for a category (`products` + child `categories`).
+@immutable
+class CategoryDependants {
+  const new({required this.productCount, required this.childCategoryCount});
+
+  final int productCount;
+  final int childCategoryCount;
+
+  bool get hasAny => productCount > 0 || childCategoryCount > 0;
+}

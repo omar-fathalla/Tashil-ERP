@@ -5,19 +5,22 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/member.dart';
+import 'package:tashil_erp/core/auth/member_repository.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/role_repository.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
-import 'package:tashil_erp/core/database/database_provider.dart';
-import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
-import 'package:tashil_erp/core/sync/master_data_client.dart';
-import 'package:tashil_erp/core/sync/sync_provider.dart';
+import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/catalog/data/catalog_repository.dart';
 import 'package:tashil_erp/features/catalog/domain/catalog_models.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/categories_units_screen.dart';
 import 'package:tashil_erp/features/catalog/presentation/category_filter_bar.dart';
+import 'package:tashil_erp/features/home/home_screen.dart';
 
 class _RecordedMasterCall {
   const new({
@@ -115,6 +118,36 @@ class _FakeMasterDataClient implements MasterDataClient {
       deleted: true,
     );
   }
+}
+
+class _SignedInCashierSession extends MemberSessionNotifier {
+  static const Member _cashier = Member(
+    id: '01J0000000000000000000MB01',
+    displayName: 'أحمد كاشير',
+    roleId: SystemRoleId.cashier,
+    status: MemberStatus.active,
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+  );
+
+  @override
+  MemberSessionState build() =>
+      const MemberSessionState(activeMember: _cashier, isLoading: false);
+}
+
+class _SignedInManagerSession extends MemberSessionNotifier {
+  static const Member _manager = Member(
+    id: '01J0000000000000000000MB02',
+    displayName: 'سارة مديرة',
+    roleId: SystemRoleId.manager,
+    status: MemberStatus.active,
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+  );
+
+  @override
+  MemberSessionState build() =>
+      const MemberSessionState(activeMember: _manager, isLoading: false);
 }
 
 void main() {
@@ -595,6 +628,129 @@ void main() {
       container.read(selectedCategoryFilterProvider.notifier).clear();
       expect(container.read(selectedCategoryFilterProvider), isNull);
     });
+
+    test('blocks deleting categories/units with dependants and lowering in-use unit decimals', () async {
+      final parentCat = await repo.saveCategory(name: 'مشروبات');
+      final childCat = await repo.saveCategory(
+        name: 'عصائر',
+        parentId: parentCat.id,
+      );
+      final kilo = await repo.saveUnit(
+        name: 'كيلو',
+        etaUnitCode: 'KGM',
+        decimals: 2,
+      );
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: '01J0000000000000000000PR10',
+              name: 'عصير تفاح',
+              categoryId: Value(parentCat.id),
+              baseUnitId: kilo.id,
+              sellingPrice: 1200,
+              revision: 1,
+              createdAt: 1000,
+              updatedAt: 1000,
+            ),
+          );
+      final callsBefore = client.calls.length;
+
+      // Parent category has both 1 product and 1 child category -> blocked.
+      await expectLater(
+        repo.deleteCategory(
+          id: parentCat.id,
+          expectedRevision: parentCat.revision,
+        ),
+        throwsA(
+          isA<CatalogIntegrityException>()
+              .having(
+                (e) => e.kind,
+                'kind',
+                CatalogIntegrityErrorKind.categoryInUse,
+              )
+              .having((e) => e.dependantProductCount, 'products', 1)
+              .having((e) => e.dependantCategoryCount, 'children', 1)
+              .having((e) => e.toString(), 'toString', contains('صنف')),
+        ),
+      );
+
+      // Unit referenced by 1 product -> delete blocked.
+      await expectLater(
+        repo.deleteUnit(id: kilo.id, expectedRevision: kilo.revision),
+        throwsA(
+          isA<CatalogIntegrityException>()
+              .having(
+                (e) => e.kind,
+                'kind',
+                CatalogIntegrityErrorKind.unitInUse,
+              )
+              .having((e) => e.dependantProductCount, 'products', 1),
+        ),
+      );
+
+      // Lowering decimals (2 -> 0 or 2 -> 1) on an in-use unit -> blocked.
+      await expectLater(
+        repo.saveUnit(
+          id: kilo.id,
+          name: 'كيلو',
+          etaUnitCode: 'KGM',
+          decimals: 0,
+          expectedRevision: kilo.revision,
+        ),
+        throwsA(
+          isA<CatalogIntegrityException>().having(
+            (e) => e.kind,
+            'kind',
+            CatalogIntegrityErrorKind.unitDecimalsCannotBeLowered,
+          ),
+        ),
+      );
+
+      // No server call was made for any of the blocked integrity writes.
+      expect(client.calls.length, callsBefore);
+
+      // Raising decimals (2 -> 3) on an in-use unit IS allowed.
+      final raised = await repo.saveUnit(
+        id: kilo.id,
+        name: 'كيلو',
+        etaUnitCode: 'KGM',
+        decimals: 3,
+        expectedRevision: kilo.revision,
+      );
+      expect(raised.decimals, 3);
+      expect(raised.revision, 2);
+
+      // Once the product is tombstoned, childCat (no dependants) and kilo can
+      // be deleted; parentCat is still blocked by childCat until childCat is
+      // deleted.
+      await (db.update(db.products)
+            ..where((t) => t.id.equals('01J0000000000000000000PR10')))
+          .write(const ProductsCompanion(deletedAt: Value(2000)));
+      await expectLater(
+        repo.deleteCategory(
+          id: parentCat.id,
+          expectedRevision: parentCat.revision,
+        ),
+        throwsA(
+          isA<CatalogIntegrityException>()
+              .having((e) => e.dependantProductCount, 'products', 0)
+              .having((e) => e.dependantCategoryCount, 'children', 1),
+        ),
+      );
+
+      await repo.deleteCategory(
+        id: childCat.id,
+        expectedRevision: childCat.revision,
+      );
+      await repo.deleteCategory(
+        id: parentCat.id,
+        expectedRevision: parentCat.revision,
+      );
+      await repo.deleteUnit(id: raised.id, expectedRevision: raised.revision);
+      expect(await repo.watchCategories().first, isEmpty);
+      expect(await repo.watchUnits().first, isEmpty);
+    });
   });
 
   group('CategoriesUnitsScreen & CategoryFilterBar (SUNMI V3 360dp RTL)', () {
@@ -1053,6 +1209,242 @@ void main() {
         await tester.tap(find.text('حذف التصنيف'));
         await tester.pumpAndSettle();
         expect(find.text('ليس لديك صلاحية.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
+      },
+    );
+
+    testWidgets(
+      'blocks in-use deletes, locks lower decimals, and enforces read-only',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await db
+            .into(db.categories)
+            .insert(
+              CategoriesCompanion.insert(
+                id: catDrinksId,
+                name: 'مشروبات',
+                revision: 1,
+                createdAt: 1000,
+                updatedAt: 1000,
+              ),
+            );
+        await db
+            .into(db.units)
+            .insert(
+              UnitsCompanion.insert(
+                id: unitKiloId,
+                name: 'كيلو',
+                etaUnitCode: const Value('KGM'),
+                decimals: const Value(2),
+                revision: 1,
+                createdAt: 1000,
+                updatedAt: 1000,
+              ),
+            );
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: '01J0000000000000000000PR20',
+                name: 'جبنة رومي',
+                categoryId: const Value(catDrinksId),
+                baseUnitId: unitKiloId,
+                sellingPrice: 28000,
+                revision: 1,
+                createdAt: 1000,
+                updatedAt: 1000,
+              ),
+            );
+
+        await tester.pumpWidget(wrapWithApp(const CategoriesUnitsScreen()));
+        await tester.pumpAndSettle();
+
+        // Attempting to delete in-use category shows blocked dialog offering
+        // disable instead of delete.
+        await tester.tap(find.byKey(const Key('category_menu_$catDrinksId')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('حذف'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('category_delete_blocked_dialog')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('category_blocked_disable_button')),
+          findsOneWidget,
+        );
+
+        // Choose "تعطيل التصنيف" -> disables category via upsertMaster instead
+        // of tombstoning.
+        await tester.tap(
+          find.byKey(const Key('category_blocked_disable_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('معطّل'), findsOneWidget);
+        expect(client.calls.single.deleted, isFalse);
+
+        // Switch to Units tab -> attempting to delete in-use "كيلو" is blocked.
+        await tester.tap(find.text('الوحدات'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('unit_menu_$unitKiloId')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('حذف'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('unit_delete_blocked_dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('حسناً'));
+        await tester.pumpAndSettle();
+        expect(client.calls.length, 1);
+
+        // Edit in-use "كيلو" (decimals=2): lower segments (0, 1) are disabled,
+        // lock note is shown, tapping 0 does nothing, raising to 3 succeeds.
+        await tester.tap(find.text('كيلو'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('unit_decimals_locked_note')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('0'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('حتى 2 منازل'), findsOneWidget);
+
+        await tester.tap(find.text('3'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('حفظ التعديلات'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('3 منازل'), findsOneWidget);
+
+        // Signed-in cashier (lacks products.edit) sees read-only banner and no
+        // FAB or edit/delete menu buttons.
+        final roleRepo = InMemoryRoleRepository();
+        final cashierApp = ProviderScope(
+          key: const Key('cashier_readonly_scope'),
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            masterDataClientProvider.overrideWithValue(client),
+            memberSessionProvider.overrideWith(_SignedInCashierSession.new),
+            roleRepositoryProvider.overrideWithValue(roleRepo),
+            activeMemberRoleProvider.overrideWith(
+              (_) => roleRepo.findById(SystemRoleId.cashier),
+            ),
+          ],
+          child: MaterialApp(
+            locale: TashilLocale.arabic,
+            supportedLocales: TashilLocale.supported,
+            localizationsDelegates: TashilLocale.delegates,
+            theme: TashilTheme.light(),
+            home: const CategoriesUnitsScreen(),
+          ),
+        );
+        await tester.pumpWidget(cashierApp);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('catalog_readonly_banner')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('catalog_add_category_fab')), findsNothing);
+        expect(
+          find.byKey(const Key('category_menu_$catDrinksId')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
+      },
+    );
+
+    testWidgets(
+      'HomeScreen hides catalog entry for cashier and shows for manager',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final roleRepo = InMemoryRoleRepository();
+
+        Widget buildHomeForRole({
+          required MemberSessionNotifier Function() sessionBuilder,
+          required String roleId,
+        }) {
+          return ProviderScope(
+            key: ValueKey<String>('home_scope_$roleId'),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              masterDataClientProvider.overrideWithValue(client),
+              initialDeviceIdentityProvider.overrideWithValue(null),
+              memberRepositoryProvider.overrideWithValue(
+                InMemoryMemberRepository(),
+              ),
+              pinLockoutStoreProvider.overrideWithValue(
+                InMemoryPinLockoutStore(),
+              ),
+              roleRepositoryProvider.overrideWithValue(roleRepo),
+              sensitiveAuditRepositoryProvider.overrideWithValue(
+                InMemorySensitiveAuditRepository(),
+              ),
+              memberSessionProvider.overrideWith(sessionBuilder),
+              activeMemberRoleProvider.overrideWith(
+                (_) => roleRepo.findById(roleId),
+              ),
+              lowStockProvider.overrideWith(
+                (_) => Stream.value(const <LowStockItem>[]),
+              ),
+              pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+              syncStatusSnapshotProvider.overrideWith(
+                (_) => Stream.value(const SyncStatusSnapshot(pendingCount: 0)),
+              ),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: const HomeScreen(),
+            ),
+          );
+        }
+
+        // Cashier lacks products.edit -> HomeScreen hides the entry completely.
+        await tester.pumpWidget(
+          buildHomeForRole(
+            sessionBuilder: _SignedInCashierSession.new,
+            roleId: SystemRoleId.cashier,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('home_categories_units_tile')),
+          findsNothing,
+        );
+
+        // Manager has products.edit -> HomeScreen displays the entry.
+        await tester.pumpWidget(
+          buildHomeForRole(
+            sessionBuilder: _SignedInManagerSession.new,
+            roleId: SystemRoleId.manager,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('home_categories_units_tile')),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('home_categories_units_tile')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());

@@ -77,6 +77,57 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
 
   Future<void> _confirmDeleteCategory(CatalogCategory category) async {
     if (_busy) return;
+    final repo = ref.read(catalogRepositoryProvider);
+    final dependants = await repo.countCategoryDependants(category.id);
+    if (!mounted) return;
+
+    if (dependants.hasAny) {
+      final disableBothHint = category.isActive
+          ? 'يمكنك تعطيله بدلاً من الحذف حتى لا تتأثر البيانات المرتبطة.'
+          : 'انقل الأصناف والتصنيفات الفرعية أولاً.';
+      final disableProductsHint = category.isActive
+          ? 'يمكنك تعطيله بدلاً من الحذف أو نقل الأصناف أولاً.'
+          : 'انقل الأصناف لتصنيف آخر أولاً.';
+      final disableChildrenHint = category.isActive
+          ? 'يمكنك تعطيله بدلاً من الحذف أو نقل التصنيفات الفرعية أولاً.'
+          : 'انقل التصنيفات الفرعية أولاً.';
+      final reason =
+          dependants.productCount > 0 && dependants.childCategoryCount > 0
+          ? 'التصنيف مرتبط بـ ${dependants.productCount} صنف '
+                'و${dependants.childCategoryCount} تصنيف فرعي. '
+                '$disableBothHint'
+          : dependants.productCount > 0
+          ? 'التصنيف مستخدم في ${dependants.productCount} صنف. '
+                '$disableProductsHint'
+          : 'التصنيف يحتوي على ${dependants.childCategoryCount} تصنيف فرعي. '
+                '$disableChildrenHint';
+
+      final shouldDisable = await showTashilDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('category_delete_blocked_dialog'),
+          title: Text('لا يمكن حذف التصنيف "${category.name}"'),
+          content: Text(reason),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(category.isActive ? 'إلغاء' : 'حسناً'),
+            ),
+            if (category.isActive)
+              TextButton(
+                key: const Key('category_blocked_disable_button'),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('تعطيل التصنيف'),
+              ),
+          ],
+        ),
+      );
+      if (shouldDisable == true && mounted) {
+        await _toggleCategoryActive(category);
+      }
+      return;
+    }
+
     final confirmed = await showTashilDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -101,11 +152,16 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
 
     setState(() => _busy = true);
     try {
-      await ref
-          .read(catalogRepositoryProvider)
-          .deleteCategory(id: category.id, expectedRevision: category.revision);
+      await repo.deleteCategory(
+        id: category.id,
+        expectedRevision: category.revision,
+      );
       if (!mounted) return;
       showTashilSnackBar(context, 'تم حذف التصنيف "${category.name}".');
+    } on CatalogIntegrityException catch (error) {
+      if (mounted) {
+        showTashilSnackBar(context, error.messageAr);
+      }
     } on UpsertMasterException catch (error) {
       if (mounted) {
         showTashilSnackBar(context, error.messageAr);
@@ -116,10 +172,26 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
   }
 
   Future<void> _openUnitForm({CatalogUnit? editing, UnitPreset? preset}) async {
+    var dependantProductCount = 0;
+    if (editing != null) {
+      dependantProductCount = await ref
+          .read(catalogRepositoryProvider)
+          .countUnitDependants(editing.id);
+      if (!mounted) return;
+    }
+    final minAllowedDecimals = editing != null && dependantProductCount > 0
+        ? editing.decimals
+        : 0;
+
     final saved = await showTashilDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _UnitFormDialog(editing: editing, initialPreset: preset),
+      builder: (_) => _UnitFormDialog(
+        editing: editing,
+        initialPreset: preset,
+        minAllowedDecimals: minAllowedDecimals,
+        dependantProductCount: dependantProductCount,
+      ),
     );
     if (saved != null && mounted) {
       showTashilSnackBar(context, saved);
@@ -128,6 +200,31 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
 
   Future<void> _confirmDeleteUnit(CatalogUnit unit) async {
     if (_busy) return;
+    final repo = ref.read(catalogRepositoryProvider);
+    final dependantProducts = await repo.countUnitDependants(unit.id);
+    if (!mounted) return;
+
+    if (dependantProducts > 0) {
+      await showTashilDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('unit_delete_blocked_dialog'),
+          title: Text('لا يمكن حذف الوحدة "${unit.name}"'),
+          content: Text(
+            'لا يمكن حذف الوحدة لأنها مستخدمة في $dependantProducts صنف — '
+            'عطّل أو انقل الأصناف لوحدة أخرى أولاً.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('حسناً'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final confirmed = await showTashilDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -152,11 +249,13 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
 
     setState(() => _busy = true);
     try {
-      await ref
-          .read(catalogRepositoryProvider)
-          .deleteUnit(id: unit.id, expectedRevision: unit.revision);
+      await repo.deleteUnit(id: unit.id, expectedRevision: unit.revision);
       if (!mounted) return;
       showTashilSnackBar(context, 'تم حذف الوحدة "${unit.name}".');
+    } on CatalogIntegrityException catch (error) {
+      if (mounted) {
+        showTashilSnackBar(context, error.messageAr);
+      }
     } on UpsertMasterException catch (error) {
       if (mounted) {
         showTashilSnackBar(context, error.messageAr);
@@ -170,32 +269,49 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoriesStreamProvider);
     final unitsAsync = ref.watch(unitsStreamProvider);
+    final canEdit = ref.watch(canEditCatalogProvider);
     final allCategories = categoriesAsync.value ?? const <CatalogCategory>[];
 
     return Scaffold(
       appBar: AppBar(title: const Text('التصنيفات والوحدات')),
-      floatingActionButton: FloatingActionButton.extended(
-        key: Key(
-          _section == _CatalogSection.categories
-              ? 'catalog_add_category_fab'
-              : 'catalog_add_unit_fab',
-        ),
-        onPressed: _busy
-            ? null
-            : () {
-                if (_section == _CatalogSection.categories) {
-                  unawaited(_openCategoryForm(allCategories: allCategories));
-                } else {
-                  unawaited(_openUnitForm());
-                }
-              },
-        icon: const Icon(Icons.add),
-        label: Text(
-          _section == _CatalogSection.categories ? 'تصنيف جديد' : 'وحدة جديدة',
-        ),
-      ),
+      floatingActionButton: canEdit
+          ? FloatingActionButton.extended(
+              key: Key(
+                _section == _CatalogSection.categories
+                    ? 'catalog_add_category_fab'
+                    : 'catalog_add_unit_fab',
+              ),
+              onPressed: _busy
+                  ? null
+                  : () {
+                      if (_section == _CatalogSection.categories) {
+                        unawaited(
+                          _openCategoryForm(allCategories: allCategories),
+                        );
+                      } else {
+                        unawaited(_openUnitForm());
+                      }
+                    },
+              icon: const Icon(Icons.add),
+              label: Text(
+                _section == _CatalogSection.categories
+                    ? 'تصنيف جديد'
+                    : 'وحدة جديدة',
+              ),
+            )
+          : null,
       body: Column(
         children: [
+          if (!canEdit)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                TashilSpacing.page,
+                TashilSpacing.md,
+                TashilSpacing.page,
+                0,
+              ),
+              child: _ReadOnlyNoticeBanner(),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               TashilSpacing.page,
@@ -227,8 +343,8 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
           if (_busy) const LinearProgressIndicator(),
           Expanded(
             child: _section == _CatalogSection.categories
-                ? _buildCategoriesTab(context, categoriesAsync)
-                : _buildUnitsTab(context, unitsAsync),
+                ? _buildCategoriesTab(context, categoriesAsync, canEdit)
+                : _buildUnitsTab(context, unitsAsync, canEdit),
           ),
         ],
       ),
@@ -238,6 +354,7 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
   Widget _buildCategoriesTab(
     BuildContext context,
     AsyncValue<List<CatalogCategory>> categoriesAsync,
+    bool canEdit,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -316,13 +433,15 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
                         ),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: TashilSpacing.lg),
-                      FilledButton.tonalIcon(
-                        onPressed: () =>
-                            _openCategoryForm(allCategories: categories),
-                        icon: const Icon(Icons.add),
-                        label: const Text('إضافة أول تصنيف'),
-                      ),
+                      if (canEdit) ...[
+                        const SizedBox(height: TashilSpacing.lg),
+                        FilledButton.tonalIcon(
+                          onPressed: () =>
+                              _openCategoryForm(allCategories: categories),
+                          icon: const Icon(Icons.add),
+                          label: const Text('إضافة أول تصنيف'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -334,6 +453,7 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
                   parentName: category.parentId == null
                       ? null
                       : byId[category.parentId]?.name,
+                  canEdit: canEdit,
                   busy: _busy,
                   onEdit: () => _openCategoryForm(
                     allCategories: categories,
@@ -353,6 +473,7 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
   Widget _buildUnitsTab(
     BuildContext context,
     AsyncValue<List<CatalogUnit>> unitsAsync,
+    bool canEdit,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -400,25 +521,27 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
                         ),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: TashilSpacing.md),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: TashilSpacing.sm,
-                        runSpacing: TashilSpacing.sm,
-                        children: [
-                          for (final preset in defaultUnitPresets.take(4))
-                            ActionChip(
-                              key: Key('unit_empty_preset_${preset.name}'),
-                              avatar: Icon(
-                                preset.decimals > 0
-                                    ? Icons.scale_outlined
-                                    : Icons.inventory_2_outlined,
+                      if (canEdit) ...[
+                        const SizedBox(height: TashilSpacing.md),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: TashilSpacing.sm,
+                          runSpacing: TashilSpacing.sm,
+                          children: [
+                            for (final preset in defaultUnitPresets.take(4))
+                              ActionChip(
+                                key: Key('unit_empty_preset_${preset.name}'),
+                                avatar: Icon(
+                                  preset.decimals > 0
+                                      ? Icons.scale_outlined
+                                      : Icons.inventory_2_outlined,
+                                ),
+                                label: Text(preset.name),
+                                onPressed: () => _openUnitForm(preset: preset),
                               ),
-                              label: Text(preset.name),
-                              onPressed: () => _openUnitForm(preset: preset),
-                            ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -427,6 +550,7 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
               for (final unit in units) ...[
                 _UnitListCard(
                   unit: unit,
+                  canEdit: canEdit,
                   busy: _busy,
                   onEdit: () => _openUnitForm(editing: unit),
                   onDelete: () => _confirmDeleteUnit(unit),
@@ -444,6 +568,7 @@ class _CategoryListCard extends StatelessWidget {
   const new({
     required this.category,
     required this.parentName,
+    required this.canEdit,
     required this.busy,
     required this.onEdit,
     required this.onToggleActive,
@@ -452,6 +577,7 @@ class _CategoryListCard extends StatelessWidget {
 
   final CatalogCategory category;
   final String? parentName;
+  final bool canEdit;
   final bool busy;
   final VoidCallback onEdit;
   final VoidCallback onToggleActive;
@@ -486,36 +612,38 @@ class _CategoryListCard extends StatelessWidget {
               ? textTheme.bodySmall?.copyWith(color: scheme.error)
               : textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
         ),
-        trailing: MenuButton(
-          key: Key('category_menu_${category.id}'),
-          icon: Icons.more_vert,
-          tooltip: 'خيارات ${category.name}',
-          style: groupedMenuStyle,
-          menuChildren: groupedMenuChildren(context, [
-            [
-              MenuOption(
-                label: 'تعديل',
-                icon: Icons.edit_outlined,
-                onPressed: busy ? null : onEdit,
-              ),
-              MenuOption(
-                label: category.isActive ? 'تعطيل' : 'تفعيل',
-                icon: category.isActive
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                onPressed: busy ? null : onToggleActive,
-              ),
-            ],
-            [
-              MenuOption(
-                label: 'حذف',
-                icon: Icons.delete_outline,
-                onPressed: busy ? null : onDelete,
-              ),
-            ],
-          ]),
-        ),
-        onTap: busy ? null : onEdit,
+        trailing: canEdit
+            ? MenuButton(
+                key: Key('category_menu_${category.id}'),
+                icon: Icons.more_vert,
+                tooltip: 'خيارات ${category.name}',
+                style: groupedMenuStyle,
+                menuChildren: groupedMenuChildren(context, [
+                  [
+                    MenuOption(
+                      label: 'تعديل',
+                      icon: Icons.edit_outlined,
+                      onPressed: busy ? null : onEdit,
+                    ),
+                    MenuOption(
+                      label: category.isActive ? 'تعطيل' : 'تفعيل',
+                      icon: category.isActive
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      onPressed: busy ? null : onToggleActive,
+                    ),
+                  ],
+                  [
+                    MenuOption(
+                      label: 'حذف',
+                      icon: Icons.delete_outline,
+                      onPressed: busy ? null : onDelete,
+                    ),
+                  ],
+                ]),
+              )
+            : null,
+        onTap: !canEdit || busy ? null : onEdit,
       ),
     );
   }
@@ -524,12 +652,14 @@ class _CategoryListCard extends StatelessWidget {
 class _UnitListCard extends StatelessWidget {
   const new({
     required this.unit,
+    required this.canEdit,
     required this.busy,
     required this.onEdit,
     required this.onDelete,
   });
 
   final CatalogUnit unit;
+  final bool canEdit;
   final bool busy;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -561,29 +691,31 @@ class _UnitListCard extends StatelessWidget {
           subtitle,
           style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
         ),
-        trailing: MenuButton(
-          key: Key('unit_menu_${unit.id}'),
-          icon: Icons.more_vert,
-          tooltip: 'خيارات ${unit.name}',
-          style: groupedMenuStyle,
-          menuChildren: groupedMenuChildren(context, [
-            [
-              MenuOption(
-                label: 'تعديل',
-                icon: Icons.edit_outlined,
-                onPressed: busy ? null : onEdit,
-              ),
-            ],
-            [
-              MenuOption(
-                label: 'حذف',
-                icon: Icons.delete_outline,
-                onPressed: busy ? null : onDelete,
-              ),
-            ],
-          ]),
-        ),
-        onTap: busy ? null : onEdit,
+        trailing: canEdit
+            ? MenuButton(
+                key: Key('unit_menu_${unit.id}'),
+                icon: Icons.more_vert,
+                tooltip: 'خيارات ${unit.name}',
+                style: groupedMenuStyle,
+                menuChildren: groupedMenuChildren(context, [
+                  [
+                    MenuOption(
+                      label: 'تعديل',
+                      icon: Icons.edit_outlined,
+                      onPressed: busy ? null : onEdit,
+                    ),
+                  ],
+                  [
+                    MenuOption(
+                      label: 'حذف',
+                      icon: Icons.delete_outline,
+                      onPressed: busy ? null : onDelete,
+                    ),
+                  ],
+                ]),
+              )
+            : null,
+        onTap: !canEdit || busy ? null : onEdit,
       ),
     );
   }
@@ -796,10 +928,17 @@ class _CategoryFormDialogState extends ConsumerState<_CategoryFormDialog> {
 }
 
 class _UnitFormDialog extends ConsumerStatefulWidget {
-  const new({this.editing, this.initialPreset});
+  const new({
+    this.editing,
+    this.initialPreset,
+    this.minAllowedDecimals = 0,
+    this.dependantProductCount = 0,
+  });
 
   final CatalogUnit? editing;
   final UnitPreset? initialPreset;
+  final int minAllowedDecimals;
+  final int dependantProductCount;
 
   @override
   ConsumerState<_UnitFormDialog> createState() => _UnitFormDialogState();
@@ -886,6 +1025,12 @@ class _UnitFormDialogState extends ConsumerState<_UnitFormDialog> {
         context,
         _isEditing ? 'تم تحديث الوحدة.' : 'تمت إضافة الوحدة.',
       );
+    } on CatalogIntegrityException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = error.messageAr;
+      });
     } on UpsertMasterException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -982,15 +1127,21 @@ class _UnitFormDialogState extends ConsumerState<_UnitFormDialog> {
                 selected: {_decimals},
                 onSelectionChanged: _saving
                     ? null
-                    : (next) => setState(() {
-                        _decimals = next.first;
-                        _dirty = true;
-                      }),
-                items: const [
-                  ButtonGroupItem<int>(value: 0, label: '0'),
-                  ButtonGroupItem<int>(value: 1, label: '1'),
-                  ButtonGroupItem<int>(value: 2, label: '2'),
-                  ButtonGroupItem<int>(value: 3, label: '3'),
+                    : (next) {
+                        final candidate = next.first;
+                        if (candidate < widget.minAllowedDecimals) return;
+                        setState(() {
+                          _decimals = candidate;
+                          _dirty = true;
+                        });
+                      },
+                items: [
+                  for (var d = 0; d <= maxUnitDecimals; d++)
+                    ButtonGroupItem<int>(
+                      value: d,
+                      label: '$d',
+                      enabled: d >= widget.minAllowedDecimals,
+                    ),
                 ],
               ),
               const SizedBox(height: TashilSpacing.xs),
@@ -1003,9 +1154,51 @@ class _UnitFormDialogState extends ConsumerState<_UnitFormDialog> {
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+              if (widget.minAllowedDecimals > 0) ...[
+                const SizedBox(height: TashilSpacing.xs),
+                Text(
+                  'لا يمكن تقليل المنازل العشرية عن '
+                  '${widget.minAllowedDecimals} لأن الوحدة مستخدمة في '
+                  '${widget.dependantProductCount} صنف.',
+                  key: const Key('unit_decimals_locked_note'),
+                  style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                ),
+              ],
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ReadOnlyNoticeBanner extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      key: const Key('catalog_readonly_banner'),
+      color: scheme.secondaryContainer,
+      borderRadius: BorderRadius.circular(TashilRadius.medium),
+      child: Padding(
+        padding: const EdgeInsets.all(TashilSpacing.md),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline, color: scheme.onSecondaryContainer),
+            const SizedBox(width: TashilSpacing.sm),
+            Expanded(
+              child: Text(
+                'وضع العرض فقط — لا تملك صلاحية تعديل التصنيفات أو الوحدات.',
+                style: textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

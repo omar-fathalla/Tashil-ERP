@@ -53,8 +53,13 @@ enum ButtonGroupSize {
 }
 
 class ButtonGroupItem<T> {
-  const new({required this.value, this.label, this.icon, this.tooltip})
-    : assert(label != null || icon != null, 'Provide either label or icon');
+  const new({
+    required this.value,
+    this.label,
+    this.icon,
+    this.tooltip,
+    this.enabled = true,
+  }) : assert(label != null || icon != null, 'Provide either label or icon');
 
   final T value;
   final String? label;
@@ -62,6 +67,10 @@ class ButtonGroupItem<T> {
 
   /// Required for icon-only items (accessibility).
   final String? tooltip;
+
+  /// When false, this segment cannot be tapped and renders in M3 disabled
+  /// colors while remaining visible.
+  final bool enabled;
 }
 
 class ButtonGroup<T> extends StatefulWidget {
@@ -168,7 +177,12 @@ class _ButtonGroupState<T> extends State<ButtonGroup<T>> {
       final pad =
           basePad + (isPressed ? grow : 0) - (neighbourPressed ? grow / 2 : 0);
 
-      final (Color bg, Color fg) = isSelected
+      final (Color bg, Color fg) = !item.enabled
+          ? (
+              scheme.onSurface.withValues(alpha: 0.12),
+              scheme.onSurface.withValues(alpha: 0.38),
+            )
+          : isSelected
           ? (scheme.primary, scheme.onPrimary)
           : (scheme.secondaryContainer, scheme.onSecondaryContainer);
 
@@ -211,9 +225,10 @@ class _ButtonGroupState<T> extends State<ButtonGroup<T>> {
         type: MaterialType.transparency,
         child: InkWell(
           customBorder: RoundedRectangleBorder(borderRadius: radius),
-          onTap: () => _tap(item.value),
-          onHighlightChanged: (down) =>
-              setState(() => _pressed = down ? i : null),
+          onTap: item.enabled ? () => _tap(item.value) : null,
+          onHighlightChanged: item.enabled
+              ? (down) => setState(() => _pressed = down ? i : null)
+              : null,
           child: button,
         ),
       );
@@ -222,6 +237,7 @@ class _ButtonGroupState<T> extends State<ButtonGroup<T>> {
       // `visible: "مندوب"` never matched (Mac gate, 27 Nov 2026).
       button = Semantics(
         button: true,
+        enabled: item.enabled,
         selected: widget.selected == null ? null : isSelected,
         label: item.label ?? item.tooltip,
         excludeSemantics: true,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PERMISSIONS } from "../../src/core/permissions";
 import {
+  enforceCatalogIntegrityGuards,
   enforceSecondaryMasterGuards,
   parseUpsertMasterRequest,
   resolveNextRevision,
@@ -308,6 +309,86 @@ describe("upsertMasterLogic pure unit tests (TAS2-78)", () => {
           },
         })
       ).toThrow(/assigned branch scope/);
+    });
+  });
+
+  describe("enforceCatalogIntegrityGuards (TAS2-9)", () => {
+    it("blocks deleting in-use units/categories and lowering decimals on in-use units", () => {
+      // Deleting a unit still referenced by products -> blocked
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "units",
+          isDelete: true,
+          dependants: { referencedProductCount: 2, childCategoryCount: 0 },
+        })
+      ).toThrow(/Cannot delete unit/);
+
+      // Deleting an unused unit -> allowed
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "units",
+          isDelete: true,
+          dependants: { referencedProductCount: 0, childCategoryCount: 0 },
+        })
+      ).not.toThrow();
+
+      // Deleting a category with products OR child categories -> blocked
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "categories",
+          isDelete: true,
+          dependants: { referencedProductCount: 1, childCategoryCount: 0 },
+        })
+      ).toThrow(/Cannot delete category/);
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "categories",
+          isDelete: true,
+          dependants: { referencedProductCount: 0, childCategoryCount: 1 },
+        })
+      ).toThrow(/Cannot delete category/);
+
+      // Deleting an unused category -> allowed
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "categories",
+          isDelete: true,
+          dependants: { referencedProductCount: 0, childCategoryCount: 0 },
+        })
+      ).not.toThrow();
+
+      // Lowering decimals on an in-use unit (3 -> 0) -> blocked
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "units",
+          isDelete: false,
+          existingData: { name: "كيلو", decimals: 3 },
+          incomingData: { name: "كيلو", decimals: 0 },
+          dependants: { referencedProductCount: 1, childCategoryCount: 0 },
+        })
+      ).toThrow(/Cannot lower unit decimals/);
+
+      // Raising decimals on an in-use unit (0 -> 3) -> allowed
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "units",
+          isDelete: false,
+          existingData: { name: "قطعة", decimals: 0 },
+          incomingData: { name: "قطعة", decimals: 3 },
+          dependants: { referencedProductCount: 1, childCategoryCount: 0 },
+        })
+      ).not.toThrow();
+
+      // Lowering decimals on an unused unit (3 -> 0) -> allowed
+      expect(() =>
+        enforceCatalogIntegrityGuards({
+          collection: "units",
+          isDelete: false,
+          existingData: { name: "كيلو", decimals: 3 },
+          incomingData: { name: "كيلو", decimals: 0 },
+          dependants: { referencedProductCount: 0, childCategoryCount: 0 },
+        })
+      ).not.toThrow();
     });
   });
 });

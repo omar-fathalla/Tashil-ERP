@@ -66,6 +66,7 @@ class UpsertMasterResult {
 /// present actionable Arabic feedback and trigger conflict refreshes.
 enum UpsertMasterErrorKind {
   revisionConflict,
+  integrityViolation,
   permissionDenied,
   unauthenticated,
   invalidArgument,
@@ -194,12 +195,13 @@ class FirebaseMasterDataClient implements MasterDataClient {
     } on UpsertMasterException {
       rethrow;
     } on FirebaseFunctionsException catch (error) {
-      final kind = classifyErrorCode(error.code);
+      final reason = extractErrorReason(error.details);
+      final kind = classifyErrorCode(error.code, reason: reason);
       throw UpsertMasterException(
         kind: kind,
         code: error.code,
         message: error.message ?? error.code,
-        messageAr: arabicMessageForKind(kind),
+        messageAr: arabicMessageForError(kind, reason: reason),
       );
     } on TimeoutException catch (error) {
       throw UpsertMasterException(
@@ -225,9 +227,30 @@ class FirebaseMasterDataClient implements MasterDataClient {
     }
   }
 
-  /// Classifies a Firebase Functions error code from `upsertMaster`.
-  static UpsertMasterErrorKind classifyErrorCode(String code) {
+  /// Extracts the structured server `details.reason` string when present.
+  static String? extractErrorReason(Object? details) {
+    if (details is Map<Object?, Object?>) {
+      final reason = details['reason'];
+      if (reason is String && reason.trim().isNotEmpty) {
+        return reason.trim().toLowerCase();
+      }
+    }
+    return null;
+  }
+
+  /// Classifies a Firebase Functions error code (and optional structured
+  /// `details.reason`) from `upsertMaster`.
+  static UpsertMasterErrorKind classifyErrorCode(
+    String code, {
+    String? reason,
+  }) {
     final normalized = code.trim().toLowerCase();
+    if (normalized == 'failed-precondition' &&
+        (reason == 'unit_in_use' ||
+            reason == 'category_in_use' ||
+            reason == 'unit_decimals_lowered')) {
+      return UpsertMasterErrorKind.integrityViolation;
+    }
     return switch (normalized) {
       'failed-precondition' ||
       'aborted' => UpsertMasterErrorKind.revisionConflict,
@@ -244,11 +267,36 @@ class FirebaseMasterDataClient implements MasterDataClient {
     };
   }
 
+  /// Returns a concise, user-facing Arabic error message for [kind] and
+  /// optional server [reason].
+  static String arabicMessageForError(
+    UpsertMasterErrorKind kind, {
+    String? reason,
+  }) {
+    if (kind == UpsertMasterErrorKind.integrityViolation) {
+      return switch (reason) {
+        'unit_in_use' =>
+          'لا يمكن حذف الوحدة لأنها مستخدمة في أصناف حالية — '
+              'عطّل أو انقل الأصناف لوحدة أخرى أولاً.',
+        'category_in_use' =>
+          'لا يمكن حذف التصنيف لوجود أصناف أو تصنيفات فرعية مرتبطة به — '
+              'يمكنك تعطيله بدلاً من الحذف.',
+        'unit_decimals_lowered' =>
+          'لا يمكن تقليل المنازل العشرية لوحدة مستخدمة في أصناف حالية. '
+              'يمكنك زيادة المنازل العشرية فقط.',
+        _ => arabicMessageForKind(kind),
+      };
+    }
+    return arabicMessageForKind(kind);
+  }
+
   /// Returns a concise, user-facing Arabic error message for [kind].
   static String arabicMessageForKind(UpsertMasterErrorKind kind) {
     return switch (kind) {
       UpsertMasterErrorKind.revisionConflict =>
         'تم تعديل السجل من جهاز آخر. جاري تحديث البيانات — حاول مرة أخرى.',
+      UpsertMasterErrorKind.integrityViolation =>
+        'لا يمكن إتمام العملية لوجود بيانات مرتبطة بهذا السجل.',
       UpsertMasterErrorKind.permissionDenied =>
         'ليس لديك صلاحية تعديل التصنيفات أو الوحدات.',
       UpsertMasterErrorKind.unauthenticated =>

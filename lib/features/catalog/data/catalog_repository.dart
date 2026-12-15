@@ -261,13 +261,80 @@ class CatalogRepository {
     );
   }
 
+  /// Counts non-deleted products and child categories referencing [categoryId].
+  Future<CategoryDependants> countCategoryDependants(String categoryId) async {
+    final productCountExp = _db.products.id.count();
+    final productRow =
+        await (_db.selectOnly(_db.products)
+              ..addColumns([productCountExp])
+              ..where(
+                _db.products.categoryId.equals(categoryId) &
+                    _db.products.deletedAt.isNull(),
+              ))
+            .getSingle();
+
+    final childCountExp = _db.categories.id.count();
+    final childRow =
+        await (_db.selectOnly(_db.categories)
+              ..addColumns([childCountExp])
+              ..where(
+                _db.categories.parentId.equals(categoryId) &
+                    _db.categories.deletedAt.isNull(),
+              ))
+            .getSingle();
+
+    return CategoryDependants(
+      productCount: productRow.read(productCountExp) ?? 0,
+      childCategoryCount: childRow.read(childCountExp) ?? 0,
+    );
+  }
+
+  /// Counts non-deleted products referencing [unitId] as their `base_unit_id`.
+  ///
+  /// Note: in `core-schema §3.3–3.4`, `products.base_unit_id` is the foreign
+  /// key to `units.id`; `product_units` rows are owned by their parent product.
+  Future<int> countUnitDependants(String unitId) {
+    final productCountExp = _db.products.id.count();
+    final query = _db.selectOnly(_db.products)
+      ..addColumns([productCountExp])
+      ..where(
+        _db.products.baseUnitId.equals(unitId) &
+            _db.products.deletedAt.isNull(),
+      );
+    return query.getSingle().then((row) => row.read(productCountExp) ?? 0);
+  }
+
   /// Soft-deletes (tombstones) a category via `upsertMaster('categories')`.
+  ///
+  /// Throws [CatalogIntegrityException] before calling the server if any
+  /// non-deleted products or child categories still reference [id].
   Future<void> deleteCategory({
     required String id,
     required int expectedRevision,
   }) async {
     if (!isValidUlid(id)) {
       throw ArgumentError.value(id, 'id', 'Invalid category ULID.');
+    }
+
+    final dependants = await countCategoryDependants(id);
+    if (dependants.hasAny) {
+      final messageAr =
+          dependants.productCount > 0 && dependants.childCategoryCount > 0
+          ? 'لا يمكن حذف التصنيف لارتباطه بـ ${dependants.productCount} صنف '
+                'و${dependants.childCategoryCount} تصنيف فرعي — '
+                'يمكنك تعطيله بدلاً من الحذف.'
+          : dependants.productCount > 0
+          ? 'لا يمكن حذف التصنيف لأنه مستخدم في ${dependants.productCount} '
+                'صنف — يمكنك تعطيله أو نقل الأصناف أولاً.'
+          : 'لا يمكن حذف التصنيف لأنه يحتوي على '
+                '${dependants.childCategoryCount} تصنيف فرعي — '
+                'يمكنك تعطيله أو نقل التصنيفات الفرعية أولاً.';
+      throw CatalogIntegrityException(
+        kind: CatalogIntegrityErrorKind.categoryInUse,
+        messageAr: messageAr,
+        dependantProductCount: dependants.productCount,
+        dependantCategoryCount: dependants.childCategoryCount,
+      );
     }
 
     final UpsertMasterResult result;
@@ -289,6 +356,8 @@ class CatalogRepository {
       final latest = await (_db.select(
         _db.categories,
       )..where((t) => t.id.equals(id))).getSingleOrNull();
+      // Skip local tombstone if row is missing locally (background pull will
+      // reconcile it) or already at/ahead of the server revision.
       if (latest == null || latest.revision >= result.revision) {
         return;
       }
@@ -344,6 +413,23 @@ class CatalogRepository {
         : await (_db.select(
             _db.units,
           )..where((t) => t.id.equals(resolvedId))).getSingleOrNull();
+
+    // Prevent lowering decimals on a unit already referenced by non-deleted
+    // products so existing fractional *Milli stock/sale quantities stay valid.
+    if (!isCreate && existing != null && decimals < existing.decimals) {
+      final dependantProducts = await countUnitDependants(resolvedId);
+      if (dependantProducts > 0) {
+        throw CatalogIntegrityException(
+          kind: CatalogIntegrityErrorKind.unitDecimalsCannotBeLowered,
+          dependantProductCount: dependantProducts,
+          messageAr:
+              'لا يمكن تقليل المنازل العشرية من ${existing.decimals} إلى '
+              '$decimals لأن الوحدة مستخدمة في $dependantProducts صنف. '
+              'يمكنك زيادة المنازل العشرية فقط.',
+        );
+      }
+    }
+
     final resolvedExpectedRevision =
         expectedRevision ?? (isCreate ? null : existing?.revision);
 
@@ -404,12 +490,26 @@ class CatalogRepository {
   }
 
   /// Soft-deletes (tombstones) a measurement unit via `upsertMaster('units')`.
+  ///
+  /// Throws [CatalogIntegrityException] before calling the server if any
+  /// non-deleted products reference [id] as their `base_unit_id`.
   Future<void> deleteUnit({
     required String id,
     required int expectedRevision,
   }) async {
     if (!isValidUlid(id)) {
       throw ArgumentError.value(id, 'id', 'Invalid unit ULID.');
+    }
+
+    final dependantProducts = await countUnitDependants(id);
+    if (dependantProducts > 0) {
+      throw CatalogIntegrityException(
+        kind: CatalogIntegrityErrorKind.unitInUse,
+        dependantProductCount: dependantProducts,
+        messageAr:
+            'لا يمكن حذف الوحدة لأنها مستخدمة في $dependantProducts صنف — '
+            'عطّل أو انقل الأصناف لوحدة أخرى أولاً.',
+      );
     }
 
     final UpsertMasterResult result;
@@ -431,6 +531,8 @@ class CatalogRepository {
       final latest = await (_db.select(
         _db.units,
       )..where((t) => t.id.equals(id))).getSingleOrNull();
+      // Skip local tombstone if row is missing locally (background pull will
+      // reconcile it) or already at/ahead of the server revision.
       if (latest == null || latest.revision >= result.revision) {
         return;
       }
