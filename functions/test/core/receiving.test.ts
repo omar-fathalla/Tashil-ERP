@@ -7,6 +7,9 @@ import {
   computeNetBaseUnitCost,
   isReceivingDocumentCollection,
   validatePurchasePayload,
+  validatePurchaseVoidPayload,
+  validatePurchaseVoidTarget,
+  validateReceivingDocumentPayload,
 } from "../../src/core/receiving";
 import {
   computeWeightedAverageCost,
@@ -575,6 +578,204 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
         roleData: {
           permissions: [PERMISSIONS.receivingCreate],
           deletedAt: 123,
+        },
+        enabledModules: ["core", "receiving"],
+      })
+    ).toEqual({ ok: false, reason: "receiving_document_forbidden" });
+  });
+
+  it("validates purchaseVoids payloads, target matching, uniqueness lock, and receiving.void authorization (TAS2-20)", () => {
+    const PURCHASE_ID = "01JABCDEF00000000000000010";
+    const VOID_ID_1 = "01JABCDEF00000000000000011";
+    const VOID_ID_2 = "01JABCDEF00000000000000012";
+
+    expect(isReceivingDocumentCollection("purchaseVoids")).toBe(true);
+
+    const validVoidLine = {
+      lineNo: 1,
+      productId: PROD_ID,
+      productName: "لبن جهينة",
+      productUnitId: CARTON_UNIT_ID,
+      unitName: "كرتونة 12",
+      unitFactorMilli: 12000,
+      quantityMilli: 1000,
+      baseQuantityMilli: 12000,
+      unitCost: 1600,
+      lineTotal: 19200,
+      trackStock: true,
+    };
+    const validVoidPayload = {
+      purchaseId: PURCHASE_ID,
+      purchaseNo: "PUR-D1-00001",
+      branchId: BRANCH_ID,
+      createdBy: MEMBER_ID,
+      supplierId: SUPPLIER_ID,
+      supplierName: "شركة الألبان المتحدة",
+      reason: "خطأ في تسعير فاتورة المورد",
+      total: 19200,
+      lines: [validVoidLine],
+    };
+
+    expect(
+      validateReceivingDocumentPayload("purchaseVoids", validVoidPayload)
+    ).toEqual({ ok: true, createdBy: MEMBER_ID, purchaseId: PURCHASE_ID });
+    expect(
+      validateReceivingDocumentPayload("purchases", { branchId: BRANCH_ID })
+    ).toEqual({ ok: false, reason: "receiving_document_forbidden" });
+
+    // Missing/invalid createdBy
+    expect(validatePurchaseVoidPayload({ purchaseId: PURCHASE_ID })).toEqual({
+      ok: false,
+      reason: "receiving_document_forbidden",
+    });
+
+    // Malformed payload (empty reason)
+    expect(
+      validatePurchaseVoidPayload({ ...validVoidPayload, reason: "   " })
+    ).toEqual({ ok: false, reason: "invalid_purchase_void_payload" });
+
+    // Duplicate lineNo
+    expect(
+      validatePurchaseVoidPayload({
+        ...validVoidPayload,
+        total: 38400,
+        lines: [validVoidLine, { ...validVoidLine }],
+      })
+    ).toEqual({ ok: false, reason: "duplicate_purchase_void_line_no" });
+
+    // Tampered baseQuantityMilli
+    expect(
+      validatePurchaseVoidPayload({
+        ...validVoidPayload,
+        lines: [{ ...validVoidLine, baseQuantityMilli: 9999 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_void_base_quantity" });
+
+    // Mismatched total
+    expect(
+      validatePurchaseVoidPayload({ ...validVoidPayload, total: 100 })
+    ).toEqual({ ok: false, reason: "invalid_purchase_void_total" });
+
+    // Target validation against original purchase & lock doc
+    const originalPurchase = {
+      branchId: BRANCH_ID,
+      total: 19200,
+      lines: [validVoidLine],
+    };
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: false,
+        voidDocId: VOID_ID_1,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: true });
+
+    // Purchase not found
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: false,
+        voidLockExists: false,
+        voidDocId: VOID_ID_1,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_not_found" });
+
+    // Branch mismatch
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: true,
+        purchaseData: {
+          ...originalPurchase,
+          branchId: "01JABCDEF00000000000000099",
+        },
+        voidLockExists: false,
+        voidDocId: VOID_ID_1,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_branch_mismatch" });
+
+    // Second void of same purchase rejected
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: true,
+        voidLockData: { voidId: VOID_ID_1 },
+        voidDocId: VOID_ID_2,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_already_voided" });
+
+    // Tampered lines count / total / product / qty / lineNo mismatch rejected
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: true,
+        purchaseData: { ...originalPurchase, total: 1000 },
+        voidLockExists: false,
+        voidDocId: VOID_ID_1,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_void_lines_mismatch" });
+
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: true,
+        purchaseData: {
+          ...originalPurchase,
+          lines: [{ ...validVoidLine, lineNo: 2 }],
+        },
+        voidLockExists: false,
+        voidDocId: VOID_ID_1,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_void_lines_mismatch" });
+
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: true,
+        purchaseData: {
+          ...originalPurchase,
+          lines: [{ ...validVoidLine, baseQuantityMilli: 6000 }],
+        },
+        voidLockExists: false,
+        voidDocId: VOID_ID_1,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_void_lines_mismatch" });
+
+    // Manager with receiving.void allowed; storekeeper (only receiving.create) blocked
+    expect(
+      authorizeReceivingActor({
+        collection: "purchaseVoids",
+        memberExists: true,
+        memberData: { roleId: "manager", status: "active", deletedAt: null },
+        roleExists: true,
+        roleData: {
+          permissions: [PERMISSIONS.receivingVoid],
+          deletedAt: null,
+        },
+        enabledModules: ["core", "receiving"],
+      })
+    ).toEqual({ ok: true, roleId: "manager" });
+
+    expect(
+      authorizeReceivingActor({
+        collection: "purchaseVoids",
+        memberExists: true,
+        memberData: { roleId: "storekeeper", status: "active", deletedAt: null },
+        roleExists: true,
+        roleData: {
+          permissions: [PERMISSIONS.receivingView, PERMISSIONS.receivingCreate],
+          deletedAt: null,
         },
         enabledModules: ["core", "receiving"],
       })

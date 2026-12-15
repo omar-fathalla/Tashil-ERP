@@ -26,6 +26,7 @@ import 'package:tashil_erp/features/receiving/domain/purchase_models.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_line_editor_sheet.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_review_dialog.dart';
+import 'package:tashil_erp/features/receiving/presentation/recent_purchases_screen.dart';
 import 'package:tashil_erp/features/scanning/barcode_scanner_listener.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
 
@@ -979,6 +980,18 @@ class _ReceivingInvoiceScreenState
         appBar: AppBar(
           title: const Text('فاتورة استلام بضاعة'),
           actions: [
+            IconButton(
+              key: const Key('receiving_history_button'),
+              tooltip: 'فواتير الاستلام',
+              icon: const Icon(Icons.history_outlined),
+              onPressed: _saving
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const RecentPurchasesScreen(),
+                      ),
+                    ),
+            ),
             TextButton.icon(
               key: const Key('receiving_drafts_button'),
               onPressed: _saving ? null : _openDraftsSheet,

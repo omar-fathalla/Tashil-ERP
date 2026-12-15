@@ -70,6 +70,19 @@ Map<String, DocumentStatusMirrorCallback> defaultDocumentStatusMirrors() {
         ),
       );
     },
+    'purchaseVoids':
+        (db, {required docId, required syncStatus, syncedAtMs}) async {
+          await (db.update(
+            db.purchaseVoids,
+          )..where((t) => t.id.equals(docId))).write(
+            PurchaseVoidsCompanion(
+              syncStatus: Value(syncStatus),
+              syncedAt: syncedAtMs != null
+                  ? Value(syncedAtMs)
+                  : const Value.absent(),
+            ),
+          );
+        },
   };
 }
 

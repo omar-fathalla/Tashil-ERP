@@ -658,6 +658,241 @@ void main() {
         await cStorekeeper.read(activeMemberRoleProvider.future);
         expect(cStorekeeper.read(canCreateReceivingProvider), isTrue);
         expect(cStorekeeper.read(canViewReceivingProvider), isTrue);
+        expect(cStorekeeper.read(canVoidReceivingProvider), isFalse);
+      },
+    );
+
+    test(
+      'voids purchase via immutable purchaseVoids doc, reverses stock in one '
+      'transaction, mirrors ACK, rejects second void, and enforces '
+      'allowNegativeStock when partially sold (TAS2-20)',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedCatalog(db);
+
+        // Seed a product with allowNegativeStock == false.
+        const prodStrict = '01J0000000PR0DVCT000000004';
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: prodStrict,
+                name: 'صنف بدون رصيد سالب',
+                baseUnitId: _unitPiece,
+                sellingPrice: 2000,
+                costPrice: const Value(1000),
+                allowNegativeStock: const Value(false),
+                revision: 1,
+                createdAt: _nowMs,
+                updatedAt: _nowMs,
+              ),
+            );
+
+        final service = PurchaseService(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+        final stockReader = StockReader(db);
+
+        // 1) Commit carton purchase (1 carton = +12 base units of milk).
+        final purchase = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierId: _supplierId,
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: _prodMilk,
+              productUnitId: _cartonUnitId,
+              quantityMilli: 1000,
+              purchaseUnitCost: 14400,
+            ),
+          ],
+        );
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: _prodMilk,
+          ),
+          12000,
+        );
+
+        // 2) Void the purchase -> creates immutable purchase_voids doc,
+        //    reverses stock 12000 -> 0 via PURCHASE_RETURN, enqueues outbox,
+        //    leaves original purchases row untouched, and marks isVoided=true.
+        final voidDoc = await service.voidPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: purchase.id,
+          reason: 'إلغاء فاتورة مكررة',
+        );
+        expect(voidDoc.purchaseId, purchase.id);
+        expect(voidDoc.total, 14400);
+        expect(voidDoc.negativeStockProductIds, isEmpty);
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: _prodMilk,
+          ),
+          0,
+        );
+
+        // Original purchase still exists in Drift and now reports isVoided.
+        final reloaded = await service.getPurchaseById(purchase.id);
+        expect(reloaded, isNotNull);
+        expect(reloaded!.isVoided, isTrue);
+        expect(reloaded.voidId, voidDoc.id);
+        expect(reloaded.voidReason, 'إلغاء فاتورة مكررة');
+
+        // Outbox has 2 valid hash-chained rows (purchases + purchaseVoids).
+        final chain = await OutboxWriter(db).verifyHashChain();
+        expect(chain.isValid, isTrue, reason: chain.failureReason);
+        final outboxRows = await db.select(db.syncOutbox).get();
+        expect(outboxRows, hasLength(2));
+        expect(outboxRows[1].collection, 'purchaseVoids');
+        expect(outboxRows[1].docType, 'purchase_void');
+
+        // PushWorker ACK mirrors sync_status = 'synced' on purchase_voids.
+        final worker = PushWorker(
+          db,
+          transport: _FakePushTransport(
+            (req) => SyncPushResponse(
+              serverTimeMs: _nowMs + 5000,
+              clockOffsetMs: 0,
+              clockSkew: false,
+              deviceStatus: 'active',
+              lastAckedSeq: req.items.last.seq,
+              results: [
+                for (final item in req.items)
+                  SyncPushItemResult(
+                    seq: item.seq,
+                    status: SyncPushItemStatus.created,
+                  ),
+              ],
+            ),
+          ),
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 5000),
+        );
+        await worker.pushOnce();
+        expect(
+          (await service.getPurchaseVoidById(voidDoc.id))?.syncStatus,
+          'synced',
+        );
+
+        // 3) Second void of the SAME purchase is rejected!
+        await expectLater(
+          service.voidPurchase(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _memberId,
+            purchaseId: purchase.id,
+            reason: 'محاولة إلغاء ثانية',
+          ),
+          throwsA(isA<PurchaseException>()),
+        );
+
+        // 4) Partially sold stock with allowNegativeStock == false -> REJECTED!
+        final strictPurchase = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierName: 'مورد',
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: prodStrict,
+              quantityMilli: 5000,
+              purchaseUnitCost: 1000,
+            ),
+          ],
+        );
+        // Simulate 2 units already sold (snapshot -2000 -> available 3000).
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: _branchId,
+                productId: prodStrict,
+                quantityMilli: const Value(-2000),
+                appliedSeq: const Value(0),
+                revision: const Value(1),
+                updatedAt: _nowMs,
+              ),
+            );
+        final strictPrecheck = await service.precheckVoidPurchase(
+          branchId: _branchId,
+          purchaseId: strictPurchase.id,
+        );
+        expect(strictPrecheck.canProceed, isFalse);
+        expect(
+          strictPrecheck.blockedProductNames,
+          contains('صنف بدون رصيد سالب'),
+        );
+        await expectLater(
+          service.voidPurchase(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _memberId,
+            purchaseId: strictPurchase.id,
+            reason: 'محاولة إلغاء بعد البيع',
+          ),
+          throwsA(isA<PurchaseException>()),
+        );
+        expect(await service.getVoidForPurchase(strictPurchase.id), isNull);
+
+        // 5) Partially sold stock with allowNegativeStock == true -> ALLOWED
+        //    and moves stock negative cleanly!
+        final negPurchase = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierName: 'مورد',
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: _prodMilk,
+              quantityMilli: 5000,
+              purchaseUnitCost: 1000,
+            ),
+          ],
+        );
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: _branchId,
+                productId: _prodMilk,
+                quantityMilli: const Value(-2000),
+                appliedSeq: const Value(0),
+                revision: const Value(1),
+                updatedAt: _nowMs,
+              ),
+            );
+        final negPrecheck = await service.precheckVoidPurchase(
+          branchId: _branchId,
+          purchaseId: negPurchase.id,
+        );
+        expect(negPrecheck.canProceed, isTrue);
+        expect(
+          negPrecheck.negativeStockProductNames,
+          contains('لبن جهينة 1 لتر'),
+        );
+
+        final negVoid = await service.voidPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: negPurchase.id,
+          reason: 'إلغاء مع السماح بالسالب',
+        );
+        expect(negVoid.negativeStockProductIds, contains(_prodMilk));
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: _prodMilk,
+          ),
+          -2000,
+        );
       },
     );
   });

@@ -68,6 +68,22 @@ final canViewReceivingProvider = Provider<bool>((ref) {
   );
 });
 
+/// Whether the active member can void receiving invoices (`receiving.void`).
+final canVoidReceivingProvider = Provider<bool>((ref) {
+  final enabledModules = ref.watch(enabledModulesProvider);
+  if (!enabledModules.contains(AppModule.receiving)) return false;
+  final session = ref.watch(memberSessionProvider);
+  if (!session.isSignedIn) return false;
+  final role = ref.watch(activeMemberRoleProvider).value;
+  if (role == null) return false;
+  return hasPermission(
+    roleId: role.id,
+    rolePermissions: role.permissions,
+    enabledModules: enabledModules,
+    permission: AppPermission.receivingVoid,
+  );
+});
+
 /// Live stream of recent committed receiving invoices for the active branch.
 final recentPurchasesProvider = StreamProvider<List<CommittedPurchase>>((ref) {
   final branchId = ref.watch(
