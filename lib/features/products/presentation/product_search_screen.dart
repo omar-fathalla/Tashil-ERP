@@ -12,6 +12,7 @@ import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/category_filter_bar.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
+import 'package:tashil_erp/features/products/presentation/barcode_label_sheet.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
@@ -79,6 +80,23 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     ref.invalidate(productSearchResultsProvider);
   }
 
+  Future<void> _openBarcodeLabelSheet(ProductDetailsView details) async {
+    final result = await BarcodeLabelPrintSheet.show(
+      context,
+      sheet: BarcodeLabelPrintSheet.fromProductDetails(details),
+    );
+    if (!mounted || result == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.copiesPrinted == 1
+              ? 'تمت طباعة ليبل الباركود بنجاح.'
+              : 'تمت طباعة ${result.copiesPrinted} ليبل باركود بنجاح.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _openDetailsSheet(ProductSearchHit hit) async {
     final branchId = ref.read(deviceActivationProvider).identity?.branchId;
     final details = await ref
@@ -96,6 +114,10 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
         details: details,
         canEdit: canEdit,
         isOnline: isOnline,
+        onPrintLabel: () {
+          Navigator.of(sheetContext).pop();
+          unawaited(_openBarcodeLabelSheet(details));
+        },
         onEdit: () {
           Navigator.of(sheetContext).pop();
           unawaited(_openProductForm(productId: hit.productId));
@@ -380,12 +402,14 @@ class _ProductDetailsSheet extends StatelessWidget {
     required this.details,
     required this.canEdit,
     required this.isOnline,
+    required this.onPrintLabel,
     required this.onEdit,
   });
 
   final ProductDetailsView details;
   final bool canEdit;
   final bool isOnline;
+  final VoidCallback onPrintLabel;
   final VoidCallback onEdit;
 
   @override
@@ -505,8 +529,15 @@ class _ProductDetailsSheet extends StatelessWidget {
                     ),
                   ),
               ],
+              const SizedBox(height: TashilSpacing.md),
+              OutlinedButton.icon(
+                key: const Key('product_details_print_label_button'),
+                onPressed: onPrintLabel,
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('طباعة ليبل باركود'),
+              ),
               if (canEdit) ...[
-                const SizedBox(height: TashilSpacing.md),
+                const SizedBox(height: TashilSpacing.sm),
                 FilledButton.tonalIcon(
                   key: const Key('product_details_edit_button'),
                   onPressed: isOnline ? onEdit : null,

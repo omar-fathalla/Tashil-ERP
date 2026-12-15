@@ -3,17 +3,20 @@ import 'dart:async' show unawaited;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
+import 'package:tashil_erp/core/printing/barcode_label_service.dart';
 import 'package:tashil_erp/core/sync/master_data_client.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/catalog/domain/catalog_models.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
+import 'package:tashil_erp/features/products/presentation/barcode_label_sheet.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
 import 'package:tashil_erp/features/scanning/barcode_scanner_listener.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
@@ -252,6 +255,54 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     if (!mounted || scanned == null || scanned.trim().isEmpty) return;
     _newBarcodeController.text = normalizeBarcodeInput(scanned);
     await _addBarcodeFromInput();
+  }
+
+  Future<void> _generateInternalBarcode() async {
+    final db = ref.read(appDatabaseProvider);
+    final exclude = _barcodes.map((b) => b.barcode).toSet();
+    final generated = await generateUniqueInternalBarcode(db, exclude: exclude);
+    if (!mounted) return;
+    _newBarcodeController.text = generated;
+    await _addBarcodeFromInput();
+  }
+
+  Future<void> _printBarcodeLabel(_EditableBarcode entry) async {
+    final basePrice =
+        parseEgpToPiastres(_branchBasePriceController.text) ??
+        parseEgpToPiastres(_sellingPriceController.text) ??
+        0;
+    final unit = entry.unitIndex == null ? null : _units[entry.unitIndex!];
+    final pricePiastres =
+        unit?.branchSellingPrice ?? unit?.sellingPrice ?? basePrice;
+    final productName = _nameController.text.trim().isEmpty
+        ? 'صنف بدون اسم'
+        : _nameController.text.trim();
+
+    final result = await BarcodeLabelPrintSheet.show(
+      context,
+      sheet: BarcodeLabelPrintSheet(
+        productName: productName,
+        defaultPricePiastres: pricePiastres,
+        defaultUnitName: unit?.name,
+        options: <PrintableBarcodeOption>[
+          PrintableBarcodeOption(
+            barcode: entry.barcode,
+            pricePiastres: pricePiastres,
+            unitName: unit?.name,
+          ),
+        ],
+      ),
+    );
+    if (!mounted || result == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.copiesPrinted == 1
+              ? 'تمت طباعة ليبل الباركود بنجاح.'
+              : 'تمت طباعة ${result.copiesPrinted} ليبل باركود بنجاح.',
+        ),
+      ),
+    );
   }
 
   void _removeUnitAt(int index) {
@@ -756,6 +807,15 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                       ),
                       const SizedBox(width: TashilSpacing.xs),
                       IconButton.filledTonal(
+                        key: const Key('product_form_generate_barcode_button'),
+                        tooltip: 'توليد باركود داخلي',
+                        onPressed: canEdit && !_saving
+                            ? _generateInternalBarcode
+                            : null,
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                      ),
+                      const SizedBox(width: TashilSpacing.xs),
+                      IconButton.filledTonal(
                         key: const Key('product_form_scan_barcode_button'),
                         tooltip: 'مسح الباركود',
                         onPressed: canEdit && !_saving
@@ -815,19 +875,45 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                       ),
                       child: ListTile(
                         dense: true,
-                        leading: const Icon(Icons.qr_code_2_outlined),
-                        title: Text(Bidi.ltr(_barcodes[i].barcode)),
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: const EdgeInsetsDirectional.only(
+                          start: TashilSpacing.md,
+                          end: TashilSpacing.xs,
+                        ),
+                        title: Text(
+                          Bidi.ltr(_barcodes[i].barcode),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         subtitle: Text(
                           _barcodes[i].unitIndex == null
                               ? 'الوحدة الأساسية'
                               : _units[_barcodes[i].unitIndex!].name,
                         ),
-                        trailing: IconButton(
-                          tooltip: 'إزالة الباركود',
-                          icon: const Icon(Icons.close),
-                          onPressed: canEdit && !_saving
-                              ? () => setState(() => _barcodes.removeAt(i))
-                              : null,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: Key(
+                                'product_form_print_barcode_'
+                                '${_barcodes[i].barcode}',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'طباعة ليبل باركود',
+                              icon: const Icon(Icons.print_outlined),
+                              onPressed: !_saving
+                                  ? () => _printBarcodeLabel(_barcodes[i])
+                                  : null,
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'إزالة الباركود',
+                              icon: const Icon(Icons.close),
+                              onPressed: canEdit && !_saving
+                                  ? () => setState(() => _barcodes.removeAt(i))
+                                  : null,
+                            ),
+                          ],
                         ),
                       ),
                     ),
