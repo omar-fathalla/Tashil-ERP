@@ -240,6 +240,18 @@ export const upsertMaster = onCall(
             : 0;
       }
 
+      // Preserve system marker and original offline creation payloadHash on
+      // customers so cash-customer protection and late `customer_create`
+      // outbox retries remain idempotent (`Step 08`).
+      if (parsed.collection === "customers" && exists && existingData) {
+        if (existingData.isSystem === true) {
+          payloadToWrite.isSystem = true;
+        }
+        if (typeof existingData.payloadHash === "string") {
+          payloadToWrite.payloadHash = existingData.payloadHash;
+        }
+      }
+
       if (exists) {
         payloadToWrite.createdAt = existingData?.createdAt ?? now;
         tx.set(docRef, payloadToWrite);

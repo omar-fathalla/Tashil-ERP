@@ -11,9 +11,9 @@ States: `todo` · `in-progress` · `in-review` · `merged` · `blocked (reason)`
 | 04b | Printing spike | TAS2-59 | todo | | |
 | 05 | Sync engine | TAS2-60, TAS2-32, TAS2-78, TAS2-109, TAS2-82 | merged | `step/05-revoked-device-auth-cleanup` | #44 (merged), #45 (merged), #46 (merged), #47 (merged) |
 | 06 | Sync field test | TAS2-61, TAS2-9, TAS2-110 | merged | `step/06-sync-inspector-and-scenarios` | #48 (merged), #50 (merged) |
-| 07 | Products | TAS2-62, TAS2-12, TAS2-8, TAS2-10, TAS2-11, TAS2-13 | in-review | `step/07-barcode-label-printing` | #51 (merged), #52 (merged), #53 (merged), #54 (merged), #55 |
+| 07 | Products | TAS2-62, TAS2-12, TAS2-8, TAS2-10, TAS2-11, TAS2-13 | merged | `step/07-barcode-label-printing` | #51 (merged), #52 (merged), #53 (merged), #54 (merged), #55 (merged) |
 | 07b | Mini admin | TAS2-63, TAS2-79 | todo | | |
-| 08 | Customers & suppliers | TAS2-64 | todo | | |
+| 08 | Customers & suppliers | TAS2-64, TAS2-29 | in-review | `step/08-customers-suppliers` | [#56](https://github.com/omar-fathalla/Tashil-ERP/pull/56) |
 | 09 | Inventory | TAS2-65 | todo | | |
 | 10 | Receiving | TAS2-66 | todo | | |
 | 11 | POS + shifts | TAS2-67 | todo | | |

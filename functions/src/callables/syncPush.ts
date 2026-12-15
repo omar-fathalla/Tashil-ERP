@@ -8,6 +8,10 @@ import { getEnabledCompanyModules } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { HASH_VERSION, SERVER_ONLY_FIELDS } from "../core/canonicalJson";
 import {
+  authorizeOfflineCustomerActor,
+  validateOfflineCustomerCreate,
+} from "../core/parties";
+import {
   classifyFirestoreTransactionError,
   computeDocumentFlags,
   evaluateDeviceSyncProgress,
@@ -206,21 +210,100 @@ export const syncPush = onCall(
             }
 
             const cleanPayload = sanitizeClientPayload(item.payload);
-            const docToWrite: Record<string, unknown> = {
-              ...cleanPayload,
-              id: item.docId,
-              companyId: claims.companyId,
-              deviceId: claims.deviceId,
-              deviceSeq: item.seq,
-              deviceTime: Timestamp.fromMillis(item.deviceTime),
-              deviceTimeMs: item.deviceTime,
-              payloadHash: item.hash,
-              prevHash: item.prevHash,
-              hashVersion: HASH_VERSION,
-              serverReceivedAt: nowTs,
-              flags,
-            };
-            if (item.resolvedBranchId !== null) {
+            let docToWrite: Record<string, unknown>;
+            if (item.collection === "customers") {
+              // Offline `customer_create` exception (`core-schema §4.1`,
+              // `Step 08 Task 3`): authorize the `createdBy` member against
+              // `parties.edit` (matching `upsertMaster`) inside the transaction
+              // BEFORE creating the canonical reference doc (`revision = 1`).
+              const checked = validateOfflineCustomerCreate(
+                cleanPayload,
+                item.docId
+              );
+              if (!checked.ok) {
+                return {
+                  seq: item.seq,
+                  status: "failed" as const,
+                  reason: checked.reason,
+                };
+              }
+
+              const actorMemberId = checked.referenceFields.createdBy;
+              const memberSnap = await tx.get(
+                db.doc(`companies/${claims.companyId}/members/${actorMemberId}`)
+              );
+              const memberData = memberSnap.exists
+                ? (memberSnap.data() as Record<string, unknown>)
+                : undefined;
+              const memberRoleId =
+                typeof memberData?.roleId === "string"
+                  ? memberData.roleId.trim()
+                  : "";
+              const roleSnap =
+                memberSnap.exists && memberRoleId && memberRoleId !== "owner"
+                  ? await tx.get(
+                      db.doc(
+                        `companies/${claims.companyId}/roles/${memberRoleId}`
+                      )
+                    )
+                  : null;
+              const authz = authorizeOfflineCustomerActor({
+                memberExists: memberSnap.exists,
+                memberData,
+                roleExists: roleSnap?.exists ?? false,
+                roleData: roleSnap?.exists
+                  ? (roleSnap.data() as Record<string, unknown>)
+                  : undefined,
+                enabledModules: enabledModulesList,
+              });
+              if (!authz.ok) {
+                return {
+                  seq: item.seq,
+                  status: "failed" as const,
+                  reason: authz.reason,
+                };
+              }
+
+              docToWrite = {
+                ...checked.referenceFields,
+                id: item.docId,
+                companyId: claims.companyId,
+                revision: 1,
+                createdAt: nowTs,
+                updatedAt: nowTs,
+                deletedAt: null,
+                updatedBy: actorMemberId,
+                deviceId: claims.deviceId,
+                deviceSeq: item.seq,
+                deviceTime: Timestamp.fromMillis(item.deviceTime),
+                deviceTimeMs: item.deviceTime,
+                payloadHash: item.hash,
+                prevHash: item.prevHash,
+                hashVersion: HASH_VERSION,
+                serverReceivedAt: nowTs,
+                flags,
+              };
+            } else {
+              docToWrite = {
+                ...cleanPayload,
+                id: item.docId,
+                companyId: claims.companyId,
+                deviceId: claims.deviceId,
+                deviceSeq: item.seq,
+                deviceTime: Timestamp.fromMillis(item.deviceTime),
+                deviceTimeMs: item.deviceTime,
+                payloadHash: item.hash,
+                prevHash: item.prevHash,
+                hashVersion: HASH_VERSION,
+                serverReceivedAt: nowTs,
+                flags,
+              };
+            }
+            // Customers are company-level reference docs, not branch-scoped.
+            if (
+              item.resolvedBranchId !== null &&
+              item.collection !== "customers"
+            ) {
               docToWrite.branchId = item.resolvedBranchId;
             }
             if (item.docType !== undefined) {

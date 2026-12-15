@@ -16,6 +16,7 @@ type ExportedCallable = ((req: unknown, res: unknown) => Promise<void> | void) &
 const EXPECTED_CALLABLES = [
   "activateDevice",
   "createCompany",
+  "ensureCashCustomer",
   "health",
   "refreshClaims",
   "revokeDevice",

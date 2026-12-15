@@ -1,5 +1,10 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { z } from "zod";
+import {
+  enforceCashCustomerProtection,
+  normalizeOptionalIdDigits,
+  parseAndNormalizePartyPhone,
+} from "./parties";
 import { hasPermission, PERMISSIONS, type Permission } from "./permissions";
 import { isValidUlid } from "./ulid";
 
@@ -10,6 +15,7 @@ const optionalStr = (max = 200) =>
 
 const addressSchema = z
   .object({
+    country: z.string().trim().max(4).optional(),
     governorate: z.string().trim().max(100).optional(),
     regionCity: z.string().trim().max(100).optional(),
     street: z.string().trim().max(200).optional(),
@@ -407,6 +413,32 @@ function validateCollectionPayload(
     }
   }
 
+  if (collection === "customers") {
+    return {
+      ...normalized,
+      phone: parseAndNormalizePartyPhone(String(normalized.phone ?? "")),
+      taxId: normalizeOptionalIdDigits(
+        normalized.taxId as string | null | undefined,
+        "taxId"
+      ),
+      nationalId: normalizeOptionalIdDigits(
+        normalized.nationalId as string | null | undefined,
+        "nationalId"
+      ),
+    };
+  }
+
+  if (collection === "suppliers") {
+    return {
+      ...normalized,
+      phone: parseAndNormalizePartyPhone(String(normalized.phone ?? "")),
+      taxId: normalizeOptionalIdDigits(
+        normalized.taxId as string | null | undefined,
+        "taxId"
+      ),
+    };
+  }
+
   if (collection === "productBarcodes") {
     return {
       ...normalized,
@@ -502,6 +534,15 @@ export function enforceSecondaryMasterGuards(options: {
         );
       }
     }
+  }
+
+  if (collection === "customers") {
+    enforceCashCustomerProtection({
+      docId,
+      isDelete,
+      incomingData,
+      existingData,
+    });
   }
 
   // Changing base sellingPrice or any packaging unit sellingPrice on an
