@@ -6,6 +6,7 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/features/inventory/domain/stock_ledger_models.dart';
+import 'package:tashil_erp/features/inventory/presentation/inventory_operations_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/inventory_provider.dart';
 import 'package:tashil_erp/features/inventory/presentation/product_movements_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_alerts_provider.dart';
@@ -96,6 +97,16 @@ class _StockBalanceScreenState extends ConsumerState<StockBalanceScreen> {
       appBar: AppBar(
         title: const Text('أرصدة المخزون وحركاته'),
         actions: [
+          IconButton(
+            key: const Key('stock_balance_operations_button'),
+            tooltip: 'الجرد والتسويات والتالف',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => InventoryOperationsScreen(branchId: branchId),
+              ),
+            ),
+            icon: const Icon(Icons.fact_check_outlined),
+          ),
           IconButton(
             key: const Key('stock_balance_alerts_button'),
             tooltip: 'تنبيهات المخزون',

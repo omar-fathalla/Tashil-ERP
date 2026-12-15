@@ -51,6 +51,27 @@ countDraftsStreamProvider = StreamProvider.autoDispose
       return ref.watch(inventoryServiceProvider).watchCountDrafts(branchId);
     });
 
+/// Live stream of committed stock-count documents for a branch (newest first).
+final StreamProviderFamily<List<CommittedStockCount>, String>
+stockCountsStreamProvider = StreamProvider.autoDispose
+    .family<List<CommittedStockCount>, String>((ref, branchId) {
+      return ref.watch(inventoryServiceProvider).watchStockCounts(branchId);
+    });
+
+/// Live stream of committed stock-waste documents for a branch (newest first).
+final StreamProviderFamily<List<CommittedStockWaste>, String>
+stockWasteStreamProvider = StreamProvider.autoDispose
+    .family<List<CommittedStockWaste>, String>((ref, branchId) {
+      return ref.watch(inventoryServiceProvider).watchStockWaste(branchId);
+    });
+
+/// Live stream of committed opening-balance documents for a branch.
+final StreamProviderFamily<List<CommittedOpeningBalance>, String>
+openingBalancesStreamProvider = StreamProvider.autoDispose
+    .family<List<CommittedOpeningBalance>, String>((ref, branchId) {
+      return ref.watch(inventoryServiceProvider).watchOpeningBalances(branchId);
+    });
+
 /// Live stream of unresolved server-computed stock alerts for a branch.
 final StreamProviderFamily<List<StockAlertView>, String>
 openStockAlertsStreamProvider = StreamProvider.autoDispose

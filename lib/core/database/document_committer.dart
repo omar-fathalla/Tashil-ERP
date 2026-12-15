@@ -146,6 +146,7 @@ class DocumentCommitter {
       );
     }
 
+    final inOuterTransaction = _db.isInTransaction;
     final result = await _db.transaction<DocumentCommitResult<T>>(() async {
       final deviceTimeUtc = (explicitDeviceTime ?? _now()).toUtc();
       final deviceTimeMs = deviceTimeUtc.millisecondsSinceEpoch;
@@ -239,10 +240,18 @@ class DocumentCommitter {
       return DocumentCommitResult<T>(meta: meta, value: value);
     });
 
-    if (onAfterCommit != null) {
+    if (!inOuterTransaction && onAfterCommit != null) {
       await onAfterCommit!();
     }
     return result;
+  }
+
+  /// Runs [onAfterCommit] outside of an enclosing Drift transaction after a
+  /// nested [commit] call completes.
+  Future<void> runAfterCommit() async {
+    if (onAfterCommit != null) {
+      await onAfterCommit!();
+    }
   }
 
   Future<int> _readUlidLastMs() async {

@@ -94,7 +94,9 @@ final documentCommitterProvider = Provider<DocumentCommitter>((ref) {
 
       final identity = ref.read(deviceActivationProvider).identity;
       if (identity != null && !identity.isRevoked) {
-        unawaited(ref.read(pushSyncSchedulerProvider).notifyCommit());
+        Zone.root.run(
+          () => unawaited(ref.read(pushSyncSchedulerProvider).notifyCommit()),
+        );
       }
     },
   );
