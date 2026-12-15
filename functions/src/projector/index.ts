@@ -1,5 +1,6 @@
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { logger } from "firebase-functions";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { REGION } from "../core/config";
@@ -92,7 +93,8 @@ export const disableRevokedDevicesAuth = onSchedule(
     timeoutSeconds: 120,
   },
   async () => {
-    await sweepRevokedDeviceAuth(getFirestore(), getAuth());
+    const summary = await sweepRevokedDeviceAuth(getFirestore(), getAuth());
+    logger.info("disableRevokedDevicesAuth sweep completed", summary);
   }
 );
 

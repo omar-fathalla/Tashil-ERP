@@ -297,13 +297,14 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
       branchId,
     });
 
-    // Second sweep -> strictly idempotent (zero duplicate auditLogs).
+    // Second sweep -> strictly idempotent AND does not re-read already-disabled
+    // device (filtered at query level via `authDisabledAt == null`).
     const repeatSummary = await sweepRevokedDeviceAuth(db, auth, {
       companyId,
       nowMs: revokedAtMs + REVOKED_DEVICE_AUTH_GRACE_MS + 60_000,
     });
     expect(repeatSummary.disabledGraceExpired).toBe(0);
-    expect(repeatSummary.skippedAlreadyDisabled).toBeGreaterThanOrEqual(1);
+    expect(repeatSummary.devicesInspected).toBe(0);
 
     const auditSnapRepeat = await db
       .collection(`companies/${companyId}/auditLogs`)
@@ -476,9 +477,39 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
       companyId,
       nowMs: revokedAtMs + REVOKED_DEVICE_AUTH_GRACE_MS + 1000,
     });
-    expect(summary.skippedImmediateLockout).toBeGreaterThanOrEqual(1);
+    // `devImmediate` has `authDisabledAt != null` so it is excluded by query;
+    // `devDeletedUser` is the sole device inspected and marked disabled cleanly.
+    expect(summary.devicesInspected).toBe(1);
     expect(summary.disabledGraceExpired).toBe(1);
     expect(summary.errors).toBe(0);
+
+    // Suspended company sweep: soft-revoked device in a suspended company is
+    // still swept and locked out after 72h (Finding #2).
+    const suspendedCompanyId = ulids.next();
+    const suspendedDeviceId = ulids.next();
+    const suspendedUid = `device_${suspendedDeviceId}`;
+    await auth.createUser({ uid: suspendedUid });
+    await db.doc(`companies/${suspendedCompanyId}`).set({
+      status: "suspended",
+    });
+    await db
+      .doc(`companies/${suspendedCompanyId}/devices/${suspendedDeviceId}`)
+      .set({
+        branchId: ulids.next(),
+        status: "revoked",
+        immediateLockout: false,
+        revokedAt: Timestamp.fromMillis(
+          revokedAtMs - REVOKED_DEVICE_AUTH_GRACE_MS - 5000
+        ),
+        authDisabledAt: null,
+        revision: 2,
+      });
+
+    const globalSweep = await sweepRevokedDeviceAuth(db, auth, {
+      nowMs: revokedAtMs,
+    });
+    expect(globalSweep.disabledGraceExpired).toBeGreaterThanOrEqual(1);
+    expect((await auth.getUser(suspendedUid)).disabled).toBe(true);
 
     // Smoke-test the scheduled function handler itself.
     await disableRevokedDevicesAuth.run({

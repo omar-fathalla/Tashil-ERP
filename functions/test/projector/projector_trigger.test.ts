@@ -909,11 +909,69 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
       },
     ];
 
-    for (const d of docs) {
-      await fireCreatedTrigger(companyId, d.collection, d.docId, {
-        id: d.docId,
-        ...d.data,
+    async function waitForProjectionCondition(
+      predicate: () => Promise<boolean>,
+      timeoutMs = 15000
+    ): Promise<void> {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await predicate()) return;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      throw new Error("Timed out waiting for live Functions Emulator projector triggers.");
+    }
+
+    async function readDeviceState(did: string) {
+      const snap = await db
+        .doc(`companies/${companyId}/devices/${did}/projection/state`)
+        .get();
+      return snap.exists
+        ? (snap.data() as { appliedSeq?: number; pendingSeqs?: number[] })
+        : {};
+    }
+
+    if (process.env.FUNCTIONS_EMULATOR_HOST) {
+      // Let the live Functions Emulator trigger project each doc so every
+      // background event has demonstrably settled before rebuild wipes state.
+      await db
+        .doc(`companies/${companyId}/${docs[0]!.collection}/${docs[0]!.docId}`)
+        .set({ id: docs[0]!.docId, ...docs[0]!.data });
+      await waitForProjectionCondition(
+        async () => (await readDeviceState(devA1)).appliedSeq === 1
+      );
+
+      await db
+        .doc(`companies/${companyId}/${docs[1]!.collection}/${docs[1]!.docId}`)
+        .set({ id: docs[1]!.docId, ...docs[1]!.data });
+      await waitForProjectionCondition(
+        async () => (await readDeviceState(devA1)).appliedSeq === 2
+      );
+
+      for (const d of docs.slice(2)) {
+        await db
+          .doc(`companies/${companyId}/${d.collection}/${d.docId}`)
+          .set({ id: d.docId, ...d.data });
+      }
+      await waitForProjectionCondition(async () => {
+        const [a1, b1, a2] = await Promise.all([
+          readDeviceState(devA1),
+          readDeviceState(devB1),
+          readDeviceState(devA2),
+        ]);
+        return (
+          a1.appliedSeq === 5 &&
+          b1.appliedSeq === 2 &&
+          Array.isArray(a2.pendingSeqs) &&
+          a2.pendingSeqs.length === 2
+        );
       });
+    } else {
+      for (const d of docs) {
+        await fireCreatedTrigger(companyId, d.collection, d.docId, {
+          id: d.docId,
+          ...d.data,
+        });
+      }
     }
 
     // Run sweeper (simulating >10m later) so devA2's dead-letter seq 1 is

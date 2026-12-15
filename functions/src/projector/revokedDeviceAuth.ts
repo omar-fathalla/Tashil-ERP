@@ -4,6 +4,7 @@ import {
   Timestamp,
   type Firestore,
 } from "firebase-admin/firestore";
+import { logger } from "firebase-functions";
 import { nextUlid } from "../core/ulid";
 
 /**
@@ -129,10 +130,9 @@ export async function sweepRevokedDeviceAuth(
   if (options?.companyId) {
     companyIds = [options.companyId];
   } else {
-    const companiesSnap = await db
-      .collection("companies")
-      .where("status", "==", "active")
-      .get();
+    // Sweep every company (including suspended/inactive ones) so soft-revoked
+    // devices always reach Auth lockout (`TAS2-82`).
+    const companiesSnap = await db.collection("companies").get();
     companyIds = companiesSnap.docs.map((d) => d.id);
   }
 
@@ -145,9 +145,12 @@ export async function sweepRevokedDeviceAuth(
   let errors = 0;
 
   for (const companyId of companyIds) {
+    // Filter out already-disabled devices at the query level (`authDisabledAt == null`)
+    // so historical revoked devices are not re-read every 15 minutes forever.
     const revokedSnap = await db
       .collection(`companies/${companyId}/devices`)
       .where("status", "==", "revoked")
+      .where("authDisabledAt", "==", null)
       .get();
 
     for (const devDoc of revokedSnap.docs) {
@@ -256,8 +259,19 @@ export async function sweepRevokedDeviceAuth(
         } else {
           skippedAlreadyDisabled++;
         }
-      } catch {
+      } catch (err) {
         errors++;
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "unknown";
+        logger.error("Failed to disable Auth for soft-revoked device", {
+          companyId,
+          deviceId,
+          deviceUid,
+          errorCode: code,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        });
       }
     }
   }
