@@ -12766,7 +12766,8 @@ class StockCountRow extends DataClass implements Insertable<StockCountRow> {
   final String? notes;
 
   /// Canonical JSON array of counted line snapshots:
-  /// `[{lineNo, productId, productName, expectedMilli, countedMilli, diffMilli, unitCost}]`.
+  /// `[{lineNo, productId, productName, expectedMilli, countedMilli,
+  /// diffMilli, unitCost}]`.
   final String linesJson;
 
   /// Number of counted lines with `diffMilli != 0`.
