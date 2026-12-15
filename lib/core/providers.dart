@@ -1,13 +1,56 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
+import 'package:tashil_erp/core/database/document_committer.dart';
+import 'package:tashil_erp/core/database/outbox_backup.dart';
+import 'package:tashil_erp/core/database/outbox_writer.dart';
+import 'package:tashil_erp/core/database/stock_reader.dart';
 
 export 'auth/member_session_provider.dart';
 export 'auth/roles_permissions_provider.dart';
 export 'config/remote_config_provider.dart';
+export 'database/arabic_fts.dart';
 export 'database/database_provider.dart';
+export 'database/document_committer.dart';
+export 'database/outbox_backup.dart';
+export 'database/outbox_writer.dart';
+export 'database/stock_reader.dart';
+export 'database/sync_state_keys.dart';
 export 'telemetry/telemetry_provider.dart';
+
+/// Canonical [OutboxWriter] bound to the active company database.
+final outboxWriterProvider = Provider<OutboxWriter>((ref) {
+  return OutboxWriter(
+    ref.watch(appDatabaseProvider),
+    now: ref.watch(clockProvider),
+  );
+});
+
+/// Canonical [DocumentCommitter] bound to the active company database.
+final documentCommitterProvider = Provider<DocumentCommitter>((ref) {
+  return DocumentCommitter(
+    ref.watch(appDatabaseProvider),
+    outboxWriter: ref.watch(outboxWriterProvider),
+    now: ref.watch(clockProvider),
+  );
+});
+
+/// Canonical [StockReader] (`core-schema §5.4`) bound to the active company DB.
+final stockReaderProvider = Provider<StockReader>((ref) {
+  return StockReader(ref.watch(appDatabaseProvider));
+});
+
+/// Canonical FTS5 product index (`products_fts`) with Arabic normalization.
+final productsFtsIndexProvider = Provider<ProductsFtsIndex>((ref) {
+  return ProductsFtsIndex(ref.watch(appDatabaseProvider));
+});
+
+/// Secondary SQLite unsynced-outbox backup service (`sync-strategy §8.6`).
+final outboxBackupServiceProvider = Provider<OutboxBackupService>(
+  (ref) => const OutboxBackupService(),
+);
 
 /// Read-only summary of a product at or below its `minStockMilli` threshold
 /// (`core-schema §3.3`, `§5.4`).
@@ -27,55 +70,104 @@ class LowStockItem {
   final String unitName;
 }
 
-/// Streams active tracked products whose branch snapshot stock is at or below
-/// `min_stock_milli`.
+/// Streams active tracked products whose computed available stock
+/// (`stock_snapshot + unsynced local_stock_movements`, `core-schema §5.4`) is
+/// at or below `min_stock_milli`.
 ///
 /// Scoped to the active device's `branchId` when activated so multi-branch
-/// rows in `stock_snapshot` never duplicate products. Combining with unsynced
-/// `local_stock_movements` via `StockReader` (`core-schema §5.4`) lands in
-/// `TAS2-108` (Step 04 PR B).
+/// rows in `stock_snapshot` / `local_stock_movements` never duplicate products.
 final lowStockProvider = StreamProvider<List<LowStockItem>>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final branchId = ref.watch(
     deviceActivationProvider.select((s) => s.identity?.branchId),
   );
-  final snapshotPredicate = branchId != null && branchId.isNotEmpty
-      ? db.stockSnapshot.productId.equalsExp(db.products.id) &
-            db.stockSnapshot.branchId.equals(branchId)
-      : db.stockSnapshot.productId.equalsExp(db.products.id);
-  final query =
-      db.select(db.products).join([
-          leftOuterJoin(db.stockSnapshot, snapshotPredicate),
-          leftOuterJoin(
-            db.units,
-            db.units.id.equalsExp(db.products.baseUnitId),
-          ),
-        ])
-        ..where(
-          db.products.deletedAt.isNull() &
-              db.products.isActive.equals(true) &
-              db.products.trackStock.equals(true) &
-              db.products.minStockMilli.isBiggerThanValue(0),
-        )
-        ..orderBy([OrderingTerm.asc(db.products.name)]);
+  final hasBranch = branchId != null && branchId.isNotEmpty;
+
+  final sql = hasBranch
+      ? '''
+        SELECT
+          p.id AS product_id,
+          p.name AS product_name,
+          p.min_stock_milli AS min_stock_milli,
+          COALESCE(u.name, '') AS unit_name,
+          COALESCE(s.quantity_milli, 0) + COALESCE(
+            (SELECT SUM(m.quantity_milli)
+             FROM local_stock_movements m
+             WHERE m.branch_id = ?
+               AND m.product_id = p.id
+               AND m.device_seq > COALESCE(s.applied_seq, 0)),
+            0
+          ) AS available_milli
+        FROM products p
+        LEFT JOIN stock_snapshot s
+          ON s.product_id = p.id AND s.branch_id = ?
+        LEFT JOIN units u
+          ON u.id = p.base_unit_id
+        WHERE p.deleted_at IS NULL
+          AND p.is_active = 1
+          AND p.track_stock = 1
+          AND p.min_stock_milli > 0
+        ORDER BY p.name ASC
+      '''
+      : '''
+        SELECT
+          p.id AS product_id,
+          p.name AS product_name,
+          p.min_stock_milli AS min_stock_milli,
+          COALESCE(u.name, '') AS unit_name,
+          COALESCE(
+            (SELECT SUM(s.quantity_milli)
+             FROM stock_snapshot s
+             WHERE s.product_id = p.id),
+            0
+          ) + COALESCE(
+            (SELECT SUM(m.quantity_milli)
+             FROM local_stock_movements m
+             WHERE m.product_id = p.id
+               AND m.device_seq > COALESCE(
+                 (SELECT s2.applied_seq FROM stock_snapshot s2
+                  WHERE s2.branch_id = m.branch_id
+                    AND s2.product_id = m.product_id),
+                 0
+               )),
+            0
+          ) AS available_milli
+        FROM products p
+        LEFT JOIN units u
+          ON u.id = p.base_unit_id
+        WHERE p.deleted_at IS NULL
+          AND p.is_active = 1
+          AND p.track_stock = 1
+          AND p.min_stock_milli > 0
+        ORDER BY p.name ASC
+      ''';
+
+  final query = db.customSelect(
+    sql,
+    variables: hasBranch
+        ? [Variable<String>(branchId), Variable<String>(branchId)]
+        : const <Variable<Object>>[],
+    readsFrom: {
+      db.products,
+      db.stockSnapshot,
+      db.localStockMovements,
+      db.units,
+    },
+  );
 
   return query.watch().map((rows) {
-    final seenProductIds = <String>{};
     final items = <LowStockItem>[];
     for (final row in rows) {
-      final product = row.readTable(db.products);
-      if (!seenProductIds.add(product.id)) continue;
-      final snap = row.readTableOrNull(db.stockSnapshot);
-      final unit = row.readTableOrNull(db.units);
-      final available = snap?.quantityMilli ?? 0;
-      if (available <= product.minStockMilli) {
+      final minStockMilli = row.read<int>('min_stock_milli');
+      final availableMilli = row.read<int>('available_milli');
+      if (availableMilli <= minStockMilli) {
         items.add(
           LowStockItem(
-            productId: product.id,
-            name: product.name,
-            minStockMilli: product.minStockMilli,
-            availableMilli: available,
-            unitName: unit?.name ?? '',
+            productId: row.read<String>('product_id'),
+            name: row.read<String>('product_name'),
+            minStockMilli: minStockMilli,
+            availableMilli: availableMilli,
+            unitName: row.read<String>('unit_name'),
           ),
         );
       }
