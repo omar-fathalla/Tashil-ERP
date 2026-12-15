@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/roles_permissions_provider.dart'
+    show enabledModulesProvider;
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/providers.dart'
@@ -9,9 +11,13 @@ import 'package:tashil_erp/core/providers.dart'
         outboxBackupPathProvider,
         outboxBackupServiceProvider,
         outboxWriterProvider,
+        productsFtsIndexProvider,
         telemetryServiceProvider;
 import 'package:tashil_erp/core/sync/connectivity_monitor.dart';
 import 'package:tashil_erp/core/sync/firebase_sync_push_transport.dart';
+import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
+import 'package:tashil_erp/core/sync/pull_models.dart';
+import 'package:tashil_erp/core/sync/pull_worker.dart';
 import 'package:tashil_erp/core/sync/push_worker.dart';
 import 'package:tashil_erp/core/sync/sync_models.dart';
 
@@ -19,6 +25,22 @@ import 'package:tashil_erp/core/sync/sync_models.dart';
 final connectivityMonitorProvider = Provider<ConnectivityMonitor>(
   (ref) => ConnectivityPlusMonitor(),
 );
+
+/// Injectable [SyncPullSource] (defaults to read-only Cloud Firestore).
+final syncPullSourceProvider = Provider<SyncPullSource>(
+  (ref) => FirestoreSyncPullSource(),
+);
+
+/// Canonical device [PullWorker] bound to the active company database
+/// (`TAS2-78`).
+final pullWorkerProvider = Provider<PullWorker>((ref) {
+  return PullWorker(
+    ref.watch(appDatabaseProvider),
+    source: ref.watch(syncPullSourceProvider),
+    ftsIndex: ref.watch(productsFtsIndexProvider),
+    now: ref.watch(clockProvider),
+  );
+});
 
 /// Injectable [SyncPushTransport] (defaults to `syncPush` in `europe-west1`).
 final syncPushTransportProvider = Provider<SyncPushTransport>(
@@ -93,17 +115,21 @@ final pushSyncSchedulerProvider = Provider<PushSyncScheduler>((ref) {
   return scheduler;
 });
 
-/// Coordinates activation-gated background push triggers (`TAS2-32`):
+/// Coordinates activation-gated background push & pull triggers
+/// (`TAS2-32`, `TAS2-78`):
 /// - Starts [PushSyncScheduler] periodic timer once the device is activated.
-/// - Subscribes to [ConnectivityMonitor.onOnlineChanged] to drain with
-///   reconnect jitter (`0..10s`, `sync-strategy §11.5`) when network returns.
-/// - Triggers [PushSyncScheduler.triggerIfPending] on startup and app resume.
-/// - Tears everything down cleanly on deactivation, revocation, or dispose.
+/// - Subscribes to [ConnectivityMonitor.onOnlineChanged] to drain the outbox
+///   with reconnect jitter (`0..10s`, `sync-strategy §11.5`) and pull updates
+///   when network returns.
+/// - Triggers push + pull on startup, app resume, and periodic intervals.
+/// - Tears down timers/subscriptions cleanly on deactivation, revocation, or
+///   rebuild without permanently disposing shared providers.
 class SyncLifecycleController {
-  new({required this.isActive, this.scheduler});
+  new({required this.isActive, this.scheduler, this.onTriggerPull});
 
   final bool isActive;
   final PushSyncScheduler? scheduler;
+  final Future<PullRunSummary?> Function()? onTriggerPull;
 
   bool get isSchedulerRunning => scheduler?.isRunning ?? false;
 
@@ -112,7 +138,18 @@ class SyncLifecycleController {
     if (!isActive || scheduler == null) {
       return Future<PushRunSummary?>.value();
     }
+    if (onTriggerPull != null) {
+      unawaited(onTriggerPull!());
+    }
     return scheduler!.triggerIfPending();
+  }
+
+  /// Triggers a reference & projection pull cycle when active.
+  Future<PullRunSummary?> triggerPull() {
+    if (!isActive || onTriggerPull == null) {
+      return Future<PullRunSummary?>.value();
+    }
+    return onTriggerPull!();
   }
 
   /// Stops the periodic timer without permanently disposing the shared
@@ -122,8 +159,14 @@ class SyncLifecycleController {
   }
 }
 
+/// Periodic interval for background foreground pull refreshes (`5 min`).
+final pullPeriodicIntervalProvider = Provider<Duration>(
+  (ref) => const Duration(minutes: 5),
+);
+
 /// App-level provider watched by `TashilApp` to start/stop periodic and
-/// connectivity-driven pushes based on `deviceActivationProvider` (`TAS2-32`).
+/// connectivity-driven pushes & pulls based on `deviceActivationProvider`
+/// (`TAS2-32`, `TAS2-78`).
 final syncLifecycleProvider = Provider<SyncLifecycleController>((ref) {
   final identity = ref.watch(
     deviceActivationProvider.select((s) => s.identity),
@@ -134,22 +177,41 @@ final syncLifecycleProvider = Provider<SyncLifecycleController>((ref) {
   }
 
   final scheduler = ref.watch(pushSyncSchedulerProvider);
+  final pullWorker = ref.watch(pullWorkerProvider);
   final connectivity = ref.watch(connectivityMonitorProvider);
+  final pullInterval = ref.watch(pullPeriodicIntervalProvider);
+
+  Future<PullRunSummary?> runPull() {
+    return pullWorker.pullAll(
+      companyId: identity.companyId,
+      branchId: identity.branchId,
+      deviceId: identity.deviceId,
+      enabledModules: ref.read(enabledModulesProvider),
+    );
+  }
 
   scheduler.start();
   unawaited(scheduler.triggerIfPending());
+  unawaited(runPull());
+
+  final pullTimer = Timer.periodic(pullInterval, (_) {
+    unawaited(runPull());
+  });
 
   final sub = connectivity.onOnlineChanged.listen((online) {
     if (online) {
       unawaited(scheduler.notifyOnline());
+      unawaited(runPull());
     }
   });
 
   final controller = SyncLifecycleController(
     isActive: true,
     scheduler: scheduler,
+    onTriggerPull: runPull,
   );
   ref.onDispose(() {
+    pullTimer.cancel();
     unawaited(sub.cancel());
     controller.stop();
   });
@@ -191,6 +253,7 @@ final syncStatusSnapshotProvider = StreamProvider<SyncStatusSnapshot>((ref) {
       COALESCE(SUM(CASE WHEN status = 'poison' THEN 1 ELSE 0 END), 0) AS poison_count,
       COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count,
       (SELECT value FROM sync_state WHERE key = '${SyncStateKeys.lastPushAt}') AS last_push_at,
+      (SELECT value FROM sync_state WHERE key = '${SyncStateKeys.lastPullAt}') AS last_pull_at,
       (SELECT value FROM sync_state WHERE key = '${SyncStateKeys.clockSkew}') AS clock_skew
     FROM sync_outbox
     ''',
@@ -199,12 +262,20 @@ final syncStatusSnapshotProvider = StreamProvider<SyncStatusSnapshot>((ref) {
 
   return query.watchSingle().map((row) {
     final lastPushRaw = row.readNullable<String>('last_push_at');
+    final lastPullRaw = row.readNullable<String>('last_pull_at');
     final clockSkewRaw = row.readNullable<String>('clock_skew');
+    final lastPushMs = lastPushRaw == null ? null : int.tryParse(lastPushRaw);
+    final lastPullMs = lastPullRaw == null ? null : int.tryParse(lastPullRaw);
+    var latestSyncMs = lastPushMs;
+    if (lastPullMs != null &&
+        (latestSyncMs == null || lastPullMs > latestSyncMs)) {
+      latestSyncMs = lastPullMs;
+    }
     return SyncStatusSnapshot(
       pendingCount: row.read<int>('pending_count'),
       poisonCount: row.read<int>('poison_count'),
       failedCount: row.read<int>('failed_count'),
-      lastPushAtMs: lastPushRaw == null ? null : int.tryParse(lastPushRaw),
+      lastPushAtMs: latestSyncMs,
       clockSkew: clockSkewRaw == '1',
     );
   });

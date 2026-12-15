@@ -18,5 +18,6 @@ export { refreshClaims } from "./callables/refreshClaims";
 export { revokeDevice } from "./callables/revokeDevice";
 export { setCompanyModules } from "./callables/setCompanyModules";
 export { syncPush } from "./callables/syncPush";
+export { upsertMaster } from "./callables/upsertMaster";
 export { upsertMember } from "./callables/upsertMember";
 export { upsertRole } from "./callables/upsertRole";

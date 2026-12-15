@@ -523,6 +523,12 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      match /partyBalances/{id} {
+        allow read: if superAdmin()
+          || (tenantOk(cid) && callerActive(cid) && hasModule('parties'));
+        allow write: if false;
+      }
+
       // ---- Receiving (`hasModule('receiving')`) ----
 
       match /purchases/{purchaseId} {

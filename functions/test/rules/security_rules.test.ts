@@ -245,6 +245,24 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       await setDoc(doc(db, `companies/${CO_A}/purchases/orphan/items/1`), { quantityMilli: 1000 });
       await setDoc(doc(db, `companies/${CO_A}/accountEntries/ae-global`), { customerId: "c1" });
       await setDoc(doc(db, `companies/${CO_A}/accountEntries/ae-b2`), { customerId: "c1", branchId: B2 });
+      await setDoc(doc(db, `companies/${CO_A}/partyBalances/customer_01JPARTY000000000000000001`), {
+        partyType: "customer",
+        partyId: "01JPARTY000000000000000001",
+        balancePiastres: 12500,
+        revision: 1,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/partyBalances/supplier_01JPARTY000000000000000002`), {
+        partyType: "supplier",
+        partyId: "01JPARTY000000000000000002",
+        balancePiastres: -45000,
+        revision: 1,
+      });
+      await setDoc(doc(db, `companies/${CO_B}/partyBalances/customer_01JPARTY000000000000000003`), {
+        partyType: "customer",
+        partyId: "01JPARTY000000000000000003",
+        balancePiastres: 5000,
+        revision: 1,
+      });
       await setDoc(doc(db, `companies/${CO_A}/expenses/e1`), { branchId: B1, amount: 500 });
       await setDoc(doc(db, `companies/${CO_A}/dailySummaries/${B1}_20261214`), { branchId: B1, total: 10000 });
       await setDoc(doc(db, `companies/${CO_A}/eta/settings`), { env: "preprod" });
@@ -828,5 +846,105 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
     await assertSucceeds(getDoc(doc(staffFreshPv, `companies/${CO_A}/sales/s1`)));
     await assertSucceeds(getDoc(doc(deviceFreshPv, `companies/${CO_A}/products/p1`)));
     await assertSucceeds(getDoc(doc(saDb, `companies/${CO_A}/sales/s1`)));
+  });
+
+  it("enforces parties module, tenant isolation, active device, and read-only rules on partyBalances (TAS2-78)", async () => {
+    const custBalPath = `companies/${CO_A}/partyBalances/customer_01JPARTY000000000000000001`;
+    const suppBalPath = `companies/${CO_A}/partyBalances/supplier_01JPARTY000000000000000002`;
+    const coBBalPath = `companies/${CO_B}/partyBalances/customer_01JPARTY000000000000000003`;
+
+    const activeDeviceWithParties = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: [...POS_MODS, "parties"],
+        pv: 1,
+      })
+      .firestore();
+    const activeDeviceWithoutParties = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const revokedDeviceWithParties = testEnv
+      .authenticatedContext(`device_${DEV_REVOKED}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_REVOKED,
+        bid: B1,
+        mods: [...POS_MODS, "parties"],
+        pv: 1,
+      })
+      .firestore();
+    const staffWithParties = testEnv
+      .authenticatedContext("u-cashier-parties", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: [...POS_MODS, "parties"],
+        pv: 1,
+      })
+      .firestore();
+    const staffWithoutParties = testEnv
+      .authenticatedContext("u-cashier-no-parties", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const otherCompanyOwner = testEnv
+      .authenticatedContext("u-b-parties", {
+        cid: CO_B,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: [...POS_MODS, "parties"],
+        pv: 1,
+      })
+      .firestore();
+    const saDb = testEnv.authenticatedContext("sa-parties", { sa: true }).firestore();
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+    // Allowed reads: active device & staff with `parties` module, plus superAdmin.
+    await assertSucceeds(getDoc(doc(activeDeviceWithParties, custBalPath)));
+    await assertSucceeds(getDoc(doc(activeDeviceWithParties, suppBalPath)));
+    const pullSnap = await assertSucceeds(
+      getDocs(collection(activeDeviceWithParties, `companies/${CO_A}/partyBalances`))
+    );
+    expect(pullSnap.size).toBe(2);
+    await assertSucceeds(getDoc(doc(staffWithParties, custBalPath)));
+    await assertSucceeds(getDoc(doc(staffWithParties, suppBalPath)));
+    await assertSucceeds(getDoc(doc(saDb, custBalPath)));
+
+    // Denied reads: missing `parties` module, revoked device, cross-tenant, unauthenticated.
+    await assertFails(getDoc(doc(activeDeviceWithoutParties, custBalPath)));
+    await assertFails(getDoc(doc(staffWithoutParties, custBalPath)));
+    await assertFails(getDoc(doc(revokedDeviceWithParties, custBalPath)));
+    await assertFails(getDoc(doc(otherCompanyOwner, custBalPath)));
+    await assertFails(getDoc(doc(staffWithParties, coBBalPath)));
+    await assertFails(getDoc(doc(activeDeviceWithParties, coBBalPath)));
+    await assertFails(getDoc(doc(unauthDb, custBalPath)));
+
+    // Denied direct client writes (create, update, delete) for staff, device, and superAdmin.
+    for (const db of [staffWithParties, activeDeviceWithParties, saDb]) {
+      await assertFails(
+        setDoc(doc(db, `companies/${CO_A}/partyBalances/customer_new`), {
+          balancePiastres: 0,
+        })
+      );
+      await assertFails(updateDoc(doc(db, custBalPath), { balancePiastres: 0 }));
+      await assertFails(deleteDoc(doc(db, custBalPath)));
+    }
   });
 });
