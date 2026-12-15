@@ -1,7 +1,7 @@
 # القرارات المقفولة — Tashil ERP
 
 > المرجع لـ Linear [TAS2-55](https://linear.app/sw-point/issue/TAS2-55/khtwh-01-qfl-alqrarat-walmraja) (خطوة 01 · قفل القرارات والمراجع). أي قرار هنا ميتفتحش تاني من غير سبب جديد مكتوب.
-> آخر تحديث: 2026-12-14
+> آخر تحديث: 2026-12-15
 
 | # | القرار | السبب | التاريخ | المرجع |
 |---|---|---|---|---|
@@ -24,5 +24,6 @@
 | 17 | **منطقة السحابة (Region):** `europe-west1` لـ Firestore Native وCloud Functions v2 في `tashil-erp-dev` و`tashil-erp-prod` | أقل زمن استجابة عملي من مصر مع توافر كامل لـ Firestore وCloud Functions v2 وخدمات Google Cloud بتسعير قياسي | 2026-12-14 | [TAS2-75](https://linear.app/sw-point/issue/TAS2-75) · [setup/firebase.md](setup/firebase.md) |
 | 18 | **معرّف تطبيق Android (`applicationId`):** `com.tashil.erp` للإنتاج (`prod`) و`com.tashil.erp.dev` للتطوير (`dev`) مع `minSdk >= 23` | يسمح بتثبيت نسختي `dev` و`prod` معاً على نفس جهاز SUNMI V3 (Android 13 Go) بدون تعارض ويلبّي متطلبات Firebase SDK | 2026-12-14 | [TAS2-75](https://linear.app/sw-point/issue/TAS2-75) · [setup/firebase.md](setup/firebase.md) |
 | 19 | **سياسة القياس والخصوصية (Telemetry):** تعطيل الجمع التلقائي في `AndroidManifest.xml`، وتفعيله runtime في `release`/`profile` فقط (أو مع `--dart-define=TELEMETRY=true` في `dev`)، مع إمكانية تعطيله من إعدادات التاجر عبر `setCollectionEnabled(bool)`، وحصر Analytics بقائمة مفاتيح مسموح بها (allowlist) بدون أي بيانات شخصية للعملاء | حماية خصوصية العملاء ومنع تسرب بيانات تجريبية من بيئة الـ Emulator أو الـ Debug، مع السماح للتاجر بالتحكم في الموافقة دون التأثير على عمل الـ POS | 2026-12-14 | [TAS2-53](https://linear.app/sw-point/issue/TAS2-53) · [setup/firebase.md](setup/firebase.md) |
+| 20 | **حد الخصم وسجل العمليات الحساسة:** إضافة حقل `maxDiscountBp` (`0..10000` basis points، `owner = 10000`) على جدول `roles` للتحكم في الخصم المسموح بدون موافقة المدير، واعتماد `sensitive_audit_logs` من نوع **مستند** (`DocumentColumns` + إدراج ذرّي مع صف في `sync_outbox` داخل نفس الـ transaction)، على أن يتم رفعها إلى `companies/{cid}/auditLogs` عبر `syncPush` في خطوة 05 | تطبيق قاعدة الأنواع الثلاثة و`basis points` ومنع تصعيد الصلاحيات وضمان وصول موافقات المدير بالـ PIN والعمليات الحساسة لصاحب المحل وعدم ضياعها عند مسح بيانات الجهاز | 2026-12-15 | [TAS2-36](https://linear.app/sw-point/issue/TAS2-36) · [TAS2-112](https://linear.app/sw-point/issue/TAS2-112) · [core-schema §2.4 و §6.1](database/core-schema.md) |
 
 > لإضافة قرار جديد: أضف صفاً جديداً بالجدول بنفس الأعمدة الخمسة كاملة (`الرقم | القرار | السبب | التاريخ | المرجع`) في نفس الـ PR الذي يغيّر السلوك أو يضيف القرار، وحدّث تاريخ آخر تحديث في أعلى الملف.

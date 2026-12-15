@@ -3,18 +3,46 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 
 import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/auth/presentation/device_activation_screen.dart';
+import 'package:tashil_erp/features/auth/presentation/manager_pin_override_dialog.dart';
 import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
+import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
 class HomeScreen extends ConsumerWidget {
   const new({super.key});
+
+  void _openDeviceActivation(BuildContext context, WidgetRef ref) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (screenContext) => DeviceActivationScreen(
+          onAuthorizeDeactivate: () async {
+            final deviceId = ref
+                .read(deviceActivationProvider)
+                .identity
+                ?.deviceId;
+            final decision = await authorizeSensitiveAction(
+              screenContext,
+              ref,
+              permission: AppPermission.adminDevices,
+              action: 'device.deactivate',
+              actionLabelAr: 'فصل الجهاز محلياً',
+              entityType: 'device',
+              entityId: deviceId,
+            );
+            return decision.isAllowed;
+          },
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -50,11 +78,7 @@ class HomeScreen extends ConsumerWidget {
                   ? Icons.verified_outlined
                   : Icons.qr_code_2_outlined,
             ),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const DeviceActivationScreen(),
-              ),
-            ),
+            onPressed: () => _openDeviceActivation(context, ref),
           ),
           // Dev-only Crashlytics trigger (disabled in prod builds).
           if (kDebugMode)
@@ -110,6 +134,23 @@ class HomeScreen extends ConsumerWidget {
           const SizedBox(height: TashilSpacing.md),
           Card(
             child: ListTile(
+              key: const Key('home_roles_permissions_tile'),
+              leading: const Icon(Icons.shield_outlined),
+              title: const Text('الأدوار والصلاحيات وسجل العمليات'),
+              subtitle: const Text(
+                'إدارة صلاحيات الكاشير والمدير ومراجعة العمليات الحساسة',
+              ),
+              trailing: const MirroredIcon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const RolesPermissionsScreen(),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: TashilSpacing.md),
+          Card(
+            child: ListTile(
               leading: Icon(
                 activation.isActivated
                     ? Icons.point_of_sale_outlined
@@ -130,11 +171,7 @@ class HomeScreen extends ConsumerWidget {
                     : 'اضغط لربط الجهاز بالمحل والمزامنة',
               ),
               trailing: const MirroredIcon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DeviceActivationScreen(),
-                ),
-              ),
+              onTap: () => _openDeviceActivation(context, ref),
             ),
           ),
           const SizedBox(height: TashilSpacing.md),

@@ -1004,6 +1004,1738 @@ class PinLockoutsCompanion extends UpdateCompanion<PinLockout> {
   }
 }
 
+class $LocalRolesTable extends LocalRoles
+    with TableInfo<$LocalRolesTable, LocalRole> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalRolesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameEnMeta = const VerificationMeta('nameEn');
+  @override
+  late final GeneratedColumn<String> nameEn = GeneratedColumn<String>(
+    'name_en',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isSystemMeta = const VerificationMeta(
+    'isSystem',
+  );
+  @override
+  late final GeneratedColumn<bool> isSystem = GeneratedColumn<bool>(
+    'is_system',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_system" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _permissionsJsonMeta = const VerificationMeta(
+    'permissionsJson',
+  );
+  @override
+  late final GeneratedColumn<String> permissionsJson = GeneratedColumn<String>(
+    'permissions_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _maxDiscountBpMeta = const VerificationMeta(
+    'maxDiscountBp',
+  );
+  @override
+  late final GeneratedColumn<int> maxDiscountBp = GeneratedColumn<int>(
+    'max_discount_bp',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMsMeta = const VerificationMeta(
+    'deletedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> deletedAtMs = GeneratedColumn<int>(
+    'deleted_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    nameEn,
+    isSystem,
+    permissionsJson,
+    maxDiscountBp,
+    revision,
+    createdAtMs,
+    updatedAtMs,
+    deletedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_roles';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LocalRole> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('name_en')) {
+      context.handle(
+        _nameEnMeta,
+        nameEn.isAcceptableOrUnknown(data['name_en']!, _nameEnMeta),
+      );
+    }
+    if (data.containsKey('is_system')) {
+      context.handle(
+        _isSystemMeta,
+        isSystem.isAcceptableOrUnknown(data['is_system']!, _isSystemMeta),
+      );
+    }
+    if (data.containsKey('permissions_json')) {
+      context.handle(
+        _permissionsJsonMeta,
+        permissionsJson.isAcceptableOrUnknown(
+          data['permissions_json']!,
+          _permissionsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('max_discount_bp')) {
+      context.handle(
+        _maxDiscountBpMeta,
+        maxDiscountBp.isAcceptableOrUnknown(
+          data['max_discount_bp']!,
+          _maxDiscountBpMeta,
+        ),
+      );
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    if (data.containsKey('deleted_at_ms')) {
+      context.handle(
+        _deletedAtMsMeta,
+        deletedAtMs.isAcceptableOrUnknown(
+          data['deleted_at_ms']!,
+          _deletedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LocalRole map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalRole(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      nameEn: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name_en'],
+      ),
+      isSystem: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_system'],
+      )!,
+      permissionsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}permissions_json'],
+      )!,
+      maxDiscountBp: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_discount_bp'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+      deletedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}deleted_at_ms'],
+      ),
+    );
+  }
+
+  @override
+  $LocalRolesTable createAlias(String alias) {
+    return $LocalRolesTable(attachedDatabase, alias);
+  }
+}
+
+class LocalRole extends DataClass implements Insertable<LocalRole> {
+  final String id;
+  final String name;
+  final String? nameEn;
+  final bool isSystem;
+  final String permissionsJson;
+
+  /// Maximum invoice discount allowed without Manager PIN Override, in basis
+  /// points (`0..10000`, e.g. `1000` = 10%).
+  final int maxDiscountBp;
+  final int revision;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final int? deletedAtMs;
+  const LocalRole({
+    required this.id,
+    required this.name,
+    this.nameEn,
+    required this.isSystem,
+    required this.permissionsJson,
+    required this.maxDiscountBp,
+    required this.revision,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.deletedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || nameEn != null) {
+      map['name_en'] = Variable<String>(nameEn);
+    }
+    map['is_system'] = Variable<bool>(isSystem);
+    map['permissions_json'] = Variable<String>(permissionsJson);
+    map['max_discount_bp'] = Variable<int>(maxDiscountBp);
+    map['revision'] = Variable<int>(revision);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    if (!nullToAbsent || deletedAtMs != null) {
+      map['deleted_at_ms'] = Variable<int>(deletedAtMs);
+    }
+    return map;
+  }
+
+  LocalRolesCompanion toCompanion(bool nullToAbsent) {
+    return LocalRolesCompanion(
+      id: Value(id),
+      name: Value(name),
+      nameEn: nameEn == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nameEn),
+      isSystem: Value(isSystem),
+      permissionsJson: Value(permissionsJson),
+      maxDiscountBp: Value(maxDiscountBp),
+      revision: Value(revision),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+      deletedAtMs: deletedAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAtMs),
+    );
+  }
+
+  factory LocalRole.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalRole(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      nameEn: serializer.fromJson<String?>(json['nameEn']),
+      isSystem: serializer.fromJson<bool>(json['isSystem']),
+      permissionsJson: serializer.fromJson<String>(json['permissionsJson']),
+      maxDiscountBp: serializer.fromJson<int>(json['maxDiscountBp']),
+      revision: serializer.fromJson<int>(json['revision']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+      deletedAtMs: serializer.fromJson<int?>(json['deletedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'nameEn': serializer.toJson<String?>(nameEn),
+      'isSystem': serializer.toJson<bool>(isSystem),
+      'permissionsJson': serializer.toJson<String>(permissionsJson),
+      'maxDiscountBp': serializer.toJson<int>(maxDiscountBp),
+      'revision': serializer.toJson<int>(revision),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+      'deletedAtMs': serializer.toJson<int?>(deletedAtMs),
+    };
+  }
+
+  LocalRole copyWith({
+    String? id,
+    String? name,
+    Value<String?> nameEn = const Value.absent(),
+    bool? isSystem,
+    String? permissionsJson,
+    int? maxDiscountBp,
+    int? revision,
+    int? createdAtMs,
+    int? updatedAtMs,
+    Value<int?> deletedAtMs = const Value.absent(),
+  }) => LocalRole(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    nameEn: nameEn.present ? nameEn.value : this.nameEn,
+    isSystem: isSystem ?? this.isSystem,
+    permissionsJson: permissionsJson ?? this.permissionsJson,
+    maxDiscountBp: maxDiscountBp ?? this.maxDiscountBp,
+    revision: revision ?? this.revision,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    deletedAtMs: deletedAtMs.present ? deletedAtMs.value : this.deletedAtMs,
+  );
+  LocalRole copyWithCompanion(LocalRolesCompanion data) {
+    return LocalRole(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      nameEn: data.nameEn.present ? data.nameEn.value : this.nameEn,
+      isSystem: data.isSystem.present ? data.isSystem.value : this.isSystem,
+      permissionsJson: data.permissionsJson.present
+          ? data.permissionsJson.value
+          : this.permissionsJson,
+      maxDiscountBp: data.maxDiscountBp.present
+          ? data.maxDiscountBp.value
+          : this.maxDiscountBp,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+      deletedAtMs: data.deletedAtMs.present
+          ? data.deletedAtMs.value
+          : this.deletedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalRole(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('nameEn: $nameEn, ')
+          ..write('isSystem: $isSystem, ')
+          ..write('permissionsJson: $permissionsJson, ')
+          ..write('maxDiscountBp: $maxDiscountBp, ')
+          ..write('revision: $revision, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('deletedAtMs: $deletedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    nameEn,
+    isSystem,
+    permissionsJson,
+    maxDiscountBp,
+    revision,
+    createdAtMs,
+    updatedAtMs,
+    deletedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalRole &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.nameEn == this.nameEn &&
+          other.isSystem == this.isSystem &&
+          other.permissionsJson == this.permissionsJson &&
+          other.maxDiscountBp == this.maxDiscountBp &&
+          other.revision == this.revision &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs &&
+          other.deletedAtMs == this.deletedAtMs);
+}
+
+class LocalRolesCompanion extends UpdateCompanion<LocalRole> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> nameEn;
+  final Value<bool> isSystem;
+  final Value<String> permissionsJson;
+  final Value<int> maxDiscountBp;
+  final Value<int> revision;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int?> deletedAtMs;
+  final Value<int> rowid;
+  const LocalRolesCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.nameEn = const Value.absent(),
+    this.isSystem = const Value.absent(),
+    this.permissionsJson = const Value.absent(),
+    this.maxDiscountBp = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.deletedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalRolesCompanion.insert({
+    required String id,
+    required String name,
+    this.nameEn = const Value.absent(),
+    this.isSystem = const Value.absent(),
+    this.permissionsJson = const Value.absent(),
+    this.maxDiscountBp = const Value.absent(),
+    this.revision = const Value.absent(),
+    required int createdAtMs,
+    required int updatedAtMs,
+    this.deletedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAtMs = Value(createdAtMs),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<LocalRole> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? nameEn,
+    Expression<bool>? isSystem,
+    Expression<String>? permissionsJson,
+    Expression<int>? maxDiscountBp,
+    Expression<int>? revision,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? deletedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (nameEn != null) 'name_en': nameEn,
+      if (isSystem != null) 'is_system': isSystem,
+      if (permissionsJson != null) 'permissions_json': permissionsJson,
+      if (maxDiscountBp != null) 'max_discount_bp': maxDiscountBp,
+      if (revision != null) 'revision': revision,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (deletedAtMs != null) 'deleted_at_ms': deletedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalRolesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? nameEn,
+    Value<bool>? isSystem,
+    Value<String>? permissionsJson,
+    Value<int>? maxDiscountBp,
+    Value<int>? revision,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int?>? deletedAtMs,
+    Value<int>? rowid,
+  }) {
+    return LocalRolesCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      nameEn: nameEn ?? this.nameEn,
+      isSystem: isSystem ?? this.isSystem,
+      permissionsJson: permissionsJson ?? this.permissionsJson,
+      maxDiscountBp: maxDiscountBp ?? this.maxDiscountBp,
+      revision: revision ?? this.revision,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      deletedAtMs: deletedAtMs ?? this.deletedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (nameEn.present) {
+      map['name_en'] = Variable<String>(nameEn.value);
+    }
+    if (isSystem.present) {
+      map['is_system'] = Variable<bool>(isSystem.value);
+    }
+    if (permissionsJson.present) {
+      map['permissions_json'] = Variable<String>(permissionsJson.value);
+    }
+    if (maxDiscountBp.present) {
+      map['max_discount_bp'] = Variable<int>(maxDiscountBp.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (deletedAtMs.present) {
+      map['deleted_at_ms'] = Variable<int>(deletedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalRolesCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('nameEn: $nameEn, ')
+          ..write('isSystem: $isSystem, ')
+          ..write('permissionsJson: $permissionsJson, ')
+          ..write('maxDiscountBp: $maxDiscountBp, ')
+          ..write('revision: $revision, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('deletedAtMs: $deletedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SensitiveAuditLogsTable extends SensitiveAuditLogs
+    with TableInfo<$SensitiveAuditLogsTable, SensitiveAuditLog> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SensitiveAuditLogsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+    'action',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _permissionMeta = const VerificationMeta(
+    'permission',
+  );
+  @override
+  late final GeneratedColumn<String> permission = GeneratedColumn<String>(
+    'permission',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actorMemberIdMeta = const VerificationMeta(
+    'actorMemberId',
+  );
+  @override
+  late final GeneratedColumn<String> actorMemberId = GeneratedColumn<String>(
+    'actor_member_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actorNameMeta = const VerificationMeta(
+    'actorName',
+  );
+  @override
+  late final GeneratedColumn<String> actorName = GeneratedColumn<String>(
+    'actor_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _approvedByMemberIdMeta =
+      const VerificationMeta('approvedByMemberId');
+  @override
+  late final GeneratedColumn<String> approvedByMemberId =
+      GeneratedColumn<String>(
+        'approved_by_member_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _approvedByNameMeta = const VerificationMeta(
+    'approvedByName',
+  );
+  @override
+  late final GeneratedColumn<String> approvedByName = GeneratedColumn<String>(
+    'approved_by_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _detailsJsonMeta = const VerificationMeta(
+    'detailsJson',
+  );
+  @override
+  late final GeneratedColumn<String> detailsJson = GeneratedColumn<String>(
+    'details_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    action,
+    permission,
+    actorMemberId,
+    actorName,
+    approvedByMemberId,
+    approvedByName,
+    entityType,
+    entityId,
+    detailsJson,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sensitive_audit_logs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SensitiveAuditLog> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('action')) {
+      context.handle(
+        _actionMeta,
+        action.isAcceptableOrUnknown(data['action']!, _actionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_actionMeta);
+    }
+    if (data.containsKey('permission')) {
+      context.handle(
+        _permissionMeta,
+        permission.isAcceptableOrUnknown(data['permission']!, _permissionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_permissionMeta);
+    }
+    if (data.containsKey('actor_member_id')) {
+      context.handle(
+        _actorMemberIdMeta,
+        actorMemberId.isAcceptableOrUnknown(
+          data['actor_member_id']!,
+          _actorMemberIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_actorMemberIdMeta);
+    }
+    if (data.containsKey('actor_name')) {
+      context.handle(
+        _actorNameMeta,
+        actorName.isAcceptableOrUnknown(data['actor_name']!, _actorNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_actorNameMeta);
+    }
+    if (data.containsKey('approved_by_member_id')) {
+      context.handle(
+        _approvedByMemberIdMeta,
+        approvedByMemberId.isAcceptableOrUnknown(
+          data['approved_by_member_id']!,
+          _approvedByMemberIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('approved_by_name')) {
+      context.handle(
+        _approvedByNameMeta,
+        approvedByName.isAcceptableOrUnknown(
+          data['approved_by_name']!,
+          _approvedByNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    }
+    if (data.containsKey('details_json')) {
+      context.handle(
+        _detailsJsonMeta,
+        detailsJson.isAcceptableOrUnknown(
+          data['details_json']!,
+          _detailsJsonMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SensitiveAuditLog map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SensitiveAuditLog(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      action: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}action'],
+      )!,
+      permission: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}permission'],
+      )!,
+      actorMemberId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}actor_member_id'],
+      )!,
+      actorName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}actor_name'],
+      )!,
+      approvedByMemberId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approved_by_member_id'],
+      ),
+      approvedByName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approved_by_name'],
+      ),
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      ),
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      ),
+      detailsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}details_json'],
+      ),
+    );
+  }
+
+  @override
+  $SensitiveAuditLogsTable createAlias(String alias) {
+    return $SensitiveAuditLogsTable(attachedDatabase, alias);
+  }
+}
+
+class SensitiveAuditLog extends DataClass
+    implements Insertable<SensitiveAuditLog> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+  final String action;
+  final String permission;
+  final String actorMemberId;
+  final String actorName;
+  final String? approvedByMemberId;
+  final String? approvedByName;
+  final String? entityType;
+  final String? entityId;
+  final String? detailsJson;
+  const SensitiveAuditLog({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    required this.action,
+    required this.permission,
+    required this.actorMemberId,
+    required this.actorName,
+    this.approvedByMemberId,
+    this.approvedByName,
+    this.entityType,
+    this.entityId,
+    this.detailsJson,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    map['action'] = Variable<String>(action);
+    map['permission'] = Variable<String>(permission);
+    map['actor_member_id'] = Variable<String>(actorMemberId);
+    map['actor_name'] = Variable<String>(actorName);
+    if (!nullToAbsent || approvedByMemberId != null) {
+      map['approved_by_member_id'] = Variable<String>(approvedByMemberId);
+    }
+    if (!nullToAbsent || approvedByName != null) {
+      map['approved_by_name'] = Variable<String>(approvedByName);
+    }
+    if (!nullToAbsent || entityType != null) {
+      map['entity_type'] = Variable<String>(entityType);
+    }
+    if (!nullToAbsent || entityId != null) {
+      map['entity_id'] = Variable<String>(entityId);
+    }
+    if (!nullToAbsent || detailsJson != null) {
+      map['details_json'] = Variable<String>(detailsJson);
+    }
+    return map;
+  }
+
+  SensitiveAuditLogsCompanion toCompanion(bool nullToAbsent) {
+    return SensitiveAuditLogsCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      action: Value(action),
+      permission: Value(permission),
+      actorMemberId: Value(actorMemberId),
+      actorName: Value(actorName),
+      approvedByMemberId: approvedByMemberId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedByMemberId),
+      approvedByName: approvedByName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedByName),
+      entityType: entityType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(entityType),
+      entityId: entityId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(entityId),
+      detailsJson: detailsJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(detailsJson),
+    );
+  }
+
+  factory SensitiveAuditLog.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SensitiveAuditLog(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      action: serializer.fromJson<String>(json['action']),
+      permission: serializer.fromJson<String>(json['permission']),
+      actorMemberId: serializer.fromJson<String>(json['actorMemberId']),
+      actorName: serializer.fromJson<String>(json['actorName']),
+      approvedByMemberId: serializer.fromJson<String?>(
+        json['approvedByMemberId'],
+      ),
+      approvedByName: serializer.fromJson<String?>(json['approvedByName']),
+      entityType: serializer.fromJson<String?>(json['entityType']),
+      entityId: serializer.fromJson<String?>(json['entityId']),
+      detailsJson: serializer.fromJson<String?>(json['detailsJson']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'action': serializer.toJson<String>(action),
+      'permission': serializer.toJson<String>(permission),
+      'actorMemberId': serializer.toJson<String>(actorMemberId),
+      'actorName': serializer.toJson<String>(actorName),
+      'approvedByMemberId': serializer.toJson<String?>(approvedByMemberId),
+      'approvedByName': serializer.toJson<String?>(approvedByName),
+      'entityType': serializer.toJson<String?>(entityType),
+      'entityId': serializer.toJson<String?>(entityId),
+      'detailsJson': serializer.toJson<String?>(detailsJson),
+    };
+  }
+
+  SensitiveAuditLog copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    String? action,
+    String? permission,
+    String? actorMemberId,
+    String? actorName,
+    Value<String?> approvedByMemberId = const Value.absent(),
+    Value<String?> approvedByName = const Value.absent(),
+    Value<String?> entityType = const Value.absent(),
+    Value<String?> entityId = const Value.absent(),
+    Value<String?> detailsJson = const Value.absent(),
+  }) => SensitiveAuditLog(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    action: action ?? this.action,
+    permission: permission ?? this.permission,
+    actorMemberId: actorMemberId ?? this.actorMemberId,
+    actorName: actorName ?? this.actorName,
+    approvedByMemberId: approvedByMemberId.present
+        ? approvedByMemberId.value
+        : this.approvedByMemberId,
+    approvedByName: approvedByName.present
+        ? approvedByName.value
+        : this.approvedByName,
+    entityType: entityType.present ? entityType.value : this.entityType,
+    entityId: entityId.present ? entityId.value : this.entityId,
+    detailsJson: detailsJson.present ? detailsJson.value : this.detailsJson,
+  );
+  SensitiveAuditLog copyWithCompanion(SensitiveAuditLogsCompanion data) {
+    return SensitiveAuditLog(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      action: data.action.present ? data.action.value : this.action,
+      permission: data.permission.present
+          ? data.permission.value
+          : this.permission,
+      actorMemberId: data.actorMemberId.present
+          ? data.actorMemberId.value
+          : this.actorMemberId,
+      actorName: data.actorName.present ? data.actorName.value : this.actorName,
+      approvedByMemberId: data.approvedByMemberId.present
+          ? data.approvedByMemberId.value
+          : this.approvedByMemberId,
+      approvedByName: data.approvedByName.present
+          ? data.approvedByName.value
+          : this.approvedByName,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      detailsJson: data.detailsJson.present
+          ? data.detailsJson.value
+          : this.detailsJson,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SensitiveAuditLog(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('action: $action, ')
+          ..write('permission: $permission, ')
+          ..write('actorMemberId: $actorMemberId, ')
+          ..write('actorName: $actorName, ')
+          ..write('approvedByMemberId: $approvedByMemberId, ')
+          ..write('approvedByName: $approvedByName, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('detailsJson: $detailsJson')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    action,
+    permission,
+    actorMemberId,
+    actorName,
+    approvedByMemberId,
+    approvedByName,
+    entityType,
+    entityId,
+    detailsJson,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SensitiveAuditLog &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.action == this.action &&
+          other.permission == this.permission &&
+          other.actorMemberId == this.actorMemberId &&
+          other.actorName == this.actorName &&
+          other.approvedByMemberId == this.approvedByMemberId &&
+          other.approvedByName == this.approvedByName &&
+          other.entityType == this.entityType &&
+          other.entityId == this.entityId &&
+          other.detailsJson == this.detailsJson);
+}
+
+class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String> action;
+  final Value<String> permission;
+  final Value<String> actorMemberId;
+  final Value<String> actorName;
+  final Value<String?> approvedByMemberId;
+  final Value<String?> approvedByName;
+  final Value<String?> entityType;
+  final Value<String?> entityId;
+  final Value<String?> detailsJson;
+  final Value<int> rowid;
+  const SensitiveAuditLogsCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.action = const Value.absent(),
+    this.permission = const Value.absent(),
+    this.actorMemberId = const Value.absent(),
+    this.actorName = const Value.absent(),
+    this.approvedByMemberId = const Value.absent(),
+    this.approvedByName = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.detailsJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SensitiveAuditLogsCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    required String action,
+    required String permission,
+    required String actorMemberId,
+    required String actorName,
+    this.approvedByMemberId = const Value.absent(),
+    this.approvedByName = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.detailsJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       action = Value(action),
+       permission = Value(permission),
+       actorMemberId = Value(actorMemberId),
+       actorName = Value(actorName);
+  static Insertable<SensitiveAuditLog> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? action,
+    Expression<String>? permission,
+    Expression<String>? actorMemberId,
+    Expression<String>? actorName,
+    Expression<String>? approvedByMemberId,
+    Expression<String>? approvedByName,
+    Expression<String>? entityType,
+    Expression<String>? entityId,
+    Expression<String>? detailsJson,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (action != null) 'action': action,
+      if (permission != null) 'permission': permission,
+      if (actorMemberId != null) 'actor_member_id': actorMemberId,
+      if (actorName != null) 'actor_name': actorName,
+      if (approvedByMemberId != null)
+        'approved_by_member_id': approvedByMemberId,
+      if (approvedByName != null) 'approved_by_name': approvedByName,
+      if (entityType != null) 'entity_type': entityType,
+      if (entityId != null) 'entity_id': entityId,
+      if (detailsJson != null) 'details_json': detailsJson,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SensitiveAuditLogsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String>? action,
+    Value<String>? permission,
+    Value<String>? actorMemberId,
+    Value<String>? actorName,
+    Value<String?>? approvedByMemberId,
+    Value<String?>? approvedByName,
+    Value<String?>? entityType,
+    Value<String?>? entityId,
+    Value<String?>? detailsJson,
+    Value<int>? rowid,
+  }) {
+    return SensitiveAuditLogsCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      action: action ?? this.action,
+      permission: permission ?? this.permission,
+      actorMemberId: actorMemberId ?? this.actorMemberId,
+      actorName: actorName ?? this.actorName,
+      approvedByMemberId: approvedByMemberId ?? this.approvedByMemberId,
+      approvedByName: approvedByName ?? this.approvedByName,
+      entityType: entityType ?? this.entityType,
+      entityId: entityId ?? this.entityId,
+      detailsJson: detailsJson ?? this.detailsJson,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
+    }
+    if (permission.present) {
+      map['permission'] = Variable<String>(permission.value);
+    }
+    if (actorMemberId.present) {
+      map['actor_member_id'] = Variable<String>(actorMemberId.value);
+    }
+    if (actorName.present) {
+      map['actor_name'] = Variable<String>(actorName.value);
+    }
+    if (approvedByMemberId.present) {
+      map['approved_by_member_id'] = Variable<String>(approvedByMemberId.value);
+    }
+    if (approvedByName.present) {
+      map['approved_by_name'] = Variable<String>(approvedByName.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (detailsJson.present) {
+      map['details_json'] = Variable<String>(detailsJson.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SensitiveAuditLogsCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('action: $action, ')
+          ..write('permission: $permission, ')
+          ..write('actorMemberId: $actorMemberId, ')
+          ..write('actorName: $actorName, ')
+          ..write('approvedByMemberId: $approvedByMemberId, ')
+          ..write('approvedByName: $approvedByName, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('detailsJson: $detailsJson, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $CategoriesTable extends Categories
     with TableInfo<$CategoriesTable, Category> {
   @override
@@ -6733,6 +8465,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $LocalMembersTable localMembers = $LocalMembersTable(this);
   late final $PinLockoutsTable pinLockouts = $PinLockoutsTable(this);
+  late final $LocalRolesTable localRoles = $LocalRolesTable(this);
+  late final $SensitiveAuditLogsTable sensitiveAuditLogs =
+      $SensitiveAuditLogsTable(this);
   late final $CategoriesTable categories = $CategoriesTable(this);
   late final $ProductsTable products = $ProductsTable(this);
   late final $StockMovementsTable stockMovements = $StockMovementsTable(this);
@@ -6748,6 +8483,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     localMembers,
     pinLockouts,
+    localRoles,
+    sensitiveAuditLogs,
     categories,
     products,
     stockMovements,
@@ -7287,6 +9024,825 @@ typedef $$PinLockoutsTableProcessedTableManager =
         BaseReferences<_$AppDatabase, $PinLockoutsTable, PinLockout>,
       ),
       PinLockout,
+      PrefetchHooks Function()
+    >;
+typedef $$LocalRolesTableCreateCompanionBuilder = LocalRolesCompanion Function({
+  required String id,
+  required String name,
+  Value<String?> nameEn,
+  Value<bool> isSystem,
+  Value<String> permissionsJson,
+  Value<int> maxDiscountBp,
+  Value<int> revision,
+  required int createdAtMs,
+  required int updatedAtMs,
+  Value<int?> deletedAtMs,
+  Value<int> rowid,
+});
+typedef $$LocalRolesTableUpdateCompanionBuilder = LocalRolesCompanion Function({
+  Value<String> id,
+  Value<String> name,
+  Value<String?> nameEn,
+  Value<bool> isSystem,
+  Value<String> permissionsJson,
+  Value<int> maxDiscountBp,
+  Value<int> revision,
+  Value<int> createdAtMs,
+  Value<int> updatedAtMs,
+  Value<int?> deletedAtMs,
+  Value<int> rowid,
+});
+
+class $$LocalRolesTableFilterComposer
+    extends Composer<_$AppDatabase, $LocalRolesTable> {
+  $$LocalRolesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nameEn => $composableBuilder(
+    column: $table.nameEn,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isSystem => $composableBuilder(
+    column: $table.isSystem,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get permissionsJson => $composableBuilder(
+    column: $table.permissionsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxDiscountBp => $composableBuilder(
+    column: $table.maxDiscountBp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deletedAtMs => $composableBuilder(
+    column: $table.deletedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LocalRolesTableOrderingComposer
+    extends Composer<_$AppDatabase, $LocalRolesTable> {
+  $$LocalRolesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nameEn => $composableBuilder(
+    column: $table.nameEn,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isSystem => $composableBuilder(
+    column: $table.isSystem,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get permissionsJson => $composableBuilder(
+    column: $table.permissionsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get maxDiscountBp => $composableBuilder(
+    column: $table.maxDiscountBp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deletedAtMs => $composableBuilder(
+    column: $table.deletedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LocalRolesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LocalRolesTable> {
+  $$LocalRolesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get nameEn =>
+      $composableBuilder(column: $table.nameEn, builder: (column) => column);
+
+  GeneratedColumn<bool> get isSystem =>
+      $composableBuilder(column: $table.isSystem, builder: (column) => column);
+
+  GeneratedColumn<String> get permissionsJson => $composableBuilder(
+    column: $table.permissionsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get maxDiscountBp => $composableBuilder(
+    column: $table.maxDiscountBp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get deletedAtMs => $composableBuilder(
+    column: $table.deletedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$LocalRolesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalRolesTable,
+          LocalRole,
+          $$LocalRolesTableFilterComposer,
+          $$LocalRolesTableOrderingComposer,
+          $$LocalRolesTableAnnotationComposer,
+          $$LocalRolesTableCreateCompanionBuilder,
+          $$LocalRolesTableUpdateCompanionBuilder,
+          (
+            LocalRole,
+            BaseReferences<_$AppDatabase, $LocalRolesTable, LocalRole>,
+          ),
+          LocalRole,
+          PrefetchHooks Function()
+        > {
+  $$LocalRolesTableTableManager(_$AppDatabase db, $LocalRolesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalRolesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalRolesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LocalRolesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> nameEn = const Value.absent(),
+                Value<bool> isSystem = const Value.absent(),
+                Value<String> permissionsJson = const Value.absent(),
+                Value<int> maxDiscountBp = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int?> deletedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalRolesCompanion(
+                id: id,
+                name: name,
+                nameEn: nameEn,
+                isSystem: isSystem,
+                permissionsJson: permissionsJson,
+                maxDiscountBp: maxDiscountBp,
+                revision: revision,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                deletedAtMs: deletedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String?> nameEn = const Value.absent(),
+                Value<bool> isSystem = const Value.absent(),
+                Value<String> permissionsJson = const Value.absent(),
+                Value<int> maxDiscountBp = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                required int createdAtMs,
+                required int updatedAtMs,
+                Value<int?> deletedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalRolesCompanion.insert(
+                id: id,
+                name: name,
+                nameEn: nameEn,
+                isSystem: isSystem,
+                permissionsJson: permissionsJson,
+                maxDiscountBp: maxDiscountBp,
+                revision: revision,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                deletedAtMs: deletedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LocalRolesTable, LocalRole>(table),
+                  BaseReferences<_$AppDatabase, $LocalRolesTable, LocalRole>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalRolesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalRolesTable,
+      LocalRole,
+      $$LocalRolesTableFilterComposer,
+      $$LocalRolesTableOrderingComposer,
+      $$LocalRolesTableAnnotationComposer,
+      $$LocalRolesTableCreateCompanionBuilder,
+      $$LocalRolesTableUpdateCompanionBuilder,
+      (LocalRole, BaseReferences<_$AppDatabase, $LocalRolesTable, LocalRole>),
+      LocalRole,
+      PrefetchHooks Function()
+    >;
+typedef $$SensitiveAuditLogsTableCreateCompanionBuilder =
+    SensitiveAuditLogsCompanion Function({
+      required String id,
+      required String branchId,
+      required String deviceId,
+      required int deviceSeq,
+      required int deviceTime,
+      required String businessDay,
+      required String createdBy,
+      required String payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      required String action,
+      required String permission,
+      required String actorMemberId,
+      required String actorName,
+      Value<String?> approvedByMemberId,
+      Value<String?> approvedByName,
+      Value<String?> entityType,
+      Value<String?> entityId,
+      Value<String?> detailsJson,
+      Value<int> rowid,
+    });
+typedef $$SensitiveAuditLogsTableUpdateCompanionBuilder =
+    SensitiveAuditLogsCompanion Function({
+      Value<String> id,
+      Value<String> branchId,
+      Value<String> deviceId,
+      Value<int> deviceSeq,
+      Value<int> deviceTime,
+      Value<String> businessDay,
+      Value<String> createdBy,
+      Value<String> payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      Value<String> action,
+      Value<String> permission,
+      Value<String> actorMemberId,
+      Value<String> actorName,
+      Value<String?> approvedByMemberId,
+      Value<String?> approvedByName,
+      Value<String?> entityType,
+      Value<String?> entityId,
+      Value<String?> detailsJson,
+      Value<int> rowid,
+    });
+
+class $$SensitiveAuditLogsTableFilterComposer
+    extends Composer<_$AppDatabase, $SensitiveAuditLogsTable> {
+  $$SensitiveAuditLogsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get permission => $composableBuilder(
+    column: $table.permission,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get actorMemberId => $composableBuilder(
+    column: $table.actorMemberId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get actorName => $composableBuilder(
+    column: $table.actorName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvedByMemberId => $composableBuilder(
+    column: $table.approvedByMemberId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvedByName => $composableBuilder(
+    column: $table.approvedByName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get detailsJson => $composableBuilder(
+    column: $table.detailsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SensitiveAuditLogsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SensitiveAuditLogsTable> {
+  $$SensitiveAuditLogsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get permission => $composableBuilder(
+    column: $table.permission,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get actorMemberId => $composableBuilder(
+    column: $table.actorMemberId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get actorName => $composableBuilder(
+    column: $table.actorName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvedByMemberId => $composableBuilder(
+    column: $table.approvedByMemberId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvedByName => $composableBuilder(
+    column: $table.approvedByName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get detailsJson => $composableBuilder(
+    column: $table.detailsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SensitiveAuditLogsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SensitiveAuditLogsTable> {
+  $$SensitiveAuditLogsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get action =>
+      $composableBuilder(column: $table.action, builder: (column) => column);
+
+  GeneratedColumn<String> get permission => $composableBuilder(
+    column: $table.permission,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get actorMemberId => $composableBuilder(
+    column: $table.actorMemberId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get actorName =>
+      $composableBuilder(column: $table.actorName, builder: (column) => column);
+
+  GeneratedColumn<String> get approvedByMemberId => $composableBuilder(
+    column: $table.approvedByMemberId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get approvedByName => $composableBuilder(
+    column: $table.approvedByName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<String> get detailsJson => $composableBuilder(
+    column: $table.detailsJson,
+    builder: (column) => column,
+  );
+}
+
+class $$SensitiveAuditLogsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SensitiveAuditLogsTable,
+          SensitiveAuditLog,
+          $$SensitiveAuditLogsTableFilterComposer,
+          $$SensitiveAuditLogsTableOrderingComposer,
+          $$SensitiveAuditLogsTableAnnotationComposer,
+          $$SensitiveAuditLogsTableCreateCompanionBuilder,
+          $$SensitiveAuditLogsTableUpdateCompanionBuilder,
+          (
+            SensitiveAuditLog,
+            BaseReferences<
+              _$AppDatabase,
+              $SensitiveAuditLogsTable,
+              SensitiveAuditLog
+            >,
+          ),
+          SensitiveAuditLog,
+          PrefetchHooks Function()
+        > {
+  $$SensitiveAuditLogsTableTableManager(
+    _$AppDatabase db,
+    $SensitiveAuditLogsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SensitiveAuditLogsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SensitiveAuditLogsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SensitiveAuditLogsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String> action = const Value.absent(),
+                Value<String> permission = const Value.absent(),
+                Value<String> actorMemberId = const Value.absent(),
+                Value<String> actorName = const Value.absent(),
+                Value<String?> approvedByMemberId = const Value.absent(),
+                Value<String?> approvedByName = const Value.absent(),
+                Value<String?> entityType = const Value.absent(),
+                Value<String?> entityId = const Value.absent(),
+                Value<String?> detailsJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SensitiveAuditLogsCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                action: action,
+                permission: permission,
+                actorMemberId: actorMemberId,
+                actorName: actorName,
+                approvedByMemberId: approvedByMemberId,
+                approvedByName: approvedByName,
+                entityType: entityType,
+                entityId: entityId,
+                detailsJson: detailsJson,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                required String action,
+                required String permission,
+                required String actorMemberId,
+                required String actorName,
+                Value<String?> approvedByMemberId = const Value.absent(),
+                Value<String?> approvedByName = const Value.absent(),
+                Value<String?> entityType = const Value.absent(),
+                Value<String?> entityId = const Value.absent(),
+                Value<String?> detailsJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SensitiveAuditLogsCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                action: action,
+                permission: permission,
+                actorMemberId: actorMemberId,
+                actorName: actorName,
+                approvedByMemberId: approvedByMemberId,
+                approvedByName: approvedByName,
+                entityType: entityType,
+                entityId: entityId,
+                detailsJson: detailsJson,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SensitiveAuditLogsTable, SensitiveAuditLog>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SensitiveAuditLogsTable,
+                    SensitiveAuditLog
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SensitiveAuditLogsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SensitiveAuditLogsTable,
+      SensitiveAuditLog,
+      $$SensitiveAuditLogsTableFilterComposer,
+      $$SensitiveAuditLogsTableOrderingComposer,
+      $$SensitiveAuditLogsTableAnnotationComposer,
+      $$SensitiveAuditLogsTableCreateCompanionBuilder,
+      $$SensitiveAuditLogsTableUpdateCompanionBuilder,
+      (
+        SensitiveAuditLog,
+        BaseReferences<
+          _$AppDatabase,
+          $SensitiveAuditLogsTable,
+          SensitiveAuditLog
+        >,
+      ),
+      SensitiveAuditLog,
       PrefetchHooks Function()
     >;
 typedef $$CategoriesTableCreateCompanionBuilder = CategoriesCompanion Function({
@@ -11206,6 +13762,10 @@ class $AppDatabaseManager {
       $$LocalMembersTableTableManager(_db, _db.localMembers);
   $$PinLockoutsTableTableManager get pinLockouts =>
       $$PinLockoutsTableTableManager(_db, _db.pinLockouts);
+  $$LocalRolesTableTableManager get localRoles =>
+      $$LocalRolesTableTableManager(_db, _db.localRoles);
+  $$SensitiveAuditLogsTableTableManager get sensitiveAuditLogs =>
+      $$SensitiveAuditLogsTableTableManager(_db, _db.sensitiveAuditLogs);
   $$CategoriesTableTableManager get categories =>
       $$CategoriesTableTableManager(_db, _db.categories);
   $$ProductsTableTableManager get products =>

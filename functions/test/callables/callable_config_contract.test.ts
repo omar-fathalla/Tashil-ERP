@@ -21,6 +21,7 @@ const EXPECTED_CALLABLES = [
   "revokeDevice",
   "setCompanyModules",
   "upsertMember",
+  "upsertRole",
 ] as const;
 
 describe("Callable static & runtime metadata contracts — region & App Check (TAS2-93)", () => {

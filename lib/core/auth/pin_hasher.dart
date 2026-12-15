@@ -11,6 +11,8 @@ import 'package:crypto/crypto.dart';
 /// Mirrors `functions/src/core/pin.ts` byte-for-byte so PIN hashes minted by
 /// Cloud Functions (`upsertMember`) verify offline on the SUNMI V3 device.
 final RegExp pinRegex = RegExp(r'^[0-9]{4,6}$');
+const int kMinPinLength = 4;
+const int kMaxPinLength = 6;
 const String kPinHashScheme = 'pbkdf2-sha256';
 const int kDefaultPinIterations = 100000;
 const int kMinPinIterations = 10000;

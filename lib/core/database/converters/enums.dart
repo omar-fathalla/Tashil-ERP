@@ -47,7 +47,8 @@ enum EntityType {
   product('PRODUCT'),
   sale('SALE'),
   purchase('PURCHASE'),
-  stockMovement('STOCK_MOVEMENT');
+  stockMovement('STOCK_MOVEMENT'),
+  auditLog('AUDIT_LOG');
 
   new(this.code);
   final String code;

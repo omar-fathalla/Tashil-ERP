@@ -55,6 +55,14 @@ export const PERMISSIONS = {
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
+export const ALL_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>(
+  Object.values(PERMISSIONS)
+);
+
+export function isValidPermission(value: string): value is Permission {
+  return ALL_PERMISSIONS.has(value as Permission);
+}
+
 export const SYSTEM_ROLE_IDS = [
   "owner",
   "manager",
@@ -65,12 +73,18 @@ export const SYSTEM_ROLE_IDS = [
 
 export type SystemRoleId = (typeof SYSTEM_ROLE_IDS)[number];
 
+export const SYSTEM_ROLE_ID_SET: ReadonlySet<string> = new Set<string>(
+  SYSTEM_ROLE_IDS
+);
+
 export interface SystemRoleDefinition {
   id: SystemRoleId;
   name: string;
   nameEn: string;
   isSystem: true;
   permissions: readonly Permission[];
+  /** Maximum invoice discount in basis points (`0..10000`, 1000 = 10%). */
+  maxDiscountBp: number;
 }
 
 export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
@@ -81,12 +95,14 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     isSystem: true,
     // Owner implicitly has every permission for enabled modules (core-schema §2.4).
     permissions: [],
+    maxDiscountBp: 10000,
   },
   {
     id: "manager",
     name: "مدير",
     nameEn: "Manager",
     isSystem: true,
+    maxDiscountBp: 10000,
     permissions: [
       PERMISSIONS.adminMembers,
       PERMISSIONS.adminDevices,
@@ -125,6 +141,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: "كاشير",
     nameEn: "Cashier",
     isSystem: true,
+    maxDiscountBp: 0,
     permissions: [
       PERMISSIONS.productsView,
       PERMISSIONS.inventoryView,
@@ -139,6 +156,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: "أمين مخزن",
     nameEn: "Storekeeper",
     isSystem: true,
+    maxDiscountBp: 0,
     permissions: [
       PERMISSIONS.productsView,
       PERMISSIONS.productsEdit,
@@ -156,6 +174,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: "محاسب",
     nameEn: "Accountant",
     isSystem: true,
+    maxDiscountBp: 0,
     permissions: [
       PERMISSIONS.productsView,
       PERMISSIONS.inventoryView,

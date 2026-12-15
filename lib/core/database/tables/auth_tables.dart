@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/database/tables/document_columns.dart';
 
 /// Local persistence for company staff members (`core-schema §2.5`, `TAS2-6`).
 ///
@@ -36,4 +37,47 @@ class PinLockouts extends Table {
 
   @override
   Set<Column> get primaryKey => {memberId};
+}
+
+/// Local persistence for company roles and fine-grained permissions
+/// (`core-schema §2.4`, `TAS2-36`).
+///
+/// Seeded with the 5 canonical system roles (`owner`, `manager`, `cashier`,
+/// `storekeeper`, `accountant`) on first load and synchronized from Firestore
+/// in Step 05 pull (`TAS2-78`).
+class LocalRoles extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get nameEn => text().nullable()();
+  BoolColumn get isSystem => boolean().withDefault(const Constant(false))();
+  TextColumn get permissionsJson => text().withDefault(const Constant('[]'))();
+
+  /// Maximum invoice discount allowed without Manager PIN Override, in basis
+  /// points (`0..10000`, e.g. `1000` = 10%).
+  IntColumn get maxDiscountBp => integer().withDefault(const Constant(0))();
+  IntColumn get revision => integer().withDefault(const Constant(1))();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get updatedAtMs => integer()();
+  IntColumn get deletedAtMs => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Immutable Document table for sensitive operations and Manager PIN Overrides
+/// (`core-schema §1.6(b)`, `§6.2`, `TAS2-36`).
+///
+/// Data kind: **Document** (created once, never updated, persisted atomically
+/// alongside one `sync_outbox` row in a single Drift transaction; pushed to
+/// `companies/{cid}/auditLogs` via `syncPush` in `TAS2-112` / Step 05).
+class SensitiveAuditLogs extends Table with DocumentColumns {
+  TextColumn get action => text()();
+  TextColumn get permission => text()();
+  TextColumn get actorMemberId => text()();
+  TextColumn get actorName => text()();
+  TextColumn get approvedByMemberId => text().nullable()();
+  TextColumn get approvedByName => text().nullable()();
+  TextColumn get entityType => text().nullable()();
+  TextColumn get entityId => text().nullable()();
+  TextColumn get detailsJson => text().nullable()();
 }

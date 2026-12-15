@@ -10,6 +10,7 @@ import 'package:tashil_erp/features/sales/data/sales_service.dart';
 import 'package:tashil_erp/features/sync/data/sync_outbox_dao.dart';
 
 export 'auth/member_session_provider.dart';
+export 'auth/roles_permissions_provider.dart';
 export 'config/remote_config_provider.dart';
 export 'database/database_provider.dart';
 export 'telemetry/telemetry_provider.dart';

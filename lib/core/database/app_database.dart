@@ -16,6 +16,8 @@ part 'app_database.g.dart';
   tables: [
     LocalMembers,
     PinLockouts,
+    LocalRoles,
+    SensitiveAuditLogs,
     Categories,
     Products,
     StockMovements,
@@ -30,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   new(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -44,6 +46,10 @@ class AppDatabase extends _$AppDatabase {
       await customStatement(
         'CREATE INDEX idx_outbox_status ON sync_outbox (status, id)',
       );
+      await customStatement(
+        'CREATE INDEX idx_sensitive_audit_occurred '
+        'ON sensitive_audit_logs (device_time DESC, id DESC)',
+      );
     },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
@@ -51,6 +57,14 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(pinLockouts);
         await m.addColumn(sales, sales.createdByMemberId);
         await m.addColumn(stockMovements, stockMovements.createdByMemberId);
+      }
+      if (from < 3) {
+        await m.createTable(localRoles);
+        await m.createTable(sensitiveAuditLogs);
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_sensitive_audit_occurred '
+          'ON sensitive_audit_logs (device_time DESC, id DESC)',
+        );
       }
     },
     beforeOpen: (details) async {
