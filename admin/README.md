@@ -34,6 +34,13 @@ npm test -- --watch=false
 npm run build
 ```
 
+## Playwright E2E Smoke (against Firebase Emulators)
+
+```bash
+cd functions && npm ci && npm run build && cd ..
+firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions "npm --prefix admin run e2e"
+```
+
 ## Manual Firebase Hosting Deploy (Owner Only)
 
 1. In Firebase Console (`tashil-erp-prod` / `tashil-erp-dev`), register a **Web App** for the Admin portal and paste the public `apiKey` and `appId` into `admin/src/environments/environment.ts` (if deploying prod).

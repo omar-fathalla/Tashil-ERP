@@ -24,6 +24,7 @@ describe('money & ulid utilities', () => {
     expect(parsePiastres('abc')).toBeNull();
 
     expect(formatPiastres(125050)).toBe('1,250.50 ج.م');
+    expect(formatPiastres(parsePiastres('١٢٥٠٫٥')!)).toBe('1,250.50 ج.م');
     expect(formatPiastresForInput(2550)).toBe('25.50');
   });
 
