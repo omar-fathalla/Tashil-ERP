@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -694,6 +695,116 @@ void main() {
         );
       },
     );
+
+    test('PullWorker stockAlerts: applies open alert, resolves alert with '
+        'Firestore Timestamp resolvedAt, ignores stale update, and updates '
+        'watchOpenStockAlerts', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await seedCatalog(db);
+
+      final cloud = _InMemoryInventoryCloud();
+      final service = InventoryService(db);
+      final pullWorker = PullWorker(db, source: cloud);
+      const alertId = '${branchId}_${prodC}_negative';
+
+      // (a) Open negative_stock alert parsed via
+      //     FirestoreSyncPullSource.parseDocumentMap with Timestamp fields.
+      final openDoc = FirestoreSyncPullSource.parseDocumentMap(alertId, {
+        'id': alertId,
+        'branchId': branchId,
+        'productId': prodC,
+        'type': 'negative_stock',
+        'flag': 'oversold',
+        'quantityMilli': -2000,
+        'triggeredByDocId': '01J0000000WASTE00000000001',
+        'triggeredByDeviceId': deviceId,
+        'triggeredByDeviceSeq': 3,
+        'resolved': false,
+        'resolvedAt': null,
+        'createdAt': Timestamp.fromMillisecondsSinceEpoch(1700000100000),
+        'updatedAt': Timestamp.fromMillisecondsSinceEpoch(1700000100000),
+      });
+      cloud.seedAlert(openDoc);
+
+      final spec = kPullCollectionSpecs.firstWhere(
+        (s) => s.collection == 'stockAlerts',
+      );
+      final openSummary = await pullWorker.pullCollection(
+        companyId: companyId,
+        branchId: branchId,
+        deviceId: deviceId,
+        spec: spec,
+        fullSnapshot: true,
+      );
+      expect(openSummary.appliedCount, 1);
+      expect(openSummary.invalidDocCount, 0);
+
+      final openAlerts = await service.watchOpenStockAlerts(branchId).first;
+      expect(openAlerts, hasLength(1));
+      expect(openAlerts.single.id, alertId);
+      expect(openAlerts.single.resolved, isFalse);
+      expect(openAlerts.single.resolvedAtMs, isNull);
+
+      // (b) Same alert later resolves with `resolvedAt` as a Firestore
+      //     Timestamp (exact shape written by `projectorEngine.ts`).
+      const resolvedTsMs = 1700000200000;
+      final resolvedDoc = FirestoreSyncPullSource.parseDocumentMap(alertId, {
+        'id': alertId,
+        'branchId': branchId,
+        'productId': prodC,
+        'type': 'negative_stock',
+        'flag': 'oversold',
+        'quantityMilli': 3000,
+        'triggeredByDocId': '01J0000000WASTE00000000001',
+        'triggeredByDeviceId': deviceId,
+        'triggeredByDeviceSeq': 3,
+        'resolved': true,
+        'resolvedAt': Timestamp.fromMillisecondsSinceEpoch(resolvedTsMs),
+        'createdAt': Timestamp.fromMillisecondsSinceEpoch(1700000100000),
+        'updatedAt': Timestamp.fromMillisecondsSinceEpoch(resolvedTsMs),
+      });
+      cloud.seedAlert(resolvedDoc);
+
+      final resolvedSummary = await pullWorker.pullCollection(
+        companyId: companyId,
+        branchId: branchId,
+        deviceId: deviceId,
+        spec: spec,
+        fullSnapshot: true,
+      );
+      expect(resolvedSummary.appliedCount, 1);
+      expect(resolvedSummary.invalidDocCount, 0);
+
+      final persisted = await (db.select(
+        db.stockAlerts,
+      )..where((t) => t.id.equals(alertId))).getSingle();
+      expect(persisted.resolved, isTrue);
+      expect(persisted.resolvedAt, resolvedTsMs);
+      expect(persisted.quantityMilli, 3000);
+
+      // `watchOpenStockAlerts` immediately drops the resolved alert!
+      expect(await service.watchOpenStockAlerts(branchId).first, isEmpty);
+
+      // (c) Stale update with older `updatedAtMs` must be ignored.
+      cloud.seedAlert(openDoc);
+      final staleSummary = await pullWorker.pullCollection(
+        companyId: companyId,
+        branchId: branchId,
+        deviceId: deviceId,
+        spec: spec,
+        fullSnapshot: true,
+      );
+      expect(staleSummary.appliedCount, 0);
+      expect(staleSummary.skippedStaleCount, 1);
+      expect(staleSummary.invalidDocCount, 0);
+
+      final stillResolved = await (db.select(
+        db.stockAlerts,
+      )..where((t) => t.id.equals(alertId))).getSingle();
+      expect(stillResolved.resolved, isTrue);
+      expect(stillResolved.resolvedAt, resolvedTsMs);
+    });
   });
 }
 

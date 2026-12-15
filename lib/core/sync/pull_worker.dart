@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
+import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
 import 'package:tashil_erp/core/sync/pull_models.dart';
 
 /// Device-side reference and projection pull worker (`sync-strategy §4 & §5`,
@@ -1194,7 +1195,7 @@ class PullWorker {
       d['triggeredByDeviceSeq'],
       field: 'triggeredByDeviceSeq',
     );
-    final resolvedAt = _readStrictNullableInt(
+    final resolvedAt = _readOptionalTimestampMs(
       d['resolvedAt'],
       field: 'resolvedAt',
     );
@@ -1318,6 +1319,20 @@ class PullWorker {
   static int? _readStrictNullableInt(Object? value, {required String field}) {
     if (value == null) return null;
     return _readStrictInt(value, field: field);
+  }
+
+  /// Parses an optional timestamp field that may arrive from Firestore as a
+  /// `Timestamp`, `DateTime`, epoch ms `int`/integral `double`, or ISO-8601
+  /// string (`FirestoreSyncPullSource.parseEpochMs`).
+  static int? _readOptionalTimestampMs(Object? value, {required String field}) {
+    if (value == null) return null;
+    final parsed = FirestoreSyncPullSource.parseEpochMs(value);
+    if (parsed == null) {
+      throw _InvalidPullDocumentException(
+        'Invalid timestamp value "$value" for "$field"',
+      );
+    }
+    return parsed;
   }
 
   static bool _readBool(Object? value, {bool fallback = false}) =>

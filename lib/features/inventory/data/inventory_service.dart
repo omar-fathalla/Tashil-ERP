@@ -450,136 +450,143 @@ class InventoryService {
     }
 
     final productIds = countedByProduct.keys.toList();
-    final productsById = await _loadActiveProducts(productIds);
-    final availableByProduct = await _stockReader.availableMany(
-      branchId: branchId,
-      productIds: productIds,
-    );
-
-    final snapshots = <StockCountLineSnapshot>[];
-    final movements = <LocalMovementInput>[];
-    var lineNo = 0;
-    var diffLineCount = 0;
-    var totalDiffValue = 0;
-
-    for (final entry in countedByProduct.entries) {
-      final product = productsById[entry.key];
-      if (product == null) {
-        throw const InventoryException(
-          'أحد الأصناف المحددة غير موجود أو محذوف.',
-        );
-      }
-      if (!product.trackStock) {
-        continue;
-      }
-      lineNo++;
-      final expectedMilli = availableByProduct[product.id] ?? 0;
-      final countedMilli = entry.value;
-      final diffMilli = countedMilli - expectedMilli;
-      final lineDiffValue = roundMulDiv(product.costPrice, diffMilli, 1000);
-
-      snapshots.add(
-        StockCountLineSnapshot(
-          lineNo: lineNo,
-          productId: product.id,
-          productName: product.name,
-          expectedMilli: expectedMilli,
-          countedMilli: countedMilli,
-          diffMilli: diffMilli,
-          unitCost: product.costPrice,
-          diffValuePiastres: lineDiffValue,
-        ),
-      );
-
-      if (diffMilli != 0) {
-        diffLineCount++;
-        totalDiffValue += lineDiffValue;
-        movements.add(
-          LocalMovementInput(
-            productId: product.id,
-            quantityMilli: diffMilli,
-            sourceType: StockMovementSourceType.count.code,
-            lineNo: lineNo,
-          ),
-        );
-      }
-    }
-
-    if (snapshots.isEmpty) {
-      throw const InventoryException(
-        'لا توجد أصناف خاضعة لتتبع المخزون في هذا الجرد.',
-      );
-    }
-
     final cleanNotes = _cleanNotes(notes);
     final cleanCategory = (categoryId != null && categoryId.trim().isNotEmpty)
         ? categoryId.trim()
         : null;
-    final linesJsonList = [for (final s in snapshots) s.toJson()];
-    final encodedLines = jsonEncode(linesJsonList);
 
-    final committed = await _committer.commit<CommittedStockCount>(
-      docType: 'stock_count',
-      collection: 'stockCounts',
-      branchId: branchId,
-      deviceId: deviceId,
-      createdBy: createdBy,
-      movements: movements,
-      buildPayload: (env) => <String, Object?>{
-        'id': env.id,
-        'branchId': env.branchId,
-        'deviceId': env.deviceId,
-        'deviceSeq': env.deviceSeq,
-        'deviceTime': env.deviceTimeMs,
-        'businessDay': env.businessDay,
-        'createdBy': env.createdBy,
-        'categoryId': ?cleanCategory,
-        'notes': ?cleanNotes,
-        'diffLineCount': diffLineCount,
-        'totalDiffValuePiastres': totalDiffValue,
-        'lines': linesJsonList,
-      },
-      writeDocument: (meta) async {
-        await _db
-            .into(_db.stockCounts)
-            .insert(
-              StockCountsCompanion.insert(
-                id: meta.id,
-                branchId: meta.branchId,
-                deviceId: meta.deviceId,
-                deviceSeq: meta.deviceSeq,
-                deviceTime: meta.deviceTimeMs,
-                businessDay: meta.businessDay,
-                createdBy: meta.createdBy,
-                payloadHash: meta.payloadHash,
-                categoryId: Value(cleanCategory),
-                notes: Value(cleanNotes),
-                linesJson: encodedLines,
-                diffLineCount: Value(diffLineCount),
-                totalDiffValuePiastres: Value(totalDiffValue),
-              ),
-            );
-        if (deleteDraftId != null) {
-          await (_db.delete(
-            _db.stockCountDrafts,
-          )..where((t) => t.id.equals(deleteDraftId))).go();
+    // Wrap product lookup + live `StockReader.availableMany` + committer in
+    // ONE Drift transaction so no concurrent local sale/movement on this
+    // device can interleave between reading `expectedMilli` and writing `COUNT`
+    // variances.
+    return await _db.transaction<CommittedStockCount>(() async {
+      final productsById = await _loadActiveProducts(productIds);
+      final availableByProduct = await _stockReader.availableMany(
+        branchId: branchId,
+        productIds: productIds,
+      );
+
+      final snapshots = <StockCountLineSnapshot>[];
+      final movements = <LocalMovementInput>[];
+      var lineNo = 0;
+      var diffLineCount = 0;
+      var totalDiffValue = 0;
+
+      for (final entry in countedByProduct.entries) {
+        final product = productsById[entry.key];
+        if (product == null) {
+          throw const InventoryException(
+            'أحد الأصناف المحددة غير موجود أو محذوف.',
+          );
         }
-        return CommittedStockCount(
-          id: meta.id,
-          branchId: meta.branchId,
-          categoryId: cleanCategory,
-          notes: cleanNotes,
-          deviceSeq: meta.deviceSeq,
-          deviceTimeMs: meta.deviceTimeMs,
-          businessDay: meta.businessDay,
-          createdBy: meta.createdBy,
-          lines: List<StockCountLineSnapshot>.unmodifiable(snapshots),
-          diffLineCount: diffLineCount,
-          totalDiffValuePiastres: totalDiffValue,
+        if (!product.trackStock) {
+          continue;
+        }
+        lineNo++;
+        final expectedMilli = availableByProduct[product.id] ?? 0;
+        final countedMilli = entry.value;
+        final diffMilli = countedMilli - expectedMilli;
+        final lineDiffValue = roundMulDiv(product.costPrice, diffMilli, 1000);
+
+        snapshots.add(
+          StockCountLineSnapshot(
+            lineNo: lineNo,
+            productId: product.id,
+            productName: product.name,
+            expectedMilli: expectedMilli,
+            countedMilli: countedMilli,
+            diffMilli: diffMilli,
+            unitCost: product.costPrice,
+            diffValuePiastres: lineDiffValue,
+          ),
         );
-      },
-    );
-    return committed.value;
+
+        if (diffMilli != 0) {
+          diffLineCount++;
+          totalDiffValue += lineDiffValue;
+          movements.add(
+            LocalMovementInput(
+              productId: product.id,
+              quantityMilli: diffMilli,
+              sourceType: StockMovementSourceType.count.code,
+              lineNo: lineNo,
+            ),
+          );
+        }
+      }
+
+      if (snapshots.isEmpty) {
+        throw const InventoryException(
+          'لا توجد أصناف خاضعة لتتبع المخزون في هذا الجرد.',
+        );
+      }
+
+      final linesJsonList = [for (final s in snapshots) s.toJson()];
+      final encodedLines = jsonEncode(linesJsonList);
+
+      final committed = await _committer.commit<CommittedStockCount>(
+        docType: 'stock_count',
+        collection: 'stockCounts',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        movements: movements,
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'branchId': env.branchId,
+          'deviceId': env.deviceId,
+          'deviceSeq': env.deviceSeq,
+          'deviceTime': env.deviceTimeMs,
+          'businessDay': env.businessDay,
+          'createdBy': env.createdBy,
+          'categoryId': ?cleanCategory,
+          'notes': ?cleanNotes,
+          'diffLineCount': diffLineCount,
+          'totalDiffValuePiastres': totalDiffValue,
+          'lines': linesJsonList,
+        },
+        writeDocument: (meta) async {
+          await _db
+              .into(_db.stockCounts)
+              .insert(
+                StockCountsCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  categoryId: Value(cleanCategory),
+                  notes: Value(cleanNotes),
+                  linesJson: encodedLines,
+                  diffLineCount: Value(diffLineCount),
+                  totalDiffValuePiastres: Value(totalDiffValue),
+                ),
+              );
+          if (deleteDraftId != null) {
+            await (_db.delete(
+              _db.stockCountDrafts,
+            )..where((t) => t.id.equals(deleteDraftId))).go();
+          }
+          return CommittedStockCount(
+            id: meta.id,
+            branchId: meta.branchId,
+            categoryId: cleanCategory,
+            notes: cleanNotes,
+            deviceSeq: meta.deviceSeq,
+            deviceTimeMs: meta.deviceTimeMs,
+            businessDay: meta.businessDay,
+            createdBy: meta.createdBy,
+            lines: List<StockCountLineSnapshot>.unmodifiable(snapshots),
+            diffLineCount: diffLineCount,
+            totalDiffValuePiastres: totalDiffValue,
+          );
+        },
+      );
+      return committed.value;
+    });
   }
 
   // ---------------------------------------------------------------------------
