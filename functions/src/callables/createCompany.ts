@@ -152,6 +152,7 @@ export const createCompany = onCall(
           nameEn: role.nameEn,
           isSystem: true,
           permissions: [...role.permissions],
+          maxDiscountBp: role.maxDiscountBp,
           revision: 1,
           createdAt: now,
           updatedAt: now,

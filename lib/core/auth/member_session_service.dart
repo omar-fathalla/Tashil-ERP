@@ -135,6 +135,15 @@ class MemberSessionService {
   Future<PinLoginResult> signInWithPin({
     required String memberId,
     required String pin,
+  }) => verifyMemberPin(memberId: memberId, pin: pin);
+
+  /// Verifies [pin] for [memberId] without mutating any active UI session.
+  ///
+  /// Shared by both offline cashier sign-in and Manager PIN Override
+  /// (`TAS2-36`) so the 5-attempt / 5-minute lockout is enforced uniformly.
+  Future<PinLoginResult> verifyMemberPin({
+    required String memberId,
+    required String pin,
   }) async {
     final member = await repository.findById(memberId);
     if (member == null || !member.canLoginWithPin) {
