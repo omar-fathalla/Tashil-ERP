@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/auth/device_storage.dart';
 import 'package:tashil_erp/core/auth/drift_role_store.dart';
 import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
@@ -1009,6 +1010,67 @@ void main() {
         final resumed = await lifecycle.onAppResumed();
         expect(resumed?.syncedCount, 1);
         expect(transport.stored.length, 2);
+
+        // Regression test (TAS2-32 review): rebuilding syncLifecycleProvider on
+        // identity changes (revocation -> reload/re-activation with updated
+        // label) must stop and cleanly restart the shared PushSyncScheduler
+        // without permanently disposing it.
+        final storage = InMemoryDeviceIdentityStorage();
+        final updatedIdentity = identity.copyWith(label: 'كاشير 1 (محدّث)');
+        await storage.write(updatedIdentity);
+
+        final rebuildContainer = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            clockProvider.overrideWithValue(() => now),
+            deviceIdentityStorageProvider.overrideWithValue(storage),
+            initialDeviceIdentityProvider.overrideWithValue(identity),
+            syncPushTransportProvider.overrideWithValue(transport),
+            outboxBackupPathProvider.overrideWithValue(() async => null),
+            pushBackoffPolicyProvider.overrideWithValue(
+              const PushBackoffPolicy(nextRandomUnit: _zero),
+            ),
+            connectivityMonitorProvider.overrideWithValue(
+              StreamConnectivityMonitor(onlineController.stream),
+            ),
+          ],
+        );
+        addTearDown(rebuildContainer.dispose);
+
+        final sub = rebuildContainer.listen(syncLifecycleProvider, (_, _) {});
+        addTearDown(sub.close);
+        expect(sub.read().isSchedulerRunning, isTrue);
+
+        // Revoke -> lifecycle rebuilds to inactive (calls stop(), not dispose).
+        await rebuildContainer
+            .read(deviceActivationProvider.notifier)
+            .markRevoked();
+        expect(sub.read().isActive, isFalse);
+        expect(sub.read().isSchedulerRunning, isFalse);
+
+        // Re-activate / write updated label to storage & reload -> lifecycle
+        // rebuilds active and restarts the SAME shared scheduler cleanly.
+        await storage.write(updatedIdentity);
+        await rebuildContainer.read(deviceActivationProvider.notifier).reload();
+        expect(sub.read().isActive, isTrue);
+        expect(sub.read().isSchedulerRunning, isTrue);
+
+        // Post-commit notifyCommit still drains after rebuild!
+        await enqueueSale(totalPiastres: 5500);
+        final afterCommit = await rebuildContainer
+            .read(pushSyncSchedulerProvider)
+            .notifyCommit();
+        expect(afterCommit?.syncedCount, 1);
+        expect(transport.stored.length, 3);
+
+        // Connectivity event still drains after rebuild!
+        await enqueueSale(totalPiastres: 6600);
+        onlineController.add(true);
+        for (var i = 0; i < 30; i++) {
+          if (transport.stored.length >= 4) break;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(transport.stored.length, 4);
 
         // Disposing container stops the periodic scheduler cleanly.
         activeContainer.dispose();

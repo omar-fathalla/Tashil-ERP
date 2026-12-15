@@ -260,7 +260,7 @@ class HomeScreen extends ConsumerWidget {
   static String _formatSyncStatusSubtitle(SyncStatusSnapshot snapshot) {
     final parts = <String>[_formatLastSyncTimestamp(snapshot.lastPushAtMs)];
     if (snapshot.poisonCount > 0) {
-      parts.add('تعارض: ${snapshot.poisonCount}');
+      parts.add('متوقفة: ${snapshot.poisonCount}');
     }
     if (snapshot.failedCount > 0) {
       parts.add('فشل: ${snapshot.failedCount}');

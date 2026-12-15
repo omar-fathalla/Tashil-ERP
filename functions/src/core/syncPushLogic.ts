@@ -643,7 +643,10 @@ export function evaluateDeviceSyncProgress(
       previousWasAccepted = true;
     } else {
       // A failed or conflicting seq was still received by the server (no gap),
-      // but its hash was not accepted onto the ledger chain.
+      // but its hash was not accepted onto the ledger chain. Clear trackedHash
+      // so the first accepted doc of the *next* batch is not falsely flagged
+      // as a chain break against the earlier pre-failure hash.
+      trackedHash = "";
       previousWasAccepted = false;
     }
   }

@@ -18,7 +18,10 @@
   timer; sends `pending` rows in `seq` order; marks `in_flight`; applies
   per-row result (`synced` / `poison` / `failed` with backoff); timeouts retry
   the same seq. Poison/failed never block later rows. Mirrors status into the
-  document's `sync_status`.
+  document's `sync_status`. (Note: rows marked `failed` locally before send
+  due to corrupted local JSON never leave the device and may surface as a
+  server-side `seq_gap`; a future follow-up may send a lightweight `skipped`
+  marker for those seqs.)
 
 ## PR B · Pull (`Refs TAS2-78`)
 - Device `PullWorker` per reference collection with cursor

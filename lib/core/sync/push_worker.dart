@@ -549,11 +549,18 @@ class PushSyncScheduler {
     });
   }
 
-  /// Stops the periodic timer and prevents further scheduled triggers.
-  void dispose() {
-    _disposed = true;
+  /// Stops the periodic foreground timer without permanently disposing this
+  /// scheduler so it can be restarted on lifecycle/identity rebuilds.
+  void stop() {
     _timer?.cancel();
     _timer = null;
+  }
+
+  /// Stops the periodic timer and permanently prevents further scheduled
+  /// triggers. Call only when the owning provider/container is disposed.
+  void dispose() {
+    _disposed = true;
+    stop();
   }
 
   /// Called right after a local document commits (`sync-strategy §3`).

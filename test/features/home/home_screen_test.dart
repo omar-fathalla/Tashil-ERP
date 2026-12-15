@@ -113,7 +113,7 @@ void main() {
 
       expect(find.text('4'), findsOneWidget);
       expect(find.textContaining('آخر مزامنة:'), findsOneWidget);
-      expect(find.textContaining('تعارض: 1'), findsOneWidget);
+      expect(find.textContaining('متوقفة: 1'), findsOneWidget);
       expect(find.textContaining('فشل: 2'), findsOneWidget);
       expect(find.textContaining('ساعة الجهاز غير مضبوطة'), findsOneWidget);
       // Falls back to identity.label when branchName is null.

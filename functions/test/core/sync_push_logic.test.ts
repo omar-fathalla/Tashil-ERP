@@ -547,6 +547,37 @@ describe("syncPushLogic pure unit tests (TAS2-32)", () => {
       expect(conflictInMiddle.seqGapDetected).toBe(false);
       expect(conflictInMiddle.chainBreakDetected).toBe(false);
 
+      // Cross-batch boundary: batch 1 ends with a failed seq (seq 2),
+      // batch 2 starts with valid seq 3 carrying seq 2's hash -> NO false chain break!
+      const batch1EndsFailed = evaluateDeviceSyncProgress({
+        previousLastAckedSeq: 0,
+        previousLastChainHash: "",
+        serverNowMs: 1000000,
+        deviceNowMs: 1000000,
+        receivedDocs: [
+          { seq: 1, hash: h1, prevHash: "", status: "created" },
+          { seq: 2, status: "failed" },
+        ],
+      });
+      expect(batch1EndsFailed.nextLastAckedSeq).toBe(2);
+      expect(batch1EndsFailed.nextLastChainHash).toBe("");
+      expect(batch1EndsFailed.seqGapDetected).toBe(false);
+      expect(batch1EndsFailed.chainBreakDetected).toBe(false);
+
+      const batch2StartsValid = evaluateDeviceSyncProgress({
+        previousLastAckedSeq: batch1EndsFailed.nextLastAckedSeq,
+        previousLastChainHash: batch1EndsFailed.nextLastChainHash,
+        serverNowMs: 1000000,
+        deviceNowMs: 1000000,
+        receivedDocs: [
+          { seq: 3, hash: "c".repeat(64), prevHash: "9".repeat(64), status: "created" },
+        ],
+      });
+      expect(batch2StartsValid.nextLastAckedSeq).toBe(3);
+      expect(batch2StartsValid.nextLastChainHash).toBe("c".repeat(64));
+      expect(batch2StartsValid.seqGapDetected).toBe(false);
+      expect(batch2StartsValid.chainBreakDetected).toBe(false);
+
       // True missing sequence gap (2 -> 4)
       const gap = evaluateDeviceSyncProgress({
         previousLastAckedSeq: 2,

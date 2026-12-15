@@ -115,8 +115,10 @@ class SyncLifecycleController {
     return scheduler!.triggerIfPending();
   }
 
-  void dispose() {
-    scheduler?.dispose();
+  /// Stops the periodic timer without permanently disposing the shared
+  /// [PushSyncScheduler] owned by [pushSyncSchedulerProvider].
+  void stop() {
+    scheduler?.stop();
   }
 }
 
@@ -149,7 +151,7 @@ final syncLifecycleProvider = Provider<SyncLifecycleController>((ref) {
   );
   ref.onDispose(() {
     unawaited(sub.cancel());
-    controller.dispose();
+    controller.stop();
   });
   return controller;
 });
