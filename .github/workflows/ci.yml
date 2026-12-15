@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  actions: read
 
 jobs:
   changes:
@@ -208,9 +209,128 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  coverage-gate:
+    needs: [changes, flutter, functions]
+    if: >-
+      ${{ always()
+          && needs.changes.result == 'success'
+          && (needs.changes.outputs.flutter == 'true' || needs.changes.outputs.functions == 'true')
+          && (needs.flutter.result == 'success' || needs.flutter.result == 'skipped')
+          && (needs.functions.result == 'success' || needs.functions.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Download PR Flutter coverage artifact
+        if: ${{ needs.changes.outputs.flutter == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: flutter-coverage
+          path: .ci-coverage/pr/flutter
+      - name: Download PR Functions coverage artifact
+        if: ${{ needs.changes.outputs.functions == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: functions-coverage
+          path: .ci-coverage/pr/functions
+      - name: Enforce coverage diff gate (max 0.5 percentage-point drop)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FLUTTER_CHANGED: ${{ needs.changes.outputs.flutter }}
+          FUNCTIONS_CHANGED: ${{ needs.changes.outputs.functions }}
+        run: |
+          set -euo pipefail
+
+          if [ "${EVENT_NAME}" != "pull_request" ]; then
+            echo "Push event (${EVENT_NAME}): reporting current coverage totals without diff gating."
+            if [ "${FLUTTER_CHANGED}" = "true" ] && [ -f .ci-coverage/pr/flutter/summary.md ]; then
+              cat .ci-coverage/pr/flutter/summary.md
+            fi
+            if [ "${FUNCTIONS_CHANGED}" = "true" ] && [ -f .ci-coverage/pr/functions/lcov.info ]; then
+              awk -F: '/^LF:/{lf+=$2} /^LH:/{lh+=$2} END{printf "Functions line coverage: %d/%d (%.2f%%)\n", lh, lf, (lf>0?lh*100/lf:0)}' .ci-coverage/pr/functions/lcov.info
+            fi
+            exit 0
+          fi
+
+          MAX_DROP="$(jq -r '.maxDropPoints // 0.5' tool/coverage_baseline.json)"
+          GATE_FAILED=0
+
+          find_base_artifact_id() {
+            local artifact_name="$1"
+            local run_ids
+            run_ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=${BASE_REF}&event=push&status=success&per_page=20" --jq '.workflow_runs[].id' 2>/dev/null || true)"
+            local run_id art_id
+            for run_id in ${run_ids}; do
+              art_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts" --jq ".artifacts[] | select(.name == \"${artifact_name}\" and .expired == false) | .id" 2>/dev/null | head -n 1 || true)"
+              if [ -n "${art_id}" ]; then
+                printf '%s' "${art_id}"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          run_gate() {
+            local label="$1"
+            local artifact_name="$2"
+            local pr_lcov="$3"
+            local baseline_key="$4"
+            local filter_flag="$5"
+
+            local base_dir=".ci-coverage/base/${baseline_key}"
+            local base_zip=".ci-coverage/base/${baseline_key}.zip"
+            mkdir -p "${base_dir}"
+
+            local art_id=""
+            if art_id="$(find_base_artifact_id "${artifact_name}")"; then
+              echo "Using live ${BASE_REF} artifact '${artifact_name}' (id=${art_id}) as baseline for ${label}."
+              gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${art_id}/zip" > "${base_zip}"
+              unzip -q -o "${base_zip}" -d "${base_dir}"
+              if [ -f "${base_dir}/lcov.info" ]; then
+                if ! dart tool/coverage_gate.dart \
+                  --label "${label}" \
+                  --current "${pr_lcov}" \
+                  --base "${base_dir}/lcov.info" \
+                  --max-drop "${MAX_DROP}" \
+                  ${filter_flag}; then
+                  GATE_FAILED=1
+                fi
+                return
+              fi
+            fi
+
+            local fallback_pct
+            fallback_pct="$(jq -r ".${baseline_key}.percent" tool/coverage_baseline.json)"
+            echo "::warning::No unexpired '${artifact_name}' artifact found on '${BASE_REF}'; falling back to tool/coverage_baseline.json (${fallback_pct}%)."
+            if ! dart tool/coverage_gate.dart \
+              --label "${label}" \
+              --current "${pr_lcov}" \
+              --base-percent "${fallback_pct}" \
+              --max-drop "${MAX_DROP}" \
+              ${filter_flag}; then
+              GATE_FAILED=1
+            fi
+          }
+
+          if [ "${FLUTTER_CHANGED}" = "true" ]; then
+            run_gate "Flutter" "flutter-coverage" ".ci-coverage/pr/flutter/lcov.info" "flutter" "--filter-generated"
+          fi
+
+          if [ "${FUNCTIONS_CHANGED}" = "true" ]; then
+            run_gate "Functions" "functions-coverage" ".ci-coverage/pr/functions/lcov.info" "functions" ""
+          fi
+
+          exit "${GATE_FAILED}"
+
   ci-ok:
     name: ci-ok
-    needs: [changes, flutter, goldens, functions]
+    needs: [changes, flutter, goldens, functions, coverage-gate]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -220,6 +340,7 @@ jobs:
           FLUTTER_RESULT: ${{ needs.flutter.result }}
           GOLDENS_RESULT: ${{ needs.goldens.result }}
           FUNCTIONS_RESULT: ${{ needs.functions.result }}
+          COVERAGE_GATE_RESULT: ${{ needs.coverage-gate.result }}
           FLUTTER_CHANGED: ${{ needs.changes.outputs.flutter }}
           FUNCTIONS_CHANGED: ${{ needs.changes.outputs.functions }}
         run: |
@@ -227,6 +348,7 @@ jobs:
           echo "flutter=${FLUTTER_RESULT}"
           echo "goldens=${GOLDENS_RESULT}"
           echo "functions=${FUNCTIONS_RESULT}"
+          echo "coverage-gate=${COVERAGE_GATE_RESULT}"
 
           if [ "${CHANGES_RESULT}" != "success" ]; then
             echo "::error::changes job did not succeed (result=${CHANGES_RESULT})"
@@ -257,5 +379,14 @@ jobs:
           fi
           if [ "${FUNCTIONS_RESULT}" != "success" ] && [ "${FUNCTIONS_RESULT}" != "skipped" ]; then
             echo "::error::functions job failed or was cancelled (result=${FUNCTIONS_RESULT})"
+            exit 1
+          fi
+
+          if { [ "${FLUTTER_CHANGED}" = "true" ] || [ "${FUNCTIONS_CHANGED}" = "true" ]; } && [ "${COVERAGE_GATE_RESULT}" != "success" ]; then
+            echo "::error::coverage-gate job was required and did not succeed (result=${COVERAGE_GATE_RESULT})"
+            exit 1
+          fi
+          if [ "${COVERAGE_GATE_RESULT}" != "success" ] && [ "${COVERAGE_GATE_RESULT}" != "skipped" ]; then
+            echo "::error::coverage-gate job failed or was cancelled (result=${COVERAGE_GATE_RESULT})"
             exit 1
           fi

@@ -1,0 +1,16 @@
+{
+  "note": "Fallback baseline totals used by CI coverage-gate only when no unexpired base-branch CI coverage artifact exists. Primary comparison always uses the live main CI artifact.",
+  "recordedAtCommit": "c811367",
+  "recordedDate": "2026-12-15",
+  "maxDropPoints": 0.5,
+  "flutter": {
+    "linesHit": 5990,
+    "linesFound": 6891,
+    "percent": 86.92
+  },
+  "functions": {
+    "linesHit": 239,
+    "linesFound": 648,
+    "percent": 36.88
+  }
+}
