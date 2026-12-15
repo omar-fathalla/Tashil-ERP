@@ -54,6 +54,7 @@ part 'app_database.g.dart';
     Purchases,
     PurchaseDrafts,
     PurchaseVoids,
+    PurchaseReturns,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -91,8 +92,9 @@ class AppDatabase extends _$AppDatabase {
   /// `local_stock_movements` (`docs/decisions.md` #22).
   /// Version `4` (`TAS2-18`, Step 10): adds `purchases` and `purchase_drafts`.
   /// Version `5` (`TAS2-20`, Step 10): adds `purchase_voids`.
+  /// Version `6` (`TAS2-43`, Step 10): adds `purchase_returns`.
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -125,6 +127,11 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) {
         await m.createTable(purchaseVoids);
         await m.createIndex(idxPurchaseVoidsBranchTime);
+      }
+      if (from < 6) {
+        await m.createTable(purchaseReturns);
+        await m.createIndex(idxPurchaseReturnsBranchTime);
+        await m.createIndex(idxPurchaseReturnsPurchase);
       }
     },
     beforeOpen: (details) async {

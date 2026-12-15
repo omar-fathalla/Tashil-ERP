@@ -767,7 +767,7 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
       {
         docs: [
           {
-            seq: 6,
+            seq: 97,
             collection: "purchaseVoids",
             docType: "purchase_void",
             docId: voidId2,
@@ -784,11 +784,344 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     );
     expect(pushVoid2.status).toBe(200);
     expect(pushVoid2.result?.results).toEqual([
-      { seq: 6, status: "failed", reason: "purchase_already_voided" },
+      { seq: 97, status: "failed", reason: "purchase_already_voided" },
     ]);
     expect(
       (await db.doc(`companies/${companyId}/purchaseVoids/${voidId2}`).get())
         .exists
     ).toBe(false);
+  });
+
+  it("commits partial purchaseReturns at original cost, reduces credit supplier partyBalances, rejects over-return, and blocks void after return (TAS2-43)", async () => {
+    const db = getFirestore();
+    const supplierId = nextUlid();
+    const creditPurchaseId = nextUlid();
+    const t6 = Date.now() + 20000;
+
+    // 1) Credit purchase with linked supplierId: 2 cartons (24 base units) @ 120.00/carton
+    //    (unitCost = 1000, total = 24000 piastres).
+    const creditPurchasePayload: Record<string, unknown> = {
+      id: creditPurchaseId,
+      purchaseNo: "PUR-00005",
+      branchId,
+      createdBy: ownerMemberId,
+      supplierId,
+      supplierName: "مورد الآجل",
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      subTotal: 24000,
+      discount: 0,
+      tax: 0,
+      total: 24000,
+      lines: [
+        {
+          lineNo: 1,
+          productId,
+          productName: "لبن جهينة 1 لتر",
+          productUnitId: cartonUnitId,
+          unitName: "كرتونة 12",
+          unitFactorMilli: 12000,
+          quantityMilli: 2000,
+          baseQuantityMilli: 24000,
+          purchaseUnitCost: 12000,
+          unitCost: 1000,
+          lineDiscount: 0,
+          vatRateBp: 0,
+          lineGross: 24000,
+          lineNet: 24000,
+          lineTax: 0,
+          lineTotal: 24000,
+          trackStock: true,
+        },
+      ],
+    };
+
+    const pushCreditPurchase = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 6,
+            collection: "purchases",
+            docType: "purchase",
+            docId: creditPurchaseId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(creditPurchasePayload),
+            prevHash: "",
+            deviceTime: t6,
+            payload: creditPurchasePayload,
+          },
+        ],
+        deviceNowMs: t6,
+      },
+      deviceToken
+    );
+    expect(pushCreditPurchase.status).toBe(200);
+    expect(pushCreditPurchase.result?.results[0]?.status).toBe("created");
+
+    // Wait for projector: stock 30000 + 24000 = 54000; supplier balance = -24000 (we owe 240.00 EGP).
+    const balAfterPurchase = await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/partyBalances/supplier_${supplierId}`)
+        .get();
+      return snap.exists && snap.data()?.balance === -24000
+        ? snap.data()!
+        : null;
+    });
+    expect(balAfterPurchase.balance).toBe(-24000);
+    expect(balAfterPurchase.revision).toBe(1);
+    expect(
+      (
+        await db
+          .doc(`companies/${companyId}/accountEntries/PURCHASE_${creditPurchaseId}`)
+          .get()
+      ).data()
+    ).toMatchObject({ debit: 0, credit: 24000, supplierId });
+
+    const levelAfterPurchase = await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/stockLevels/${branchId}_${productId}`)
+        .get();
+      return snap.exists && snap.data()?.quantityMilli === 54000
+        ? snap.data()!
+        : null;
+    });
+    expect(levelAfterPurchase.quantityMilli).toBe(54000);
+
+    // 2) Partial supplier return: 1 carton (12 base units) at original unitCost 1000 -> total 12000.
+    const retId1 = nextUlid();
+    const retLine1 = {
+      lineNo: 1,
+      productId,
+      productName: "لبن جهينة 1 لتر",
+      productUnitId: cartonUnitId,
+      unitName: "كرتونة 12",
+      unitFactorMilli: 12000,
+      quantityMilli: 1000,
+      baseQuantityMilli: 12000,
+      unitCost: 1000,
+      vatRateBp: 0,
+      lineNet: 12000,
+      lineTax: 0,
+      lineTotal: 12000,
+      trackStock: true,
+    };
+    const retPayload1: Record<string, unknown> = {
+      id: retId1,
+      returnNo: "PRN-00001",
+      purchaseId: creditPurchaseId,
+      purchaseNo: "PUR-00005",
+      branchId,
+      createdBy: ownerMemberId,
+      supplierId,
+      supplierName: "مورد الآجل",
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      reason: "عبوات تالفة",
+      subTotal: 12000,
+      tax: 0,
+      total: 12000,
+      lines: [retLine1],
+    };
+
+    // Storekeeper lacking receiving.void is blocked
+    const deniedRetId = nextUlid();
+    const deniedRetPayload = {
+      ...retPayload1,
+      id: deniedRetId,
+      returnNo: "PRN-DENIED",
+      createdBy: storekeeperMemberId,
+    };
+    const pushDenied = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 96,
+            collection: "purchaseReturns",
+            docType: "purchase_return",
+            docId: deniedRetId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(deniedRetPayload),
+            prevHash: "",
+            deviceTime: t6 + 500,
+            payload: deniedRetPayload,
+          },
+        ],
+        deviceNowMs: t6 + 500,
+      },
+      deviceToken
+    );
+    expect(pushDenied.result?.results).toEqual([
+      { seq: 96, status: "failed", reason: "receiving_document_forbidden" },
+    ]);
+
+    const pushRet1 = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 7,
+            collection: "purchaseReturns",
+            docType: "purchase_return",
+            docId: retId1,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(retPayload1),
+            prevHash: "",
+            deviceTime: t6 + 1000,
+            payload: retPayload1,
+          },
+        ],
+        deviceNowMs: t6 + 1000,
+      },
+      deviceToken
+    );
+    expect(pushRet1.status).toBe(200);
+    expect(pushRet1.result?.results[0]?.status).toBe("created");
+
+    // Wait for projector: stock 54000 - 12000 = 42000; supplier balance -24000 + 12000 = -12000!
+    const levelAfterRet1 = await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/stockLevels/${branchId}_${productId}`)
+        .get();
+      return snap.exists && snap.data()?.quantityMilli === 42000
+        ? snap.data()!
+        : null;
+    });
+    expect(levelAfterRet1.quantityMilli).toBe(42000);
+
+    const balAfterRet1 = await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/partyBalances/supplier_${supplierId}`)
+        .get();
+      return snap.exists && snap.data()?.balance === -12000
+        ? snap.data()!
+        : null;
+    });
+    expect(balAfterRet1.balance).toBe(-12000);
+    expect(balAfterRet1.revision).toBe(2);
+
+    const retMovSnap = await db
+      .doc(`companies/${companyId}/stockMovements/PURCHASE_RETURN_${retId1}_1`)
+      .get();
+    expect(retMovSnap.exists).toBe(true);
+    expect(retMovSnap.data()?.quantityMilli).toBe(-12000);
+    expect(retMovSnap.data()?.unitCost).toBe(1000);
+
+    const retEntrySnap = await db
+      .doc(`companies/${companyId}/accountEntries/PURCHASE_RETURN_${retId1}`)
+      .get();
+    expect(retEntrySnap.exists).toBe(true);
+    expect(retEntrySnap.data()).toMatchObject({
+      debit: 12000,
+      credit: 0,
+      supplierId,
+      sourceType: "PURCHASE_RETURN",
+    });
+
+    // 3) Over-return (trying to return 2 cartons when only 1 carton remains) rejected!
+    const overRetId = nextUlid();
+    const overRetPayload: Record<string, unknown> = {
+      ...retPayload1,
+      id: overRetId,
+      returnNo: "PRN-00002",
+      subTotal: 24000,
+      total: 24000,
+      lines: [
+        {
+          ...retLine1,
+          quantityMilli: 2000,
+          baseQuantityMilli: 24000,
+          lineNet: 24000,
+          lineTotal: 24000,
+        },
+      ],
+    };
+    const pushOver = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 95,
+            collection: "purchaseReturns",
+            docType: "purchase_return",
+            docId: overRetId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(overRetPayload),
+            prevHash: "",
+            deviceTime: t6 + 2000,
+            payload: overRetPayload,
+          },
+        ],
+        deviceNowMs: t6 + 2000,
+      },
+      deviceToken
+    );
+    expect(pushOver.result?.results).toEqual([
+      { seq: 95, status: "failed", reason: "purchase_return_qty_exceeded" },
+    ]);
+
+    // 4) Voiding the purchase after it already has returns is rejected (`purchase_has_returns`)!
+    const voidAfterRetId = nextUlid();
+    const voidAfterRetPayload: Record<string, unknown> = {
+      id: voidAfterRetId,
+      purchaseId: creditPurchaseId,
+      purchaseNo: "PUR-00005",
+      branchId,
+      createdBy: ownerMemberId,
+      supplierId,
+      supplierName: "مورد الآجل",
+      paymentMethod: "credit",
+      reason: "إلغاء بعد مرتجع",
+      total: 24000,
+      lines: [
+        {
+          lineNo: 1,
+          productId,
+          productName: "لبن جهينة 1 لتر",
+          productUnitId: cartonUnitId,
+          unitName: "كرتونة 12",
+          unitFactorMilli: 12000,
+          quantityMilli: 2000,
+          baseQuantityMilli: 24000,
+          unitCost: 1000,
+          lineTotal: 24000,
+          trackStock: true,
+        },
+      ],
+    };
+    const pushVoidAfterRet = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 94,
+            collection: "purchaseVoids",
+            docType: "purchase_void",
+            docId: voidAfterRetId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(voidAfterRetPayload),
+            prevHash: "",
+            deviceTime: t6 + 3000,
+            payload: voidAfterRetPayload,
+          },
+        ],
+        deviceNowMs: t6 + 3000,
+      },
+      deviceToken
+    );
+    expect(pushVoidAfterRet.result?.results).toEqual([
+      { seq: 94, status: "failed", reason: "purchase_has_returns" },
+    ]);
   });
 });

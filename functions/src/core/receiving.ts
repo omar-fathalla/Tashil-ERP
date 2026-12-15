@@ -68,18 +68,58 @@ const PurchaseVoidPayloadSchema = z.object({
   createdBy: ulidSchema,
   supplierId: ulidSchema.nullable().optional(),
   supplierName: z.string().trim().min(1).max(200),
+  paymentMethod: z.enum(PURCHASE_PAYMENT_METHODS).optional(),
   reason: z.string().trim().min(1).max(500),
   total: z.number().int().min(0),
   lines: z.array(PurchaseVoidLineSchema).min(1).max(500),
 });
 
-export type ReceivingDocumentCollection = "purchases" | "purchaseVoids";
+const PurchaseReturnLineSchema = z.object({
+  lineNo: z.number().int().min(1),
+  productId: ulidSchema,
+  productName: z.string().trim().min(1).max(240),
+  productUnitId: ulidSchema.nullable().optional(),
+  unitName: z.string().trim().min(1).max(80),
+  unitFactorMilli: z.number().int().positive().max(1_000_000_000),
+  quantityMilli: z.number().int().positive(),
+  baseQuantityMilli: z.number().int().positive(),
+  /** Exact original base-unit cost in integer piastres (`TAS2-43` AC #2). */
+  unitCost: z.number().int().min(0),
+  vatRateBp: z.number().int().min(0).max(10000).default(0),
+  lineNet: z.number().int().min(0),
+  lineTax: z.number().int().min(0),
+  lineTotal: z.number().int().min(0),
+  trackStock: z.boolean().default(true),
+});
+
+const PurchaseReturnPayloadSchema = z.object({
+  returnNo: z.string().trim().min(1).max(64),
+  purchaseId: ulidSchema,
+  purchaseNo: z.string().trim().min(1).max(64),
+  branchId: ulidSchema,
+  createdBy: ulidSchema,
+  supplierId: ulidSchema.nullable().optional(),
+  supplierName: z.string().trim().min(1).max(200),
+  paymentMethod: z.enum(PURCHASE_PAYMENT_METHODS).default("cash"),
+  pricesIncludeVat: z.boolean().default(false),
+  reason: z.string().trim().min(1).max(500),
+  subTotal: z.number().int().min(0),
+  tax: z.number().int().min(0).default(0),
+  total: z.number().int().min(0),
+  lines: z.array(PurchaseReturnLineSchema).min(1).max(500),
+});
+
+export type ReceivingDocumentCollection =
+  | "purchases"
+  | "purchaseVoids"
+  | "purchaseReturns";
 
 export const RECEIVING_COLLECTION_PERMISSIONS: Readonly<
   Record<ReceivingDocumentCollection, Permission>
 > = {
   purchases: PERMISSIONS.receivingCreate,
   purchaseVoids: PERMISSIONS.receivingVoid,
+  purchaseReturns: PERMISSIONS.receivingVoid,
 };
 
 export function isReceivingDocumentCollection(
@@ -309,6 +349,80 @@ export function validatePurchaseVoidPayload(
 }
 
 /**
+ * Validates an immutable `purchaseReturns` document pushed via `syncPush`
+ * (`docs/plan/steps/10-receiving.md`, `TAS2-43`).
+ */
+export function validatePurchaseReturnPayload(
+  payload: Record<string, unknown>
+): ReceivingPayloadValidation {
+  const rawCreatedBy =
+    typeof payload.createdBy === "string" ? payload.createdBy.trim() : "";
+  if (!rawCreatedBy || !isValidUlid(rawCreatedBy)) {
+    return { ok: false, reason: "receiving_document_forbidden" };
+  }
+
+  const parsed = PurchaseReturnPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    return { ok: false, reason: "invalid_purchase_return_payload" };
+  }
+
+  const data = parsed.data;
+  const seenLineNos = new Set<number>();
+  let sumLineNet = 0;
+  let sumLineTax = 0;
+  let sumLineTotals = 0;
+
+  for (const line of data.lines) {
+    if (seenLineNos.has(line.lineNo)) {
+      return { ok: false, reason: "duplicate_purchase_return_line_no" };
+    }
+    seenLineNos.add(line.lineNo);
+
+    const expectedBaseQty = computeBaseQuantityMilli(
+      line.quantityMilli,
+      line.unitFactorMilli
+    );
+    if (line.baseQuantityMilli !== expectedBaseQty) {
+      return { ok: false, reason: "invalid_purchase_return_base_quantity" };
+    }
+
+    const expectedTax = data.pricesIncludeVat
+      ? roundMulDiv(line.lineNet, line.vatRateBp, 10000 + line.vatRateBp)
+      : roundMulDiv(line.lineNet, line.vatRateBp, 10000);
+    if (line.lineTax !== expectedTax) {
+      return { ok: false, reason: "invalid_purchase_return_line_tax" };
+    }
+
+    const expectedTotal = data.pricesIncludeVat
+      ? line.lineNet
+      : line.lineNet + line.lineTax;
+    if (line.lineTotal !== expectedTotal) {
+      return { ok: false, reason: "invalid_purchase_return_line_total" };
+    }
+
+    sumLineNet += line.lineNet;
+    sumLineTax += line.lineTax;
+    sumLineTotals += line.lineTotal;
+  }
+
+  if (data.subTotal !== sumLineNet) {
+    return { ok: false, reason: "invalid_purchase_return_subtotal" };
+  }
+  if (data.tax !== sumLineTax) {
+    return { ok: false, reason: "invalid_purchase_return_tax" };
+  }
+  if (data.total !== sumLineTotals) {
+    return { ok: false, reason: "invalid_purchase_return_total" };
+  }
+
+  return {
+    ok: true,
+    createdBy: data.createdBy,
+    purchaseId: data.purchaseId,
+  };
+}
+
+/**
  * Dispatches payload validation for any Step 10 receiving collection.
  */
 export function validateReceivingDocumentPayload(
@@ -318,6 +432,9 @@ export function validateReceivingDocumentPayload(
   if (collection === "purchases") {
     return validatePurchasePayload(payload);
   }
+  if (collection === "purchaseReturns") {
+    return validatePurchaseReturnPayload(payload);
+  }
   return validatePurchaseVoidPayload(payload);
 }
 
@@ -326,15 +443,17 @@ export type PurchaseVoidTargetValidation =
   | { readonly ok: false; readonly reason: string };
 
 /**
- * Verifies a `purchaseVoids/{id}` push against the target `purchases/{purchaseId}`
- * and its uniqueness lock `purchaseVoidLocks/{purchaseId}` inside the `syncPush`
- * transaction (`docs/plan/steps/10-receiving.md` AC #2, `TAS2-20`).
+ * Verifies a `purchaseVoids/{id}` push against the target `purchases/{purchaseId}`,
+ * its uniqueness lock `purchaseVoidLocks/{purchaseId}`, and any supplier returns
+ * in `purchaseReturnProgress/{purchaseId}` inside the `syncPush` transaction
+ * (`docs/plan/steps/10-receiving.md` AC #2, `TAS2-20`, `TAS2-43`).
  */
 export function validatePurchaseVoidTarget(options: {
   purchaseExists: boolean;
   purchaseData?: Record<string, unknown>;
   voidLockExists: boolean;
   voidLockData?: Record<string, unknown>;
+  returnProgressExists?: boolean;
   voidDocId: string;
   branchId: string;
   voidPayload: Record<string, unknown>;
@@ -350,6 +469,9 @@ export function validatePurchaseVoidTarget(options: {
     options.voidLockData?.voidId !== options.voidDocId
   ) {
     return { ok: false, reason: "purchase_already_voided" };
+  }
+  if (options.returnProgressExists) {
+    return { ok: false, reason: "purchase_has_returns" };
   }
 
   const origLines = Array.isArray(options.purchaseData.lines)
@@ -393,6 +515,149 @@ export function validatePurchaseVoidTarget(options: {
   }
 
   return { ok: true };
+}
+
+export type PurchaseReturnTargetValidation =
+  | {
+      readonly ok: true;
+      readonly nextReturnedByLineNo: Record<string, number>;
+      readonly nextReturnIds: string[];
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Verifies a `purchaseReturns/{id}` push against the target `purchases/{purchaseId}`,
+ * its void lock `purchaseVoidLocks/{purchaseId}`, and cumulative returned
+ * quantities in `purchaseReturnProgress/{purchaseId}` inside the `syncPush`
+ * transaction (`TAS2-43`).
+ *
+ * Guarantees:
+ * - Target purchase exists, belongs to the same branch, and is NOT voided.
+ * - Header `paymentMethod`, `supplierId`, and `pricesIncludeVat` match the
+ *   original purchase so credit balance adjustments cannot be forged.
+ * - Every returned line matches the original line's `productId`,
+ *   `unitFactorMilli`, `unitCost`, `vatRateBp`, `trackStock`, and exact
+ *   pro-rata `lineNet = roundMulDiv(origLineNet, retBaseQty, origBaseQty)`.
+ * - Cumulative `returnedByLineNo[lineNo] + retBaseQty <= origBaseQty`.
+ */
+export function validatePurchaseReturnTarget(options: {
+  purchaseExists: boolean;
+  purchaseData?: Record<string, unknown>;
+  voidLockExists: boolean;
+  returnProgressExists: boolean;
+  returnProgressData?: Record<string, unknown>;
+  returnDocId: string;
+  branchId: string;
+  returnPayload: Record<string, unknown>;
+}): PurchaseReturnTargetValidation {
+  if (!options.purchaseExists || !options.purchaseData) {
+    return { ok: false, reason: "purchase_not_found" };
+  }
+  if (options.purchaseData.branchId !== options.branchId) {
+    return { ok: false, reason: "purchase_branch_mismatch" };
+  }
+  if (options.voidLockExists) {
+    return { ok: false, reason: "purchase_already_voided" };
+  }
+
+  const origPayment = options.purchaseData.paymentMethod ?? "cash";
+  const retPayment = options.returnPayload.paymentMethod ?? "cash";
+  const origSupplierId = options.purchaseData.supplierId ?? null;
+  const retSupplierId = options.returnPayload.supplierId ?? null;
+  const origLines = Array.isArray(options.purchaseData.lines)
+    ? (options.purchaseData.lines as Array<Record<string, unknown>>)
+    : [];
+  const retLines = Array.isArray(options.returnPayload.lines)
+    ? (options.returnPayload.lines as Array<Record<string, unknown>>)
+    : [];
+  const hasTaxedReturnLine = retLines.some(
+    (l) => typeof l.vatRateBp === "number" && l.vatRateBp > 0
+  );
+  const origPricesIncludeVat = options.purchaseData.pricesIncludeVat === true;
+  const retPricesIncludeVat = options.returnPayload.pricesIncludeVat === true;
+  if (
+    origPayment !== retPayment ||
+    origSupplierId !== retSupplierId ||
+    (hasTaxedReturnLine && origPricesIncludeVat !== retPricesIncludeVat)
+  ) {
+    return { ok: false, reason: "purchase_return_header_mismatch" };
+  }
+  const origByLineNo = new Map<number, Record<string, unknown>>();
+  for (const line of origLines) {
+    if (typeof line.lineNo === "number") {
+      origByLineNo.set(line.lineNo, line);
+    }
+  }
+
+  const prevReturned: Record<string, number> = {};
+  const rawPrevMap = options.returnProgressData?.returnedByLineNo;
+  if (
+    options.returnProgressExists &&
+    typeof rawPrevMap === "object" &&
+    rawPrevMap !== null &&
+    !Array.isArray(rawPrevMap)
+  ) {
+    for (const [k, v] of Object.entries(rawPrevMap as Record<string, unknown>)) {
+      if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) {
+        prevReturned[k] = v;
+      }
+    }
+  }
+
+  const prevIds = Array.isArray(options.returnProgressData?.returnIds)
+    ? (options.returnProgressData!.returnIds as unknown[]).filter(
+        (id): id is string => typeof id === "string"
+      )
+    : [];
+  const alreadyRecorded = prevIds.includes(options.returnDocId);
+  const nextReturned: Record<string, number> = { ...prevReturned };
+
+  for (const rLine of retLines) {
+    const lineNo = typeof rLine.lineNo === "number" ? rLine.lineNo : -1;
+    const oLine = origByLineNo.get(lineNo);
+    if (!oLine) {
+      return { ok: false, reason: "purchase_return_line_mismatch" };
+    }
+    const origTrackStock = oLine.trackStock !== false;
+    const retTrackStock = rLine.trackStock !== false;
+    const origVatBp = typeof oLine.vatRateBp === "number" ? oLine.vatRateBp : 0;
+    const retVatBp = typeof rLine.vatRateBp === "number" ? rLine.vatRateBp : 0;
+    if (
+      oLine.productId !== rLine.productId ||
+      oLine.unitFactorMilli !== rLine.unitFactorMilli ||
+      oLine.unitCost !== rLine.unitCost ||
+      origVatBp !== retVatBp ||
+      origTrackStock !== retTrackStock
+    ) {
+      return { ok: false, reason: "purchase_return_line_mismatch" };
+    }
+
+    const origBaseQty =
+      typeof oLine.baseQuantityMilli === "number" ? oLine.baseQuantityMilli : 0;
+    const retBaseQty =
+      typeof rLine.baseQuantityMilli === "number" ? rLine.baseQuantityMilli : 0;
+    const origLineNet = typeof oLine.lineNet === "number" ? oLine.lineNet : 0;
+    const expectedLineNet = roundMulDiv(origLineNet, retBaseQty, origBaseQty);
+    if (rLine.lineNet !== expectedLineNet) {
+      return { ok: false, reason: "purchase_return_line_net_mismatch" };
+    }
+
+    const key = String(lineNo);
+    const already = prevReturned[key] ?? 0;
+    const nextQty = alreadyRecorded ? already : already + retBaseQty;
+    if (nextQty > origBaseQty) {
+      return { ok: false, reason: "purchase_return_qty_exceeded" };
+    }
+    nextReturned[key] = nextQty;
+  }
+
+  return {
+    ok: true,
+    nextReturnedByLineNo: nextReturned,
+    nextReturnIds: alreadyRecorded
+      ? prevIds
+      : [...prevIds, options.returnDocId],
+  };
 }
 
 export type ReceivingActorAuthResult =

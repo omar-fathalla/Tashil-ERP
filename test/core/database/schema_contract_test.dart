@@ -58,6 +58,7 @@ void main() {
           'purchases',
           'purchase_drafts',
           'purchase_voids',
+          'purchase_returns',
           'sync_outbox',
           'sync_cursors',
           'sync_state',
@@ -65,7 +66,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 5);
+      expect(db.schemaVersion, 6);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '

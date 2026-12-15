@@ -1356,6 +1356,18 @@ class ProductRepository {
       }
     }
 
+    final pendingPurchaseReturns = await (_db.select(
+      _db.purchaseReturns,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+    for (final row in pendingPurchaseReturns) {
+      final updated = rewriteLinesJson(row.linesJson);
+      if (updated != null) {
+        await (_db.update(_db.purchaseReturns)
+              ..where((t) => t.id.equals(row.id)))
+            .write(PurchaseReturnsCompanion(linesJson: Value(updated)));
+      }
+    }
+
     final pDrafts = await _db.select(_db.purchaseDrafts).get();
     for (final row in pDrafts) {
       final updated = rewriteLinesJson(row.linesJson);

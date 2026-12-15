@@ -333,9 +333,14 @@ class PurchaseVoidPrecheck {
     required this.alreadyVoided,
     required this.blockedProductNames,
     required this.negativeStockProductNames,
+    this.hasReturns = false,
   });
 
   final bool alreadyVoided;
+
+  /// `true` when at least one committed `purchase_returns` document already
+  /// exists for this purchase (`TAS2-43`), blocking a full void.
+  final bool hasReturns;
 
   /// Products with insufficient stock AND `allowNegativeStock == false`.
   final List<String> blockedProductNames;
@@ -343,7 +348,221 @@ class PurchaseVoidPrecheck {
   /// Products with insufficient stock AND `allowNegativeStock == true`.
   final List<String> negativeStockProductNames;
 
-  bool get canProceed => !alreadyVoided && blockedProductNames.isEmpty;
+  bool get canProceed =>
+      !alreadyVoided && !hasReturns && blockedProductNames.isEmpty;
+}
+
+/// Caller input describing one line quantity to return from an existing
+/// committed purchase invoice (`TAS2-43`).
+@immutable
+class PurchaseReturnLineInput {
+  const new({required this.lineNo, required this.quantityMilli});
+
+  /// Matches `PurchaseLineSnapshot.lineNo` on the original purchase.
+  final int lineNo;
+
+  /// Returned quantity in thousandths of the original line's purchase unit.
+  final int quantityMilli;
+}
+
+/// Immutable line snapshot stored inside a `purchaseReturns/{id}` document
+/// (`TAS2-43`).
+@immutable
+class PurchaseReturnLineSnapshot {
+  const new({
+    required this.lineNo,
+    required this.productId,
+    required this.productName,
+    required this.unitName,
+    required this.unitFactorMilli,
+    required this.quantityMilli,
+    required this.baseQuantityMilli,
+    required this.unitCost,
+    required this.vatRateBp,
+    required this.lineNet,
+    required this.lineTax,
+    required this.lineTotal,
+    required this.trackStock,
+    this.productUnitId,
+  });
+
+  factory fromJson(Map<String, Object?> json) {
+    return PurchaseReturnLineSnapshot(
+      lineNo: (json['lineNo']! as num).toInt(),
+      productId: json['productId']! as String,
+      productName: json['productName']! as String,
+      productUnitId: json['productUnitId'] as String?,
+      unitName: json['unitName']! as String,
+      unitFactorMilli: (json['unitFactorMilli']! as num).toInt(),
+      quantityMilli: (json['quantityMilli']! as num).toInt(),
+      baseQuantityMilli: (json['baseQuantityMilli']! as num).toInt(),
+      unitCost: (json['unitCost']! as num).toInt(),
+      vatRateBp: (json['vatRateBp'] as num?)?.toInt() ?? 0,
+      lineNet: (json['lineNet']! as num).toInt(),
+      lineTax: (json['lineTax'] as num?)?.toInt() ?? 0,
+      lineTotal: (json['lineTotal']! as num).toInt(),
+      trackStock: (json['trackStock'] as bool?) ?? true,
+    );
+  }
+
+  final int lineNo;
+  final String productId;
+  final String productName;
+  final String? productUnitId;
+  final String unitName;
+  final int unitFactorMilli;
+  final int quantityMilli;
+  final int baseQuantityMilli;
+
+  /// Exact original purchase line base-unit cost in integer piastres.
+  final int unitCost;
+  final int vatRateBp;
+  final int lineNet;
+  final int lineTax;
+  final int lineTotal;
+  final bool trackStock;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'lineNo': lineNo,
+    'productId': productId,
+    'productName': productName,
+    if (productUnitId != null) 'productUnitId': productUnitId,
+    'unitName': unitName,
+    'unitFactorMilli': unitFactorMilli,
+    'quantityMilli': quantityMilli,
+    'baseQuantityMilli': baseQuantityMilli,
+    'unitCost': unitCost,
+    'vatRateBp': vatRateBp,
+    'lineNet': lineNet,
+    'lineTax': lineTax,
+    'lineTotal': lineTotal,
+    'trackStock': trackStock,
+  };
+}
+
+/// Immutable committed supplier purchase return (`purchaseReturns/{id}`,
+/// `TAS2-43`).
+@immutable
+class CommittedPurchaseReturn {
+  const new({
+    required this.id,
+    required this.returnNo,
+    required this.purchaseId,
+    required this.purchaseNo,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTimeMs,
+    required this.businessDay,
+    required this.createdBy,
+    required this.supplierName,
+    required this.paymentMethod,
+    required this.pricesIncludeVat,
+    required this.reason,
+    required this.subTotal,
+    required this.tax,
+    required this.total,
+    required this.lines,
+    required this.syncStatus,
+    this.supplierId,
+    this.negativeStockProductIds = const <String>[],
+  });
+
+  final String id;
+  final String returnNo;
+  final String purchaseId;
+  final String purchaseNo;
+  final String branchId;
+  final String deviceId;
+  final int deviceSeq;
+  final int deviceTimeMs;
+  final String businessDay;
+  final String createdBy;
+  final String? supplierId;
+  final String supplierName;
+  final PurchasePaymentMethod paymentMethod;
+  final bool pricesIncludeVat;
+  final String reason;
+  final int subTotal;
+  final int tax;
+  final int total;
+  final List<PurchaseReturnLineSnapshot> lines;
+  final String syncStatus;
+
+  /// Tracked product IDs whose available balance went negative on return
+  /// because `allowNegativeStock` was enabled.
+  final List<String> negativeStockProductIds;
+}
+
+/// Pre-return stock and eligibility check summary (`TAS2-43`).
+@immutable
+class PurchaseReturnPrecheck {
+  const new({
+    required this.purchaseVoided,
+    required this.blockedProductNames,
+    required this.negativeStockProductNames,
+  });
+
+  final bool purchaseVoided;
+  final List<String> blockedProductNames;
+  final List<String> negativeStockProductNames;
+
+  bool get canProceed => !purchaseVoided && blockedProductNames.isEmpty;
+}
+
+/// Infers whether a committed purchase used VAT-inclusive pricing from its
+/// stored line snapshots (falls back to `false` when all lines are 0% VAT).
+bool inferPurchasePricesIncludeVat(List<PurchaseLineSnapshot> lines) {
+  for (final line in lines) {
+    if (line.lineTax > 0) {
+      return line.lineTotal == line.lineNet;
+    }
+  }
+  return false;
+}
+
+/// Computes exact pro-rata return amounts for returning [quantityMilli] of
+/// [originalLine] at the original purchase's `unitCost` and VAT mode
+/// (`core-schema §1.4`, `TAS2-43`).
+PurchaseReturnLineSnapshot computeProRataReturnLine({
+  required PurchaseLineSnapshot originalLine,
+  required int quantityMilli,
+  required bool pricesIncludeVat,
+}) {
+  final baseQtyMilli = computeBaseQuantityMilli(
+    quantityMilli: quantityMilli,
+    unitFactorMilli: originalLine.unitFactorMilli,
+  );
+  final lineNet = roundMulDiv(
+    originalLine.lineNet,
+    baseQtyMilli,
+    originalLine.baseQuantityMilli,
+  );
+  final lineTax = pricesIncludeVat
+      ? roundMulDiv(
+          lineNet,
+          originalLine.vatRateBp,
+          10000 + originalLine.vatRateBp,
+        )
+      : roundMulDiv(lineNet, originalLine.vatRateBp, 10000);
+  final lineTotal = pricesIncludeVat ? lineNet : lineNet + lineTax;
+
+  return PurchaseReturnLineSnapshot(
+    lineNo: originalLine.lineNo,
+    productId: originalLine.productId,
+    productName: originalLine.productName,
+    productUnitId: originalLine.productUnitId,
+    unitName: originalLine.unitName,
+    unitFactorMilli: originalLine.unitFactorMilli,
+    quantityMilli: quantityMilli,
+    baseQuantityMilli: baseQtyMilli,
+    unitCost: originalLine.unitCost,
+    vatRateBp: originalLine.vatRateBp,
+    lineNet: lineNet,
+    lineTax: lineTax,
+    lineTotal: lineTotal,
+    trackStock: originalLine.trackStock,
+  );
 }
 
 /// Local-only mutable draft line for an in-progress receiving invoice
