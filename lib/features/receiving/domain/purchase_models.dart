@@ -334,6 +334,30 @@ int computeBaseUnitCost({
   return roundMulDiv(purchaseUnitCost, 1000, unitFactorMilli);
 }
 
+/// Computes the effective base-unit cost in integer piastres from the line's
+/// net amount ([lineNet], after line discount and allocated invoice discount,
+/// excluding recoverable exclusive VAT) divided by [baseQuantityMilli]
+/// (`§1.4`, `§5.3`, `TAS2-18`).
+///
+/// Example: 3 units (`3000`) × 10.00 EGP − 1.00 EGP discount = `lineNet` 29.00
+/// (`2900`) → `roundMulDiv(2900, 1000, 3000) = 967` (9.67 EGP/unit).
+int computeNetBaseUnitCost({
+  required int lineNet,
+  required int baseQuantityMilli,
+}) {
+  if (lineNet < 0) {
+    throw RangeError.value(lineNet, 'lineNet', 'must be >= 0');
+  }
+  if (baseQuantityMilli <= 0) {
+    throw RangeError.value(
+      baseQuantityMilli,
+      'baseQuantityMilli',
+      'must be > 0',
+    );
+  }
+  return roundMulDiv(lineNet, 1000, baseQuantityMilli);
+}
+
 /// Computes company-wide weighted average cost per `core-schema §5.3` using
 /// exact BigInt half-away-from-zero integer division (mirrors
 /// `functions/src/projector/registry.ts#computeWeightedAverageCost` 1-to-1):

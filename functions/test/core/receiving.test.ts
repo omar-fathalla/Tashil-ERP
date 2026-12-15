@@ -4,10 +4,14 @@ import {
   authorizeReceivingActor,
   computeBaseQuantityMilli,
   computeBaseUnitCost,
+  computeNetBaseUnitCost,
   isReceivingDocumentCollection,
   validatePurchasePayload,
 } from "../../src/core/receiving";
-import { computeWeightedAverageCost } from "../../src/projector/registry";
+import {
+  computeWeightedAverageCost,
+  deriveMovementsForDocument,
+} from "../../src/projector/registry";
 
 const BRANCH_ID = "01JABCDEF00000000000000001";
 const MEMBER_ID = "01JABCDEF00000000000000002";
@@ -30,6 +34,10 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
     expect(computeBaseUnitCost(10000, 12000)).toBe(833);
     // 100.02 EGP/carton (10002) / 12 = 833.5 -> 834 piastres (half away from zero)
     expect(computeBaseUnitCost(10002, 12000)).toBe(834);
+    // Net base unit cost after discount: 3 x 10.00 - 1.00 = 29.00 / 3 = 9.67 (967)
+    expect(computeNetBaseUnitCost(2900, 3000)).toBe(967);
+    // Net base unit cost with carton discount: 360.00 / 24 base units = 15.00 (1500)
+    expect(computeNetBaseUnitCost(36000, 24000)).toBe(1500);
   });
 
   it("matches hand-calculated weighted average cost vectors including oldQty <= 0", () => {
@@ -196,6 +204,284 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
         lines: [baseLine],
       })
     ).toEqual({ ok: false, reason: "invalid_purchase_total" });
+
+    // Discounted exclusive-VAT purchase: 3 x 1000 - 100 = 2900 net -> unitCost 967,
+    // 14% tax = 406, total = 3306.
+    const discountedExclusiveLine = {
+      ...baseLine,
+      quantityMilli: 3000,
+      baseQuantityMilli: 3000,
+      purchaseUnitCost: 1000,
+      unitCost: 967,
+      lineDiscount: 100,
+      vatRateBp: 1400,
+      lineGross: 3000,
+      lineNet: 2900,
+      lineTax: 406,
+      lineTotal: 3306,
+    };
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-6",
+        supplierName: "مورد",
+        pricesIncludeVat: false,
+        subTotal: 3000,
+        discount: 100,
+        tax: 406,
+        total: 3306,
+        lines: [discountedExclusiveLine],
+      })
+    ).toEqual({ ok: true, createdBy: MEMBER_ID });
+
+    // Rejects gross unitCost (1000) when line has a discount (expected 967)
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-7",
+        supplierName: "مورد",
+        pricesIncludeVat: false,
+        subTotal: 3000,
+        discount: 100,
+        tax: 406,
+        total: 3306,
+        lines: [{ ...discountedExclusiveLine, unitCost: 1000 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_unit_cost" });
+
+    // Valid VAT-inclusive purchase (14% extracted from lineNet 2900 -> tax 356, total 2900)
+    const inclusiveLine = {
+      ...baseLine,
+      quantityMilli: 3000,
+      baseQuantityMilli: 3000,
+      purchaseUnitCost: 1000,
+      unitCost: 967,
+      lineDiscount: 100,
+      vatRateBp: 1400,
+      lineGross: 3000,
+      lineNet: 2900,
+      lineTax: 356,
+      lineTotal: 2900,
+    };
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-8",
+        supplierName: "مورد",
+        pricesIncludeVat: true,
+        subTotal: 3000,
+        discount: 100,
+        tax: 356,
+        total: 2900,
+        lines: [inclusiveLine],
+      })
+    ).toEqual({ ok: true, createdBy: MEMBER_ID });
+
+    // Omitted pricesIncludeVat still infers valid inclusive/exclusive mode
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-8B",
+        supplierName: "مورد",
+        subTotal: 3000,
+        discount: 100,
+        tax: 356,
+        total: 2900,
+        lines: [inclusiveLine],
+      })
+    ).toEqual({ ok: true, createdBy: MEMBER_ID });
+
+    // Rejects tampered lineGross
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-9",
+        supplierName: "مورد",
+        subTotal: 1500,
+        total: 1500,
+        lines: [{ ...baseLine, lineGross: 1500, lineNet: 1500, lineTotal: 1500 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_gross" });
+
+    // Rejects tampered lineNet (does not equal lineGross - lineDiscount)
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-10",
+        supplierName: "مورد",
+        subTotal: 1000,
+        discount: 100,
+        total: 950,
+        lines: [{ ...baseLine, lineDiscount: 100, lineNet: 950, lineTotal: 950 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_net" });
+
+    // Rejects tampered lineTax (exclusive, inclusive, and omitted flag)
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-11",
+        supplierName: "مورد",
+        pricesIncludeVat: false,
+        subTotal: 3000,
+        discount: 100,
+        tax: 999,
+        total: 3899,
+        lines: [{ ...discountedExclusiveLine, lineTax: 999, lineTotal: 3899 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_tax" });
+
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-11B",
+        supplierName: "مورد",
+        pricesIncludeVat: true,
+        subTotal: 3000,
+        discount: 100,
+        tax: 406,
+        total: 2900,
+        lines: [{ ...inclusiveLine, lineTax: 406 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_tax" });
+
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-11C",
+        supplierName: "مورد",
+        subTotal: 3000,
+        discount: 100,
+        tax: 999,
+        total: 3899,
+        lines: [{ ...discountedExclusiveLine, lineTax: 999, lineTotal: 3899 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_tax" });
+
+    // Rejects tampered lineTotal (exclusive, inclusive, and omitted flag)
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-12",
+        supplierName: "مورد",
+        pricesIncludeVat: false,
+        subTotal: 3000,
+        discount: 100,
+        tax: 406,
+        total: 2900,
+        lines: [{ ...discountedExclusiveLine, lineTotal: 2900 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_total" });
+
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-12B",
+        supplierName: "مورد",
+        pricesIncludeVat: true,
+        subTotal: 3000,
+        discount: 100,
+        tax: 356,
+        total: 3256,
+        lines: [{ ...inclusiveLine, lineTotal: 3256 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_total" });
+
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-12C",
+        supplierName: "مورد",
+        subTotal: 3000,
+        discount: 100,
+        tax: 406,
+        total: 2900,
+        lines: [{ ...discountedExclusiveLine, lineTotal: 2900 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_line_total" });
+
+    // Rejects mismatched header subTotal, discount, and tax
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-13",
+        supplierName: "مورد",
+        pricesIncludeVat: false,
+        subTotal: 2999,
+        discount: 100,
+        tax: 406,
+        total: 3306,
+        lines: [discountedExclusiveLine],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_subtotal" });
+
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-14",
+        supplierName: "مورد",
+        pricesIncludeVat: false,
+        subTotal: 3000,
+        discount: 50,
+        tax: 406,
+        total: 3306,
+        lines: [discountedExclusiveLine],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_discount" });
+
+    expect(
+      validatePurchasePayload({
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        purchaseNo: "PUR-15",
+        supplierName: "مورد",
+        pricesIncludeVat: false,
+        subTotal: 3000,
+        discount: 100,
+        tax: 400,
+        total: 3306,
+        lines: [discountedExclusiveLine],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_tax" });
+  });
+
+  it("marks explicit unitCost=0 vs omitted unitCost on derived PURCHASE movements", () => {
+    const explicitZero = deriveMovementsForDocument({
+      companyId: "01JABCDEF00000000000000099",
+      collection: "purchases",
+      docId: "01JABCDEF00000000000000098",
+      deviceId: "01JABCDEF00000000000000097",
+      deviceSeq: 1,
+      occurredAtMs: 1765792800000,
+      businessDay: "20261215",
+      data: {
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        lines: [
+          { lineNo: 1, productId: PROD_ID, quantityMilli: 1000, unitCost: 0 },
+          { lineNo: 2, productId: PROD_ID, quantityMilli: 1000 },
+        ],
+      },
+    });
+    expect(explicitZero).toHaveLength(2);
+    expect(explicitZero[0]?.hasExplicitUnitCost).toBe(true);
+    expect(explicitZero[0]?.unitCost).toBe(0);
+    expect(explicitZero[1]?.hasExplicitUnitCost).toBe(false);
+    expect(explicitZero[1]?.unitCost).toBe(0);
   });
 
   it("authorizes owner/storekeeper with receiving.create and rejects cashier/inactive/disabled-module", () => {

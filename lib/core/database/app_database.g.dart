@@ -16051,9 +16051,9 @@ class PurchaseRow extends DataClass implements Insertable<PurchaseRow> {
   final int total;
   final String? notes;
 
-  /// Canonical JSON array of purchase line snapshots including `unitFactorMilli`,
-  /// `quantityMilli`, `baseQuantityMilli`, `purchaseUnitCost`, and base
-  /// `unitCost`.
+  /// Canonical JSON array of purchase line snapshots including
+  /// `unitFactorMilli`, `quantityMilli`, `baseQuantityMilli`,
+  /// `purchaseUnitCost`, and base `unitCost`.
   final String linesJson;
   final int lineCount;
   const PurchaseRow({

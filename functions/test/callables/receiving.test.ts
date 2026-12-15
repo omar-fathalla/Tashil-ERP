@@ -386,19 +386,101 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     expect(movSnap.data()?.quantityMilli).toBe(12000);
     expect(movSnap.data()?.unitCost).toBe(1600);
     expect(movSnap.data()?.createdBy).toBe(storekeeperMemberId);
+
+    // Purchase #3 (discounted + exclusive 14% VAT): 6 base units @ 10.00 EGP
+    // minus 6.00 EGP discount = 54.00 EGP net -> effective unitCost = 900
+    // (NOT gross 1000), tax = 756, total = 6156.
+    // Weighted avg: (24*1300 + 6*900) / 30 = 36600 / 30 = 1220, revision -> 4!
+    const p3Id = nextUlid();
+    const t3 = t2 + 1000;
+    const p3Payload: Record<string, unknown> = {
+      id: p3Id,
+      purchaseNo: "PUR-00003",
+      branchId,
+      createdBy: storekeeperMemberId,
+      supplierName: "مورد خصم وضريبة",
+      paymentMethod: "cash",
+      pricesIncludeVat: false,
+      subTotal: 6000,
+      discount: 600,
+      tax: 756,
+      total: 6156,
+      lines: [
+        {
+          lineNo: 1,
+          productId,
+          productName: "لبن جهينة 1 لتر",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 6000,
+          baseQuantityMilli: 6000,
+          purchaseUnitCost: 1000,
+          unitCost: 900,
+          lineDiscount: 600,
+          vatRateBp: 1400,
+          lineGross: 6000,
+          lineNet: 5400,
+          lineTax: 756,
+          lineTotal: 6156,
+          trackStock: true,
+        },
+      ],
+    };
+
+    const push3 = await callFunction<{
+      results: Array<{ seq: number; status: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 3,
+            collection: "purchases",
+            docType: "purchase",
+            docId: p3Id,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(p3Payload),
+            prevHash: "",
+            deviceTime: t3,
+            payload: p3Payload,
+          },
+        ],
+        deviceNowMs: t3,
+      },
+      deviceToken
+    );
+    expect(push3.status).toBe(200);
+    expect(push3.result?.results[0]?.status).toBe("created");
+
+    const prodAfter3 = await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/products/${productId}`)
+        .get();
+      if (!snap.exists || snap.data()?.costPrice !== 1220) return null;
+      return snap.data()!;
+    });
+    expect(prodAfter3.costPrice).toBe(1220);
+    expect(prodAfter3.revision).toBe(4);
+
+    const mov3Snap = await db
+      .doc(`companies/${companyId}/stockMovements/PURCHASE_${p3Id}_1`)
+      .get();
+    expect(mov3Snap.exists).toBe(true);
+    expect(mov3Snap.data()?.unitCost).toBe(900);
   });
 
   it("rejects purchase push from cashier lacking receiving.create", async () => {
     const db = getFirestore();
     const deniedId = nextUlid();
-    const t = Date.now() + 2000;
+    const t = Date.now() + 3000;
     const payload: Record<string, unknown> = {
       id: deniedId,
-      purchaseNo: "PUR-D1-00003",
+      purchaseNo: "PUR-00004",
       branchId,
       createdBy: cashierMemberId,
       supplierName: "مورد",
       paymentMethod: "cash",
+      pricesIncludeVat: false,
       subTotal: 1000,
       discount: 0,
       tax: 0,
@@ -432,7 +514,7 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
       {
         docs: [
           {
-            seq: 3,
+            seq: 4,
             collection: "purchases",
             docType: "purchase",
             docId: deniedId,
@@ -449,7 +531,7 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     );
     expect(res.status).toBe(200);
     expect(res.result?.results).toEqual([
-      { seq: 3, status: "failed", reason: "receiving_document_forbidden" },
+      { seq: 4, status: "failed", reason: "receiving_document_forbidden" },
     ]);
     expect(
       (await db.doc(`companies/${companyId}/purchases/${deniedId}`).get())

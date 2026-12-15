@@ -38,6 +38,7 @@ const PurchasePayloadSchema = z.object({
   supplierName: z.string().trim().min(1).max(200),
   supplierInvoiceNo: z.string().trim().max(80).nullable().optional(),
   paymentMethod: z.enum(PURCHASE_PAYMENT_METHODS).default("cash"),
+  pricesIncludeVat: z.boolean().optional(),
   subTotal: z.number().int().min(0),
   discount: z.number().int().min(0).default(0),
   tax: z.number().int().min(0).default(0),
@@ -87,6 +88,19 @@ export function computeBaseUnitCost(
 }
 
 /**
+ * Computes the effective base-unit cost in integer piastres from the line's
+ * net amount (`lineNet`, after line discount + allocated invoice discount and
+ * excluding recoverable exclusive VAT) divided by `baseQuantityMilli`
+ * (`core-schema §1.4 & §5.3`, `TAS2-18`).
+ */
+export function computeNetBaseUnitCost(
+  lineNet: number,
+  baseQuantityMilli: number
+): number {
+  return roundMulDiv(lineNet, 1000, baseQuantityMilli);
+}
+
+/**
  * Validates an immutable `purchases` receiving document pushed via `syncPush`
  * (`docs/plan/steps/10-receiving.md`, `TAS2-18`, `core-schema §1.4 & §5.1`).
  */
@@ -106,7 +120,11 @@ export function validatePurchasePayload(
 
   const data = parsed.data;
   const seenLineNos = new Set<number>();
+  let sumLineGross = 0;
+  let sumLineDiscounts = 0;
+  let sumLineTax = 0;
   let sumLineTotals = 0;
+  let inferredVatMode: boolean | undefined = data.pricesIncludeVat;
 
   for (const line of data.lines) {
     if (seenLineNos.has(line.lineNo)) {
@@ -122,17 +140,87 @@ export function validatePurchasePayload(
       return { ok: false, reason: "invalid_purchase_base_quantity" };
     }
 
-    const expectedBaseUnitCost = computeBaseUnitCost(
+    const expectedLineGross = roundMulDiv(
       line.purchaseUnitCost,
-      line.unitFactorMilli
+      line.quantityMilli,
+      1000
     );
-    if (line.unitCost !== expectedBaseUnitCost) {
+    if (line.lineGross !== expectedLineGross) {
+      return { ok: false, reason: "invalid_purchase_line_gross" };
+    }
+
+    if (
+      line.lineDiscount > line.lineGross ||
+      line.lineNet !== line.lineGross - line.lineDiscount
+    ) {
+      return { ok: false, reason: "invalid_purchase_line_net" };
+    }
+
+    const exclusiveTax = roundMulDiv(line.lineNet, line.vatRateBp, 10000);
+    const inclusiveTax = roundMulDiv(
+      line.lineNet,
+      line.vatRateBp,
+      10000 + line.vatRateBp
+    );
+
+    if (inferredVatMode === true) {
+      if (line.lineTax !== inclusiveTax) {
+        return { ok: false, reason: "invalid_purchase_line_tax" };
+      }
+      if (line.lineTotal !== line.lineNet) {
+        return { ok: false, reason: "invalid_purchase_line_total" };
+      }
+    } else if (inferredVatMode === false) {
+      if (line.lineTax !== exclusiveTax) {
+        return { ok: false, reason: "invalid_purchase_line_tax" };
+      }
+      if (line.lineTotal !== line.lineNet + line.lineTax) {
+        return { ok: false, reason: "invalid_purchase_line_total" };
+      }
+    } else {
+      const matchesExclusive =
+        line.lineTax === exclusiveTax &&
+        line.lineTotal === line.lineNet + line.lineTax;
+      const matchesInclusive =
+        line.lineTax === inclusiveTax && line.lineTotal === line.lineNet;
+      if (!matchesExclusive && !matchesInclusive) {
+        const taxMatchesEither =
+          line.lineTax === exclusiveTax || line.lineTax === inclusiveTax;
+        return {
+          ok: false,
+          reason: taxMatchesEither
+            ? "invalid_purchase_line_total"
+            : "invalid_purchase_line_tax",
+        };
+      }
+      if (matchesExclusive !== matchesInclusive) {
+        inferredVatMode = matchesInclusive;
+      }
+    }
+
+    const expectedNetBaseUnitCost = computeNetBaseUnitCost(
+      line.lineNet,
+      line.baseQuantityMilli
+    );
+    if (line.unitCost !== expectedNetBaseUnitCost) {
       return { ok: false, reason: "invalid_purchase_unit_cost" };
     }
 
+    sumLineGross += line.lineGross;
+    sumLineDiscounts += line.lineDiscount;
+    sumLineTax += line.lineTax;
     sumLineTotals += line.lineTotal;
   }
 
+  if (data.subTotal !== sumLineGross) {
+    return { ok: false, reason: "invalid_purchase_subtotal" };
+  }
+  if (data.discount !== sumLineDiscounts) {
+    return { ok: false, reason: "invalid_purchase_discount" };
+  }
+  if (data.tax !== sumLineTax) {
+    return { ok: false, reason: "invalid_purchase_tax" };
+  }
   if (data.total !== sumLineTotals) {
     return { ok: false, reason: "invalid_purchase_total" };
   }

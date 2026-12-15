@@ -107,7 +107,8 @@ class PurchaseService {
     )..limit(1)).getSingleOrNull();
     final effectivePricesIncludeVat =
         pricesIncludeVat ?? companyRow?.pricesIncludeVat ?? true;
-    final effectiveDefaultVatBp = defaultVatRateBp ?? 0;
+    final effectiveDefaultVatBp =
+        defaultVatRateBp ?? companyRow?.defaultVatRateBp ?? 0;
 
     // Validate lines and hydrate products, base units, and packaging units.
     final productIds = lines.map((l) => l.productId).toSet().toList();
@@ -191,10 +192,6 @@ class PurchaseService {
         );
       }
 
-      final baseUnitCost = computeBaseUnitCost(
-        purchaseUnitCost: line.purchaseUnitCost,
-        unitFactorMilli: resolvedFactorMilli,
-      );
       final lineGross = roundMulDiv(
         line.purchaseUnitCost,
         line.quantityMilli,
@@ -207,7 +204,8 @@ class PurchaseService {
       }
       totalPreNet += lineGross - line.lineDiscount;
 
-      final vatBp = line.vatRateBp ?? effectiveDefaultVatBp;
+      final vatBp =
+          line.vatRateBp ?? product.vatRateBp ?? effectiveDefaultVatBp;
       if (vatBp < 0 || vatBp > 10000) {
         throw const PurchaseException('نسبة الضريبة غير صالحة.');
       }
@@ -230,7 +228,6 @@ class PurchaseService {
           quantityMilli: line.quantityMilli,
           baseQuantityMilli: baseQtyMilli,
           purchaseUnitCost: line.purchaseUnitCost,
-          baseUnitCost: baseUnitCost,
           lineDiscount: line.lineDiscount,
           vatRateBp: vatBp,
         ),
@@ -257,6 +254,12 @@ class PurchaseService {
       final computed = invoiceMath.lines[i];
       final effectiveLineDiscount =
           item.lineDiscount + invoiceMath.allocatedInvoiceDiscounts[i];
+      // Effective base-unit cost derived from lineNet (after line + allocated
+      // invoice discounts, leaving out recoverable exclusive VAT).
+      final effectiveBaseUnitCost = computeNetBaseUnitCost(
+        lineNet: computed.lineNet,
+        baseQuantityMilli: item.baseQuantityMilli,
+      );
       snapshots.add(
         PurchaseLineSnapshot(
           lineNo: item.lineNo,
@@ -268,7 +271,7 @@ class PurchaseService {
           quantityMilli: item.quantityMilli,
           baseQuantityMilli: item.baseQuantityMilli,
           purchaseUnitCost: item.purchaseUnitCost,
-          unitCost: item.baseUnitCost,
+          unitCost: effectiveBaseUnitCost,
           lineDiscount: effectiveLineDiscount,
           vatRateBp: item.vatRateBp,
           lineGross: computed.lineGross,
@@ -321,6 +324,7 @@ class PurchaseService {
           'supplierName': resolvedSupplierName,
           'supplierInvoiceNo': cleanSupplierInvoiceNo,
           'paymentMethod': paymentMethod.code,
+          'pricesIncludeVat': effectivePricesIncludeVat,
           'subTotal': invoiceMath.subTotal,
           'discount': invoiceMath.discount,
           'tax': invoiceMath.tax,
@@ -394,13 +398,21 @@ class PurchaseService {
   /// Previews the post-receiving weighted-average cost in integer piastres per
   /// base unit for [productId] in [branchId] using local available stock +
   /// current `products.costPrice` (`core-schema §5.3`, `TAS2-18`).
+  ///
+  /// Accounts for [lineDiscount] and [allocatedInvoiceDiscount] using the exact
+  /// same net-cost formula as [commitPurchase].
   Future<int> previewWeightedAverageCost({
     required String branchId,
     required String productId,
     required int inQuantityMilli,
     required int purchaseUnitCost,
     int unitFactorMilli = 1000,
+    int lineDiscount = 0,
+    int allocatedInvoiceDiscount = 0,
   }) async {
+    if (lineDiscount < 0 || allocatedInvoiceDiscount < 0) {
+      throw const PurchaseException('الخصم لا يمكن أن يكون سالباً.');
+    }
     final product = await (_db.select(
       _db.products,
     )..where((t) => t.id.equals(productId))).getSingleOrNull();
@@ -413,9 +425,17 @@ class PurchaseService {
       quantityMilli: inQuantityMilli,
       unitFactorMilli: unitFactorMilli,
     );
-    final baseInCost = computeBaseUnitCost(
-      purchaseUnitCost: purchaseUnitCost,
-      unitFactorMilli: unitFactorMilli,
+    final lineGross = roundMulDiv(purchaseUnitCost, inQuantityMilli, 1000);
+    final totalDiscount = lineDiscount + allocatedInvoiceDiscount;
+    if (totalDiscount > lineGross) {
+      throw const PurchaseException(
+        'خصم السطر لا يمكن أن يتجاوز إجمالي السطر.',
+      );
+    }
+    final lineNet = lineGross - totalDiscount;
+    final baseInCost = computeNetBaseUnitCost(
+      lineNet: lineNet,
+      baseQuantityMilli: baseInQty,
     );
     return computeWeightedAverageCost(
       oldQtyMilli: oldQty,
@@ -588,7 +608,7 @@ class PurchaseService {
 
   static String _formatPurchaseNo(String prefix, int deviceSeq) {
     final padded = deviceSeq.toString().padLeft(5, '0');
-    return 'PUR-$prefix-$padded';
+    return '$prefix-$padded';
   }
 
   static String? _cleanOptional(String? raw) {
@@ -624,7 +644,6 @@ class _ResolvedPurchaseLine {
     required this.quantityMilli,
     required this.baseQuantityMilli,
     required this.purchaseUnitCost,
-    required this.baseUnitCost,
     required this.lineDiscount,
     required this.vatRateBp,
   });
@@ -637,7 +656,6 @@ class _ResolvedPurchaseLine {
   final int quantityMilli;
   final int baseQuantityMilli;
   final int purchaseUnitCost;
-  final int baseUnitCost;
   final int lineDiscount;
   final int vatRateBp;
 }

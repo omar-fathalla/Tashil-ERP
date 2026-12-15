@@ -243,7 +243,7 @@ void main() {
           supplierId: _supplierId,
           supplierInvoiceNo: 'SUP-2026-88',
           paymentMethod: PurchasePaymentMethod.credit,
-          invoicePrefix: 'D1',
+          invoicePrefix: 'PUR-D1',
           notes: 'تسليم الصباح',
           lines: const <PurchaseLineInput>[
             PurchaseLineInput(
@@ -378,6 +378,7 @@ void main() {
             ),
           ],
         );
+        expect(posted.purchaseNo, 'PUR-00001');
         expect(posted.total, 5500);
         expect(await service.loadDraft(draft.id), isNull);
 
@@ -434,8 +435,18 @@ void main() {
           throwsA(isA<PurchaseException>()),
         );
 
-        // Exclusive 14% VAT + invoice discount allocates cleanly and
-        // total == sum(lines).
+        // Exclusive 14% VAT + invoice discount allocates cleanly, total ==
+        // sum(lines), and net base unitCost reflects the discount (967, not
+        // gross 1000) while leaving out recoverable exclusive VAT.
+        final previewDiscounted = await service.previewWeightedAverageCost(
+          branchId: _branchId,
+          productId: _prodMilk,
+          inQuantityMilli: 3000,
+          purchaseUnitCost: 1000,
+          allocatedInvoiceDiscount: 100,
+        );
+        expect(previewDiscounted, 967);
+
         final taxed = await service.commitPurchase(
           branchId: _branchId,
           deviceId: _deviceId,
@@ -452,14 +463,126 @@ void main() {
             ),
           ],
         );
-        // Gross = 3000, discount = 100, net = 2900, tax = round(2900 * 1400 / 10000) = 406, total = 3306
+        // Gross = 3000, discount = 100, net = 2900 -> unitCost = 967,
+        // tax = round(2900 * 1400 / 10000) = 406, total = 3306.
+        expect(taxed.purchaseNo, 'PUR-00001');
         expect(taxed.subTotal, 3000);
         expect(taxed.discount, 100);
         expect(taxed.tax, 406);
         expect(taxed.total, 3306);
+        expect(taxed.lines.single.lineGross, 3000);
+        expect(taxed.lines.single.lineDiscount, 100);
+        expect(taxed.lines.single.lineNet, 2900);
+        expect(taxed.lines.single.lineTax, 406);
         expect(taxed.lines.single.lineTotal, 3306);
+        expect(taxed.lines.single.unitCost, 967);
+
+        // Carton + line discount: 2 cartons (24 base units) @ 192.00 EGP -
+        // 24.00 EGP discount = 360.00 EGP net -> 15.00 EGP/base unit (1500).
+        final discountedCarton = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierName: 'مورد كرتونة بخصم',
+          pricesIncludeVat: false,
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: _prodMilk,
+              productUnitId: _cartonUnitId,
+              quantityMilli: 2000,
+              purchaseUnitCost: 19200,
+              lineDiscount: 2400,
+            ),
+          ],
+        );
+        expect(discountedCarton.lines.single.lineNet, 36000);
+        expect(discountedCarton.lines.single.baseQuantityMilli, 24000);
+        expect(discountedCarton.lines.single.unitCost, 1500);
       },
     );
+
+    test('resolves VAT rate fallback: line override -> product override -> '
+        'company default -> 0', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedCatalog(db);
+
+      // Seed company default VAT = 14% (1400 bp), exclusive prices.
+      await db
+          .into(db.company)
+          .insert(
+            CompanyCompanion.insert(
+              id: '01J0000000C0MPANY000000001',
+              code: 'COMP1',
+              legalName: 'شركة تسهيل للتجارة',
+              tradeName: 'تسهيل',
+              pricesIncludeVat: const Value(false),
+              defaultVatRateBp: const Value(1400),
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+
+      // Seed a product with its own 5% VAT override (500 bp).
+      const prodScheduleVat = '01J0000000PR0DVCT000000003';
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: prodScheduleVat,
+              name: 'زيت طعام جدول 5%',
+              baseUnitId: _unitPiece,
+              sellingPrice: 5000,
+              vatRateBp: const Value(500),
+              revision: 1,
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+
+      final service = PurchaseService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+
+      final purchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierName: 'مورد الضرائب',
+        lines: const <PurchaseLineInput>[
+          // 1) Product has null vatRateBp -> uses company default 1400 bp.
+          PurchaseLineInput(
+            productId: _prodMilk,
+            quantityMilli: 1000,
+            purchaseUnitCost: 1000,
+          ),
+          // 2) Product has 500 bp override -> beats company default 1400 bp.
+          PurchaseLineInput(
+            productId: prodScheduleVat,
+            quantityMilli: 1000,
+            purchaseUnitCost: 1000,
+          ),
+          // 3) Explicit line vatRateBp (0 bp) -> beats product & company.
+          PurchaseLineInput(
+            productId: prodScheduleVat,
+            quantityMilli: 1000,
+            purchaseUnitCost: 1000,
+            vatRateBp: 0,
+          ),
+        ],
+      );
+
+      expect(purchase.lines[0].vatRateBp, 1400);
+      expect(purchase.lines[0].lineTax, 140);
+      expect(purchase.lines[1].vatRateBp, 500);
+      expect(purchase.lines[1].lineTax, 50);
+      expect(purchase.lines[2].vatRateBp, 0);
+      expect(purchase.lines[2].lineTax, 0);
+      expect(purchase.subTotal, 3000);
+      expect(purchase.tax, 190);
+      expect(purchase.total, 3190);
+    });
 
     test(
       'receiving permission providers allow storekeeper and block cashier',
