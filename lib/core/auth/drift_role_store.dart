@@ -5,10 +5,8 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/auth/role_repository.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/hash/canonical_json.dart';
-
-const String _kNextSeqKey = 'next_seq';
-const String _kLastHashKey = 'last_hash';
 
 /// Drift/SQLite-backed [RoleRepository] (`roles` table, `core-schema §2.4`).
 ///
@@ -119,48 +117,43 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
     String Function()? branchId,
     String Function()? deviceId,
     DateTime Function()? now,
+    DocumentCommitter? committer,
   }) : _branchId = branchId ?? _defaultLocalId,
        _deviceId = deviceId ?? _defaultLocalId,
-       _now = now ?? DateTime.now;
+       _committer = committer ?? DocumentCommitter(_db, now: now);
 
   static String _defaultLocalId() => 'local';
 
   final AppDatabase _db;
   final String Function() _branchId;
   final String Function() _deviceId;
-  final DateTime Function() _now;
+  final DocumentCommitter _committer;
 
   @override
-  Future<void> append(SensitiveAuditEntry entry) {
-    return _db.transaction(() async {
-      final branchId = _branchId();
-      final deviceId = _deviceId();
-      final nowMs = _now().toUtc().millisecondsSinceEpoch;
-      final occurredUtc = DateTime.fromMillisecondsSinceEpoch(
-        entry.occurredAtMs,
-        isUtc: true,
-      );
+  Future<void> append(SensitiveAuditEntry entry) async {
+    final branchId = _branchId();
+    final deviceId = _deviceId();
+    final occurredUtc = DateTime.fromMillisecondsSinceEpoch(
+      entry.occurredAtMs,
+      isUtc: true,
+    );
 
-      final nextSeqRow = await (_db.select(
-        _db.syncState,
-      )..where((t) => t.key.equals(_kNextSeqKey))).getSingleOrNull();
-      final lastHashRow = await (_db.select(
-        _db.syncState,
-      )..where((t) => t.key.equals(_kLastHashKey))).getSingleOrNull();
-
-      final seq = nextSeqRow == null
-          ? 1
-          : (int.tryParse(nextSeqRow.value) ?? 1);
-      final prevHash = lastHashRow?.value ?? '';
-
-      final payload = <String, Object?>{
-        'id': entry.id,
-        'branchId': branchId,
-        'deviceId': deviceId,
-        'deviceSeq': seq,
-        'deviceTime': occurredUtc,
+    await _committer.commit<void>(
+      docType: 'audit_log',
+      collection: 'auditLogs',
+      branchId: branchId,
+      deviceId: deviceId,
+      createdBy: entry.actorMemberId,
+      explicitDocId: entry.id,
+      explicitDeviceTime: occurredUtc,
+      buildPayload: (env) => <String, Object?>{
+        'id': env.id,
+        'branchId': env.branchId,
+        'deviceId': env.deviceId,
+        'deviceSeq': env.deviceSeq,
+        'deviceTime': env.deviceTimeUtc,
         'businessDay': entry.businessDay,
-        'createdBy': entry.actorMemberId,
+        'createdBy': env.createdBy,
         'action': entry.action,
         'permission': entry.permission,
         'actorMemberId': entry.actorMemberId,
@@ -171,70 +164,35 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
         'entityId': entry.entityId,
         'details': entry.details,
         'hashVersion': hashVersion,
-      };
-      final canonical = canonicalJson(payload);
-      final payloadHash = sha256Hex(canonical);
-
-      await _db
-          .into(_db.syncOutbox)
-          .insert(
-            SyncOutboxCompanion.insert(
-              seq: Value(seq),
-              docType: 'audit_log',
-              collection: 'auditLogs',
-              docId: entry.id,
-              payloadJson: canonical,
-              payloadHash: payloadHash,
-              prevHash: prevHash,
-              createdAt: nowMs,
-            ),
-          );
-
-      await _db
-          .into(_db.syncState)
-          .insertOnConflictUpdate(
-            SyncStateCompanion.insert(
-              key: _kNextSeqKey,
-              value: '${seq + 1}',
-              updatedAt: nowMs,
-            ),
-          );
-      await _db
-          .into(_db.syncState)
-          .insertOnConflictUpdate(
-            SyncStateCompanion.insert(
-              key: _kLastHashKey,
-              value: payloadHash,
-              updatedAt: nowMs,
-            ),
-          );
-
-      await _db
-          .into(_db.sensitiveAuditLogs)
-          .insert(
-            SensitiveAuditLogsCompanion.insert(
-              id: entry.id,
-              branchId: branchId,
-              deviceId: deviceId,
-              deviceSeq: seq,
-              deviceTime: entry.occurredAtMs,
-              businessDay: entry.businessDay,
-              createdBy: entry.actorMemberId,
-              payloadHash: payloadHash,
-              action: entry.action,
-              permission: entry.permission,
-              actorMemberId: entry.actorMemberId,
-              actorName: entry.actorName,
-              approvedByMemberId: Value(entry.approvedByMemberId),
-              approvedByName: Value(entry.approvedByName),
-              entityType: Value(entry.entityType),
-              entityId: Value(entry.entityId),
-              detailsJson: Value(
-                entry.details == null ? null : jsonEncode(entry.details),
+      },
+      writeDocument: (meta) async {
+        await _db
+            .into(_db.sensitiveAuditLogs)
+            .insert(
+              SensitiveAuditLogsCompanion.insert(
+                id: meta.id,
+                branchId: meta.branchId,
+                deviceId: meta.deviceId,
+                deviceSeq: meta.deviceSeq,
+                deviceTime: meta.deviceTimeMs,
+                businessDay: entry.businessDay,
+                createdBy: meta.createdBy,
+                payloadHash: meta.payloadHash,
+                action: entry.action,
+                permission: entry.permission,
+                actorMemberId: entry.actorMemberId,
+                actorName: entry.actorName,
+                approvedByMemberId: Value(entry.approvedByMemberId),
+                approvedByName: Value(entry.approvedByName),
+                entityType: Value(entry.entityType),
+                entityId: Value(entry.entityId),
+                detailsJson: Value(
+                  entry.details == null ? null : jsonEncode(entry.details),
+                ),
               ),
-            ),
-          );
-    });
+            );
+      },
+    );
   }
 
   @override

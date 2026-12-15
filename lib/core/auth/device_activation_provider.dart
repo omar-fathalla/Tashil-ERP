@@ -3,6 +3,7 @@ import 'package:tashil_erp/core/auth/device_activation_payload.dart';
 import 'package:tashil_erp/core/auth/device_activation_service.dart';
 import 'package:tashil_erp/core/auth/device_identity.dart';
 import 'package:tashil_erp/core/auth/device_storage.dart';
+import 'package:tashil_erp/core/providers.dart' show outboxWriterProvider;
 import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
 
 /// Lifecycle states of POS device activation.
@@ -96,13 +97,14 @@ final deviceRecordClientProvider = Provider<DeviceRecordClient>(
   (ref) => FirestoreDeviceRecordClient(),
 );
 
-/// Returns the number of local outbox rows still pending upload.
+/// Returns the number of local outbox rows still awaiting upload
+/// (`status != 'synced'`, `sync-strategy §3.2`).
 ///
-// TODO(step-04): Override with Drift `SyncOutboxDao.countPending()` once the
-/// Step 04 device database lands (`sync-strategy §3.2`).
+/// Reads [outboxWriterProvider] lazily on invocation so device-activation
+/// tests that never deactivate do not open an on-disk SQLite file.
 final pendingOutboxCountProvider = Provider<Future<int> Function()>(
   (ref) =>
-      () async => 0,
+      () => ref.read(outboxWriterProvider).countUnsynced(),
 );
 
 /// Active [DeviceActivationService] wired to storage, auth, Firestore device

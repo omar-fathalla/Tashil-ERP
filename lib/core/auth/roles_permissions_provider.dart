@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/auth/role_repository.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
+import 'package:tashil_erp/core/providers.dart' show documentCommitterProvider;
 
 /// Persistent local roles repository (`local_roles` SQLite table, `TAS2-36`).
 ///
@@ -29,6 +30,7 @@ final sensitiveAuditRepositoryProvider = Provider<SensitiveAuditRepository>(
     deviceId: () =>
         ref.read(deviceActivationProvider).identity?.deviceId ?? 'local',
     now: ref.watch(clockProvider),
+    committer: ref.watch(documentCommitterProvider),
   ),
 );
 
