@@ -783,7 +783,7 @@ void main() {
       expect(find.text('كاشير 1'), findsOneWidget);
       expect(find.text('فرع المعادي'), findsOneWidget);
       // Hide unlink button when onAuthorizeDeactivate is null (cashiers).
-      expect(find.text('فصل الجهاز (بصلاحية المدير)'), findsNothing);
+      expect(find.text('فصل الجهاز'), findsNothing);
       expect(callbackIdentity?.deviceId, _deviceId);
       expect(telemetry.deviceContexts, hasLength(1));
     });
@@ -840,7 +840,7 @@ void main() {
         findsOneWidget,
       );
 
-      final offlineBtn = find.text('متابعة في الوضع الأوفلاين');
+      final offlineBtn = find.text('وضع أوفلاين');
       await tester.ensureVisible(offlineBtn);
       await tester.tap(offlineBtn);
       await tester.pump();
@@ -867,7 +867,7 @@ void main() {
       );
       await tester.pump();
 
-      final scanBtn = find.text('مسح رمز QR');
+      final scanBtn = find.text('مسح QR');
       await tester.ensureVisible(scanBtn);
       await tester.tap(scanBtn);
       await tester.pump();
@@ -882,7 +882,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Manager rejects authorization -> stays activated.
-      final unlinkBtn = find.text('فصل الجهاز (بصلاحية المدير)');
+      final unlinkBtn = find.text('فصل الجهاز');
       await tester.scrollUntilVisible(
         unlinkBtn,
         200,

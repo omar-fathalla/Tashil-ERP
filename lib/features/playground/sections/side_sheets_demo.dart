@@ -83,12 +83,12 @@ class _SideSheetsDemoState extends State<SideSheetsDemo> {
           children: [
             OutlinedButton.icon(
               icon: const Icon(Icons.filter_list),
-              label: const Text('فلاتر (modal منفصلة)'),
+              label: const Text('فلاتر منفصلة'),
               onPressed: _filters,
             ),
             OutlinedButton.icon(
               icon: const Icon(Icons.filter_list),
-              label: const Text('فلاتر (modal على الحافة)'),
+              label: const Text('فلاتر جانبية'),
               onPressed: () => _filters(detached: false),
             ),
           ],

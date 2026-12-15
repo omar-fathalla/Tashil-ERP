@@ -136,7 +136,7 @@
                   savingProduct()
                     ? 'جاري الحفظ...'
                     : editingProductId()
-                      ? 'حفظ تعديلات المنتج'
+                      ? 'حفظ المنتج'
                       : 'إضافة المنتج'
                 }}
               </button>
@@ -169,7 +169,7 @@
               <mat-slide-toggle formControlName="isDefaultSale">افتراضي للبيع</mat-slide-toggle>
               <mat-slide-toggle formControlName="isDefaultPurchase">افتراضي للشراء</mat-slide-toggle>
 
-              <button mat-stroked-button type="submit">إضافة وحدة للمنتج</button>
+              <button mat-stroked-button type="submit">إضافة وحدة</button>
             </form>
 
             @if (productUnits().length > 0) {
@@ -294,7 +294,7 @@
               </mat-form-field>
 
               <button mat-flat-button type="submit" [disabled]="savingBranchPrice() || !canChangePrices()">
-                تعيين سعر الفرع
+                تعيين السعر
               </button>
             </form>
 
@@ -435,7 +435,7 @@
               </p>
             </div>
             <button mat-stroked-button type="button" (click)="downloadCsvTemplate()">
-              تحميل نموذج CSV
+              نموذج CSV
             </button>
           </div>
 
@@ -493,8 +493,8 @@
                 >
                   {{
                     importingCsv()
-                      ? 'جاري استيراد المنتجات...'
-                      : 'استيراد الصفوف الصالحة (' + preview.validRows.length + ')'
+                      ? 'جاري الاستيراد...'
+                      : 'استيراد (' + preview.validRows.length + ')'
                   }}
                 </button>
               </div>

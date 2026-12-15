@@ -216,7 +216,12 @@ class TashilNavigationRail extends StatelessWidget {
                               elevation: 0,
                               onPressed: f.onPressed,
                               icon: Icon(f.icon),
-                              label: Text(f.label),
+                              label: Text(
+                                f.label,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             )
                           : FloatingActionButton(
                               heroTag: null,

@@ -140,7 +140,25 @@ void main() {
         await tester.tap(find.byKey(const Key('barcode_label_copies_plus')));
         await tester.pumpAndSettle();
         expect(find.text('6'), findsOneWidget);
-        expect(find.text('طباعة (6 نسخة)'), findsOneWidget);
+        expect(find.text('6 نسخة'), findsOneWidget);
+        expect(find.text('طباعة'), findsOneWidget);
+
+        // Verify copy count sits beside "طباعة" on the same row at 360dp RTL
+        // without overlapping or clipping outside the viewport.
+        final countRect = tester.getRect(
+          find.byKey(const Key('barcode_label_copies_summary')),
+        );
+        final printBtnRect = tester.getRect(
+          find.byKey(const Key('barcode_label_print_button')),
+        );
+        expect(countRect.right, lessThanOrEqualTo(360));
+        expect(printBtnRect.left, greaterThanOrEqualTo(0));
+        // In RTL the copy count is to the right (start) of the print button.
+        expect(countRect.left, greaterThanOrEqualTo(printBtnRect.right));
+        expect(
+          (countRect.center.dy - printBtnRect.center.dy).abs(),
+          lessThan(24),
+        );
 
         // Toggle price off and back on.
         await tester.tap(

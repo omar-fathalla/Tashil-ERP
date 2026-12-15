@@ -497,7 +497,7 @@ class _PartyFormScreenState extends ConsumerState<PartyFormScreen> {
                   : const Icon(Icons.save_outlined),
               label: Text(
                 isOfflineCustomerCreate
-                    ? 'حفظ محلياً للمزامنة'
+                    ? 'حفظ'
                     : (widget.isEdit ? 'حفظ التعديلات' : 'حفظ'),
               ),
             ),

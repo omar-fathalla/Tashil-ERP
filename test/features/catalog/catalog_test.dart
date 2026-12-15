@@ -836,7 +836,7 @@ void main() {
         expect(find.textContaining('معطّل'), findsOneWidget);
 
         // Filter to active only -> empty active state.
-        await tester.tap(find.text('النشطة فقط (0)'));
+        await tester.tap(find.text('النشطة (0)'));
         await tester.pumpAndSettle();
         expect(find.text('لا توجد تصنيفات نشطة'), findsOneWidget);
 

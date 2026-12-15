@@ -537,7 +537,7 @@ class _StockCountSessionScreenState
                           ? null
                           : () => unawaited(_openVarianceReview(draft)),
                       icon: const Icon(Icons.fact_check_outlined),
-                      label: const Text('مراجعة الفروقات والاعتماد'),
+                      label: const Text('مراجعة الجرد'),
                     ),
                   ),
                 ),
@@ -872,9 +872,7 @@ class _StockCountReviewScreenState
                 key: const Key('stock_count_confirm_post_button'),
                 onPressed: _posting ? null : () => unawaited(_confirmPost()),
                 icon: const Icon(Icons.check_circle_outline),
-                label: Text(
-                  _posting ? 'جارٍ الاعتماد...' : 'اعتماد الجرد نهائياً',
-                ),
+                label: Text(_posting ? 'جارٍ الاعتماد...' : 'اعتماد الجرد'),
               ),
             ),
           ),

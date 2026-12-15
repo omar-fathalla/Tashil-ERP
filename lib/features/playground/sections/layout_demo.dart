@@ -93,11 +93,11 @@ class _LayoutDemoState extends State<LayoutDemo> {
             items: const [
               ButtonGroupItem(
                 value: PaneSplit.fixedFlexible,
-                label: 'ثابت + مرن',
+                label: 'ثابت/مرن',
               ),
               ButtonGroupItem(
                 value: PaneSplit.flexibleFixed,
-                label: 'مرن + ثابت',
+                label: 'مرن/ثابت',
               ),
               ButtonGroupItem(value: PaneSplit.split, label: 'نص بنص'),
             ],

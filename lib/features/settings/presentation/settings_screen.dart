@@ -274,12 +274,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   segments: const <ButtonSegment<PrinterPaperWidth>>[
                     ButtonSegment<PrinterPaperWidth>(
                       value: PrinterPaperWidth.mm58,
-                      label: Text('58 مم'),
+                      label: Text(
+                        '58 مم',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       icon: Icon(Icons.receipt_long_outlined),
                     ),
                     ButtonSegment<PrinterPaperWidth>(
                       value: PrinterPaperWidth.mm80,
-                      label: Text('80 مم (قريباً)'),
+                      label: Text(
+                        '80 مم',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       icon: Icon(Icons.receipt_outlined),
                       enabled: false,
                     ),
@@ -336,11 +346,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.print_outlined),
-                    label: Text(
-                      _printing
-                          ? 'جارٍ الطباعة التجريبية…'
-                          : 'طباعة إيصال تجريبي',
-                    ),
+                    label: Text(_printing ? 'جارٍ الطباعة…' : 'طباعة تجريبية'),
                   ),
                 ),
                 if (_printSuccessMessage != null) ...[

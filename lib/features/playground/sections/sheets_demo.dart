@@ -108,17 +108,17 @@ class _SheetsDemoState extends State<SheetsDemo> {
           children: [
             OutlinedButton.icon(
               icon: const Icon(Icons.more_horiz),
-              label: const Text('خيارات صنف في السلة'),
+              label: const Text('خيارات الصنف'),
               onPressed: _short,
             ),
             OutlinedButton.icon(
               icon: const Icon(Icons.swap_horiz),
-              label: const Text('نقل لفرع (قائمة طويلة)'),
+              label: const Text('نقل لفرع'),
               onPressed: _long,
             ),
             OutlinedButton.icon(
               icon: const Icon(Icons.info_outline),
-              label: const Text('تفاصيل الصنف (متكيف)'),
+              label: const Text('تفاصيل الصنف'),
               onPressed: _adaptive,
             ),
           ],

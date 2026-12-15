@@ -277,7 +277,12 @@ void main() {
         Navigator.of(tester.element(find.byType(ProductMovementsScreen))).pop();
         await tester.pumpAndSettle();
 
-        await tester.tap(find.textContaining('المخزون السالب'));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('stock_alerts_tab_group')),
+            matching: find.textContaining('سالب'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(
           find.byKey(
@@ -423,7 +428,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('stock_alerts_low_empty')), findsOneWidget);
-        await tester.tap(find.textContaining('المخزون السالب'));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('stock_alerts_tab_group')),
+            matching: find.textContaining('سالب'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('stock_alerts_server_empty')),

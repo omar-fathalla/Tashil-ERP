@@ -7,8 +7,8 @@ import 'package:tashil_erp/features/inventory/presentation/stock_ledger_provider
 
 /// Active section on `StockAlertsScreen` (`09-inventory.md Task 4`, `TAS2-17`).
 enum StockAlertsTab {
-  lowStock('تحت الحد الأدنى'),
-  serverAlerts('المخزون السالب');
+  lowStock('منخفض'),
+  serverAlerts('سالب');
 
   new(this.labelAr);
 

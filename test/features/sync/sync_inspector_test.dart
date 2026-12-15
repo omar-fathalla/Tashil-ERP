@@ -440,11 +440,20 @@ void main() {
         expect(pullCalls, 1);
         expect(find.textContaining('تم تطبيق 2 سجل'), findsOneWidget);
 
+        final listScrollable = find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
         // Filter outbox rows to dead-letter ("موقوف") -> shows only seq #2.
         await tester.scrollUntilVisible(
           find.byKey(const Key('sync_inspector_outbox_filter')),
           120,
+          scrollable: listScrollable,
         );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('موقوف (1)'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('موقوف (1)'));
         await tester.pumpAndSettle();
@@ -455,6 +464,7 @@ void main() {
         await tester.scrollUntilVisible(
           find.byKey(const Key('sync_cursor_row_categories')),
           120,
+          scrollable: listScrollable,
         );
         await tester.pumpAndSettle();
         expect(

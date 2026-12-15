@@ -416,11 +416,7 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
               key: const Key('setup_submit_button'),
               onPressed: state.isSubmitting ? null : _submitFirstRunSetup,
               icon: const Icon(Icons.check_circle_outline),
-              label: Text(
-                state.isSubmitting
-                    ? 'جارٍ الحفظ…'
-                    : 'إنشاء حساب المدير والدخول',
-              ),
+              label: Text(state.isSubmitting ? 'جارٍ الحفظ…' : 'إنشاء الحساب'),
             ),
           ),
         ],

@@ -605,7 +605,7 @@ class _ProductDetailsSheet extends StatelessWidget {
                 key: const Key('product_details_print_label_button'),
                 onPressed: onPrintLabel,
                 icon: const Icon(Icons.print_outlined),
-                label: const Text('طباعة ليبل باركود'),
+                label: const Text('طباعة باركود'),
               ),
               if (canEdit) ...[
                 const SizedBox(height: TashilSpacing.sm),

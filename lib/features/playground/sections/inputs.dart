@@ -185,7 +185,7 @@ class _InputsSectionState extends State<InputsSection> {
               builder: (context, c, _) => FilledButton.tonalIcon(
                 onPressed: () => c.isOpen ? c.close() : c.open(),
                 icon: const Icon(Icons.payments_outlined),
-                label: const Text('طريقة الدفع (vibrant)'),
+                label: const Text('طريقة الدفع'),
               ),
             ),
           ]),
@@ -259,7 +259,7 @@ class _InputsSectionState extends State<InputsSection> {
             builder: (context, c, _) => OutlinedButton.icon(
               onPressed: () => c.isOpen ? c.close() : c.open(),
               icon: const Icon(Icons.view_column_outlined),
-              label: Text('أعمدة التقرير (${_columns.length})'),
+              label: Text('الأعمدة (${_columns.length})'),
             ),
           ),
         ],
@@ -571,12 +571,7 @@ class _InputsSectionState extends State<InputsSection> {
           Demo([
             OutlinedButton.icon(
               icon: const Icon(Icons.date_range),
-              label: Text(
-                _range == null
-                    ? 'فترة مخصصة'
-                    : '${loc.formatShortMonthDay(_range!.start)} – '
-                          '${loc.formatShortMonthDay(_range!.end)}',
-              ),
+              label: Text(_range == null ? 'فترة مخصصة' : 'تغيير الفترة'),
               onPressed: () async {
                 final r = await showDateRangePicker(
                   context: context,
@@ -588,6 +583,12 @@ class _InputsSectionState extends State<InputsSection> {
                 if (r != null) setState(() => _range = r);
               },
             ),
+            if (_range != null)
+              Text(
+                '${loc.formatShortMonthDay(_range!.start)} – '
+                '${loc.formatShortMonthDay(_range!.end)}',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
           ]),
         ],
       ),

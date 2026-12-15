@@ -356,6 +356,18 @@ spacing, density) and styles/spacing.
 - dp = px × 160 / dpi.
 
 ### Components
+
+- **Button labels (mandatory rule):** every button label across the Flutter app
+  and Angular admin (`FilledButton`, `ElevatedButton`, `OutlinedButton`,
+  `TextButton`, `SegmentedButton`, `ButtonGroup`, `FloatingActionButton.extended`,
+  dialog and `SnackBar` actions, and Angular `mat-button` variants) is **one or
+  two words only** (Arabic and English), contains no `\n`, and **never wraps to
+  a second line**. `TashilTheme` enforces `maxLines: 1`, `softWrap: false`, and
+  `TextOverflow.ellipsis` as a safety net on button themes (`app_theme.dart`),
+  and the Angular admin enforces `white-space: nowrap` globally (`styles.scss`).
+  Never put dynamic counts or explanations as a third word inside a button label
+  — place supporting counts or hints beside the button instead.
+
 | Need | Use | Rule |
 | --- | --- | --- |
 | Main action of a screen | `FilledButton` | One per screen |

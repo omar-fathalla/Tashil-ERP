@@ -63,7 +63,14 @@ abstract final class TashilTheme {
     );
 
     const buttonMin = Size(64, TashilSizes.minTouch);
-    final buttonText = WidgetStatePropertyAll(text.labelLarge);
+    final buttonText = WidgetStatePropertyAll(
+      text.labelLarge?.copyWith(overflow: TextOverflow.ellipsis),
+    );
+    final buttonStyle = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(buttonMin),
+      textStyle: buttonText,
+      foregroundBuilder: _singleLineButtonForeground,
+    );
 
     return base.copyWith(
       textTheme: text,
@@ -80,28 +87,19 @@ abstract final class TashilTheme {
         ),
       ],
       appBarTheme: const AppBarTheme(centerTitle: false),
-      filledButtonTheme: FilledButtonThemeData(
+      filledButtonTheme: FilledButtonThemeData(style: buttonStyle),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: buttonStyle),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: buttonStyle),
+      textButtonTheme: TextButtonThemeData(style: buttonStyle),
+      segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(buttonMin),
           textStyle: buttonText,
+          foregroundBuilder: _singleLineButtonForeground,
         ),
       ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(buttonMin),
-          textStyle: buttonText,
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(buttonMin),
-          textStyle: buttonText,
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(buttonMin),
-          textStyle: buttonText,
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        extendedTextStyle: text.labelLarge?.copyWith(
+          overflow: TextOverflow.ellipsis,
         ),
       ),
       inputDecorationTheme: const InputDecorationTheme(
@@ -134,6 +132,21 @@ abstract final class TashilTheme {
         rangePickerHeaderHeadlineStyle: text.headlineSmall,
       ),
       pageTransitionsTheme: TashilTransitions.pageTransitionsTheme,
+    );
+  }
+
+  /// Enforces single-line button labels (`TAS2-115`) across all Material
+  /// button themes without requiring every call site to repeat `maxLines: 1`.
+  static Widget _singleLineButtonForeground(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
+    return DefaultTextStyle.merge(
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      child: child ?? const SizedBox.shrink(),
     );
   }
 }

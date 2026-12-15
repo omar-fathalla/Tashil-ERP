@@ -356,7 +356,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('طويلة (15 صنف)'), findsOneWidget);
+        expect(find.text('طويلة'), findsOneWidget);
 
         // Single 15-item print at 360 dp screen width must rasterize at 384 px.
         await tester.tap(find.byKey(const Key('print_spike_single_btn')));
@@ -377,7 +377,7 @@ void main() {
         expect(find.textContaining('هدف < 2 ثانية: متحقق'), findsOneWidget);
 
         // Short preset toggle works.
-        await tester.tap(find.text('قصيرة (3 أصناف)'));
+        await tester.tap(find.text('قصيرة'));
         await tester.pumpAndSettle();
 
         // Simulate out-of-paper fault then retry recovery.

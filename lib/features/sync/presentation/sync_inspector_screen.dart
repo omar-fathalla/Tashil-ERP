@@ -322,7 +322,7 @@ class _SummaryStatusCard extends StatelessWidget {
                     key: const Key('sync_inspector_retry_button'),
                     onPressed: running ? null : onRetryPush,
                     icon: const Icon(Icons.cloud_upload_outlined),
-                    label: const Text('إعادة محاولة الرفع'),
+                    label: const Text('إعادة الرفع'),
                   ),
                 ),
                 const SizedBox(width: TashilSpacing.sm),
@@ -410,31 +410,33 @@ class _OutboxSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: TashilSpacing.sm),
-        ButtonGroup<_OutboxFilter>(
-          key: const Key('sync_inspector_outbox_filter'),
-          variant: ButtonGroupVariant.connected,
-          size: ButtonGroupSize.xs,
-          expand: true,
-          selected: {filter},
-          onSelectionChanged: (next) => onFilterChanged(next.first),
-          items: [
-            ButtonGroupItem<_OutboxFilter>(
-              value: _OutboxFilter.all,
-              label: 'الكل (${counts.total})',
-            ),
-            ButtonGroupItem<_OutboxFilter>(
-              value: _OutboxFilter.pending,
-              label: 'معلق (${counts.pending + counts.inFlight})',
-            ),
-            ButtonGroupItem<_OutboxFilter>(
-              value: _OutboxFilter.synced,
-              label: 'تمت (${counts.synced})',
-            ),
-            ButtonGroupItem<_OutboxFilter>(
-              value: _OutboxFilter.deadLetter,
-              label: 'موقوف (${counts.attentionCount})',
-            ),
-          ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ButtonGroup<_OutboxFilter>(
+            key: const Key('sync_inspector_outbox_filter'),
+            variant: ButtonGroupVariant.connected,
+            size: ButtonGroupSize.xs,
+            selected: {filter},
+            onSelectionChanged: (next) => onFilterChanged(next.first),
+            items: [
+              ButtonGroupItem<_OutboxFilter>(
+                value: _OutboxFilter.all,
+                label: 'الكل (${counts.total})',
+              ),
+              ButtonGroupItem<_OutboxFilter>(
+                value: _OutboxFilter.pending,
+                label: 'معلق (${counts.pending + counts.inFlight})',
+              ),
+              ButtonGroupItem<_OutboxFilter>(
+                value: _OutboxFilter.synced,
+                label: 'تمت (${counts.synced})',
+              ),
+              ButtonGroupItem<_OutboxFilter>(
+                value: _OutboxFilter.deadLetter,
+                label: 'موقوف (${counts.attentionCount})',
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: TashilSpacing.sm),
         if (rows.isEmpty)

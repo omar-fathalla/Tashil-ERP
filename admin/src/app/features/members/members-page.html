@@ -97,9 +97,9 @@
               <button mat-flat-button type="submit" [disabled]="savingMember()">
                 {{
                   savingMember()
-                    ? 'جاري الحفظ وتحديث Claims...'
+                    ? 'جاري الحفظ...'
                     : editingMemberId()
-                      ? 'حفظ تعديل المستخدم'
+                      ? 'حفظ المستخدم'
                       : 'إضافة المستخدم'
                 }}
               </button>
@@ -213,10 +213,10 @@
               >
                 {{
                   editingRoleId() === 'owner'
-                    ? 'دور المالك محمي'
+                    ? 'محمي'
                     : savingRole()
-                      ? 'جاري حفظ الدور...'
-                      : 'حفظ الدور والصلاحيات'
+                      ? 'جاري الحفظ...'
+                      : 'حفظ الدور'
                 }}
               </button>
             </div>
