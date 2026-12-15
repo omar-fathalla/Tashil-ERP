@@ -16,6 +16,7 @@ import 'package:tashil_erp/core/providers.dart'
 import 'package:tashil_erp/core/sync/connectivity_monitor.dart';
 import 'package:tashil_erp/core/sync/firebase_sync_push_transport.dart';
 import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
+import 'package:tashil_erp/core/sync/master_data_client.dart';
 import 'package:tashil_erp/core/sync/pull_models.dart';
 import 'package:tashil_erp/core/sync/pull_worker.dart';
 import 'package:tashil_erp/core/sync/push_worker.dart';
@@ -29,6 +30,11 @@ final connectivityMonitorProvider = Provider<ConnectivityMonitor>(
 /// Injectable [SyncPullSource] (defaults to read-only Cloud Firestore).
 final syncPullSourceProvider = Provider<SyncPullSource>(
   (ref) => FirestoreSyncPullSource(),
+);
+
+/// Injectable [MasterDataClient] (`upsertMaster` in `europe-west1`).
+final masterDataClientProvider = Provider<MasterDataClient>(
+  (ref) => FirebaseMasterDataClient(),
 );
 
 /// Canonical device [PullWorker] bound to the active company database

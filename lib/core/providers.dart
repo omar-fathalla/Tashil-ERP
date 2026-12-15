@@ -27,6 +27,7 @@ export 'database/sync_state_keys.dart';
 export 'sync/connectivity_monitor.dart';
 export 'sync/firebase_sync_push_transport.dart';
 export 'sync/firestore_pull_source.dart';
+export 'sync/master_data_client.dart';
 export 'sync/pull_models.dart';
 export 'sync/pull_worker.dart';
 export 'sync/push_worker.dart';

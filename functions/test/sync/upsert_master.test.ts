@@ -207,7 +207,36 @@ describe("upsertMaster callable (Auth + Firestore + Functions Emulators, TAS2-78
     expect(prodSnap.data()?.sellingPrice).toBe(3800);
     expect(prodSnap.data()?.updatedAt).toBeDefined();
 
-    // 5. Tombstone delete sets deletedAt & increments revision (never hard-deletes)
+    // 5. Tombstoning an in-use category is blocked while a non-deleted product
+    // references it (`TAS2-9`), then succeeds once the product is tombstoned.
+    const blockedCatDelete = await callFunction(
+      "upsertMaster",
+      {
+        collection: "categories",
+        id: catId,
+        delete: true,
+        expectedRevision: 1,
+      },
+      ownerToken
+    );
+    expect(blockedCatDelete.error?.status).toBe("FAILED_PRECONDITION");
+    expect((blockedCatDelete.error?.details as { reason?: string })?.reason).toBe(
+      "category_in_use"
+    );
+
+    const prodDelete = await callFunction<UpsertMasterResult>(
+      "upsertMaster",
+      {
+        collection: "products",
+        id: prodId,
+        delete: true,
+        expectedRevision: 2,
+      },
+      ownerToken
+    );
+    expect(prodDelete.status).toBe(200);
+
+    // Tombstone delete sets deletedAt & increments revision (never hard-deletes)
     const catDelete = await callFunction<UpsertMasterResult>(
       "upsertMaster",
       {
@@ -232,6 +261,200 @@ describe("upsertMaster callable (Auth + Firestore + Functions Emulators, TAS2-78
     expect(catSnap.exists).toBe(true);
     expect(catSnap.data()?.deletedAt).not.toBeNull();
     expect(catSnap.data()?.revision).toBe(2);
+  });
+
+  it("blocks deleting referenced units/parent categories and lowering in-use unit decimals (TAS2-9)", async () => {
+    const parentCatId = nextUlid();
+    const childCatId = nextUlid();
+    const kiloUnitId = nextUlid();
+    const prodId = nextUlid();
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "categories",
+            id: parentCatId,
+            data: { name: "مشروبات", sortOrder: 1, isActive: true },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "categories",
+            id: childCatId,
+            data: {
+              name: "عصائر",
+              parentId: parentCatId,
+              sortOrder: 1,
+              isActive: true,
+            },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "units",
+            id: kiloUnitId,
+            data: { name: "كيلو", etaUnitCode: "KGM", decimals: 2 },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "products",
+            id: prodId,
+            data: {
+              name: "جبنة رومي",
+              categoryId: childCatId,
+              baseUnitId: kiloUnitId,
+              sellingPrice: 28000,
+              isWeighed: true,
+            },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    // 1. Cannot delete parent category while child category references it
+    const parentDelBlocked = await callFunction(
+      "upsertMaster",
+      {
+        collection: "categories",
+        id: parentCatId,
+        delete: true,
+        expectedRevision: 1,
+      },
+      ownerToken
+    );
+    expect(parentDelBlocked.error?.status).toBe("FAILED_PRECONDITION");
+    expect(
+      (parentDelBlocked.error?.details as { reason?: string })?.reason
+    ).toBe("category_in_use");
+
+    // 2. Cannot delete unit while product references it as baseUnitId
+    const unitDelBlocked = await callFunction(
+      "upsertMaster",
+      {
+        collection: "units",
+        id: kiloUnitId,
+        delete: true,
+        expectedRevision: 1,
+      },
+      ownerToken
+    );
+    expect(unitDelBlocked.error?.status).toBe("FAILED_PRECONDITION");
+    expect(
+      (unitDelBlocked.error?.details as { reason?: string })?.reason
+    ).toBe("unit_in_use");
+
+    // 3. Cannot lower decimals (2 -> 0) on an in-use unit
+    const lowerDecimalsBlocked = await callFunction(
+      "upsertMaster",
+      {
+        collection: "units",
+        id: kiloUnitId,
+        expectedRevision: 1,
+        data: { name: "كيلو", etaUnitCode: "KGM", decimals: 0 },
+      },
+      ownerToken
+    );
+    expect(lowerDecimalsBlocked.error?.status).toBe("FAILED_PRECONDITION");
+    expect(
+      (lowerDecimalsBlocked.error?.details as { reason?: string })?.reason
+    ).toBe("unit_decimals_lowered");
+
+    // 4. Raising decimals (2 -> 3) on an in-use unit IS allowed
+    const raiseDecimalsOk = await callFunction<UpsertMasterResult>(
+      "upsertMaster",
+      {
+        collection: "units",
+        id: kiloUnitId,
+        expectedRevision: 1,
+        data: { name: "كيلو", etaUnitCode: "KGM", decimals: 3 },
+      },
+      ownerToken
+    );
+    expect(raiseDecimalsOk.status).toBe(200);
+    expect(raiseDecimalsOk.result?.revision).toBe(2);
+
+    // 5. After tombstoning product & child category, deleting parent & unit succeeds
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "products",
+            id: prodId,
+            delete: true,
+            expectedRevision: 1,
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "categories",
+            id: childCatId,
+            delete: true,
+            expectedRevision: 1,
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "categories",
+            id: parentCatId,
+            delete: true,
+            expectedRevision: 1,
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "units",
+            id: kiloUnitId,
+            delete: true,
+            expectedRevision: 2,
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
   });
 
   it("enforces permissions, module enablement, and rejects device callers & disallowed collections", async () => {

@@ -3,6 +3,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { requireCallerPermission } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import {
+  enforceCatalogIntegrityGuards,
   enforceSecondaryMasterGuards,
   MASTER_COLLECTION_SPECS,
   type MasterCollection,
@@ -89,6 +90,64 @@ export const upsertMaster = onCall(
         expectedRevision: parsed.expectedRevision,
         isDelete: parsed.delete,
       });
+
+      // Enforce server-side referential & decimals-precision guards for
+      // `categories` and `units` inside the same Firestore transaction (`TAS2-9`).
+      if (parsed.collection === "categories" && parsed.delete) {
+        const [prodRefs, childRefs] = await Promise.all([
+          tx.get(
+            db
+              .collection(`companies/${caller.companyId}/products`)
+              .where("categoryId", "==", parsed.id)
+              .where("deletedAt", "==", null)
+              .limit(1)
+          ),
+          tx.get(
+            db
+              .collection(`companies/${caller.companyId}/categories`)
+              .where("parentId", "==", parsed.id)
+              .where("deletedAt", "==", null)
+              .limit(1)
+          ),
+        ]);
+        enforceCatalogIntegrityGuards({
+          collection: parsed.collection,
+          isDelete: true,
+          existingData,
+          dependants: {
+            referencedProductCount: prodRefs.size,
+            childCategoryCount: childRefs.size,
+          },
+        });
+      } else if (parsed.collection === "units") {
+        const existingDecimals =
+          typeof existingData?.decimals === "number" ? existingData.decimals : 0;
+        const incomingDecimals =
+          typeof parsed.data?.decimals === "number"
+            ? parsed.data.decimals
+            : existingDecimals;
+        const needsUnitRefCheck =
+          parsed.delete || (exists && incomingDecimals < existingDecimals);
+        if (needsUnitRefCheck) {
+          const prodRefs = await tx.get(
+            db
+              .collection(`companies/${caller.companyId}/products`)
+              .where("baseUnitId", "==", parsed.id)
+              .where("deletedAt", "==", null)
+              .limit(1)
+          );
+          enforceCatalogIntegrityGuards({
+            collection: parsed.collection,
+            isDelete: parsed.delete,
+            incomingData: parsed.data,
+            existingData,
+            dependants: {
+              referencedProductCount: prodRefs.size,
+              childCategoryCount: 0,
+            },
+          });
+        }
+      }
 
       const now = FieldValue.serverTimestamp();
 
