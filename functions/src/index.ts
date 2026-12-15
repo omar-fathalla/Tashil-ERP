@@ -21,3 +21,4 @@ export { syncPush } from "./callables/syncPush";
 export { upsertMaster } from "./callables/upsertMaster";
 export { upsertMember } from "./callables/upsertMember";
 export { upsertRole } from "./callables/upsertRole";
+export { projectDeviceDocument, sweepProjections } from "./projector";

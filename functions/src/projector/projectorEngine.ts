@@ -1,0 +1,1469 @@
+import {
+  FieldValue,
+  Timestamp,
+  type DocumentReference,
+  type Firestore,
+} from "firebase-admin/firestore";
+import { isValidUlid } from "../core/ulid";
+import {
+  DEFAULT_MAX_EVENT_AGE_MS,
+  DEFAULT_MAX_PROJECTION_RETRIES,
+  formatProjectionError,
+  isPermanentProjectionError,
+  PermanentProjectionError,
+} from "./errorClassification";
+import {
+  buildNegativeStockAlertId,
+  buildStockLevelId,
+  computeWeightedAverageCost,
+  deriveMovementsForDocument,
+  isProjectedCollection,
+  listProjectedCollections,
+  type DerivedStockMovement,
+} from "./registry";
+
+/** Maximum contiguous documents applied inside a single Firestore transaction. */
+export const MAX_CHAIN_DOCS_PER_TX = 10 as const;
+
+/** Maximum sequential missing-seq recoveries per device in one sweeper tick. */
+export const MAX_SWEEP_STEPS_PER_DEVICE = 20 as const;
+
+/** Default age threshold (10 min, sync-strategy §12.4(2)) before sweeper acts. */
+export const DEFAULT_STUCK_PENDING_MS = 10 * 60 * 1000;
+
+export interface PendingSeqEntry {
+  readonly collection: string;
+  readonly docId: string;
+  readonly queuedAtMs: number;
+}
+
+export interface ProjectionStateDoc {
+  readonly appliedSeq: number;
+  readonly pending: Record<string, PendingSeqEntry>;
+  readonly pendingSeqs: number[];
+  readonly oldestPendingAtMs: number | null;
+}
+
+export interface ProjectDocumentInput {
+  readonly companyId: string;
+  readonly collection: string;
+  readonly docId: string;
+  readonly data: Record<string, unknown>;
+  readonly nowMs?: number;
+}
+
+export interface ProjectDocumentResult {
+  readonly outcome:
+    | "ignored_collection"
+    | "already_applied"
+    | "queued_pending"
+    | "applied";
+  readonly appliedSeq: number;
+  readonly appliedDocCount: number;
+  readonly writtenMovementCount: number;
+  readonly skippedExistingMovementCount: number;
+  readonly alertsTriggered: number;
+}
+
+export interface HandleEventOptions {
+  readonly eventTimeMs?: number;
+  readonly nowMs?: number;
+  readonly maxRetries?: number;
+  readonly maxEventAgeMs?: number;
+}
+
+export interface HandleEventOutcome {
+  readonly status: "ok" | "recorded_failure";
+  readonly result?: ProjectDocumentResult;
+  readonly failureId?: string;
+}
+
+export interface SweeperOptions {
+  /** Restrict sweeping to one company (useful in emulator tests). */
+  readonly companyId?: string;
+  readonly nowMs?: number;
+  readonly stuckThresholdMs?: number;
+  readonly maxFailuresPerCompany?: number;
+}
+
+export interface SweeperSummary {
+  readonly companiesScanned: number;
+  readonly pendingRecovered: number;
+  readonly deadLetterGapsSkipped: number;
+  readonly failuresRetried: number;
+  readonly failuresResolved: number;
+  readonly gapAlertsRecorded: number;
+}
+
+export interface RebuildResult {
+  readonly replayedDocs: number;
+  readonly appliedDocs: number;
+  readonly movementCount: number;
+  readonly stockLevelCount: number;
+}
+
+interface ParsedEnvelope {
+  readonly deviceId: string;
+  readonly deviceSeq: number;
+  readonly occurredAtMs: number;
+  readonly businessDay: string;
+  readonly branchId: string | null;
+}
+
+interface QueuedDocToApply {
+  readonly collection: string;
+  readonly docId: string;
+  readonly data: Record<string, unknown>;
+  readonly envelope: ParsedEnvelope;
+}
+
+interface StockLevelAccumulator {
+  readonly branchId: string;
+  readonly productId: string;
+  quantityMilli: number;
+  lastSeqByDevice: Record<string, number>;
+  revision: number;
+  wasOversold: boolean;
+  triggeredByDocId: string;
+  triggeredByDeviceId: string;
+  triggeredByDeviceSeq: number;
+}
+
+function parseDeviceEnvelope(
+  data: Record<string, unknown>,
+  collection: string,
+  docId: string
+): ParsedEnvelope {
+  const deviceId = typeof data.deviceId === "string" ? data.deviceId : "";
+  if (!isValidUlid(deviceId)) {
+    throw new PermanentProjectionError(
+      `Document ${collection}/${docId} has invalid deviceId "${deviceId}".`
+    );
+  }
+
+  const deviceSeq = data.deviceSeq;
+  if (
+    typeof deviceSeq !== "number" ||
+    !Number.isSafeInteger(deviceSeq) ||
+    deviceSeq < 1
+  ) {
+    throw new PermanentProjectionError(
+      `Document ${collection}/${docId} has invalid deviceSeq "${String(deviceSeq)}".`
+    );
+  }
+
+  let occurredAtMs: number;
+  if (typeof data.deviceTimeMs === "number" && Number.isSafeInteger(data.deviceTimeMs)) {
+    occurredAtMs = data.deviceTimeMs;
+  } else if (data.deviceTime instanceof Timestamp) {
+    occurredAtMs = data.deviceTime.toMillis();
+  } else if (typeof data.deviceTime === "string") {
+    const parsed = Date.parse(data.deviceTime);
+    if (!Number.isFinite(parsed)) {
+      throw new PermanentProjectionError(
+        `Document ${collection}/${docId} has unparseable deviceTime "${data.deviceTime}".`
+      );
+    }
+    occurredAtMs = Math.trunc(parsed);
+  } else {
+    throw new PermanentProjectionError(
+      `Document ${collection}/${docId} is missing a valid deviceTime.`
+    );
+  }
+
+  const businessDay =
+    typeof data.businessDay === "string" && /^\d{8}$/.test(data.businessDay)
+      ? data.businessDay
+      : formatCairoBusinessDay(occurredAtMs);
+
+  const branchId =
+    typeof data.branchId === "string" && data.branchId.length > 0
+      ? data.branchId
+      : typeof data.fromBranchId === "string" && data.fromBranchId.length > 0
+        ? data.fromBranchId
+        : null;
+
+  return {
+    deviceId,
+    deviceSeq,
+    occurredAtMs,
+    businessDay,
+    branchId,
+  };
+}
+
+function formatCairoBusinessDay(epochMs: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(epochMs));
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}${month}${day}`;
+}
+
+function parseProjectionState(
+  raw: Record<string, unknown> | undefined
+): ProjectionStateDoc {
+  if (!raw) {
+    return {
+      appliedSeq: 0,
+      pending: {},
+      pendingSeqs: [],
+      oldestPendingAtMs: null,
+    };
+  }
+  const appliedSeq =
+    typeof raw.appliedSeq === "number" && Number.isSafeInteger(raw.appliedSeq)
+      ? raw.appliedSeq
+      : 0;
+
+  const pending: Record<string, PendingSeqEntry> = {};
+  const rawPending = raw.pending;
+  if (
+    typeof rawPending === "object" &&
+    rawPending !== null &&
+    !Array.isArray(rawPending)
+  ) {
+    for (const [k, v] of Object.entries(rawPending as Record<string, unknown>)) {
+      if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+        const entry = v as Record<string, unknown>;
+        if (
+          typeof entry.collection === "string" &&
+          typeof entry.docId === "string"
+        ) {
+          pending[k] = {
+            collection: entry.collection,
+            docId: entry.docId,
+            queuedAtMs:
+              typeof entry.queuedAtMs === "number" &&
+              Number.isSafeInteger(entry.queuedAtMs)
+                ? entry.queuedAtMs
+                : 0,
+          };
+        }
+      }
+    }
+  }
+
+  return normalizeProjectionState(appliedSeq, pending);
+}
+
+function normalizeProjectionState(
+  appliedSeq: number,
+  pending: Record<string, PendingSeqEntry>
+): ProjectionStateDoc {
+  const cleaned: Record<string, PendingSeqEntry> = {};
+  const seqs: number[] = [];
+  let oldestMs: number | null = null;
+
+  for (const [k, entry] of Object.entries(pending)) {
+    const seq = Number(k);
+    if (!Number.isSafeInteger(seq) || seq <= appliedSeq) {
+      continue;
+    }
+    cleaned[String(seq)] = entry;
+    seqs.push(seq);
+    if (entry.queuedAtMs > 0 && (oldestMs === null || entry.queuedAtMs < oldestMs)) {
+      oldestMs = entry.queuedAtMs;
+    }
+  }
+
+  seqs.sort((a, b) => a - b);
+  return {
+    appliedSeq,
+    pending: cleaned,
+    pendingSeqs: seqs,
+    oldestPendingAtMs: oldestMs,
+  };
+}
+
+function projectionStateRef(
+  db: Firestore,
+  companyId: string,
+  deviceId: string
+): DocumentReference {
+  return db.doc(`companies/${companyId}/devices/${deviceId}/projection/state`);
+}
+
+function projectionFailureId(collection: string, docId: string): string {
+  return `${collection}_${docId}`;
+}
+
+/**
+ * Core per-device in-order projection engine (`sync-strategy §11.4`, `§12.5`).
+ *
+ * Guarantees:
+ * - Strictly ordered by `deviceSeq` per device via `devices/{did}/projection/state`.
+ * - Idempotent via `appliedSeq` AND deterministic `stockMovements/{SOURCE}_{id}_{line}`.
+ * - Maintains `stockLevels/{branchId}_{productId}` (`quantityMilli`,
+ *   `lastSeqByDevice`, `oversold`, `flags`, `revision`, `updatedAt`).
+ * - Writes `stockAlerts/{branchId}_{productId}_negative` whenever stock goes negative.
+ * - Drains contiguous waiting `pending` documents automatically (batching
+ *   across follow-up transactions if > [MAX_CHAIN_DOCS_PER_TX] are queued).
+ */
+export async function projectDeviceDocumentCore(
+  db: Firestore,
+  input: ProjectDocumentInput
+): Promise<ProjectDocumentResult> {
+  const { companyId, collection, docId, data } = input;
+  if (!isProjectedCollection(collection)) {
+    return {
+      outcome: "ignored_collection",
+      appliedSeq: 0,
+      appliedDocCount: 0,
+      writtenMovementCount: 0,
+      skippedExistingMovementCount: 0,
+      alertsTriggered: 0,
+    };
+  }
+
+  if (!isValidUlid(companyId) || !isValidUlid(docId)) {
+    throw new PermanentProjectionError(
+      `Invalid companyId (${companyId}) or docId (${docId}) ULID.`
+    );
+  }
+
+  const nowMs = input.nowMs ?? Date.now();
+  const envelope = parseDeviceEnvelope(data, collection, docId);
+  const stateRef = projectionStateRef(db, companyId, envelope.deviceId);
+
+  let totalAppliedDocs = 0;
+  let totalWrittenMovements = 0;
+  let totalSkippedMovements = 0;
+  let totalAlertsTriggered = 0;
+  let finalAppliedSeq = 0;
+  let hasMoreContiguousPending = false;
+
+  // First transaction handles the arriving document + up to MAX_CHAIN_DOCS_PER_TX
+  // contiguous pending successors.
+  const firstPass = await runSingleOrderedPass(db, {
+    companyId,
+    stateRef,
+    initialDoc: { collection, docId, data, envelope },
+    nowMs,
+  });
+
+  if (
+    firstPass.outcome === "already_applied" ||
+    firstPass.outcome === "queued_pending"
+  ) {
+    return firstPass;
+  }
+
+  totalAppliedDocs += firstPass.appliedDocCount;
+  totalWrittenMovements += firstPass.writtenMovementCount;
+  totalSkippedMovements += firstPass.skippedExistingMovementCount;
+  totalAlertsTriggered += firstPass.alertsTriggered;
+  finalAppliedSeq = firstPass.appliedSeq;
+  hasMoreContiguousPending = firstPass.hasMoreContiguousPending;
+
+  // Drain any remaining contiguous pending batches cleanly.
+  while (hasMoreContiguousPending) {
+    const drainPass = await runSingleOrderedPass(db, {
+      companyId,
+      stateRef,
+      initialDoc: null,
+      nowMs,
+    });
+    totalAppliedDocs += drainPass.appliedDocCount;
+    totalWrittenMovements += drainPass.writtenMovementCount;
+    totalSkippedMovements += drainPass.skippedExistingMovementCount;
+    totalAlertsTriggered += drainPass.alertsTriggered;
+    finalAppliedSeq = drainPass.appliedSeq;
+    hasMoreContiguousPending = drainPass.hasMoreContiguousPending;
+    if (drainPass.appliedDocCount === 0) {
+      break;
+    }
+  }
+
+  return {
+    outcome: "applied",
+    appliedSeq: finalAppliedSeq,
+    appliedDocCount: totalAppliedDocs,
+    writtenMovementCount: totalWrittenMovements,
+    skippedExistingMovementCount: totalSkippedMovements,
+    alertsTriggered: totalAlertsTriggered,
+  };
+}
+
+interface PassResult extends ProjectDocumentResult {
+  readonly hasMoreContiguousPending: boolean;
+}
+
+async function runSingleOrderedPass(
+  db: Firestore,
+  params: {
+    companyId: string;
+    stateRef: DocumentReference;
+    initialDoc: QueuedDocToApply | null;
+    nowMs: number;
+  }
+): Promise<PassResult> {
+  const { companyId, stateRef, initialDoc, nowMs } = params;
+
+  return db.runTransaction<PassResult>(async (tx) => {
+    const stateSnap = await tx.get(stateRef);
+    const state = parseProjectionState(
+      stateSnap.exists ? (stateSnap.data() as Record<string, unknown>) : undefined
+    );
+
+    const docsToApply: QueuedDocToApply[] = [];
+    const remainingPending: Record<string, PendingSeqEntry> = { ...state.pending };
+    let cursorSeq = state.appliedSeq;
+
+    if (initialDoc !== null) {
+      const seq = initialDoc.envelope.deviceSeq;
+      if (seq <= state.appliedSeq) {
+        return {
+          outcome: "already_applied",
+          appliedSeq: state.appliedSeq,
+          appliedDocCount: 0,
+          writtenMovementCount: 0,
+          skippedExistingMovementCount: 0,
+          alertsTriggered: 0,
+          hasMoreContiguousPending: false,
+        };
+      }
+      if (seq > state.appliedSeq + 1) {
+        if (!remainingPending[String(seq)]) {
+          remainingPending[String(seq)] = {
+            collection: initialDoc.collection,
+            docId: initialDoc.docId,
+            queuedAtMs: nowMs,
+          };
+        }
+        const nextState = normalizeProjectionState(
+          state.appliedSeq,
+          remainingPending
+        );
+        tx.set(stateRef, {
+          companyId,
+          deviceId: initialDoc.envelope.deviceId,
+          appliedSeq: nextState.appliedSeq,
+          pending: nextState.pending,
+          pendingSeqs: nextState.pendingSeqs,
+          oldestPendingAt:
+            nextState.oldestPendingAtMs !== null
+              ? Timestamp.fromMillis(nextState.oldestPendingAtMs)
+              : null,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return {
+          outcome: "queued_pending",
+          appliedSeq: state.appliedSeq,
+          appliedDocCount: 0,
+          writtenMovementCount: 0,
+          skippedExistingMovementCount: 0,
+          alertsTriggered: 0,
+          hasMoreContiguousPending: false,
+        };
+      }
+
+      docsToApply.push(initialDoc);
+      delete remainingPending[String(seq)];
+      cursorSeq = seq;
+    }
+
+    // Collect contiguous pending successors up to MAX_CHAIN_DOCS_PER_TX.
+    while (docsToApply.length < MAX_CHAIN_DOCS_PER_TX) {
+      const nextSeqKey = String(cursorSeq + 1);
+      const pendingEntry = remainingPending[nextSeqKey];
+      if (!pendingEntry) break;
+
+      const pendingRef = db.doc(
+        `companies/${companyId}/${pendingEntry.collection}/${pendingEntry.docId}`
+      );
+      const pendingSnap = await tx.get(pendingRef);
+      if (!pendingSnap.exists) {
+        break;
+      }
+      const pendingData = pendingSnap.data() as Record<string, unknown>;
+      const pendingEnvelope = parseDeviceEnvelope(
+        pendingData,
+        pendingEntry.collection,
+        pendingEntry.docId
+      );
+      docsToApply.push({
+        collection: pendingEntry.collection,
+        docId: pendingEntry.docId,
+        data: pendingData,
+        envelope: pendingEnvelope,
+      });
+      delete remainingPending[nextSeqKey];
+      cursorSeq += 1;
+    }
+
+    if (docsToApply.length === 0) {
+      return {
+        outcome: "already_applied",
+        appliedSeq: state.appliedSeq,
+        appliedDocCount: 0,
+        writtenMovementCount: 0,
+        skippedExistingMovementCount: 0,
+        alertsTriggered: 0,
+        hasMoreContiguousPending: false,
+      };
+    }
+
+    // Derive candidate movements for every doc in the ordered batch.
+    const allMovements: DerivedStockMovement[] = [];
+    for (const item of docsToApply) {
+      const derived = deriveMovementsForDocument({
+        companyId,
+        collection: item.collection,
+        docId: item.docId,
+        deviceId: item.envelope.deviceId,
+        deviceSeq: item.envelope.deviceSeq,
+        occurredAtMs: item.envelope.occurredAtMs,
+        businessDay: item.envelope.businessDay,
+        data: item.data,
+      });
+      allMovements.push(...derived);
+    }
+
+    // Phase 1 (READS ONLY): read all products, existing movements, stockLevels,
+    // and existing negative alerts before issuing any write.
+    const productIds = [...new Set(allMovements.map((m) => m.productId))];
+    const productRefs = new Map<string, DocumentReference>();
+    for (const productId of productIds) {
+      productRefs.set(
+        productId,
+        db.doc(`companies/${companyId}/products/${productId}`)
+      );
+    }
+
+    const movementRefs = new Map<string, DocumentReference>();
+    for (const m of allMovements) {
+      movementRefs.set(
+        m.movementId,
+        db.doc(`companies/${companyId}/stockMovements/${m.movementId}`)
+      );
+    }
+
+    const stockLevelKeys = [
+      ...new Set(allMovements.map((m) => buildStockLevelId(m.branchId, m.productId))),
+    ];
+    const stockLevelRefs = new Map<string, DocumentReference>();
+    const alertRefs = new Map<string, DocumentReference>();
+    for (const m of allMovements) {
+      const levelId = buildStockLevelId(m.branchId, m.productId);
+      if (!stockLevelRefs.has(levelId)) {
+        stockLevelRefs.set(
+          levelId,
+          db.doc(`companies/${companyId}/stockLevels/${levelId}`)
+        );
+        alertRefs.set(
+          levelId,
+          db.doc(
+            `companies/${companyId}/stockAlerts/${buildNegativeStockAlertId(
+              m.branchId,
+              m.productId
+            )}`
+          )
+        );
+      }
+    }
+
+    const purchaseProductIds = [
+      ...new Set(
+        allMovements.filter((m) => m.updatesWeightedCost).map((m) => m.productId)
+      ),
+    ];
+
+    const [
+      productSnaps,
+      movementSnaps,
+      stockLevelSnaps,
+      alertSnaps,
+      purchaseBranchStockSnaps,
+    ] = await Promise.all([
+      Promise.all(productIds.map((id) => tx.get(productRefs.get(id)!))),
+      Promise.all(allMovements.map((m) => tx.get(movementRefs.get(m.movementId)!))),
+      Promise.all(stockLevelKeys.map((k) => tx.get(stockLevelRefs.get(k)!))),
+      Promise.all(stockLevelKeys.map((k) => tx.get(alertRefs.get(k)!))),
+      Promise.all(
+        purchaseProductIds.map((pid) =>
+          tx.get(
+            db
+              .collection(`companies/${companyId}/stockLevels`)
+              .where("productId", "==", pid)
+          )
+        )
+      ),
+    ]);
+
+    // Company-wide stock across OTHER branches (not touched in this tx) per
+    // purchased product so weighted average cost follows `core-schema §5.3`.
+    const otherBranchesQtyByProduct = new Map<string, number>();
+    purchaseProductIds.forEach((pid, idx) => {
+      let otherQty = 0;
+      for (const doc of purchaseBranchStockSnaps[idx]!.docs) {
+        if (stockLevelRefs.has(doc.id)) continue;
+        const rawQty = doc.data().quantityMilli;
+        if (typeof rawQty === "number" && Number.isSafeInteger(rawQty)) {
+          otherQty += rawQty;
+        }
+      }
+      otherBranchesQtyByProduct.set(pid, otherQty);
+    });
+
+    const productState = new Map<
+      string,
+      { exists: boolean; trackStock: boolean; costPrice: number; revision: number }
+    >();
+    productIds.forEach((id, idx) => {
+      const snap = productSnaps[idx]!;
+      if (!snap.exists) {
+        productState.set(id, {
+          exists: false,
+          trackStock: true,
+          costPrice: 0,
+          revision: 0,
+        });
+        return;
+      }
+      const pData = snap.data() as Record<string, unknown>;
+      productState.set(id, {
+        exists: true,
+        trackStock: pData.trackStock !== false,
+        costPrice:
+          typeof pData.costPrice === "number" && Number.isSafeInteger(pData.costPrice)
+            ? pData.costPrice
+            : 0,
+        revision:
+          typeof pData.revision === "number" && Number.isSafeInteger(pData.revision)
+            ? pData.revision
+            : 1,
+      });
+    });
+
+    const existingMovementIds = new Set<string>();
+    allMovements.forEach((m, idx) => {
+      if (movementSnaps[idx]!.exists) {
+        existingMovementIds.add(m.movementId);
+      }
+    });
+
+    const accumulators = new Map<string, StockLevelAccumulator>();
+    const existingAlertSet = new Set<string>();
+    stockLevelKeys.forEach((key, idx) => {
+      const snap = stockLevelSnaps[idx]!;
+      const alertSnap = alertSnaps[idx]!;
+      if (alertSnap.exists) {
+        existingAlertSet.add(key);
+      }
+      const [branchId, ...rest] = key.split("_");
+      const productId = rest.join("_");
+      if (!snap.exists) {
+        accumulators.set(key, {
+          branchId: branchId!,
+          productId,
+          quantityMilli: 0,
+          lastSeqByDevice: {},
+          revision: 0,
+          wasOversold: false,
+          triggeredByDocId: "",
+          triggeredByDeviceId: "",
+          triggeredByDeviceSeq: 0,
+        });
+        return;
+      }
+      const sData = snap.data() as Record<string, unknown>;
+      const seqMap: Record<string, number> = {};
+      if (
+        typeof sData.lastSeqByDevice === "object" &&
+        sData.lastSeqByDevice !== null &&
+        !Array.isArray(sData.lastSeqByDevice)
+      ) {
+        for (const [did, rawSeq] of Object.entries(
+          sData.lastSeqByDevice as Record<string, unknown>
+        )) {
+          if (typeof rawSeq === "number" && Number.isSafeInteger(rawSeq)) {
+            seqMap[did] = rawSeq;
+          }
+        }
+      }
+      accumulators.set(key, {
+        branchId:
+          typeof sData.branchId === "string" ? sData.branchId : branchId!,
+        productId:
+          typeof sData.productId === "string" ? sData.productId : productId,
+        quantityMilli:
+          typeof sData.quantityMilli === "number" &&
+          Number.isSafeInteger(sData.quantityMilli)
+            ? sData.quantityMilli
+            : 0,
+        lastSeqByDevice: seqMap,
+        revision:
+          typeof sData.revision === "number" && Number.isSafeInteger(sData.revision)
+            ? sData.revision
+            : 0,
+        wasOversold: sData.oversold === true,
+        triggeredByDocId: "",
+        triggeredByDeviceId: "",
+        triggeredByDeviceSeq: 0,
+      });
+    });
+
+    // Phase 2 (COMPUTE + WRITES): create movements, update stockLevels & alerts.
+    const touchedLevels = new Set<string>();
+    const updatedProductCosts = new Map<string, number>();
+    let writtenMovementCount = 0;
+    let skippedExistingMovementCount = 0;
+
+    for (const m of allMovements) {
+      const pInfo = productState.get(m.productId)!;
+      if (!pInfo.trackStock) {
+        continue;
+      }
+
+      if (existingMovementIds.has(m.movementId)) {
+        skippedExistingMovementCount++;
+        continue;
+      }
+      existingMovementIds.add(m.movementId);
+
+      const levelKey = buildStockLevelId(m.branchId, m.productId);
+      const acc = accumulators.get(levelKey)!;
+
+      // Resolve unitCost: SALE/WASTE/etc. fall back to product's current costPrice
+      // when caller omitted unitCost (0).
+      const resolvedUnitCost =
+        m.unitCost > 0 ? m.unitCost : pInfo.costPrice;
+
+      if (m.updatesWeightedCost && pInfo.exists && m.quantityMilli > 0) {
+        let companyOldQty = otherBranchesQtyByProduct.get(m.productId) ?? 0;
+        for (const candidateAcc of accumulators.values()) {
+          if (candidateAcc.productId === m.productId) {
+            companyOldQty += candidateAcc.quantityMilli;
+          }
+        }
+        const nextCost = computeWeightedAverageCost(
+          companyOldQty,
+          pInfo.costPrice,
+          m.quantityMilli,
+          resolvedUnitCost
+        );
+        pInfo.costPrice = nextCost;
+        updatedProductCosts.set(m.productId, nextCost);
+      }
+
+      tx.create(movementRefs.get(m.movementId)!, {
+        id: m.movementId,
+        companyId,
+        branchId: m.branchId,
+        productId: m.productId,
+        quantityMilli: m.quantityMilli,
+        unitCost: resolvedUnitCost,
+        sourceType: m.sourceType,
+        sourceId: m.sourceId,
+        lineNo: m.lineNo,
+        deviceId: m.deviceId,
+        deviceSeq: m.deviceSeq,
+        occurredAt: Timestamp.fromMillis(m.occurredAtMs),
+        businessDay: m.businessDay,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      writtenMovementCount++;
+
+      acc.quantityMilli += m.quantityMilli;
+      const prevSeq = acc.lastSeqByDevice[m.deviceId] ?? 0;
+      if (m.deviceSeq > prevSeq) {
+        acc.lastSeqByDevice[m.deviceId] = m.deviceSeq;
+      }
+      acc.triggeredByDocId = m.sourceId;
+      acc.triggeredByDeviceId = m.deviceId;
+      acc.triggeredByDeviceSeq = m.deviceSeq;
+      touchedLevels.add(levelKey);
+    }
+
+    let alertsTriggered = 0;
+    for (const levelKey of touchedLevels) {
+      const acc = accumulators.get(levelKey)!;
+      const isNegative = acc.quantityMilli < 0;
+      const flags = isNegative ? ["oversold"] : [];
+      const nextRevision = acc.revision + 1;
+
+      tx.set(stockLevelRefs.get(levelKey)!, {
+        id: levelKey,
+        companyId,
+        branchId: acc.branchId,
+        productId: acc.productId,
+        quantityMilli: acc.quantityMilli,
+        lastSeqByDevice: acc.lastSeqByDevice,
+        oversold: isNegative,
+        flags,
+        revision: nextRevision,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      const alertRef = alertRefs.get(levelKey)!;
+      if (isNegative) {
+        alertsTriggered++;
+        const alertPayload: Record<string, unknown> = {
+          id: buildNegativeStockAlertId(acc.branchId, acc.productId),
+          companyId,
+          branchId: acc.branchId,
+          productId: acc.productId,
+          type: "negative_stock",
+          flag: "oversold",
+          quantityMilli: acc.quantityMilli,
+          triggeredByDocId: acc.triggeredByDocId,
+          triggeredByDeviceId: acc.triggeredByDeviceId,
+          triggeredByDeviceSeq: acc.triggeredByDeviceSeq,
+          resolved: false,
+          resolvedAt: null,
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        if (!existingAlertSet.has(levelKey)) {
+          alertPayload.createdAt = FieldValue.serverTimestamp();
+        }
+        tx.set(alertRef, alertPayload, { merge: true });
+      } else if (existingAlertSet.has(levelKey)) {
+        tx.set(
+          alertRef,
+          {
+            quantityMilli: acc.quantityMilli,
+            resolved: true,
+            resolvedAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+    }
+
+    // Update product weighted average cost for PURCHASE movements.
+    for (const [productId, newCost] of updatedProductCosts) {
+      const pInfo = productState.get(productId)!;
+      tx.set(
+        productRefs.get(productId)!,
+        {
+          costPrice: newCost,
+          revision: pInfo.revision + 1,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    const deviceId = docsToApply[0]!.envelope.deviceId;
+    const nextState = normalizeProjectionState(cursorSeq, remainingPending);
+    tx.set(stateRef, {
+      companyId,
+      deviceId,
+      appliedSeq: nextState.appliedSeq,
+      pending: nextState.pending,
+      pendingSeqs: nextState.pendingSeqs,
+      oldestPendingAt:
+        nextState.oldestPendingAtMs !== null
+          ? Timestamp.fromMillis(nextState.oldestPendingAtMs)
+          : null,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    const hasMoreContiguousPending = Boolean(
+      nextState.pending[String(nextState.appliedSeq + 1)]
+    );
+
+    return {
+      outcome: "applied",
+      appliedSeq: nextState.appliedSeq,
+      appliedDocCount: docsToApply.length,
+      writtenMovementCount,
+      skippedExistingMovementCount,
+      alertsTriggered,
+      hasMoreContiguousPending,
+    };
+  });
+}
+
+/**
+ * Trigger-facing handler implementing error classification, retry counting,
+ * and `projectionFailures` recording (`sync-strategy §12.3–§12.5`, `TAS2-109`).
+ *
+ * - Permanent errors → write `projectionFailures` immediately and return
+ *   (`status: "recorded_failure"`) so platform retries stop.
+ * - Transient errors → increment retry attempt counter; rethrow while
+ *   `attempts < maxRetries && eventAgeMs < maxEventAgeMs`, then finalize in
+ *   `projectionFailures` (`status: "failed"`, `errorKind: "exhausted_retries"`)
+ *   and return cleanly so the scheduled sweeper retries later.
+ */
+export async function handleDocumentCreatedEvent(
+  db: Firestore,
+  input: ProjectDocumentInput,
+  options?: HandleEventOptions
+): Promise<HandleEventOutcome> {
+  if (!isProjectedCollection(input.collection)) {
+    return { status: "ok" };
+  }
+
+  const nowMs = options?.nowMs ?? input.nowMs ?? Date.now();
+  const maxRetries = options?.maxRetries ?? DEFAULT_MAX_PROJECTION_RETRIES;
+  const maxEventAgeMs = options?.maxEventAgeMs ?? DEFAULT_MAX_EVENT_AGE_MS;
+  const eventAgeMs =
+    options?.eventTimeMs !== undefined
+      ? Math.max(0, nowMs - options.eventTimeMs)
+      : 0;
+
+  const failureId = projectionFailureId(input.collection, input.docId);
+  const failureRef = db.doc(
+    `companies/${input.companyId}/projectionFailures/${failureId}`
+  );
+
+  try {
+    const result = await projectDeviceDocumentCore(db, { ...input, nowMs });
+
+    // If a prior retry/sweeper had logged a failure for this doc, resolve it.
+    if (result.outcome === "applied" || result.outcome === "already_applied") {
+      try {
+        const existingFailure = await failureRef.get();
+        if (existingFailure.exists) {
+          await failureRef.set(
+            {
+              status: "resolved",
+              resolvedAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+      } catch {
+        // Fail-open on cleanup bookkeeping — projection itself already succeeded.
+      }
+    }
+
+    return { status: "ok", result };
+  } catch (err) {
+    const message = formatProjectionError(err);
+    const deviceId =
+      typeof input.data.deviceId === "string" ? input.data.deviceId : null;
+    const deviceSeq =
+      typeof input.data.deviceSeq === "number" &&
+      Number.isSafeInteger(input.data.deviceSeq)
+        ? input.data.deviceSeq
+        : null;
+    const branchId =
+      typeof input.data.branchId === "string" ? input.data.branchId : null;
+
+    if (isPermanentProjectionError(err)) {
+      const existingSnap = await failureRef.get();
+      const permanentPayload: Record<string, unknown> = {
+        id: failureId,
+        companyId: input.companyId,
+        collection: input.collection,
+        docId: input.docId,
+        deviceId,
+        deviceSeq,
+        branchId,
+        errorKind: "permanent",
+        errorMessage: message,
+        status: "failed",
+        attempts: FieldValue.increment(1),
+        lastFailedAt: FieldValue.serverTimestamp(),
+        resolvedAt: null,
+      };
+      if (!existingSnap.exists) {
+        permanentPayload.firstFailedAt = FieldValue.serverTimestamp();
+      }
+      await failureRef.set(permanentPayload, { merge: true });
+      return { status: "recorded_failure", failureId };
+    }
+
+    // Transient error: track attempt count and stop platform retries after
+    // `maxRetries` attempts or `maxEventAgeMs` elapsed.
+    let attempts = 1;
+    try {
+      const snap = await failureRef.get();
+      const prev =
+        snap.exists && typeof snap.data()?.attempts === "number"
+          ? (snap.data()!.attempts as number)
+          : 0;
+      attempts = prev + 1;
+
+      const exhausted = attempts >= maxRetries || eventAgeMs >= maxEventAgeMs;
+      const payload: Record<string, unknown> = {
+        id: failureId,
+        companyId: input.companyId,
+        collection: input.collection,
+        docId: input.docId,
+        deviceId,
+        deviceSeq,
+        branchId,
+        errorKind: exhausted ? "exhausted_retries" : "transient",
+        errorMessage: message,
+        status: exhausted ? "failed" : "retrying",
+        attempts,
+        lastFailedAt: FieldValue.serverTimestamp(),
+        resolvedAt: null,
+      };
+      if (!snap.exists) {
+        payload.firstFailedAt = FieldValue.serverTimestamp();
+      }
+      await failureRef.set(payload, { merge: true });
+
+      if (exhausted) {
+        return { status: "recorded_failure", failureId };
+      }
+    } catch {
+      // If recording attempt metadata itself failed transiently, rethrow so
+      // Cloud Functions `retry: true` retries the event.
+    }
+
+    throw err;
+  }
+}
+
+/**
+ * Scheduled sweeper (`sync-strategy §12.4(2)`, `TAS2-109`):
+ * 1. Retries `projectionFailures` in `status == "failed"` (marks `resolved`
+ *    when projection succeeds).
+ * 2. Finds devices with stuck `pending` queues (> 10 min old) or lagging
+ *    `appliedSeq < lastAckedSeq`, locates the missing `deviceSeq` document
+ *    across projected collections and projects it (or advances past a verified
+ *    `syncDeadLetters/{did}_{seq}` conflict so later valid sales unblock).
+ */
+export async function sweepStuckProjections(
+  db: Firestore,
+  options?: SweeperOptions
+): Promise<SweeperSummary> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const stuckThresholdMs = options?.stuckThresholdMs ?? DEFAULT_STUCK_PENDING_MS;
+  const maxFailuresPerCompany = options?.maxFailuresPerCompany ?? 50;
+
+  let companyIds: string[];
+  if (options?.companyId) {
+    companyIds = [options.companyId];
+  } else {
+    const companiesSnap = await db
+      .collection("companies")
+      .where("status", "==", "active")
+      .get();
+    companyIds = companiesSnap.docs.map((d) => d.id);
+  }
+
+  let pendingRecovered = 0;
+  let deadLetterGapsSkipped = 0;
+  let failuresRetried = 0;
+  let failuresResolved = 0;
+  let gapAlertsRecorded = 0;
+
+  for (const companyId of companyIds) {
+    // 1) Retry stuck `projectionFailures`.
+    const failuresSnap = await db
+      .collection(`companies/${companyId}/projectionFailures`)
+      .where("status", "==", "failed")
+      .limit(maxFailuresPerCompany)
+      .get();
+
+    for (const failDoc of failuresSnap.docs) {
+      const fData = failDoc.data() as Record<string, unknown>;
+      const collection =
+        typeof fData.collection === "string" ? fData.collection : "";
+      const docId = typeof fData.docId === "string" ? fData.docId : "";
+      if (!collection || !docId || !isProjectedCollection(collection)) {
+        continue;
+      }
+
+      failuresRetried++;
+      const srcSnap = await db
+        .doc(`companies/${companyId}/${collection}/${docId}`)
+        .get();
+      if (!srcSnap.exists) {
+        await failDoc.ref.set(
+          {
+            sweeperAttempts: FieldValue.increment(1),
+            lastSweeperAttemptAt: FieldValue.serverTimestamp(),
+            errorMessage: "Source document not found during sweeper retry.",
+          },
+          { merge: true }
+        );
+        continue;
+      }
+
+      try {
+        const res = await projectDeviceDocumentCore(db, {
+          companyId,
+          collection,
+          docId,
+          data: srcSnap.data() as Record<string, unknown>,
+          nowMs,
+        });
+        if (res.outcome === "applied" || res.outcome === "already_applied") {
+          failuresResolved++;
+          await failDoc.ref.set(
+            {
+              status: "resolved",
+              resolvedAt: FieldValue.serverTimestamp(),
+              sweeperAttempts: FieldValue.increment(1),
+              lastSweeperAttemptAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        } else {
+          await failDoc.ref.set(
+            {
+              sweeperAttempts: FieldValue.increment(1),
+              lastSweeperAttemptAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+      } catch (err) {
+        await failDoc.ref.set(
+          {
+            sweeperAttempts: FieldValue.increment(1),
+            lastSweeperAttemptAt: FieldValue.serverTimestamp(),
+            errorMessage: formatProjectionError(err),
+          },
+          { merge: true }
+        );
+      }
+    }
+
+    // 2) Recover stuck `pending` queues or dropped triggers where
+    //    `lastAckedSeq > appliedSeq`.
+    const devicesSnap = await db
+      .collection(`companies/${companyId}/devices`)
+      .get();
+
+    for (const devDoc of devicesSnap.docs) {
+      const deviceId = devDoc.id;
+      const devData = devDoc.data() as Record<string, unknown>;
+      const lastAckedSeq =
+        typeof devData.lastAckedSeq === "number" &&
+        Number.isSafeInteger(devData.lastAckedSeq)
+          ? devData.lastAckedSeq
+          : 0;
+      const lastSyncMs =
+        devData.lastSyncAt instanceof Timestamp
+          ? devData.lastSyncAt.toMillis()
+          : 0;
+
+      const stateRef = projectionStateRef(db, companyId, deviceId);
+      const stateSnap = await stateRef.get();
+      const state = parseProjectionState(
+        stateSnap.exists ? (stateSnap.data() as Record<string, unknown>) : undefined
+      );
+
+      const hasStuckPending =
+        state.oldestPendingAtMs !== null &&
+        nowMs - state.oldestPendingAtMs >= stuckThresholdMs;
+      const hasLaggingAck =
+        lastAckedSeq > state.appliedSeq &&
+        (lastSyncMs === 0 || nowMs - lastSyncMs >= stuckThresholdMs);
+
+      if (!hasStuckPending && !hasLaggingAck) {
+        continue;
+      }
+
+      for (let step = 0; step < MAX_SWEEP_STEPS_PER_DEVICE; step++) {
+        const freshSnap = await stateRef.get();
+        const freshState = parseProjectionState(
+          freshSnap.exists
+            ? (freshSnap.data() as Record<string, unknown>)
+            : undefined
+        );
+        const stillHasPending = freshState.pendingSeqs.length > 0;
+        const stillLagging = lastAckedSeq > freshState.appliedSeq;
+        if (!stillHasPending && !stillLagging) {
+          break;
+        }
+
+        const targetSeq = freshState.appliedSeq + 1;
+        const found = await findDeviceDocumentBySeq(
+          db,
+          companyId,
+          deviceId,
+          targetSeq
+        );
+
+        if (found) {
+          const res = await projectDeviceDocumentCore(db, {
+            companyId,
+            collection: found.collection,
+            docId: found.docId,
+            data: found.data,
+            nowMs,
+          });
+          if (res.outcome === "applied") {
+            pendingRecovered += res.appliedDocCount;
+            continue;
+          }
+          break;
+        }
+
+        // If `targetSeq` was permanently dead-lettered as a conflict by `syncPush`,
+        // no document will ever appear for it — advance past it so queued sales
+        // after it can drain cleanly.
+        const deadLetterSnap = await db
+          .doc(`companies/${companyId}/syncDeadLetters/${deviceId}_${targetSeq}`)
+          .get();
+        if (deadLetterSnap.exists) {
+          await db.runTransaction(async (tx) => {
+            const txSnap = await tx.get(stateRef);
+            const txState = parseProjectionState(
+              txSnap.exists
+                ? (txSnap.data() as Record<string, unknown>)
+                : undefined
+            );
+            if (txState.appliedSeq >= targetSeq) return;
+            const nextState = normalizeProjectionState(targetSeq, txState.pending);
+            tx.set(stateRef, {
+              companyId,
+              deviceId,
+              appliedSeq: nextState.appliedSeq,
+              pending: nextState.pending,
+              pendingSeqs: nextState.pendingSeqs,
+              oldestPendingAt:
+                nextState.oldestPendingAtMs !== null
+                  ? Timestamp.fromMillis(nextState.oldestPendingAtMs)
+                  : null,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          });
+          deadLetterGapsSkipped++;
+
+          // Drain all waiting contiguous successors now that `targetSeq` cleared.
+          for (;;) {
+            const drainRes = await runSingleOrderedPass(db, {
+              companyId,
+              stateRef,
+              initialDoc: null,
+              nowMs,
+            });
+            pendingRecovered += drainRes.appliedDocCount;
+            if (!drainRes.hasMoreContiguousPending || drainRes.appliedDocCount === 0) {
+              break;
+            }
+          }
+          continue;
+        }
+
+        // Genuine unresolved gap: record an operator alert in `projectionFailures`.
+        const gapAlertId = `${deviceId}_gap_${targetSeq}`;
+        await db
+          .doc(`companies/${companyId}/projectionFailures/${gapAlertId}`)
+          .set(
+            {
+              id: gapAlertId,
+              companyId,
+              collection: "devices",
+              docId: deviceId,
+              deviceId,
+              deviceSeq: targetSeq,
+              errorKind: "seq_gap_stuck",
+              errorMessage: `Missing deviceSeq ${targetSeq} for device ${deviceId} (appliedSeq=${freshState.appliedSeq}, lastAckedSeq=${lastAckedSeq}).`,
+              status: "alert",
+              lastFailedAt: FieldValue.serverTimestamp(),
+              resolvedAt: null,
+            },
+            { merge: true }
+          );
+        gapAlertsRecorded++;
+        break;
+      }
+    }
+  }
+
+  return {
+    companiesScanned: companyIds.length,
+    pendingRecovered,
+    deadLetterGapsSkipped,
+    failuresRetried,
+    failuresResolved,
+    gapAlertsRecorded,
+  };
+}
+
+async function findDeviceDocumentBySeq(
+  db: Firestore,
+  companyId: string,
+  deviceId: string,
+  deviceSeq: number
+): Promise<{
+  collection: string;
+  docId: string;
+  data: Record<string, unknown>;
+} | null> {
+  for (const collection of listProjectedCollections()) {
+    const snap = await db
+      .collection(`companies/${companyId}/${collection}`)
+      .where("deviceId", "==", deviceId)
+      .where("deviceSeq", "==", deviceSeq)
+      .limit(1)
+      .get();
+    if (!snap.empty) {
+      const doc = snap.docs[0]!;
+      return {
+        collection,
+        docId: doc.id,
+        data: doc.data() as Record<string, unknown>,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Rebuilds `stockMovements`, `stockLevels`, `stockAlerts`, and per-device
+ * `projection/state` from scratch for [companyId] (`sync-strategy §11.4`,
+ * `§12.4(3)`, AC #5: "Projector replays from scratch to identical `stockLevels`").
+ */
+export async function rebuildCompanyStockLevels(
+  db: Firestore,
+  companyId: string,
+  options?: { nowMs?: number }
+): Promise<RebuildResult> {
+  if (!isValidUlid(companyId)) {
+    throw new PermanentProjectionError(`Invalid companyId ULID "${companyId}".`);
+  }
+
+  // 1) Delete existing projection outputs (never touches source documents).
+  await deleteCollectionDocs(db, `companies/${companyId}/stockMovements`);
+  await deleteCollectionDocs(db, `companies/${companyId}/stockLevels`);
+  await deleteCollectionDocs(db, `companies/${companyId}/stockAlerts`);
+
+  const devicesSnap = await db
+    .collection(`companies/${companyId}/devices`)
+    .get();
+  for (const devDoc of devicesSnap.docs) {
+    await projectionStateRef(db, companyId, devDoc.id).delete();
+  }
+
+  // 2) Gather all immutable documents across every registered collection.
+  const allDocs: Array<{
+    collection: string;
+    docId: string;
+    data: Record<string, unknown>;
+    deviceId: string;
+    deviceSeq: number;
+    occurredAtMs: number;
+  }> = [];
+
+  for (const collection of listProjectedCollections()) {
+    const snap = await db
+      .collection(`companies/${companyId}/${collection}`)
+      .get();
+    for (const doc of snap.docs) {
+      const data = doc.data() as Record<string, unknown>;
+      if (
+        typeof data.deviceId !== "string" ||
+        !isValidUlid(data.deviceId) ||
+        typeof data.deviceSeq !== "number" ||
+        !Number.isSafeInteger(data.deviceSeq) ||
+        data.deviceSeq < 1
+      ) {
+        continue;
+      }
+      const env = parseDeviceEnvelope(data, collection, doc.id);
+      allDocs.push({
+        collection,
+        docId: doc.id,
+        data,
+        deviceId: env.deviceId,
+        deviceSeq: env.deviceSeq,
+        occurredAtMs: env.occurredAtMs,
+      });
+    }
+  }
+
+  // Also wipe projection states for any deviceId present in documents even if
+  // no `devices/{id}` doc existed yet (e.g. direct fixture seeding).
+  const extraDeviceIds = new Set(allDocs.map((d) => d.deviceId));
+  for (const did of extraDeviceIds) {
+    await projectionStateRef(db, companyId, did).delete();
+  }
+
+  // 3) Order deterministically without non-transitive sort traps:
+  //    group by deviceId (sorted strictly by `deviceSeq ASC` within each device)
+  //    then merge the per-device heads by `(occurredAtMs, deviceId, docId)`.
+  const byDevice = new Map<string, typeof allDocs>();
+  for (const item of allDocs) {
+    const list = byDevice.get(item.deviceId);
+    if (list) {
+      list.push(item);
+    } else {
+      byDevice.set(item.deviceId, [item]);
+    }
+  }
+  for (const list of byDevice.values()) {
+    list.sort((a, b) => a.deviceSeq - b.deviceSeq);
+  }
+  const heads = new Map<string, number>();
+  for (const did of byDevice.keys()) {
+    heads.set(did, 0);
+  }
+  const orderedDocs: typeof allDocs = [];
+  while (orderedDocs.length < allDocs.length) {
+    let bestDevice: string | null = null;
+    let bestItem: (typeof allDocs)[number] | null = null;
+    for (const [did, list] of byDevice) {
+      const idx = heads.get(did)!;
+      if (idx >= list.length) continue;
+      const candidate = list[idx]!;
+      if (
+        bestItem === null ||
+        candidate.occurredAtMs < bestItem.occurredAtMs ||
+        (candidate.occurredAtMs === bestItem.occurredAtMs &&
+          (candidate.deviceId < bestItem.deviceId ||
+            (candidate.deviceId === bestItem.deviceId &&
+              candidate.docId < bestItem.docId)))
+      ) {
+        bestDevice = did;
+        bestItem = candidate;
+      }
+    }
+    if (bestDevice === null || bestItem === null) break;
+    orderedDocs.push(bestItem);
+    heads.set(bestDevice, heads.get(bestDevice)! + 1);
+  }
+
+  // 4) Replay through the exact same `projectDeviceDocumentCore` function.
+  const nowMs = options?.nowMs ?? Date.now();
+  let appliedDocs = 0;
+  let movementCount = 0;
+
+  for (const item of orderedDocs) {
+    const res = await projectDeviceDocumentCore(db, {
+      companyId,
+      collection: item.collection,
+      docId: item.docId,
+      data: item.data,
+      nowMs,
+    });
+    appliedDocs += res.appliedDocCount;
+    movementCount += res.writtenMovementCount;
+  }
+
+  const levelsSnap = await db
+    .collection(`companies/${companyId}/stockLevels`)
+    .get();
+
+  return {
+    replayedDocs: allDocs.length,
+    appliedDocs,
+    movementCount,
+    stockLevelCount: levelsSnap.size,
+  };
+}
+
+async function deleteCollectionDocs(
+  db: Firestore,
+  collectionPath: string
+): Promise<void> {
+  const col = db.collection(collectionPath);
+  for (;;) {
+    const snap = await col.limit(200).get();
+    if (snap.empty) break;
+    const batch = db.batch();
+    for (const doc of snap.docs) {
+      batch.delete(doc.ref);
+    }
+    await batch.commit();
+  }
+}

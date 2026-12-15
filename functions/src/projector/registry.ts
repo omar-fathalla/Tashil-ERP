@@ -1,0 +1,459 @@
+import { SYNC_PUSH_COLLECTION_SPECS } from "../core/syncPushLogic";
+import { isValidUlid } from "../core/ulid";
+import { PermanentProjectionError } from "./errorClassification";
+
+/**
+ * Canonical stock movement source types (`core-schema §5.1`).
+ * Never change the meaning of an existing value; new modules may add new types.
+ */
+export type StockMovementSourceType =
+  | "OPENING"
+  | "PURCHASE"
+  | "PURCHASE_RETURN"
+  | "SALE"
+  | "SALE_RETURN"
+  | "TRANSFER_OUT"
+  | "TRANSFER_IN"
+  | "COUNT"
+  | "WASTE";
+
+/**
+ * Pure stock movement derived from a single immutable document line.
+ */
+export interface DerivedStockMovement {
+  readonly movementId: string;
+  readonly branchId: string;
+  readonly productId: string;
+  /** Signed quantity in base-unit thousandths: positive = in, negative = out. */
+  readonly quantityMilli: number;
+  /** Unit cost in integer piastres per base unit. */
+  readonly unitCost: number;
+  readonly sourceType: StockMovementSourceType;
+  readonly sourceId: string;
+  readonly lineNo: number;
+  readonly deviceId: string;
+  readonly deviceSeq: number;
+  readonly occurredAtMs: number;
+  readonly businessDay: string;
+  /** `true` for PURCHASE movements that update company weighted average cost. */
+  readonly updatesWeightedCost: boolean;
+}
+
+/**
+ * Context passed to every registered collection projector mapper.
+ */
+export interface DocumentProjectionContext {
+  readonly companyId: string;
+  readonly collection: string;
+  readonly docId: string;
+  readonly deviceId: string;
+  readonly deviceSeq: number;
+  readonly occurredAtMs: number;
+  readonly businessDay: string;
+  readonly data: Record<string, unknown>;
+}
+
+/**
+ * Pure mapper converting one immutable device document into zero or more
+ * deterministic stock movements. Later systems register their own mappers via
+ * [registerCollectionProjector].
+ */
+export type CollectionProjectorMapper = (
+  ctx: DocumentProjectionContext
+) => DerivedStockMovement[];
+
+/**
+ * Deterministic `stockMovements` document ID (`core-schema §5.1`,
+ * `sync-strategy §10.2(5)`): `{SOURCE}_{sourceId}_{lineNo}`.
+ */
+export function buildStockMovementId(
+  sourceType: StockMovementSourceType,
+  sourceId: string,
+  lineNo: number
+): string {
+  return `${sourceType}_${sourceId}_${lineNo}`;
+}
+
+/**
+ * Deterministic `stockLevels` document ID (`core-schema §5.2`):
+ * `{branchId}_{productId}`.
+ */
+export function buildStockLevelId(branchId: string, productId: string): string {
+  return `${branchId}_${productId}`;
+}
+
+/**
+ * Deterministic negative-stock alert document ID under `stockAlerts`:
+ * `{branchId}_{productId}_negative`.
+ */
+export function buildNegativeStockAlertId(
+  branchId: string,
+  productId: string
+): string {
+  return `${branchId}_${productId}_negative`;
+}
+
+/**
+ * Weighted average cost formula (`core-schema §5.3`, integer piastres):
+ *
+ * `newCost = roundDiv(oldQty * oldCost + inQty * inCost, oldQty + inQty)`
+ * using half-away-from-zero integer division (BigInt to avoid 53-bit overflow).
+ * When `oldQty <= 0`, returns `inCost`.
+ */
+export function computeWeightedAverageCost(
+  oldQtyMilli: number,
+  oldCostPiastres: number,
+  inQtyMilli: number,
+  inCostPiastres: number
+): number {
+  if (
+    !Number.isSafeInteger(oldQtyMilli) ||
+    !Number.isSafeInteger(oldCostPiastres) ||
+    !Number.isSafeInteger(inQtyMilli) ||
+    !Number.isSafeInteger(inCostPiastres)
+  ) {
+    throw new PermanentProjectionError(
+      "Weighted average cost inputs must be safe integers."
+    );
+  }
+  if (inQtyMilli <= 0) {
+    return oldCostPiastres;
+  }
+  if (oldQtyMilli <= 0) {
+    return inCostPiastres;
+  }
+
+  const oldQty = BigInt(oldQtyMilli);
+  const oldCost = BigInt(oldCostPiastres);
+  const inQty = BigInt(inQtyMilli);
+  const inCost = BigInt(inCostPiastres);
+  const numerator = oldQty * oldCost + inQty * inCost;
+  const denominator = oldQty + inQty;
+
+  // Half away from zero (matching core-schema §1.4 / money.ts).
+  const negative = numerator < 0n;
+  const absNum = negative ? -numerator : numerator;
+  const quotient = (absNum * 2n + denominator) / (denominator * 2n);
+  const result = negative ? -quotient : quotient;
+  return Number(result);
+}
+
+function readRequiredString(
+  obj: Record<string, unknown>,
+  field: string
+): string {
+  const val = obj[field];
+  if (typeof val !== "string" || val.trim().length === 0) {
+    throw new PermanentProjectionError(`Missing required string field "${field}".`);
+  }
+  return val;
+}
+
+function readSafeInt(
+  obj: Record<string, unknown>,
+  field: string,
+  fallback?: number
+): number {
+  const val = obj[field];
+  if (val === undefined || val === null) {
+    if (fallback !== undefined) return fallback;
+    throw new PermanentProjectionError(`Missing required integer field "${field}".`);
+  }
+  if (typeof val !== "number" || !Number.isSafeInteger(val)) {
+    throw new PermanentProjectionError(
+      `Field "${field}" must be a safe integer (got ${String(val)}).`
+    );
+  }
+  return val;
+}
+
+function extractLinesArray(
+  data: Record<string, unknown>
+): Array<Record<string, unknown>> {
+  const raw = data.lines !== undefined ? data.lines : data.items;
+  if (raw === undefined || raw === null) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    throw new PermanentProjectionError(
+      "Document lines/items field must be an array when present."
+    );
+  }
+  const out: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new PermanentProjectionError(
+        `Document line at index ${i} must be an object.`
+      );
+    }
+    out.push(entry as Record<string, unknown>);
+  }
+  return out;
+}
+
+function mapLineMovements(
+  ctx: DocumentProjectionContext,
+  options: {
+    sourceType: StockMovementSourceType;
+    branchField: "branchId" | "fromBranchId" | "toBranchId";
+    sign: 1 | -1 | "signed";
+    qtyField?: "quantityMilli" | "diffMilli";
+    requireRestockTrue?: boolean;
+    updatesWeightedCost?: boolean;
+  }
+): DerivedStockMovement[] {
+  const lines = extractLinesArray(ctx.data);
+  if (lines.length === 0) {
+    return [];
+  }
+
+  if (options.requireRestockTrue && ctx.data.restock === false) {
+    return [];
+  }
+
+  const branchId = readRequiredString(ctx.data, options.branchField);
+  if (!isValidUlid(branchId)) {
+    throw new PermanentProjectionError(
+      `Invalid ULID for "${options.branchField}": "${branchId}".`
+    );
+  }
+
+  const seenLineNos = new Set<number>();
+  const movements: DerivedStockMovement[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (line.trackStock === false) {
+      continue;
+    }
+    if (options.requireRestockTrue && line.restock === false) {
+      continue;
+    }
+
+    const lineNo = readSafeInt(line, "lineNo", i + 1);
+    if (lineNo < 1) {
+      throw new PermanentProjectionError(
+        `Invalid lineNo (${lineNo}) on ${ctx.collection}/${ctx.docId}.`
+      );
+    }
+    if (seenLineNos.has(lineNo)) {
+      throw new PermanentProjectionError(
+        `Duplicate lineNo (${lineNo}) on ${ctx.collection}/${ctx.docId}.`
+      );
+    }
+    seenLineNos.add(lineNo);
+
+    const productId = readRequiredString(line, "productId");
+    if (!isValidUlid(productId)) {
+      throw new PermanentProjectionError(
+        `Invalid productId ULID "${productId}" on line ${lineNo}.`
+      );
+    }
+
+    const rawQty =
+      options.qtyField === "diffMilli"
+        ? line.diffMilli !== undefined
+          ? readSafeInt(line, "diffMilli")
+          : readSafeInt(line, "quantityMilli")
+        : readSafeInt(line, "quantityMilli");
+
+    // Factor conversion: if `baseQuantityMilli` is supplied, prefer it;
+    // otherwise `quantityMilli` is already in base-unit thousandths.
+    const baseQty =
+      line.baseQuantityMilli !== undefined
+        ? readSafeInt(line, "baseQuantityMilli")
+        : rawQty;
+
+    let signedQty: number;
+    if (options.sign === "signed") {
+      if (baseQty === 0) {
+        continue; // Zero count variance produces no stock movement.
+      }
+      signedQty = baseQty;
+    } else {
+      if (baseQty <= 0) {
+        throw new PermanentProjectionError(
+          `Line ${lineNo} quantityMilli must be > 0 (got ${baseQty}).`
+        );
+      }
+      signedQty = options.sign === 1 ? baseQty : -baseQty;
+    }
+
+    const unitCost =
+      line.unitCost !== undefined
+        ? readSafeInt(line, "unitCost")
+        : line.costPrice !== undefined
+          ? readSafeInt(line, "costPrice")
+          : 0;
+    if (unitCost < 0) {
+      throw new PermanentProjectionError(
+        `Line ${lineNo} unitCost must be >= 0 (got ${unitCost}).`
+      );
+    }
+
+    movements.push({
+      movementId: buildStockMovementId(options.sourceType, ctx.docId, lineNo),
+      branchId,
+      productId,
+      quantityMilli: signedQty,
+      unitCost,
+      sourceType: options.sourceType,
+      sourceId: ctx.docId,
+      lineNo,
+      deviceId: ctx.deviceId,
+      deviceSeq: ctx.deviceSeq,
+      occurredAtMs: ctx.occurredAtMs,
+      businessDay: ctx.businessDay,
+      updatesWeightedCost: options.updatesWeightedCost === true,
+    });
+  }
+
+  return movements;
+}
+
+const noopMapper: CollectionProjectorMapper = () => [];
+
+/**
+ * Default built-in projector registry covering every document collection
+ * accepted by `syncPush` (`core-schema §5.1`, `sync-strategy §12.4(4)`).
+ *
+ * Non-stock device documents register a no-op mapper so per-device `appliedSeq`
+ * still advances in strict order across mixed streams (e.g. shift -> sale ->
+ * auditLog -> sale).
+ */
+function createDefaultRegistry(): Map<string, CollectionProjectorMapper> {
+  const map = new Map<string, CollectionProjectorMapper>();
+
+  // Register every syncPush collection as no-op first so no device seq stalls.
+  for (const collection of Object.keys(SYNC_PUSH_COLLECTION_SPECS)) {
+    map.set(collection, noopMapper);
+  }
+
+  // Stock-affecting collections (`core-schema §5.1`).
+  map.set("sales", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "SALE",
+      branchField: "branchId",
+      sign: -1,
+    })
+  );
+  map.set("saleReturns", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "SALE_RETURN",
+      branchField: "branchId",
+      sign: 1,
+      requireRestockTrue: true,
+    })
+  );
+  map.set("purchases", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "PURCHASE",
+      branchField: "branchId",
+      sign: 1,
+      updatesWeightedCost: true,
+    })
+  );
+  map.set("purchaseVoids", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "PURCHASE_RETURN",
+      branchField: "branchId",
+      sign: -1,
+    })
+  );
+  map.set("purchaseReturns", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "PURCHASE_RETURN",
+      branchField: "branchId",
+      sign: -1,
+    })
+  );
+  map.set("openingBalances", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "OPENING",
+      branchField: "branchId",
+      sign: 1,
+    })
+  );
+  map.set("stockTransfers", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "TRANSFER_OUT",
+      branchField: "fromBranchId",
+      sign: -1,
+    })
+  );
+  map.set("transferReceipts", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "TRANSFER_IN",
+      branchField: "toBranchId",
+      sign: 1,
+    })
+  );
+  map.set("stockCounts", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "COUNT",
+      branchField: "branchId",
+      sign: "signed",
+      qtyField: "diffMilli",
+    })
+  );
+  map.set("stockWaste", (ctx) =>
+    mapLineMovements(ctx, {
+      sourceType: "WASTE",
+      branchField: "branchId",
+      sign: -1,
+    })
+  );
+
+  return map;
+}
+
+const projectorRegistry = createDefaultRegistry();
+
+/**
+ * Registers (or overrides) a collection's projector mapper so later systems
+ * can plug in their doc-type → movements mapping cleanly (`05-sync-engine.md`).
+ */
+export function registerCollectionProjector(
+  collection: string,
+  mapper: CollectionProjectorMapper
+): void {
+  if (!collection || collection.trim().length === 0) {
+    throw new Error("Collection name must be non-empty.");
+  }
+  projectorRegistry.set(collection, mapper);
+}
+
+/**
+ * Restores the built-in default projector registry (intended for unit tests).
+ */
+export function resetProjectorRegistry(): void {
+  projectorRegistry.clear();
+  for (const [k, v] of createDefaultRegistry()) {
+    projectorRegistry.set(k, v);
+  }
+}
+
+/** Returns `true` if [collection] is handled by the device projector. */
+export function isProjectedCollection(collection: string): boolean {
+  return projectorRegistry.has(collection);
+}
+
+/** Lists all currently registered projected collection names. */
+export function listProjectedCollections(): string[] {
+  return [...projectorRegistry.keys()];
+}
+
+/**
+ * Derives deterministic stock movements for a document using the registered
+ * mapper for `ctx.collection`.
+ */
+export function deriveMovementsForDocument(
+  ctx: DocumentProjectionContext
+): DerivedStockMovement[] {
+  const mapper = projectorRegistry.get(ctx.collection);
+  if (!mapper) {
+    return [];
+  }
+  return mapper(ctx);
+}
