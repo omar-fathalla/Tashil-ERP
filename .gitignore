@@ -58,3 +58,9 @@ app.*.map.json
 *.keystore
 *.jks
 android/key.properties
+
+# Patrol E2E generated artifacts
+integration_test/test_bundle.dart
+integration_test/patrol_test_bundle.dart
+.patrol.env
+**/PatrolGeneratedTests*.java
