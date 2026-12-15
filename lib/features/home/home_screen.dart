@@ -11,6 +11,7 @@ import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/auth/presentation/device_activation_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
+import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
 class HomeScreen extends ConsumerWidget {
@@ -72,6 +73,18 @@ class HomeScreen extends ConsumerWidget {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const PlaygroundScreen(),
+                ),
+              ),
+            ),
+          // Thermal printing spike test screen (04b / TAS2-4), dev-only.
+          if (kDebugMode)
+            IconButton(
+              key: const Key('home_printing_spike_button'),
+              tooltip: 'اختبار الطباعة الحرارية (Dev)',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const PrintingSpikeScreen(),
                 ),
               ),
             ),
