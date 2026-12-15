@@ -1,5 +1,12 @@
 import 'package:drift/drift.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/database/sync_state_keys.dart';
+
+/// Current `products_fts` normalization schema version (`TAS2-12`).
+///
+/// Bump whenever [normalizeArabicForFts] rules change so existing installs
+/// re-index once via [ProductsFtsIndex.ensureUpToDate].
+const String productsFtsNormalizationVersion = 'v2';
 
 /// Arabic diacritics (tashkeel), Quranic annotations, dagger alef, and
 /// tatweel/kashida stripped during FTS normalization (`Step 04`).
@@ -17,9 +24,10 @@ final RegExp _whitespaceRun = RegExp(r'\s+');
 final RegExp _ftsQueryUnsafeChars = RegExp(r'[^\p{L}\p{N}_]+', unicode: true);
 
 /// Normalizes Arabic & Latin text for `products_fts` indexing and querying
-/// (`docs/plan/steps/04-device-database.md`):
+/// (`docs/plan/steps/04-device-database.md`, `TAS2-12`):
 /// - Strips Arabic tashkeel / harakat and tatweel (`ـ`).
-/// - Normalizes `أ` / `إ` / `آ` / `ٱ` → `ا`.
+/// - Normalizes all hamza forms: `أ` / `إ` / `آ` / `ٱ` → `ا`, `ئ` → `ي`,
+///   `ؤ` → `و`, and strips standalone `ء`.
 /// - Normalizes `ة` → `ه`.
 /// - Normalizes `ى` → `ي`.
 /// - Converts Arabic-Indic (`٠-٩`) and Extended Arabic-Indic (`۰-۹`) digits to
@@ -32,6 +40,9 @@ String normalizeArabicForFts(String input) {
   final stripped = input
       .replaceAll(_arabicDiacriticsAndTatweel, '')
       .replaceAll(_arabicAlefVariants, 'ا')
+      .replaceAll('ئ', 'ي')
+      .replaceAll('ؤ', 'و')
+      .replaceAll('ء', '')
       .replaceAll('ة', 'ه')
       .replaceAll('ى', 'ي');
 
@@ -129,6 +140,37 @@ class ProductsFtsIndex {
       }
       return rows.length;
     });
+  }
+
+  /// Ensures `products_fts` matches [productsFtsNormalizationVersion].
+  ///
+  /// When an existing install upgrades from an older normalization version,
+  /// this rebuilds `products_fts` from `products` once and records
+  /// [SyncStateKeys.productsFtsVersion] in `sync_state` atomically.
+  /// Returns `true` if a rebuild ran, or `false` if already up to date.
+  Future<bool> ensureUpToDate({DateTime Function()? now}) async {
+    final current =
+        await (_db.select(_db.syncState)
+              ..where((t) => t.key.equals(SyncStateKeys.productsFtsVersion)))
+            .getSingleOrNull();
+    if (current?.value == productsFtsNormalizationVersion) {
+      return false;
+    }
+
+    final clock = now ?? DateTime.now;
+    await _db.transaction(() async {
+      await rebuildFromProducts();
+      await _db
+          .into(_db.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion.insert(
+              key: SyncStateKeys.productsFtsVersion,
+              value: productsFtsNormalizationVersion,
+              updatedAt: clock().toUtc().millisecondsSinceEpoch,
+            ),
+          );
+    });
+    return true;
   }
 
   /// Searches `products_fts` with Arabic/Latin normalization and prefix

@@ -53,10 +53,10 @@ class ProductSearchHit {
     required this.priceSource,
     required this.baseSellingPrice,
     required this.minStockMilli,
-    required this.availableStockMilli,
     required this.trackStock,
     required this.isWeighed,
     required this.matchKind,
+    this.availableStockMilli,
     this.nameEn,
     this.sku,
     this.categoryId,
@@ -88,7 +88,10 @@ class ProductSearchHit {
   /// Company default base selling price in integer piastres.
   final int baseSellingPrice;
   final int minStockMilli;
-  final int availableStockMilli;
+
+  /// Branch-scoped available stock in `*Milli` (`core-schema §5.4`), or `null`
+  /// when no branch context is active (never sums company-wide stock).
+  final int? availableStockMilli;
   final bool trackStock;
   final bool isWeighed;
   final ProductMatchKind matchKind;
@@ -99,7 +102,10 @@ class ProductSearchHit {
 
   /// Display-only low-stock indicator (`Step 07 Task 5`, `core-schema §5.4`).
   bool get isLowStock =>
-      trackStock && minStockMilli > 0 && availableStockMilli <= minStockMilli;
+      trackStock &&
+      minStockMilli > 0 &&
+      availableStockMilli != null &&
+      availableStockMilli! <= minStockMilli;
 
   bool get allowsFractionalQuantity => baseUnitDecimals > 0 || isWeighed;
 }

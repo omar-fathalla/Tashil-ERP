@@ -8,6 +8,7 @@ import 'package:tashil_erp/core/auth/device_identity.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
+import 'package:tashil_erp/core/database/stock_reader.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/pricing/price_resolver.dart';
@@ -454,23 +455,87 @@ void main() {
       expect(packHitB!.resolvedPrice, 21000);
       expect(packHitB.priceSource, PriceResolutionSource.companyBaseScaled);
 
-      // Also verify branchId == null path (aggregates stock across branches
-      // and uses company base / product unit prices).
+      // When branchId is null, stock is NOT aggregated across branches
+      // (availableStockMilli == null, isLowStock == false) and prices use
+      // company defaults.
       final noBranchBarcode = await repo.lookupByBarcode('6221000000001');
       expect(noBranchBarcode, isNotNull);
       expect(noBranchBarcode!.resolvedPrice, 3500);
       expect(noBranchBarcode.priceSource, PriceResolutionSource.companyBase);
-      expect(noBranchBarcode.availableStockMilli, 4000);
+      expect(noBranchBarcode.availableStockMilli, isNull);
+      expect(noBranchBarcode.isLowStock, isFalse);
 
       final noBranchBrowse = await repo.searchProducts('');
       expect(noBranchBrowse, hasLength(2));
+      expect(
+        noBranchBrowse.every((h) => h.availableStockMilli == null),
+        isTrue,
+      );
 
       final noBranchDetails = await repo.getProductDetails(
         '01J0000000PROD000000000001',
       );
       expect(noBranchDetails, isNotNull);
       expect(noBranchDetails!.branchBasePrice, isNull);
+      expect(noBranchDetails.summary.availableStockMilli, isNull);
       expect(noBranchDetails.units[0].resolvedPrice, 21000);
+
+      // Contract check: branch-scoped stock matches StockReader exactly and
+      // stays isolated per branch (Branch B has 0 stock, never sees Branch A).
+      final stockReader = StockReader(db);
+      const p1 = '01J0000000PROD000000000001';
+      expect(
+        baseHitA.availableStockMilli,
+        await stockReader.available(branchId: _branchA, productId: p1),
+      );
+      final branchBHit = await repo.lookupByBarcode(
+        '6221000000001',
+        branchId: _branchB,
+      );
+      expect(
+        branchBHit!.availableStockMilli,
+        await stockReader.available(branchId: _branchB, productId: p1),
+      );
+      expect(branchBHit.availableStockMilli, 0);
+
+      // Orphaned packaging-unit barcode (unit removed on pull) safely falls
+      // back to base-unit pricing instead of a phantom packaging unit.
+      const orphanUnitId = '01J0000000PUNIT_ORPHAN0001';
+      await db
+          .into(db.productBarcodes)
+          .insert(
+            ProductBarcodesCompanion.insert(
+              barcode: '6221000000099',
+              productId: p1,
+              productUnitId: const Value(orphanUnitId),
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+      await db
+          .into(db.productBranchPrices)
+          .insert(
+            ProductBranchPricesCompanion.insert(
+              id: '${_branchA}_${p1}_$orphanUnitId',
+              branchId: _branchA,
+              productId: p1,
+              productUnitId: const Value(orphanUnitId),
+              sellingPrice: 99999,
+              revision: 1,
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+      final orphanHit = await repo.lookupByBarcode(
+        '6221000000099',
+        branchId: _branchA,
+      );
+      expect(orphanHit, isNotNull);
+      expect(orphanHit!.matchedUnitId, isNull);
+      expect(orphanHit.matchedUnitName, isNull);
+      expect(orphanHit.displayUnitName, 'قطعة');
+      expect(orphanHit.resolvedPrice, 3800);
+      expect(orphanHit.priceSource, PriceResolutionSource.branchBase);
 
       // Tombstoned, inactive, and blank barcodes return null.
       expect(await repo.lookupByBarcode('6221000999999'), isNull);

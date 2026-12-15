@@ -208,7 +208,9 @@ class _ProductSearchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final stockQty = formatQuantityMilli(hit.availableStockMilli);
+    final stockQty = hit.availableStockMilli == null
+        ? null
+        : formatQuantityMilli(hit.availableStockMilli!);
     final subtitleParts = <String>[
       if (hit.matchKind == ProductMatchKind.exactBarcode &&
           hit.matchedBarcode != null)
@@ -216,7 +218,8 @@ class _ProductSearchCard extends StatelessWidget {
       if (hit.categoryName != null && hit.categoryName!.isNotEmpty)
         hit.categoryName!,
       if (hit.sku != null && hit.sku!.isNotEmpty) 'كود: ${Bidi.ltr(hit.sku!)}',
-      if (hit.trackStock) 'المتاح: $stockQty ${hit.baseUnitName}',
+      if (hit.trackStock && stockQty != null)
+        'المتاح: $stockQty ${hit.baseUnitName}',
       if (hit.isLowStock) 'مخزون منخفض',
       if (hit.isWeighed) 'موزون',
     ];
@@ -272,7 +275,9 @@ class _ProductDetailsSheet extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final summary = details.summary;
-    final availQty = formatQuantityMilli(summary.availableStockMilli);
+    final availQty = summary.availableStockMilli == null
+        ? null
+        : formatQuantityMilli(summary.availableStockMilli!);
 
     return SafeArea(
       child: Padding(
@@ -321,7 +326,7 @@ class _ProductDetailsSheet extends StatelessWidget {
                           ),
                         ],
                       ),
-                      if (summary.trackStock) ...[
+                      if (summary.trackStock && availQty != null) ...[
                         const SizedBox(height: TashilSpacing.xs),
                         Row(
                           children: [

@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
+import 'package:tashil_erp/core/database/stock_reader.dart';
 import 'package:tashil_erp/core/pricing/price_resolver.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 
@@ -11,20 +12,27 @@ import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 /// - Exact barcode lookup uses `product_barcodes` PRIMARY KEY (`O(log N)` —
 ///   < 50ms even on 20,000 products).
 /// - Arabic/English/SKU name search uses SQLite FTS5 `products_fts` normalized
-///   via [normalizeArabicForFts] (ignores hamzas, taa marbuta, alef maqsura,
-///   tashkeel, tatweel, and Arabic-Indic digits) followed by a single batched
-///   SQL hydration preserving BM25 relevance order
+///   via [normalizeArabicForFts] (ignores all hamza forms, taa marbuta, alef
+///   maqsura, tashkeel, tatweel, and Arabic-Indic digits) followed by a single
+///   batched SQL hydration preserving BM25 relevance order
 ///   (< 200ms on 5,000+ products).
+/// - Branch-scoped stock reads delegate directly to [StockReader]
+///   (`core-schema §5.4`); when `branchId` is null/empty, `availableStockMilli`
+///   is `null` (never sums stock across branches).
 class ProductSearchRepository {
-  const new(this._db);
+  new(this._db, {StockReader? stockReader})
+    : _stockReader = stockReader ?? StockReader(_db);
 
   final AppDatabase _db;
+  final StockReader _stockReader;
 
   /// Exact single-key barcode lookup against `product_barcodes` PRIMARY KEY.
   ///
   /// Returns `null` if the barcode does not exist, is tombstoned, or points to
   /// a deleted/inactive product. Resolves the effective branch/unit selling
-  /// price per `core-schema §3.6`.
+  /// price per `core-schema §3.6`. If a barcode references a `product_unit_id`
+  /// that no longer exists in `product_units` (orphaned unit barcode after a
+  /// wholesale units pull), it safely falls back to the product's base unit.
   Future<ProductSearchHit?> lookupByBarcode(
     String rawBarcode, {
     String? branchId,
@@ -33,7 +41,6 @@ class ProductSearchRepository {
     if (barcode.isEmpty) return null;
 
     final hasBranch = branchId != null && branchId.isNotEmpty;
-    final stockExpr = _stockSqlExpr(hasBranch: hasBranch);
     final branchPriceJoin = hasBranch
         ? '''
           LEFT JOIN product_branch_prices bp_base
@@ -44,18 +51,18 @@ class ProductSearchRepository {
           LEFT JOIN product_branch_prices bp_unit
             ON bp_unit.branch_id = ?
            AND bp_unit.product_id = p.id
-           AND bp_unit.product_unit_id = pb.product_unit_id
+           AND bp_unit.product_unit_id = pu.id
            AND bp_unit.deleted_at IS NULL
         '''
         : '';
     final branchCols = hasBranch
         ? '''
           bp_base.selling_price AS branch_base_price,
-          bp_unit.selling_price AS branch_unit_price,
+          bp_unit.selling_price AS branch_unit_price
         '''
         : '''
           NULL AS branch_base_price,
-          NULL AS branch_unit_price,
+          NULL AS branch_unit_price
         ''';
 
     final sql =
@@ -75,17 +82,18 @@ class ProductSearchRepository {
         p.track_stock AS track_stock,
         p.is_weighed AS is_weighed,
         pb.barcode AS matched_barcode,
-        pb.product_unit_id AS matched_unit_id,
+        pu.id AS matched_unit_id,
         pu.name AS matched_unit_name,
         pu.factor_milli AS matched_factor_milli,
         pu.selling_price AS product_unit_price,
         $branchCols
-        $stockExpr AS available_stock_milli
       FROM product_barcodes pb
       INNER JOIN products p ON p.id = pb.product_id
       LEFT JOIN units u ON u.id = p.base_unit_id
       LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
-      LEFT JOIN product_units pu ON pu.id = pb.product_unit_id
+      LEFT JOIN product_units pu
+        ON pu.id = pb.product_unit_id
+       AND pu.product_id = p.id
       $branchPriceJoin
       WHERE pb.barcode = ?
         AND pb.deleted_at IS NULL
@@ -98,15 +106,22 @@ class ProductSearchRepository {
       if (hasBranch) ...<Variable<Object>>[
         Variable<String>(branchId),
         Variable<String>(branchId),
-        Variable<String>(branchId),
-        Variable<String>(branchId),
       ],
       Variable<String>(barcode),
     ];
 
     final row = await _db.customSelect(sql, variables: vars).getSingleOrNull();
     if (row == null) return null;
-    return _hitFromRow(row, matchKind: ProductMatchKind.exactBarcode);
+
+    final productId = row.read<String>('product_id');
+    final stockMilli = hasBranch
+        ? await _stockReader.available(branchId: branchId, productId: productId)
+        : null;
+    return _hitFromRow(
+      row,
+      matchKind: ProductMatchKind.exactBarcode,
+      availableStockMilli: stockMilli,
+    );
   }
 
   /// Searches active non-deleted products by exact barcode and/or Arabic/Latin
@@ -321,7 +336,6 @@ class ProductSearchRepository {
   }) async {
     final hasBranch = branchId != null && branchId.isNotEmpty;
     final hasCategory = categoryId != null && categoryId.isNotEmpty;
-    final stockExpr = _stockSqlExpr(hasBranch: hasBranch);
     final branchPriceJoin = hasBranch
         ? '''
           LEFT JOIN product_branch_prices bp_base
@@ -332,8 +346,8 @@ class ProductSearchRepository {
         '''
         : '';
     final branchCol = hasBranch
-        ? 'bp_base.selling_price AS branch_base_price,'
-        : 'NULL AS branch_base_price,';
+        ? 'bp_base.selling_price AS branch_base_price'
+        : 'NULL AS branch_base_price';
 
     final sql =
         '''
@@ -358,7 +372,6 @@ class ProductSearchRepository {
         NULL AS product_unit_price,
         NULL AS branch_unit_price,
         $branchCol
-        $stockExpr AS available_stock_milli
       FROM products p
       LEFT JOIN units u ON u.id = p.base_unit_id
       LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
@@ -371,19 +384,25 @@ class ProductSearchRepository {
     ''';
 
     final vars = <Variable<Object>>[
-      if (hasBranch) ...<Variable<Object>>[
-        Variable<String>(branchId),
-        Variable<String>(branchId),
-        Variable<String>(branchId),
-      ],
+      if (hasBranch) Variable<String>(branchId),
       if (hasCategory) Variable<String>(categoryId),
       Variable<int>(limit),
     ];
 
     final rows = await _db.customSelect(sql, variables: vars).get();
+    final stockByProduct = hasBranch
+        ? await _stockReader.availableMany(
+            branchId: branchId,
+            productIds: rows.map((r) => r.read<String>('product_id')),
+          )
+        : null;
     return List<ProductSearchHit>.unmodifiable([
       for (final row in rows)
-        _hitFromRow(row, matchKind: ProductMatchKind.categoryBrowse),
+        _hitFromRow(
+          row,
+          matchKind: ProductMatchKind.categoryBrowse,
+          availableStockMilli: stockByProduct?[row.read<String>('product_id')],
+        ),
     ]);
   }
 
@@ -398,7 +417,6 @@ class ProductSearchRepository {
     final hasBranch = branchId != null && branchId.isNotEmpty;
     final hasCategory = categoryId != null && categoryId.isNotEmpty;
     final placeholders = List<String>.filled(productIds.length, '?').join(', ');
-    final stockExpr = _stockSqlExpr(hasBranch: hasBranch);
     final branchPriceJoin = hasBranch
         ? '''
           LEFT JOIN product_branch_prices bp_base
@@ -409,8 +427,8 @@ class ProductSearchRepository {
         '''
         : '';
     final branchCol = hasBranch
-        ? 'bp_base.selling_price AS branch_base_price,'
-        : 'NULL AS branch_base_price,';
+        ? 'bp_base.selling_price AS branch_base_price'
+        : 'NULL AS branch_base_price';
 
     final sql =
         '''
@@ -435,7 +453,6 @@ class ProductSearchRepository {
         NULL AS product_unit_price,
         NULL AS branch_unit_price,
         $branchCol
-        $stockExpr AS available_stock_milli
       FROM products p
       LEFT JOIN units u ON u.id = p.base_unit_id
       LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
@@ -447,74 +464,32 @@ class ProductSearchRepository {
     ''';
 
     final vars = <Variable<Object>>[
-      if (hasBranch) ...<Variable<Object>>[
-        Variable<String>(branchId),
-        Variable<String>(branchId),
-        Variable<String>(branchId),
-      ],
+      if (hasBranch) Variable<String>(branchId),
       for (final id in productIds) Variable<String>(id),
       if (hasCategory) Variable<String>(categoryId),
     ];
 
     final rows = await _db.customSelect(sql, variables: vars).get();
+    final stockByProduct = hasBranch
+        ? await _stockReader.availableMany(
+            branchId: branchId,
+            productIds: rows.map((r) => r.read<String>('product_id')),
+          )
+        : null;
     return <String, ProductSearchHit>{
       for (final row in rows)
         row.read<String>('product_id'): _hitFromRow(
           row,
           matchKind: ProductMatchKind.ftsName,
+          availableStockMilli: stockByProduct?[row.read<String>('product_id')],
         ),
     };
-  }
-
-  /// SQL expression computing `available = stock_snapshot + unsynced
-  /// local_stock_movements` (`core-schema §5.4`).
-  static String _stockSqlExpr({required bool hasBranch}) {
-    if (hasBranch) {
-      return '''
-        COALESCE(
-          (SELECT s.quantity_milli
-           FROM stock_snapshot s
-           WHERE s.branch_id = ? AND s.product_id = p.id),
-          0
-        ) + COALESCE(
-          (SELECT SUM(m.quantity_milli)
-           FROM local_stock_movements m
-           WHERE m.branch_id = ?
-             AND m.product_id = p.id
-             AND m.device_seq > COALESCE(
-               (SELECT s2.applied_seq FROM stock_snapshot s2
-                WHERE s2.branch_id = m.branch_id
-                  AND s2.product_id = m.product_id),
-               0
-             )),
-          0
-        )
-      ''';
-    }
-    return '''
-      COALESCE(
-        (SELECT SUM(s.quantity_milli)
-         FROM stock_snapshot s
-         WHERE s.product_id = p.id),
-        0
-      ) + COALESCE(
-        (SELECT SUM(m.quantity_milli)
-         FROM local_stock_movements m
-         WHERE m.product_id = p.id
-           AND m.device_seq > COALESCE(
-             (SELECT s2.applied_seq FROM stock_snapshot s2
-              WHERE s2.branch_id = m.branch_id
-                AND s2.product_id = m.product_id),
-             0
-           )),
-        0
-      )
-    ''';
   }
 
   static ProductSearchHit _hitFromRow(
     QueryRow row, {
     required ProductMatchKind matchKind,
+    required int? availableStockMilli,
   }) {
     final companyBasePrice = row.read<int>('selling_price');
     final branchBasePrice = row.readNullable<int>('branch_base_price');
@@ -551,7 +526,7 @@ class ProductSearchRepository {
       priceSource: resolved.source,
       baseSellingPrice: companyBasePrice,
       minStockMilli: row.read<int>('min_stock_milli'),
-      availableStockMilli: row.read<int>('available_stock_milli'),
+      availableStockMilli: availableStockMilli,
       trackStock: row.read<bool>('track_stock'),
       isWeighed: row.read<bool>('is_weighed'),
       matchKind: matchKind,
