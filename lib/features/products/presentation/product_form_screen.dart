@@ -46,12 +46,17 @@ class ProductFormScreen extends ConsumerStatefulWidget {
   const new({
     super.key,
     this.productId,
+    this.initialBarcode,
     this.resolvingPendingProductId,
     this.onScanBarcode,
   });
 
   /// `null` for creating a new product, or the ULID of an existing product.
   final String? productId;
+
+  /// Optional barcode pre-populated when creating a new product inline (for
+  /// example from an unrecognized barcode on the receiving screen, `TAS2-19`).
+  final String? initialBarcode;
 
   /// When non-null, saving edits to [productId] discards this pending offline
   /// product (`revision == 0`) and re-points any local references to
@@ -132,6 +137,11 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     if (_isEdit) {
       _loading = true;
       unawaited(_loadExistingProduct());
+    } else if (widget.initialBarcode != null) {
+      final normalized = normalizeBarcodeInput(widget.initialBarcode!);
+      if (normalized.isNotEmpty) {
+        _barcodes.add(_EditableBarcode(barcode: normalized));
+      }
     }
   }
 
