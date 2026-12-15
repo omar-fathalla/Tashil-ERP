@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_storage.dart';
 import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/config/remote_config_service.dart';
@@ -190,6 +191,11 @@ void main() {
         expect(find.text('تسهيل ERP'), findsOneWidget);
         expect(find.text('عمليات في انتظار المزامنة'), findsOneWidget);
         expect(find.text('0'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('لا يوجد'),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('لا يوجد'), findsOneWidget);
       },
     );

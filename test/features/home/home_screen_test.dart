@@ -216,10 +216,18 @@ void main() {
         lowController.addError('db-failed');
         await tester.pump();
         await tester.pump();
-        await tester.drag(find.byType(ListView), const Offset(0, -300));
+        await tester.scrollUntilVisible(
+          find.text('db-failed'),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pump();
         expect(find.text('db-failed'), findsOneWidget);
-        await tester.drag(find.byType(ListView), const Offset(0, 300));
+        await tester.scrollUntilVisible(
+          find.text('لم يتم تسجيل دخول كاشير'),
+          -120,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pump();
 
         // Trigger Crashlytics test action.

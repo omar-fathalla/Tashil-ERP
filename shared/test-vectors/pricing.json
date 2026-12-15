@@ -1,0 +1,185 @@
+{
+  "description": "Shared price resolution test vectors (core-schema §3.6, Step 07). Priority: branch unit price -> product unit price -> factor * branch base price -> factor * company base price (half away from zero).",
+  "vectors": [
+    {
+      "name": "base_unit_company_default",
+      "input": {
+        "companyBasePrice": 3500,
+        "branchBasePrice": null,
+        "isPackagingUnit": false,
+        "factorMilli": 1000,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 3500,
+        "source": "companyBase"
+      }
+    },
+    {
+      "name": "base_unit_branch_override",
+      "input": {
+        "companyBasePrice": 3500,
+        "branchBasePrice": 3800,
+        "isPackagingUnit": false,
+        "factorMilli": 1000,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 3800,
+        "source": "branchBase"
+      }
+    },
+    {
+      "name": "packaging_unit_branch_unit_override_wins_all",
+      "input": {
+        "companyBasePrice": 1000,
+        "branchBasePrice": 1100,
+        "isPackagingUnit": true,
+        "factorMilli": 12000,
+        "productUnitPrice": 11500,
+        "branchUnitPrice": 12000
+      },
+      "expected": {
+        "pricePiastres": 12000,
+        "source": "branchUnit"
+      }
+    },
+    {
+      "name": "packaging_unit_product_unit_price_wins_over_branch_base",
+      "input": {
+        "companyBasePrice": 1000,
+        "branchBasePrice": 1100,
+        "isPackagingUnit": true,
+        "factorMilli": 12000,
+        "productUnitPrice": 11500,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 11500,
+        "source": "productUnit"
+      }
+    },
+    {
+      "name": "packaging_unit_scales_branch_base_when_no_unit_price",
+      "input": {
+        "companyBasePrice": 1000,
+        "branchBasePrice": 1100,
+        "isPackagingUnit": true,
+        "factorMilli": 12000,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 13200,
+        "source": "branchBaseScaled"
+      }
+    },
+    {
+      "name": "packaging_unit_scales_company_base_fallback",
+      "input": {
+        "companyBasePrice": 1000,
+        "branchBasePrice": null,
+        "isPackagingUnit": true,
+        "factorMilli": 6000,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 6000,
+        "source": "companyBaseScaled"
+      }
+    },
+    {
+      "name": "fractional_factor_half_away_from_zero_up",
+      "input": {
+        "companyBasePrice": 125,
+        "branchBasePrice": null,
+        "isPackagingUnit": true,
+        "factorMilli": 500,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 63,
+        "source": "companyBaseScaled"
+      }
+    },
+    {
+      "name": "fractional_factor_rounds_down_below_half",
+      "input": {
+        "companyBasePrice": 100,
+        "branchBasePrice": null,
+        "isPackagingUnit": true,
+        "factorMilli": 333,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 33,
+        "source": "companyBaseScaled"
+      }
+    },
+    {
+      "name": "fractional_factor_with_branch_base_override",
+      "input": {
+        "companyBasePrice": 800,
+        "branchBasePrice": 999,
+        "isPackagingUnit": true,
+        "factorMilli": 1250,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 1249,
+        "source": "branchBaseScaled"
+      }
+    },
+    {
+      "name": "explicit_zero_branch_unit_price_does_not_fall_through",
+      "input": {
+        "companyBasePrice": 2500,
+        "branchBasePrice": 2600,
+        "isPackagingUnit": true,
+        "factorMilli": 1000,
+        "productUnitPrice": 2400,
+        "branchUnitPrice": 0
+      },
+      "expected": {
+        "pricePiastres": 0,
+        "source": "branchUnit"
+      }
+    },
+    {
+      "name": "explicit_zero_branch_base_price_does_not_fall_through",
+      "input": {
+        "companyBasePrice": 2500,
+        "branchBasePrice": 0,
+        "isPackagingUnit": false,
+        "factorMilli": 1000,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 0,
+        "source": "branchBase"
+      }
+    },
+    {
+      "name": "large_factor_and_price_safe_bigint_arithmetic",
+      "input": {
+        "companyBasePrice": 50000,
+        "branchBasePrice": null,
+        "isPackagingUnit": true,
+        "factorMilli": 1000000,
+        "productUnitPrice": null,
+        "branchUnitPrice": null
+      },
+      "expected": {
+        "pricePiastres": 50000000,
+        "source": "companyBaseScaled"
+      }
+    }
+  ]
+}
