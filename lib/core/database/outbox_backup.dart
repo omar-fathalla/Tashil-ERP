@@ -56,32 +56,36 @@ class OutboxBackupService {
   /// Copies every `sync_outbox` row with `status != 'synced'` and monotonic
   /// `sync_state` keys from [sourceDb] into the standalone SQLite file at
   /// [backupPath], pruning rows that have since become `synced`.
+  ///
+  /// Invoked automatically after every document commit via
+  /// `documentCommitterProvider`. The Step 05 sync engine (`TAS2-60` /
+  /// `TAS2-32`) must also call this method after server ACKs to prune
+  /// newly-synced rows from the backup file.
   Future<OutboxBackupStats> backupUnsynced({
     required AppDatabase sourceDb,
     required String backupPath,
   }) async {
-    final unsyncedRows =
-        await (sourceDb.select(sourceDb.syncOutbox)
-              ..where((t) => t.status.isNotValue('synced'))
-              ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
-            .get();
-
-    final stateRows = await (sourceDb.select(
-      sourceDb.syncState,
-    )..where((t) => t.key.isIn(_backedUpStateKeys.toList()))).get();
+    final (unsyncedRows, stateRows) = await sourceDb.transaction(() async {
+      final rows =
+          await (sourceDb.select(sourceDb.syncOutbox)
+                ..where((t) => t.status.isNotValue('synced'))
+                ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
+              .get();
+      final states = await (sourceDb.select(
+        sourceDb.syncState,
+      )..where((t) => t.key.isIn(_backedUpStateKeys.toList()))).get();
+      return (rows, states);
+    });
 
     final backupDb = sqlite.sqlite3.open(backupPath);
     try {
       _ensureBackupSchema(backupDb);
-      final beforeCount =
-          backupDb.select('SELECT COUNT(*) AS c FROM outbox_backup').first['c']
-              as int;
       final existingSeqs = <int>{
         for (final row in backupDb.select('SELECT seq FROM outbox_backup'))
           row['seq'] as int,
       };
       final currentUnsyncedSeqs = <int>{for (final r in unsyncedRows) r.seq};
-      final pruned = existingSeqs.difference(currentUnsyncedSeqs).length;
+      final prunedCount = existingSeqs.difference(currentUnsyncedSeqs).length;
 
       backupDb.execute('BEGIN IMMEDIATE');
       try {
@@ -136,8 +140,6 @@ class OutboxBackupService {
         rethrow;
       }
 
-      // Silence unused variable warning when backup starts empty.
-      final prunedCount = beforeCount == 0 ? 0 : pruned;
       return OutboxBackupStats(
         unsyncedBackedUpCount: unsyncedRows.length,
         prunedSyncedCount: prunedCount,

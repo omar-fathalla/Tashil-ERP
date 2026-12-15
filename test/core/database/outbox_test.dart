@@ -6,8 +6,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/providers.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
+
+class _RecordingErrorTelemetry extends NoopTelemetryService {
+  final List<(Object error, String? reason)> errors = [];
+
+  @override
+  Future<void> recordError(
+    Object error,
+    StackTrace stackTrace, {
+    String? reason,
+    bool fatal = false,
+  }) async {
+    errors.add((error, reason));
+  }
+}
 
 void main() {
   group('OutboxWriter & OutboxBackupService (TAS2-108)', () {
@@ -83,6 +101,17 @@ void main() {
         final state = {for (final r in stateRows) r.key: r.value};
         expect(state[SyncStateKeys.nextSeq], '3');
         expect(state[SyncStateKeys.lastHash], second.payloadHash);
+
+        // Calling writeInTransaction outside AppDatabase.transaction throws.
+        await expectLater(
+          () => writer.writeInTransaction(
+            docType: 'sale',
+            collection: 'sales',
+            docId: '01J0000000000000000000SL99',
+            buildPayload: (seq) => <String, Object?>{'deviceSeq': seq},
+          ),
+          throwsStateError,
+        );
 
         // Argument validation guards.
         await expectLater(
@@ -282,5 +311,111 @@ void main() {
         expect(corruptRestore.restoredCount, 1);
       },
     );
+
+    test('documentCommitterProvider and sensitiveAuditRepositoryProvider '
+        'mirror unsynced outbox rows on commit and fail open on '
+        'backup error', () async {
+      final tempDir = Directory.systemTemp.createTempSync('tashil_prov_bkp_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final backupPath = '${tempDir.path}/tashil_offline_outbox_backup.sqlite';
+
+      final telemetry = _RecordingErrorTelemetry();
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => clock),
+          outboxBackupPathProvider.overrideWithValue(() async => backupPath),
+          telemetryServiceProvider.overrideWithValue(telemetry),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // 1. Commit via documentCommitterProvider -> backup receives seq 1.
+      final committer = container.read(documentCommitterProvider);
+      final committed = await committer.commit<void>(
+        docType: 'sale',
+        collection: 'sales',
+        branchId: '01J0000000BRANCH0000000001',
+        deviceId: '01J0000000DEV1CE0000000001',
+        createdBy: '01J0000000MEMBER0000000001',
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'deviceSeq': env.deviceSeq,
+          'total': 2500,
+        },
+        writeDocument: (_) async {},
+      );
+
+      // 2. Append via sensitiveAuditRepositoryProvider (wired to
+      //    documentCommitterProvider) -> backup file receives seq 2 too!
+      final auditId = UlidFactory().next(clock.millisecondsSinceEpoch + 10);
+      await container
+          .read(sensitiveAuditRepositoryProvider)
+          .append(
+            SensitiveAuditEntry(
+              id: auditId,
+              action: 'sale.cancel',
+              permission: AppPermission.posCancel,
+              actorMemberId: '01J0000000MEMBER0000000001',
+              actorName: 'سارة',
+              occurredAtMs: clock.millisecondsSinceEpoch + 10,
+              businessDay: '20261215',
+            ),
+          );
+
+      expect(File(backupPath).existsSync(), isTrue);
+      expect(telemetry.errors, isEmpty);
+
+      final raw = sqlite.sqlite3.open(
+        backupPath,
+        mode: sqlite.OpenMode.readOnly,
+      );
+      try {
+        final rows = raw.select(
+          'SELECT seq, doc_type, doc_id FROM outbox_backup ORDER BY seq ASC',
+        );
+        expect(rows, hasLength(2));
+        expect(rows[0]['seq'], 1);
+        expect(rows[0]['doc_id'], committed.meta.id);
+        expect(rows[1]['seq'], 2);
+        expect(rows[1]['doc_type'], 'audit_log');
+        expect(rows[1]['doc_id'], auditId);
+      } finally {
+        raw.close();
+      }
+
+      // 3. Fail-open guard: if backup path resolution throws, the committed
+      //    document still succeeds and a non-fatal error is recorded.
+      final failTelemetry = _RecordingErrorTelemetry();
+      final failContainer = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => clock),
+          outboxBackupPathProvider.overrideWithValue(
+            () async => throw const FileSystemException('disk full'),
+          ),
+          telemetryServiceProvider.overrideWithValue(failTelemetry),
+        ],
+      );
+      addTearDown(failContainer.dispose);
+
+      final committed3 = await failContainer
+          .read(documentCommitterProvider)
+          .commit<void>(
+            docType: 'sale',
+            collection: 'sales',
+            branchId: '01J0000000BRANCH0000000001',
+            deviceId: '01J0000000DEV1CE0000000001',
+            createdBy: '01J0000000MEMBER0000000001',
+            buildPayload: (env) => <String, Object?>{
+              'id': env.id,
+              'deviceSeq': env.deviceSeq,
+            },
+            writeDocument: (_) async {},
+          );
+      expect(committed3.meta.deviceSeq, 3);
+      expect(failTelemetry.errors, hasLength(1));
+      expect(failTelemetry.errors.single.$2, 'outbox_backup_after_commit');
+    });
   });
 }

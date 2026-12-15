@@ -77,6 +77,12 @@ class OutboxWriter {
     required Map<String, Object?> Function(int seq) buildPayload,
     int? createdAtMs,
   }) async {
+    if (!_db.isInTransaction) {
+      throw StateError(
+        'OutboxWriter.writeInTransaction must be called inside '
+        'AppDatabase.transaction()',
+      );
+    }
     if (docType.trim().isEmpty) {
       throw ArgumentError.value(docType, 'docType', 'Must not be empty');
     }

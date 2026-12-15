@@ -1,5 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
@@ -7,6 +9,7 @@ import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/outbox_backup.dart';
 import 'package:tashil_erp/core/database/outbox_writer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
 
 export 'auth/member_session_provider.dart';
 export 'auth/roles_permissions_provider.dart';
@@ -28,12 +31,54 @@ final outboxWriterProvider = Provider<OutboxWriter>((ref) {
   );
 });
 
+/// Resolves the secondary unsynced-outbox backup SQLite path for the active
+/// company (`tashil_{companyId}_outbox_backup.sqlite`, `sync-strategy §8.6`).
+///
+/// Overridable in tests with a temp-directory path (or `() async => null` to
+/// disable disk backup).
+final outboxBackupPathProvider = Provider<Future<String?> Function()>((ref) {
+  final companyId = ref.watch(
+    deviceActivationProvider.select((s) => s.identity?.companyId),
+  );
+  final fileName = outboxBackupFileNameForCompany(companyId);
+  return () async {
+    final dir = await getApplicationDocumentsDirectory();
+    return p.join(dir.path, fileName);
+  };
+});
+
 /// Canonical [DocumentCommitter] bound to the active company database.
+///
+/// Mirrors unsynced outbox rows into the secondary backup SQLite file via
+/// `onAfterCommit` (`sync-strategy §8.6`), failing open and recording a
+/// non-fatal telemetry error if the backup write fails so a committed document
+/// is never rolled back or lost.
 final documentCommitterProvider = Provider<DocumentCommitter>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final backupService = ref.watch(outboxBackupServiceProvider);
+  final resolveBackupPath = ref.watch(outboxBackupPathProvider);
+  final telemetry = ref.watch(telemetryServiceProvider);
+
   return DocumentCommitter(
-    ref.watch(appDatabaseProvider),
+    db,
     outboxWriter: ref.watch(outboxWriterProvider),
     now: ref.watch(clockProvider),
+    onAfterCommit: () async {
+      try {
+        final backupPath = await resolveBackupPath();
+        if (backupPath == null || backupPath.isEmpty) return;
+        await backupService.backupUnsynced(
+          sourceDb: db,
+          backupPath: backupPath,
+        );
+      } on Object catch (error, stackTrace) {
+        await telemetry.recordError(
+          error,
+          stackTrace,
+          reason: 'outbox_backup_after_commit',
+        );
+      }
+    },
   );
 });
 

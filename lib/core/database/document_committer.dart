@@ -152,14 +152,22 @@ class DocumentCommitter {
 
       final persistedLastMs = await _readUlidLastMs();
       var effectiveUlidMs = deviceTimeMs;
-      if (persistedLastMs >= effectiveUlidMs) {
-        effectiveUlidMs = persistedLastMs;
-      }
-      if (_ulidFactory.lastTimestampMs > effectiveUlidMs) {
+      if (persistedLastMs >= 0 && deviceTimeMs <= persistedLastMs) {
+        // After a cold restart with a moved-back or same-ms wall clock, a fresh
+        // UlidFactory has no memory of the previous session's random suffix, so
+        // advance by +1ms to guarantee strict lexicographical ordering across
+        // restarts (`sync-strategy §10.6`). Within the same session,
+        // UlidFactory increments its random component monotonically in-place.
+        effectiveUlidMs = _ulidFactory.lastTimestampMs >= persistedLastMs
+            ? _ulidFactory.lastTimestampMs
+            : persistedLastMs + 1;
+      } else if (_ulidFactory.lastTimestampMs > effectiveUlidMs) {
         effectiveUlidMs = _ulidFactory.lastTimestampMs;
       }
 
+      var mintedUlid = false;
       String nextMonotonicUlid() {
+        mintedUlid = true;
         final ulid = _ulidFactory.next(effectiveUlidMs);
         effectiveUlidMs = _ulidFactory.lastTimestampMs;
         return ulid;
@@ -204,10 +212,9 @@ class DocumentCommitter {
             );
       }
 
-      await _writeUlidLastMs(
-        effectiveUlidMs > persistedLastMs ? effectiveUlidMs : persistedLastMs,
-        updatedAtMs: deviceTimeMs,
-      );
+      if (mintedUlid && effectiveUlidMs > persistedLastMs) {
+        await _writeUlidLastMs(effectiveUlidMs, updatedAtMs: deviceTimeMs);
+      }
 
       final meta = DocumentCommitMeta(
         id: docId,

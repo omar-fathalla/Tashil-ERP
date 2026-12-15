@@ -121,13 +121,24 @@ void main() {
       // Strictly increasing sequence 1..13, zero reuse.
       expect(mintedSeqs, List<int>.generate(13, (i) => i + 1));
 
-      // All ULIDs valid, unique, and timestamp prefix never moved backwards.
+      // All ULIDs valid, unique, and strictly lexicographically increasing
+      // across restarts after the -24h clock rollback (`sync-strategy §10.6`).
       expect(mintedIds.toSet().length, 13);
       var prevTs = 0;
-      for (final id in mintedIds) {
+      for (var i = 0; i < mintedIds.length; i++) {
+        final id = mintedIds[i];
         expect(isValidUlid(id), isTrue);
         final ts = extractUlidTimestampMs(id);
         expect(ts, greaterThanOrEqualTo(prevTs));
+        if (i > 0) {
+          expect(
+            mintedIds[i - 1].compareTo(id),
+            lessThan(0),
+            reason:
+                'ULID[$i] ($id) must sort strictly after '
+                'ULID[${i - 1}] (${mintedIds[i - 1]})',
+          );
+        }
         prevTs = ts;
       }
     });

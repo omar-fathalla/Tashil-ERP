@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 
 import 'package:tashil_erp/core/database/tables/core_tables.dart';
@@ -48,6 +50,26 @@ part 'app_database.g.dart';
 )
 class AppDatabase extends _$AppDatabase {
   new(super.e);
+
+  static final Object _inTransactionZoneKey = Object();
+
+  /// Whether the current async [Zone] is inside an active [transaction] on
+  /// this [AppDatabase] instance.
+  bool get isInTransaction => Zone.current[_inTransactionZoneKey] == this;
+
+  @override
+  Future<T> transaction<T>(
+    Future<T> Function() action, {
+    bool requireNew = false,
+  }) {
+    return super.transaction(
+      () => runZoned(
+        action,
+        zoneValues: <Object, Object>{_inTransactionZoneKey: this},
+      ),
+      requireNew: requireNew,
+    );
+  }
 
   /// Starts at `1` on the canonical `core-schema §6` layout (`§6.4`).
   @override
