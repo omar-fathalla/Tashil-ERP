@@ -16,6 +16,7 @@ import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
+import 'package:tashil_erp/features/settings/presentation/settings_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
 class HomeScreen extends ConsumerWidget {
@@ -82,6 +83,14 @@ class HomeScreen extends ConsumerWidget {
                   : Icons.qr_code_2_outlined,
             ),
             onPressed: () => _openDeviceActivation(context, ref),
+          ),
+          IconButton(
+            key: const Key('home_settings_button'),
+            tooltip: 'الإعدادات',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+            ),
           ),
           // Dev-only Crashlytics trigger (disabled in prod builds).
           if (kDebugMode)
