@@ -262,7 +262,7 @@ test.describe('Mini Admin Emulator Smoke Suite', () => {
       .click();
     await page.getByLabel('اسم المنتج').fill('تمر سكري ممتاز');
     await page.getByLabel('سعر البيع (ج.م)').fill('52.00');
-    await page.getByRole('button', { name: 'حفظ تعديلات المنتج' }).click();
+    await page.getByRole('button', { name: 'حفظ المنتج' }).click();
 
     await expect(page.getByRole('status')).toContainText('52.00 ج.م');
     await expect(page.locator('table.data-table')).toContainText('تمر سكري ممتاز');
