@@ -15,6 +15,7 @@ import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
+import 'package:tashil_erp/features/scanning/barcode_scanner_listener.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
 
 /// Optional callback invoked when the user taps the barcode scan icon inside a
@@ -496,390 +497,401 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
     final canSubmit = isOnline && canEdit && !_saving && !_loading;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? 'تعديل صنف' : 'إضافة صنف جديد')),
-      body: _loading
-          ? const Center(child: DelayedLoadingIndicator())
-          : _loadError != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(TashilSpacing.page),
-                child: Text(_loadError!, textAlign: TextAlign.center),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(
-                TashilSpacing.page,
-                TashilSpacing.md,
-                TashilSpacing.page,
-                TashilSpacing.xl,
-              ),
-              children: [
-                if (!isOnline) ...[
-                  const _OfflineNoticeBanner(
-                    key: Key('product_form_offline_banner'),
-                    message:
-                        'إضافة أو تعديل الأصناف متاح عند الاتصال بالإنترنت فقط.'
-                        ' أعد الاتصال بالشبكة لحفظ التعديلات.',
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                ],
-                if (!canEdit) ...[
-                  const _OfflineNoticeBanner(
-                    key: Key('product_form_readonly_banner'),
-                    message: 'ليس لديك صلاحية إضافة أو تعديل الأصناف.',
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                ],
-                if (_formError != null) ...[
-                  Card(
-                    color: scheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(TashilSpacing.md),
-                      child: Text(
-                        _formError!,
-                        key: const Key('product_form_error_banner'),
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: scheme.onErrorContainer,
+    return BarcodeScannerListener(
+      enabled: canEdit && !_saving && !_loading,
+      onScan: (event) {
+        _newBarcodeController.text = event.lookupBarcode;
+        unawaited(_addBarcodeFromInput());
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text(_isEdit ? 'تعديل صنف' : 'إضافة صنف جديد')),
+        body: _loading
+            ? const Center(child: DelayedLoadingIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(TashilSpacing.page),
+                  child: Text(_loadError!, textAlign: TextAlign.center),
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  TashilSpacing.page,
+                  TashilSpacing.md,
+                  TashilSpacing.page,
+                  TashilSpacing.xl,
+                ),
+                children: [
+                  if (!isOnline) ...[
+                    const _OfflineNoticeBanner(
+                      key: Key('product_form_offline_banner'),
+                      message:
+                          'إضافة أو تعديل الأصناف متاح عند الاتصال بالإنترنت '
+                          'فقط. أعد الاتصال بالشبكة لحفظ التعديلات.',
+                    ),
+                    const SizedBox(height: TashilSpacing.md),
+                  ],
+                  if (!canEdit) ...[
+                    const _OfflineNoticeBanner(
+                      key: Key('product_form_readonly_banner'),
+                      message: 'ليس لديك صلاحية إضافة أو تعديل الأصناف.',
+                    ),
+                    const SizedBox(height: TashilSpacing.md),
+                  ],
+                  if (_formError != null) ...[
+                    Card(
+                      color: scheme.errorContainer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(TashilSpacing.md),
+                        child: Text(
+                          _formError!,
+                          key: const Key('product_form_error_banner'),
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: scheme.onErrorContainer,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: TashilSpacing.md),
-                ],
-
-                // 1. Core identity fields.
-                TashilTextField(
-                  key: const Key('product_form_name_field'),
-                  controller: _nameController,
-                  label: 'اسم الصنف (عربي) *',
-                  enabled: canEdit && !_saving,
-                ),
-                const SizedBox(height: TashilSpacing.sm),
-                TashilTextField(
-                  key: const Key('product_form_name_en_field'),
-                  controller: _nameEnController,
-                  label: 'الاسم الإنجليزي (اختياري)',
-                  enabled: canEdit && !_saving,
-                ),
-                const SizedBox(height: TashilSpacing.sm),
-                TashilTextField(
-                  key: const Key('product_form_sku_field'),
-                  controller: _skuController,
-                  label: 'كود الصنف الداخلي SKU (اختياري)',
-                  enabled: canEdit && !_saving,
-                ),
-                const SizedBox(height: TashilSpacing.md),
-
-                // 2. Category & Base Unit selectors.
-                DropdownButtonFormField<String?>(
-                  key: const Key('product_form_category_dropdown'),
-                  initialValue: effectiveCategoryId,
-                  decoration: const InputDecoration(
-                    labelText: 'التصنيف (اختياري)',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(child: Text('بدون تصنيف')),
-                    for (final c in categories)
-                      DropdownMenuItem<String?>(
-                        value: c.id,
-                        child: Text(c.name),
-                      ),
+                    const SizedBox(height: TashilSpacing.md),
                   ],
-                  onChanged: canEdit && !_saving
-                      ? (v) => setState(() => _selectedCategoryId = v)
-                      : null,
-                ),
-                const SizedBox(height: TashilSpacing.sm),
-                DropdownButtonFormField<String>(
-                  key: const Key('product_form_unit_dropdown'),
-                  initialValue: effectiveBaseUnitId,
-                  decoration: const InputDecoration(
-                    labelText: 'الوحدة الأساسية *',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final u in units)
-                      DropdownMenuItem<String>(
-                        value: u.id,
-                        child: Text(u.name),
-                      ),
-                  ],
-                  onChanged: canEdit && !_saving
-                      ? (v) => setState(() => _selectedBaseUnitId = v)
-                      : null,
-                ),
-                const SizedBox(height: TashilSpacing.md),
 
-                // 3. Pricing (EGP -> integer piastres) & read-only costPrice.
-                TashilTextField(
-                  key: const Key('product_form_price_field'),
-                  controller: _sellingPriceController,
-                  label: 'سعر البيع الافتراضي (جنيه) *',
-                  enabled: canEdit && !_saving && (!_isEdit || canChangePrice),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                  // 1. Core identity fields.
+                  TashilTextField(
+                    key: const Key('product_form_name_field'),
+                    controller: _nameController,
+                    label: 'اسم الصنف (عربي) *',
+                    enabled: canEdit && !_saving,
                   ),
-                ),
-                if (_isEdit && !canChangePrice) ...[
-                  const SizedBox(height: TashilSpacing.xs),
-                  Text(
-                    'تعديل السعر يتطلب صلاحية تغيير الأسعار.',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-                if (hasBranch) ...[
                   const SizedBox(height: TashilSpacing.sm),
                   TashilTextField(
-                    key: const Key('product_form_branch_price_field'),
-                    controller: _branchBasePriceController,
-                    label: 'سعر الفرع الحالي (جنيه — اختياري)',
-                    enabled: canEdit && !_saving && canChangePrice,
+                    key: const Key('product_form_name_en_field'),
+                    controller: _nameEnController,
+                    label: 'الاسم الإنجليزي (اختياري)',
+                    enabled: canEdit && !_saving,
+                  ),
+                  const SizedBox(height: TashilSpacing.sm),
+                  TashilTextField(
+                    key: const Key('product_form_sku_field'),
+                    controller: _skuController,
+                    label: 'كود الصنف الداخلي SKU (اختياري)',
+                    enabled: canEdit && !_saving,
+                  ),
+                  const SizedBox(height: TashilSpacing.md),
+
+                  // 2. Category & Base Unit selectors.
+                  DropdownButtonFormField<String?>(
+                    key: const Key('product_form_category_dropdown'),
+                    initialValue: effectiveCategoryId,
+                    decoration: const InputDecoration(
+                      labelText: 'التصنيف (اختياري)',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        child: Text('بدون تصنيف'),
+                      ),
+                      for (final c in categories)
+                        DropdownMenuItem<String?>(
+                          value: c.id,
+                          child: Text(c.name),
+                        ),
+                    ],
+                    onChanged: canEdit && !_saving
+                        ? (v) => setState(() => _selectedCategoryId = v)
+                        : null,
+                  ),
+                  const SizedBox(height: TashilSpacing.sm),
+                  DropdownButtonFormField<String>(
+                    key: const Key('product_form_unit_dropdown'),
+                    initialValue: effectiveBaseUnitId,
+                    decoration: const InputDecoration(
+                      labelText: 'الوحدة الأساسية *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final u in units)
+                        DropdownMenuItem<String>(
+                          value: u.id,
+                          child: Text(u.name),
+                        ),
+                    ],
+                    onChanged: canEdit && !_saving
+                        ? (v) => setState(() => _selectedBaseUnitId = v)
+                        : null,
+                  ),
+                  const SizedBox(height: TashilSpacing.md),
+
+                  // 3. Pricing (EGP -> integer piastres) & read-only costPrice.
+                  TashilTextField(
+                    key: const Key('product_form_price_field'),
+                    controller: _sellingPriceController,
+                    label: 'سعر البيع الافتراضي (جنيه) *',
+                    enabled:
+                        canEdit && !_saving && (!_isEdit || canChangePrice),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
                   ),
-                ],
-                if (_isEdit) ...[
-                  const SizedBox(height: TashilSpacing.sm),
-                  Card(
-                    key: const Key('product_form_cost_card'),
-                    child: ListTile(
-                      leading: const Icon(Icons.calculate_outlined),
-                      title: const Text('متوسط التكلفة (للقراءة فقط)'),
-                      subtitle: const Text(
-                        'يُحسب تلقائياً على الخادم من فواتير الاستلام',
+                  if (_isEdit && !canChangePrice) ...[
+                    const SizedBox(height: TashilSpacing.xs),
+                    Text(
+                      'تعديل السعر يتطلب صلاحية تغيير الأسعار.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
-                      trailing: MoneyText(
-                        _readOnlyCostPrice,
-                        style: textTheme.titleSmall,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: TashilSpacing.sm),
-                TashilTextField(
-                  key: const Key('product_form_min_stock_field'),
-                  controller: _minStockController,
-                  label: 'الحد الأدنى للمخزون (تنبيه)',
-                  enabled: canEdit && !_saving,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                ),
-                const SizedBox(height: TashilSpacing.md),
-
-                // 4. Packaging units (`products.units[]`).
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'وحدات العبوة (${_units.length})',
-                        style: textTheme.titleMedium,
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const Key('product_form_add_unit_button'),
-                      onPressed: canEdit && !_saving ? _openUnitDialog : null,
-                      icon: const Icon(Icons.add),
-                      label: const Text('إضافة وحدة'),
                     ),
                   ],
-                ),
-                if (_units.isEmpty)
-                  Text(
-                    'اختياري: أضف عبوات مثل "باكت 6" أو "كرتونة 12" بمعاملها.',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                  if (hasBranch) ...[
+                    const SizedBox(height: TashilSpacing.sm),
+                    TashilTextField(
+                      key: const Key('product_form_branch_price_field'),
+                      controller: _branchBasePriceController,
+                      label: 'سعر الفرع الحالي (جنيه — اختياري)',
+                      enabled: canEdit && !_saving && canChangePrice,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                     ),
-                  )
-                else
-                  for (var i = 0; i < _units.length; i++)
+                  ],
+                  if (_isEdit) ...[
+                    const SizedBox(height: TashilSpacing.sm),
                     Card(
-                      key: Key('product_form_unit_tile_$i'),
+                      key: const Key('product_form_cost_card'),
                       child: ListTile(
-                        title: Text(_units[i].name),
-                        subtitle: Text(_unitSummarySubtitle(_units[i])),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'تعديل الوحدة',
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: canEdit && !_saving
-                                  ? () => _openUnitDialog(editIndex: i)
-                                  : null,
-                            ),
-                            IconButton(
-                              tooltip: 'حذف الوحدة',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: canEdit && !_saving
-                                  ? () => _removeUnitAt(i)
-                                  : null,
-                            ),
-                          ],
+                        leading: const Icon(Icons.calculate_outlined),
+                        title: const Text('متوسط التكلفة (للقراءة فقط)'),
+                        subtitle: const Text(
+                          'يُحسب تلقائياً على الخادم من فواتير الاستلام',
+                        ),
+                        trailing: MoneyText(
+                          _readOnlyCostPrice,
+                          style: textTheme.titleSmall,
                         ),
                       ),
-                    ),
-                const SizedBox(height: TashilSpacing.md),
-
-                // 5. Barcodes (`productBarcodes/{barcode}`).
-                Text(
-                  'أكواد الباركود (${_barcodes.length})',
-                  style: textTheme.titleMedium,
-                ),
-                const SizedBox(height: TashilSpacing.xs),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: TashilTextField(
-                        key: const Key('product_form_barcode_field'),
-                        controller: _newBarcodeController,
-                        label: 'أضف باركود (أو امسح بالقارئ)',
-                        enabled: canEdit && !_saving,
-                      ),
-                    ),
-                    const SizedBox(width: TashilSpacing.xs),
-                    IconButton.filledTonal(
-                      key: const Key('product_form_scan_barcode_button'),
-                      tooltip: 'مسح الباركود',
-                      onPressed: canEdit && !_saving
-                          ? _scanIntoBarcodeField
-                          : null,
-                      icon: const Icon(Icons.qr_code_scanner),
-                    ),
-                    const SizedBox(width: TashilSpacing.xs),
-                    IconButton.filledTonal(
-                      key: const Key('product_form_add_barcode_button'),
-                      tooltip: 'إضافة الباركود',
-                      onPressed: canEdit && !_saving
-                          ? _addBarcodeFromInput
-                          : null,
-                      icon: const Icon(Icons.add),
                     ),
                   ],
-                ),
-                if (_units.isNotEmpty) ...[
-                  const SizedBox(height: TashilSpacing.xs),
-                  DropdownButtonFormField<int?>(
-                    key: const Key('product_form_barcode_unit_dropdown'),
-                    initialValue: _newBarcodeUnitIndex,
-                    decoration: const InputDecoration(
-                      labelText: 'وحدة الباركود الجديد',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                  const SizedBox(height: TashilSpacing.sm),
+                  TashilTextField(
+                    key: const Key('product_form_min_stock_field'),
+                    controller: _minStockController,
+                    label: 'الحد الأدنى للمخزون (تنبيه)',
+                    enabled: canEdit && !_saving,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        child: Text('الوحدة الأساسية'),
-                      ),
-                      for (var i = 0; i < _units.length; i++)
-                        DropdownMenuItem<int?>(
-                          value: i,
-                          child: Text(_units[i].name),
+                  ),
+                  const SizedBox(height: TashilSpacing.md),
+
+                  // 4. Packaging units (`products.units[]`).
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'وحدات العبوة (${_units.length})',
+                          style: textTheme.titleMedium,
                         ),
+                      ),
+                      TextButton.icon(
+                        key: const Key('product_form_add_unit_button'),
+                        onPressed: canEdit && !_saving ? _openUnitDialog : null,
+                        icon: const Icon(Icons.add),
+                        label: const Text('إضافة وحدة'),
+                      ),
                     ],
+                  ),
+                  if (_units.isEmpty)
+                    Text(
+                      'اختياري: أضف عبوات مثل "باكت 6" أو "كرتونة 12" '
+                      'بمعاملها.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    for (var i = 0; i < _units.length; i++)
+                      Card(
+                        key: Key('product_form_unit_tile_$i'),
+                        child: ListTile(
+                          title: Text(_units[i].name),
+                          subtitle: Text(_unitSummarySubtitle(_units[i])),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'تعديل الوحدة',
+                                icon: const Icon(Icons.edit_outlined),
+                                onPressed: canEdit && !_saving
+                                    ? () => _openUnitDialog(editIndex: i)
+                                    : null,
+                              ),
+                              IconButton(
+                                tooltip: 'حذف الوحدة',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: canEdit && !_saving
+                                    ? () => _removeUnitAt(i)
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  const SizedBox(height: TashilSpacing.md),
+
+                  // 5. Barcodes (`productBarcodes/{barcode}`).
+                  Text(
+                    'أكواد الباركود (${_barcodes.length})',
+                    style: textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: TashilSpacing.xs),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TashilTextField(
+                          key: const Key('product_form_barcode_field'),
+                          controller: _newBarcodeController,
+                          label: 'أضف باركود (أو امسح بالقارئ)',
+                          enabled: canEdit && !_saving,
+                        ),
+                      ),
+                      const SizedBox(width: TashilSpacing.xs),
+                      IconButton.filledTonal(
+                        key: const Key('product_form_scan_barcode_button'),
+                        tooltip: 'مسح الباركود',
+                        onPressed: canEdit && !_saving
+                            ? _scanIntoBarcodeField
+                            : null,
+                        icon: const Icon(Icons.qr_code_scanner),
+                      ),
+                      const SizedBox(width: TashilSpacing.xs),
+                      IconButton.filledTonal(
+                        key: const Key('product_form_add_barcode_button'),
+                        tooltip: 'إضافة الباركود',
+                        onPressed: canEdit && !_saving
+                            ? _addBarcodeFromInput
+                            : null,
+                        icon: const Icon(Icons.add),
+                      ),
+                    ],
+                  ),
+                  if (_units.isNotEmpty) ...[
+                    const SizedBox(height: TashilSpacing.xs),
+                    DropdownButtonFormField<int?>(
+                      key: const Key('product_form_barcode_unit_dropdown'),
+                      initialValue: _newBarcodeUnitIndex,
+                      decoration: const InputDecoration(
+                        labelText: 'وحدة الباركود الجديد',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          child: Text('الوحدة الأساسية'),
+                        ),
+                        for (var i = 0; i < _units.length; i++)
+                          DropdownMenuItem<int?>(
+                            value: i,
+                            child: Text(_units[i].name),
+                          ),
+                      ],
+                      onChanged: canEdit && !_saving
+                          ? (v) => setState(() => _newBarcodeUnitIndex = v)
+                          : null,
+                    ),
+                  ],
+                  if (_barcodeError != null) ...[
+                    const SizedBox(height: TashilSpacing.xs),
+                    Text(
+                      _barcodeError!,
+                      key: const Key('product_form_barcode_error'),
+                      style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                    ),
+                  ],
+                  const SizedBox(height: TashilSpacing.xs),
+                  for (var i = 0; i < _barcodes.length; i++)
+                    Card(
+                      key: Key(
+                        'product_form_barcode_tile_${_barcodes[i].barcode}',
+                      ),
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.qr_code_2_outlined),
+                        title: Text(Bidi.ltr(_barcodes[i].barcode)),
+                        subtitle: Text(
+                          _barcodes[i].unitIndex == null
+                              ? 'الوحدة الأساسية'
+                              : _units[_barcodes[i].unitIndex!].name,
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'إزالة الباركود',
+                          icon: const Icon(Icons.close),
+                          onPressed: canEdit && !_saving
+                              ? () => setState(() => _barcodes.removeAt(i))
+                              : null,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: TashilSpacing.md),
+
+                  // 6. Status & inventory flags (NO delete — deactivate only).
+                  SwitchListTile(
+                    key: const Key('product_form_active_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('الصنف نشط'),
+                    subtitle: const Text(
+                      'لا يمكن حذف الأصناف — عطّل الصنف لإخفائه من البيع.',
+                    ),
+                    value: _isActive,
                     onChanged: canEdit && !_saving
-                        ? (v) => setState(() => _newBarcodeUnitIndex = v)
+                        ? (v) => setState(() => _isActive = v)
                         : null,
                   ),
-                ],
-                if (_barcodeError != null) ...[
-                  const SizedBox(height: TashilSpacing.xs),
-                  Text(
-                    _barcodeError!,
-                    key: const Key('product_form_barcode_error'),
-                    style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                  SwitchListTile(
+                    key: const Key('product_form_track_stock_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('تتبع المخزون'),
+                    value: _trackStock,
+                    onChanged: canEdit && !_saving
+                        ? (v) => setState(() => _trackStock = v)
+                        : null,
                   ),
-                ],
-                const SizedBox(height: TashilSpacing.xs),
-                for (var i = 0; i < _barcodes.length; i++)
-                  Card(
-                    key: Key(
-                      'product_form_barcode_tile_${_barcodes[i].barcode}',
-                    ),
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.qr_code_2_outlined),
-                      title: Text(Bidi.ltr(_barcodes[i].barcode)),
-                      subtitle: Text(
-                        _barcodes[i].unitIndex == null
-                            ? 'الوحدة الأساسية'
-                            : _units[_barcodes[i].unitIndex!].name,
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'إزالة الباركود',
-                        icon: const Icon(Icons.close),
-                        onPressed: canEdit && !_saving
-                            ? () => setState(() => _barcodes.removeAt(i))
-                            : null,
-                      ),
-                    ),
+                  SwitchListTile(
+                    key: const Key('product_form_allow_negative_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('السماح بالبيع مع مخزون سالب'),
+                    value: _allowNegativeStock,
+                    onChanged: canEdit && !_saving
+                        ? (v) => setState(() => _allowNegativeStock = v)
+                        : null,
                   ),
-                const SizedBox(height: TashilSpacing.md),
+                  SwitchListTile(
+                    key: const Key('product_form_weighed_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('صنف موزون (باركود ميزان)'),
+                    value: _isWeighed,
+                    onChanged: canEdit && !_saving
+                        ? (v) => setState(() => _isWeighed = v)
+                        : null,
+                  ),
+                  const SizedBox(height: TashilSpacing.lg),
 
-                // 6. Status & inventory flags (NO delete — deactivate only).
-                SwitchListTile(
-                  key: const Key('product_form_active_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('الصنف نشط'),
-                  subtitle: const Text(
-                    'لا يمكن حذف الأصناف — عطّل الصنف لإخفائه من البيع.',
+                  FilledButton.icon(
+                    key: const Key('product_form_save_button'),
+                    onPressed: canSubmit
+                        ? () => _save(availableUnits: units)
+                        : null,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: Text(_isEdit ? 'حفظ التعديلات' : 'حفظ الصنف'),
                   ),
-                  value: _isActive,
-                  onChanged: canEdit && !_saving
-                      ? (v) => setState(() => _isActive = v)
-                      : null,
-                ),
-                SwitchListTile(
-                  key: const Key('product_form_track_stock_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('تتبع المخزون'),
-                  value: _trackStock,
-                  onChanged: canEdit && !_saving
-                      ? (v) => setState(() => _trackStock = v)
-                      : null,
-                ),
-                SwitchListTile(
-                  key: const Key('product_form_allow_negative_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('السماح بالبيع مع مخزون سالب'),
-                  value: _allowNegativeStock,
-                  onChanged: canEdit && !_saving
-                      ? (v) => setState(() => _allowNegativeStock = v)
-                      : null,
-                ),
-                SwitchListTile(
-                  key: const Key('product_form_weighed_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('صنف موزون (باركود ميزان)'),
-                  value: _isWeighed,
-                  onChanged: canEdit && !_saving
-                      ? (v) => setState(() => _isWeighed = v)
-                      : null,
-                ),
-                const SizedBox(height: TashilSpacing.lg),
-
-                FilledButton.icon(
-                  key: const Key('product_form_save_button'),
-                  onPressed: canSubmit
-                      ? () => _save(availableUnits: units)
-                      : null,
-                  icon: _saving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: Text(_isEdit ? 'حفظ التعديلات' : 'حفظ الصنف'),
-                ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 }
