@@ -11,7 +11,7 @@ import 'package:tashil_erp/core/printing/receipt_renderer.dart';
 
 enum _ReceiptPreset { short, long15 }
 
-enum _PrinterTarget { fake, sunmi }
+enum _PrinterTarget { fake, sunmi, network }
 
 /// Dev-flavor-only screen (`04b-printing-spike.md` / `TAS2-4`) for
 /// benchmarking and verifying 58mm (`384 px`) Arabic receipt rasterization and
@@ -50,9 +50,11 @@ class _PrintingSpikeScreenState extends ConsumerState<PrintingSpikeScreen> {
       ? ReceiptDocument.shortSample()
       : ReceiptDocument.longSample();
 
-  ReceiptPrinter get _activePrinter => _target == _PrinterTarget.fake
-      ? _fakePrinter
-      : ref.read(receiptPrinterProvider);
+  ReceiptPrinter get _activePrinter => switch (_target) {
+    _PrinterTarget.fake => _fakePrinter,
+    _PrinterTarget.sunmi => ref.read(receiptPrinterProvider),
+    _PrinterTarget.network => ref.read(networkEscPosPrinterProvider),
+  };
 
   Future<void> _refreshStatus() async {
     final current = await _activePrinter.status();
@@ -196,20 +198,27 @@ class _PrintingSpikeScreenState extends ConsumerState<PrintingSpikeScreen> {
                               setState(() => _preset = selection.first),
                         ),
                         const SizedBox(height: TashilSpacing.sm),
-                        SegmentedButton<_PrinterTarget>(
-                          segments: const [
-                            ButtonSegment(
-                              value: _PrinterTarget.fake,
-                              label: Text('FakePrinter'),
-                            ),
-                            ButtonSegment(
-                              value: _PrinterTarget.sunmi,
-                              label: Text('SUNMI V3'),
-                            ),
+                        Wrap(
+                          spacing: TashilSpacing.xs,
+                          runSpacing: TashilSpacing.xs,
+                          children: [
+                            for (final entry in const [
+                              (_PrinterTarget.fake, 'FakePrinter'),
+                              (_PrinterTarget.sunmi, 'SUNMI V3'),
+                              (_PrinterTarget.network, 'Network (emulator)'),
+                            ])
+                              ChoiceChip(
+                                label: Text(
+                                  entry.$2,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                selected: _target == entry.$1,
+                                onSelected: (_) =>
+                                    setState(() => _target = entry.$1),
+                              ),
                           ],
-                          selected: {_target},
-                          onSelectionChanged: (selection) =>
-                              setState(() => _target = selection.first),
                         ),
                         if (_target == _PrinterTarget.fake) ...[
                           const SizedBox(height: TashilSpacing.sm),
