@@ -329,7 +329,7 @@ class RecentPurchasesScreen extends ConsumerWidget {
     final reason = await showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _VoidPurchaseConfirmDialog(
+      builder: (_) => VoidPurchaseConfirmDialog(
         purchaseNo: purchase.purchaseNo,
         negativeStockProductNames: precheck.negativeStockProductNames,
       ),
@@ -462,8 +462,10 @@ class _PurchaseStatusChip extends StatelessWidget {
   }
 }
 
-class _VoidPurchaseConfirmDialog extends StatefulWidget {
+/// Confirmation dialog for voiding a receiving invoice (`TAS2-20`).
+class VoidPurchaseConfirmDialog extends StatefulWidget {
   const new({
+    super.key,
     required this.purchaseNo,
     required this.negativeStockProductNames,
   });
@@ -472,12 +474,11 @@ class _VoidPurchaseConfirmDialog extends StatefulWidget {
   final List<String> negativeStockProductNames;
 
   @override
-  State<_VoidPurchaseConfirmDialog> createState() =>
+  State<VoidPurchaseConfirmDialog> createState() =>
       _VoidPurchaseConfirmDialogState();
 }
 
-class _VoidPurchaseConfirmDialogState
-    extends State<_VoidPurchaseConfirmDialog> {
+class _VoidPurchaseConfirmDialogState extends State<VoidPurchaseConfirmDialog> {
   final _reasonController = TextEditingController();
   String? _error;
 
@@ -550,7 +551,7 @@ class _VoidPurchaseConfirmDialogState
           key: const Key('purchase_void_cancel_button'),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text(
-            'إلغاء',
+            'رجوع',
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,

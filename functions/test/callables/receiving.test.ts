@@ -669,6 +669,13 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
       { seq: 98, status: "failed", reason: "receiving_document_forbidden" },
     ]);
 
+    // Capture weighted average cost & revision BEFORE voiding.
+    const prodBeforeVoid = (
+      await db.doc(`companies/${companyId}/products/${productId}`).get()
+    ).data()!;
+    const costBeforeVoid = prodBeforeVoid.costPrice as number;
+    const revBeforeVoid = prodBeforeVoid.revision as number;
+
     // 2) Owner voids the purchase (seq 5) -> stock restored 42000 -> 30000 via PURCHASE_RETURN!
     const voidId1 = nextUlid();
     const voidPayload1: Record<string, unknown> = {
@@ -717,12 +724,21 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     });
     expect(restoredLevel.quantityMilli).toBe(30000);
 
-    // Reverse PURCHASE_RETURN movement written with -12000; original purchase intact.
+    // Reverse PURCHASE_RETURN movement written with -12000 at original unitCost
+    // (1200); original purchase stays intact; moving weighted average
+    // `products.costPrice` and `revision` remain unchanged by design
+    // (`core-schema §5.3`).
     const reverseMovSnap = await db
       .doc(`companies/${companyId}/stockMovements/PURCHASE_RETURN_${voidId1}_1`)
       .get();
     expect(reverseMovSnap.exists).toBe(true);
     expect(reverseMovSnap.data()?.quantityMilli).toBe(-12000);
+    expect(reverseMovSnap.data()?.unitCost).toBe(1200);
+    const prodAfterVoid = (
+      await db.doc(`companies/${companyId}/products/${productId}`).get()
+    ).data()!;
+    expect(prodAfterVoid.costPrice).toBe(costBeforeVoid);
+    expect(prodAfterVoid.revision).toBe(revBeforeVoid);
     expect(
       (
         await db

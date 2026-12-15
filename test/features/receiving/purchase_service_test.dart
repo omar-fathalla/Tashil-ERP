@@ -893,6 +893,90 @@ void main() {
           ),
           -2000,
         );
+        // Moving weighted average cost on products stays unchanged on void by
+        // design (`core-schema §5.3`).
+        final prodAfterVoid = await (db.select(
+          db.products,
+        )..where((t) => t.id.equals(_prodMilk))).getSingle();
+        expect(prodAfterVoid.costPrice, 1000);
+
+        // 6) Missing/deleted product row is treated as NOT allowing negative
+        //    stock (rejected atomically inside the same transaction with zero
+        //    voids/outbox/movement side effects).
+        const prodToRemove = '01J0000000PR0DVCT000000005';
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: prodToRemove,
+                name: 'صنف سيُحذف محلياً',
+                baseUnitId: _unitPiece,
+                sellingPrice: 1500,
+                costPrice: const Value(800),
+                allowNegativeStock: const Value(true),
+                revision: 1,
+                createdAt: _nowMs,
+                updatedAt: _nowMs,
+              ),
+            );
+        final orphanPurchase = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierName: 'مورد',
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: prodToRemove,
+              quantityMilli: 4000,
+              purchaseUnitCost: 800,
+            ),
+          ],
+        );
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: _branchId,
+                productId: prodToRemove,
+                quantityMilli: const Value(-1000),
+                appliedSeq: const Value(0),
+                revision: const Value(1),
+                updatedAt: _nowMs,
+              ),
+            );
+        await (db.delete(
+          db.products,
+        )..where((t) => t.id.equals(prodToRemove))).go();
+
+        final outboxBefore = (await db.select(db.syncOutbox).get()).length;
+        final movesBefore =
+            (await db.select(db.localStockMovements).get()).length;
+        final missingPrecheck = await service.precheckVoidPurchase(
+          branchId: _branchId,
+          purchaseId: orphanPurchase.id,
+        );
+        expect(missingPrecheck.canProceed, isFalse);
+        expect(
+          missingPrecheck.blockedProductNames,
+          contains('صنف سيُحذف محلياً'),
+        );
+
+        await expectLater(
+          service.voidPurchase(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _memberId,
+            purchaseId: orphanPurchase.id,
+            reason: 'محاولة إلغاء لصنف غير موجود',
+          ),
+          throwsA(isA<PurchaseException>()),
+        );
+        expect(await service.getVoidForPurchase(orphanPurchase.id), isNull);
+        expect((await db.select(db.syncOutbox).get()).length, outboxBefore);
+        expect(
+          (await db.select(db.localStockMovements).get()).length,
+          movesBefore,
+        );
       },
     );
   });

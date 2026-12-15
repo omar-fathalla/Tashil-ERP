@@ -500,7 +500,9 @@ class PurchaseService {
         productId: entry.key,
       );
       if (available < entry.value) {
-        final allowNeg = productsById[entry.key]?.allowNegativeStock ?? true;
+        // Missing/deleted products default to disallowing negative stock
+        // (`TAS2-20` follow-up).
+        final allowNeg = productsById[entry.key]?.allowNegativeStock ?? false;
         final label = nameByProduct[entry.key] ?? entry.key;
         if (allowNeg) {
           negative.add(label);
@@ -523,11 +525,17 @@ class PurchaseService {
   /// atomically in ONE Drift transaction (`AGENTS.md` Rule #7, `TAS2-20`).
   ///
   /// The original `purchases` row is NEVER modified or deleted.
-  /// - Rejects a second void of the same purchase (`purchase_voids.purchase_id`
-  ///   is also enforced `UNIQUE` in SQLite).
-  /// - When part of the received stock has already been sold: rejects if the
-  ///   product has `allowNegativeStock == false`, or proceeds into negative
-  ///   stock if `allowNegativeStock == true`.
+  /// - Performs the duplicate-void check, product lookup, negative-stock check,
+  ///   reverse movements, outbox insert, and `purchase_voids` insert inside ONE
+  ///   Drift transaction so concurrent sales or errors leave zero side effects.
+  /// - Missing/deleted products are treated as NOT allowing negative stock
+  ///   (rejected when available stock is insufficient).
+  /// - Moving weighted-average `products.costPrice` stays unchanged on void by
+  ///   design (`core-schema §5.3`: only inbound `PURCHASE`/`OPENING` receipts
+  ///   recalculate `costPrice` so COGS booked on intervening sales remains
+  ///   consistent and backing out partial stock cannot produce negative costs);
+  ///   the reverse `PURCHASE_RETURN` movements carry the purchase's original
+  ///   `unitCost`.
   Future<CommittedPurchaseVoid> voidPurchase({
     required String branchId,
     required String deviceId,
@@ -548,172 +556,172 @@ class PurchaseService {
       throw const PurchaseException('سبب إلغاء فاتورة الاستلام مطلوب.');
     }
 
-    final purchaseRow = await (_db.select(
-      _db.purchases,
-    )..where((t) => t.id.equals(purchaseId))).getSingleOrNull();
-    if (purchaseRow == null || purchaseRow.branchId != branchId) {
-      throw const PurchaseException('فاتورة الاستلام غير موجودة في هذا الفرع.');
-    }
-    final existingVoid = await (_db.select(
-      _db.purchaseVoids,
-    )..where((t) => t.purchaseId.equals(purchaseId))).getSingleOrNull();
-    if (existingVoid != null) {
-      throw const PurchaseException('تم إلغاء فاتورة الاستلام هذه بالفعل.');
-    }
-
-    final purchase = _mapPurchaseRow(purchaseRow);
-    final trackedProductIds = purchase.lines
-        .where((l) => l.trackStock)
-        .map((l) => l.productId)
-        .toSet()
-        .toList();
-    final productRows = trackedProductIds.isEmpty
-        ? const <ProductRow>[]
-        : await (_db.select(
-            _db.products,
-          )..where((t) => t.id.isIn(trackedProductIds))).get();
-    final productsById = <String, ProductRow>{
-      for (final p in productRows) p.id: p,
-    };
-
-    // Aggregate reversed base quantities per product to enforce
-    // `allowNegativeStock` accurately for multi-line same-product invoices.
-    final neededByProduct = <String, int>{};
-    final nameByProduct = <String, String>{};
-    for (final line in purchase.lines) {
-      if (!line.trackStock) continue;
-      neededByProduct[line.productId] =
-          (neededByProduct[line.productId] ?? 0) + line.baseQuantityMilli;
-      nameByProduct[line.productId] = line.productName;
-    }
-
-    final negativeProductIds = <String>[];
-    for (final entry in neededByProduct.entries) {
-      final available = await _stockReader.available(
-        branchId: branchId,
-        productId: entry.key,
-      );
-      if (available < entry.value) {
-        final allowNeg = productsById[entry.key]?.allowNegativeStock ?? true;
-        if (!allowNeg) {
-          throw PurchaseException(
-            'لا يمكن إلغاء الفاتورة لأن جزءاً من كمية '
-            '"${nameByProduct[entry.key]}" تم بيعه والرصيد السالب غير مسموح.',
-          );
-        }
-        negativeProductIds.add(entry.key);
-      }
-    }
-
-    final voidLines = <PurchaseVoidLineSnapshot>[
-      for (final line in purchase.lines)
-        PurchaseVoidLineSnapshot(
-          lineNo: line.lineNo,
-          productId: line.productId,
-          productName: line.productName,
-          productUnitId: line.productUnitId,
-          unitName: line.unitName,
-          unitFactorMilli: line.unitFactorMilli,
-          quantityMilli: line.quantityMilli,
-          baseQuantityMilli: line.baseQuantityMilli,
-          unitCost: line.unitCost,
-          lineTotal: line.lineTotal,
-          trackStock: line.trackStock,
-        ),
-    ];
-    final movements = <LocalMovementInput>[
-      for (final line in voidLines)
-        if (line.trackStock)
-          LocalMovementInput(
-            productId: line.productId,
-            quantityMilli: -line.baseQuantityMilli,
-            sourceType: StockMovementSourceType.purchaseReturn.code,
-            lineNo: line.lineNo,
-          ),
-    ];
-
-    final voidLinesJsonList = [for (final l in voidLines) l.toJson()];
-    final encodedVoidLines = jsonEncode(voidLinesJsonList);
-
-    final committed = await _committer.commit<CommittedPurchaseVoid>(
-      docType: 'purchase_void',
-      collection: 'purchaseVoids',
-      branchId: branchId,
-      deviceId: deviceId,
-      createdBy: createdBy,
-      movements: movements,
-      buildPayload: (env) => <String, Object?>{
-        'id': env.id,
-        'purchaseId': purchase.id,
-        'purchaseNo': purchase.purchaseNo,
-        'branchId': env.branchId,
-        'deviceId': env.deviceId,
-        'deviceSeq': env.deviceSeq,
-        'deviceTime': env.deviceTimeMs,
-        'businessDay': env.businessDay,
-        'createdBy': env.createdBy,
-        'supplierId': purchase.supplierId,
-        'supplierName': purchase.supplierName,
-        'reason': cleanReason,
-        'total': purchase.total,
-        'lines': voidLinesJsonList,
-      },
-      writeDocument: (meta) async {
-        // Re-check inside transaction before inserting to guarantee zero race.
-        final raceVoid = await (_db.select(
-          _db.purchaseVoids,
-        )..where((t) => t.purchaseId.equals(purchase.id))).getSingleOrNull();
-        if (raceVoid != null) {
-          throw const PurchaseException('تم إلغاء فاتورة الاستلام هذه بالفعل.');
-        }
-
-        await _db
-            .into(_db.purchaseVoids)
-            .insert(
-              PurchaseVoidsCompanion.insert(
-                id: meta.id,
-                branchId: meta.branchId,
-                deviceId: meta.deviceId,
-                deviceSeq: meta.deviceSeq,
-                deviceTime: meta.deviceTimeMs,
-                businessDay: meta.businessDay,
-                createdBy: meta.createdBy,
-                payloadHash: meta.payloadHash,
-                purchaseId: purchase.id,
-                purchaseNo: purchase.purchaseNo,
-                supplierId: Value(purchase.supplierId),
-                supplierName: purchase.supplierName,
-                reason: cleanReason,
-                total: purchase.total,
-                linesJson: encodedVoidLines,
-                lineCount: voidLines.length,
-              ),
-            );
-
-        return CommittedPurchaseVoid(
-          id: meta.id,
-          purchaseId: purchase.id,
-          purchaseNo: purchase.purchaseNo,
-          branchId: meta.branchId,
-          deviceId: meta.deviceId,
-          deviceSeq: meta.deviceSeq,
-          deviceTimeMs: meta.deviceTimeMs,
-          businessDay: meta.businessDay,
-          createdBy: meta.createdBy,
-          supplierId: purchase.supplierId,
-          supplierName: purchase.supplierName,
-          reason: cleanReason,
-          total: purchase.total,
-          lines: List<PurchaseVoidLineSnapshot>.unmodifiable(voidLines),
-          syncStatus: 'pending',
-          negativeStockProductIds: List<String>.unmodifiable(
-            negativeProductIds,
-          ),
+    final voidDoc = await _db.transaction<CommittedPurchaseVoid>(() async {
+      final purchaseRow = await (_db.select(
+        _db.purchases,
+      )..where((t) => t.id.equals(purchaseId))).getSingleOrNull();
+      if (purchaseRow == null || purchaseRow.branchId != branchId) {
+        throw const PurchaseException(
+          'فاتورة الاستلام غير موجودة في هذا الفرع.',
         );
-      },
-    );
+      }
+      final existingVoid = await (_db.select(
+        _db.purchaseVoids,
+      )..where((t) => t.purchaseId.equals(purchaseId))).getSingleOrNull();
+      if (existingVoid != null) {
+        throw const PurchaseException('تم إلغاء فاتورة الاستلام هذه بالفعل.');
+      }
 
-    return committed.value;
+      final purchase = _mapPurchaseRow(purchaseRow);
+      final trackedProductIds = purchase.lines
+          .where((l) => l.trackStock)
+          .map((l) => l.productId)
+          .toSet()
+          .toList();
+      final productRows = trackedProductIds.isEmpty
+          ? const <ProductRow>[]
+          : await (_db.select(
+              _db.products,
+            )..where((t) => t.id.isIn(trackedProductIds))).get();
+      final productsById = <String, ProductRow>{
+        for (final p in productRows) p.id: p,
+      };
+
+      // Aggregate reversed base quantities per product to enforce
+      // `allowNegativeStock` accurately inside the same transaction as the
+      // reverse stock movements (missing product => disallow negative stock).
+      final neededByProduct = <String, int>{};
+      final nameByProduct = <String, String>{};
+      for (final line in purchase.lines) {
+        if (!line.trackStock) continue;
+        neededByProduct[line.productId] =
+            (neededByProduct[line.productId] ?? 0) + line.baseQuantityMilli;
+        nameByProduct[line.productId] = line.productName;
+      }
+
+      final negativeProductIds = <String>[];
+      for (final entry in neededByProduct.entries) {
+        final available = await _stockReader.available(
+          branchId: branchId,
+          productId: entry.key,
+        );
+        if (available < entry.value) {
+          final allowNeg = productsById[entry.key]?.allowNegativeStock ?? false;
+          if (!allowNeg) {
+            throw PurchaseException(
+              'لا يمكن إلغاء الفاتورة لأن جزءاً من كمية '
+              '"${nameByProduct[entry.key]}" تم بيعه والرصيد السالب غير مسموح.',
+            );
+          }
+          negativeProductIds.add(entry.key);
+        }
+      }
+
+      final voidLines = <PurchaseVoidLineSnapshot>[
+        for (final line in purchase.lines)
+          PurchaseVoidLineSnapshot(
+            lineNo: line.lineNo,
+            productId: line.productId,
+            productName: line.productName,
+            productUnitId: line.productUnitId,
+            unitName: line.unitName,
+            unitFactorMilli: line.unitFactorMilli,
+            quantityMilli: line.quantityMilli,
+            baseQuantityMilli: line.baseQuantityMilli,
+            unitCost: line.unitCost,
+            lineTotal: line.lineTotal,
+            trackStock: line.trackStock,
+          ),
+      ];
+      final movements = <LocalMovementInput>[
+        for (final line in voidLines)
+          if (line.trackStock)
+            LocalMovementInput(
+              productId: line.productId,
+              quantityMilli: -line.baseQuantityMilli,
+              sourceType: StockMovementSourceType.purchaseReturn.code,
+              lineNo: line.lineNo,
+            ),
+      ];
+
+      final voidLinesJsonList = [for (final l in voidLines) l.toJson()];
+      final encodedVoidLines = jsonEncode(voidLinesJsonList);
+
+      final committed = await _committer.commit<CommittedPurchaseVoid>(
+        docType: 'purchase_void',
+        collection: 'purchaseVoids',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        movements: movements,
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'purchaseId': purchase.id,
+          'purchaseNo': purchase.purchaseNo,
+          'branchId': env.branchId,
+          'deviceId': env.deviceId,
+          'deviceSeq': env.deviceSeq,
+          'deviceTime': env.deviceTimeMs,
+          'businessDay': env.businessDay,
+          'createdBy': env.createdBy,
+          'supplierId': purchase.supplierId,
+          'supplierName': purchase.supplierName,
+          'reason': cleanReason,
+          'total': purchase.total,
+          'lines': voidLinesJsonList,
+        },
+        writeDocument: (meta) async {
+          await _db
+              .into(_db.purchaseVoids)
+              .insert(
+                PurchaseVoidsCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  purchaseId: purchase.id,
+                  purchaseNo: purchase.purchaseNo,
+                  supplierId: Value(purchase.supplierId),
+                  supplierName: purchase.supplierName,
+                  reason: cleanReason,
+                  total: purchase.total,
+                  linesJson: encodedVoidLines,
+                  lineCount: voidLines.length,
+                ),
+              );
+
+          return CommittedPurchaseVoid(
+            id: meta.id,
+            purchaseId: purchase.id,
+            purchaseNo: purchase.purchaseNo,
+            branchId: meta.branchId,
+            deviceId: meta.deviceId,
+            deviceSeq: meta.deviceSeq,
+            deviceTimeMs: meta.deviceTimeMs,
+            businessDay: meta.businessDay,
+            createdBy: meta.createdBy,
+            supplierId: purchase.supplierId,
+            supplierName: purchase.supplierName,
+            reason: cleanReason,
+            total: purchase.total,
+            lines: List<PurchaseVoidLineSnapshot>.unmodifiable(voidLines),
+            syncStatus: 'pending',
+            negativeStockProductIds: List<String>.unmodifiable(
+              negativeProductIds,
+            ),
+          );
+        },
+      );
+
+      return committed.value;
+    });
+
+    await _committer.runAfterCommit();
+    return voidDoc;
   }
 
   /// Loads one committed purchase void by ID, or `null` if not found.
