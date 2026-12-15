@@ -80,7 +80,13 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
   @override
   Future<FirebaseBootstrapResult> initialize(AppConfig config) async {
     if (!skipFirebaseCoreInit) {
-      await Firebase.initializeApp(options: config.firebaseOptions);
+      if (Firebase.apps.isEmpty) {
+        try {
+          await Firebase.initializeApp(options: config.firebaseOptions);
+        } on FirebaseException catch (error) {
+          if (error.code != 'duplicate-app') rethrow;
+        }
+      }
 
       if (config.useEmulator) {
         await FirebaseAuth.instance.useAuthEmulator(
