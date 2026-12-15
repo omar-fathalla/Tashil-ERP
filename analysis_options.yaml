@@ -13,6 +13,7 @@ analyzer:
     - '**/*.g.dart'
     - '**/*.freezed.dart'
     - '**/generated_plugin_registrant.dart'
+    - 'test/core/database/generated_migrations/**'
     - '**/.dart_tool/**'
 
 linter:

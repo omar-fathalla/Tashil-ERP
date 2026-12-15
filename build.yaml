@@ -3,5 +3,10 @@ targets:
     builders:
       drift_dev:
         options:
-          # ISO-8601 text keeps millisecond precision and sorts correctly.
-          store_date_time_values_as_text: true
+          # All v1 timestamps are INTEGER epoch ms UTC (core-schema §1.2);
+          # no DateTimeColumn exists in the schema.
+          sql:
+            dialect: sqlite
+            options:
+              modules:
+                - fts5

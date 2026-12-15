@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tashil_erp/core/auth/device_storage.dart';
 import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/config/remote_config_service.dart';
-import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/firebase/app_check_service.dart';
 import 'package:tashil_erp/core/firebase/firebase_bootstrap.dart';
 import 'package:tashil_erp/core/providers.dart';
@@ -163,7 +162,7 @@ void main() {
           bootstrapper: fakeFirebase,
           overrides: [
             lowStockProvider.overrideWith(
-              (ref) => Stream.value(const <Product>[]),
+              (ref) => Stream.value(const <LowStockItem>[]),
             ),
             pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
           ],
@@ -209,7 +208,7 @@ void main() {
         bootstrapper: fakeFirebase,
         overrides: [
           lowStockProvider.overrideWith(
-            (ref) => Stream.value(const <Product>[]),
+            (ref) => Stream.value(const <LowStockItem>[]),
           ),
           pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
         ],
@@ -237,7 +236,7 @@ void main() {
         bootstrapper: bootstrapper,
         overrides: [
           lowStockProvider.overrideWith(
-            (ref) => Stream.value(const <Product>[]),
+            (ref) => Stream.value(const <LowStockItem>[]),
           ),
           pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
         ],

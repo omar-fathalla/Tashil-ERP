@@ -25,7 +25,7 @@ import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/hash/canonical_json.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/providers.dart'
-    show lowStockProvider, pendingSyncCountProvider;
+    show LowStockItem, lowStockProvider, pendingSyncCountProvider;
 import 'package:tashil_erp/features/auth/presentation/manager_pin_override_dialog.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/home/home_screen.dart';
@@ -267,9 +267,9 @@ void main() {
     });
   });
 
-  group('Drift persistence & v2 -> v3 migration (TAS2-36)', () {
+  group('Drift persistence & core-schema §6.3 outbox hash chain (TAS2-36)', () {
     test('DriftRoleRepository & DriftSensitiveAuditRepository persist across '
-        'restarts', () async {
+        'restarts and maintain the sync_outbox hash chain', () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
@@ -297,10 +297,11 @@ void main() {
         deviceId: () => _deviceId,
         now: () => _baseTime,
       );
-      final auditId = UlidFactory().next(_baseTime.millisecondsSinceEpoch);
+      final ulids = UlidFactory();
+      final auditId1 = ulids.next(_baseTime.millisecondsSinceEpoch);
       await auditRepo1.append(
         SensitiveAuditEntry(
-          id: auditId,
+          id: auditId1,
           action: 'sale.cancel',
           permission: AppPermission.posCancel,
           actorMemberId: _cashierId,
@@ -314,25 +315,52 @@ void main() {
         ),
       );
 
-      // Verify DocumentColumns + atomic sync_outbox row were written together.
+      // Verify DocumentColumns + atomic §6.3 sync_outbox row were written.
       final docRows = await db.select(db.sensitiveAuditLogs).get();
       expect(docRows, hasLength(1));
       final doc = docRows.single;
-      expect(doc.id, auditId);
+      expect(doc.id, auditId1);
       expect(doc.branchId, _branchId);
       expect(doc.deviceId, _deviceId);
+      expect(doc.deviceSeq, 1);
       expect(doc.createdBy, _cashierId);
       expect(doc.syncStatus, 'pending');
       expect(doc.payloadHash, hasLength(64));
 
-      final outboxRows = await db.select(db.syncOutbox).get();
-      expect(outboxRows, hasLength(1));
-      final outbox = outboxRows.single;
-      expect(outbox.id, doc.deviceSeq);
-      expect(outbox.entityType, EntityType.auditLog);
-      expect(outbox.entityUuid, auditId);
-      expect(outbox.operation, OutboxOperation.create);
-      expect(sha256Hex(outbox.payloadJson), doc.payloadHash);
+      final outboxRows1 = await db.select(db.syncOutbox).get();
+      expect(outboxRows1, hasLength(1));
+      final outbox1 = outboxRows1.single;
+      expect(outbox1.seq, 1);
+      expect(outbox1.docType, 'audit_log');
+      expect(outbox1.collection, 'auditLogs');
+      expect(outbox1.docId, auditId1);
+      expect(outbox1.prevHash, isEmpty);
+      expect(outbox1.payloadHash, doc.payloadHash);
+      expect(sha256Hex(outbox1.payloadJson), doc.payloadHash);
+
+      // Append a second entry and verify seq increments and prevHash chains.
+      final auditId2 = ulids.next(_baseTime.millisecondsSinceEpoch + 1000);
+      await auditRepo1.append(
+        SensitiveAuditEntry(
+          id: auditId2,
+          action: 'role.update',
+          permission: AppPermission.adminRoles,
+          actorMemberId: _ownerId,
+          actorName: 'أحمد علي',
+          occurredAtMs: _baseTime.millisecondsSinceEpoch + 1000,
+          businessDay: '20261215',
+        ),
+      );
+      final outboxRows2 = await db.select(db.syncOutbox).get();
+      expect(outboxRows2, hasLength(2));
+      expect(outboxRows2[1].seq, 2);
+      expect(outboxRows2[1].prevHash, outbox1.payloadHash);
+      expect(sha256Hex(outboxRows2[1].payloadJson), outboxRows2[1].payloadHash);
+
+      final stateRows = await db.select(db.syncState).get();
+      final stateMap = {for (final r in stateRows) r.key: r.value};
+      expect(stateMap['next_seq'], '3');
+      expect(stateMap['last_hash'], outboxRows2[1].payloadHash);
 
       // Re-instantiate repositories over the same SQLite database (cold start).
       final roleRepo2 = DriftRoleRepository(db, now: () => _baseTime);
@@ -351,80 +379,6 @@ void main() {
       expect(logs.first.actorMemberId, _cashierId);
       expect(logs.first.approvedByMemberId, _managerId);
       expect(logs.first.usedManagerOverride, isTrue);
-    });
-
-    test('migrates existing v2 database to v3 without losing data', () async {
-      final raw = NativeDatabase.memory(
-        setup: (db) {
-          db
-            ..execute('PRAGMA user_version = 2;')
-            ..execute('''
-              CREATE TABLE local_members (
-                id TEXT NOT NULL PRIMARY KEY,
-                uid TEXT,
-                display_name TEXT NOT NULL,
-                phone TEXT,
-                role_id TEXT NOT NULL,
-                branch_ids_json TEXT NOT NULL DEFAULT '[]',
-                pin_hash TEXT,
-                status TEXT NOT NULL DEFAULT 'active',
-                revision INTEGER NOT NULL DEFAULT 1,
-                created_at_ms INTEGER NOT NULL,
-                updated_at_ms INTEGER NOT NULL,
-                deleted_at_ms INTEGER
-              );
-            ''')
-            ..execute('''
-              INSERT INTO local_members (id, display_name, role_id, created_at_ms, updated_at_ms)
-              VALUES ('$_ownerId', 'أحمد علي', 'owner', 1700000000000, 1700000000000);
-            ''')
-            ..execute('''
-              CREATE TABLE pin_lockouts (
-                member_id TEXT NOT NULL PRIMARY KEY,
-                failed_attempts INTEGER NOT NULL DEFAULT 0,
-                locked_until_ms INTEGER
-              );
-            ''')
-            ..execute('''
-              CREATE TABLE sync_outbox (
-                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-                entity_type TEXT NOT NULL,
-                entity_uuid TEXT NOT NULL,
-                operation TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending',
-                attempts INTEGER NOT NULL DEFAULT 0,
-                last_error TEXT,
-                created_at INTEGER NOT NULL
-              );
-            ''');
-        },
-      );
-
-      final db = AppDatabase(raw);
-      addTearDown(db.close);
-
-      final roleRepo = DriftRoleRepository(db, now: () => _baseTime);
-      final roles = await roleRepo.listRoles();
-      expect(roles.length, 5);
-
-      final memberRepo = DriftMemberRepository(db);
-      final owner = await memberRepo.findById(_ownerId);
-      expect(owner?.displayName, 'أحمد علي');
-
-      final auditRepo = DriftSensitiveAuditRepository(db);
-      await auditRepo.append(
-        SensitiveAuditEntry(
-          id: UlidFactory().next(_baseTime.millisecondsSinceEpoch),
-          action: 'role.update',
-          permission: AppPermission.adminRoles,
-          actorMemberId: _ownerId,
-          actorName: 'أحمد علي',
-          occurredAtMs: _baseTime.millisecondsSinceEpoch,
-          businessDay: '20261215',
-        ),
-      );
-      expect((await auditRepo.listRecent()).length, 1);
     });
   });
 
@@ -1107,7 +1061,9 @@ void main() {
         ProviderScope(
           overrides: [
             clockProvider.overrideWithValue(() => _baseTime),
-            lowStockProvider.overrideWithValue(const AsyncData(<Product>[])),
+            lowStockProvider.overrideWithValue(
+              const AsyncData(<LowStockItem>[]),
+            ),
             pendingSyncCountProvider.overrideWithValue(const AsyncData(0)),
             memberRepositoryProvider.overrideWithValue(
               InMemoryMemberRepository(members),

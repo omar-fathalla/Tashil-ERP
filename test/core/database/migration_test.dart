@@ -1,0 +1,325 @@
+import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:drift/native.dart';
+import 'package:drift_dev/api/migrations_native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+
+import 'generated_migrations/schema.dart';
+
+void main() {
+  group('Drift v1 SchemaVerifier & migration harness (TAS2-107)', () {
+    late SchemaVerifier verifier;
+
+    setUpAll(() {
+      verifier = SchemaVerifier(GeneratedHelper());
+    });
+
+    test(
+      'drift_schema_v1.json matches live AppDatabase at version 1',
+      () async {
+        final connection = await verifier.startAt(1);
+        final db = AppDatabase(connection);
+        addTearDown(db.close);
+
+        await verifier.migrateAndValidate(db, 1);
+      },
+    );
+
+    test(
+      'enables PRAGMA foreign_keys = ON and creates all canonical indexes',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+
+        final fkRow = await db.customSelect('PRAGMA foreign_keys').getSingle();
+        expect(fkRow.read<int>('foreign_keys'), 1);
+
+        final indexRows = await db
+            .customSelect(
+              "SELECT name FROM sqlite_master WHERE type = 'index' "
+              "AND name NOT LIKE 'sqlite_autoindex_%'",
+            )
+            .get();
+        final indexNames = indexRows.map((r) => r.read<String>('name')).toSet();
+
+        expect(
+          indexNames,
+          containsAll(<String>{
+            'idx_products_category',
+            'idx_product_units_product',
+            'idx_product_barcodes_product',
+            'idx_branch_prices_lookup',
+            'idx_customers_phone',
+            'idx_local_movements_product_seq',
+            'idx_outbox_status_seq',
+            'idx_sensitive_audit_occurred',
+          }),
+        );
+      },
+    );
+
+    test(
+      'round-trips rows across all core-schema §6.1 tables cleanly',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+
+        const now = 1700000000000;
+        const cid = '01J000000000000000000000C1';
+        const bid = '01J000000000000000000000B1';
+        const rid = 'owner';
+        const mid = '01J000000000000000000000M1';
+        const catId = '01J000000000000000000000K1';
+        const unitId = '01J000000000000000000000U1';
+        const prodId = '01J000000000000000000000P1';
+        const pUnitId = '01J0000000000000000000PU01';
+        const custId = '01J0000000000000000000CU01';
+        const suppId = '01J0000000000000000000SU01';
+
+        await db
+            .into(db.company)
+            .insert(
+              CompanyCompanion.insert(
+                id: cid,
+                code: 'TSH-01',
+                legalName: 'شركة تسهيل للتجارة',
+                tradeName: 'تسهيل ماركت',
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.branches)
+            .insert(
+              BranchesCompanion.insert(
+                id: bid,
+                name: 'الفرع الرئيسي',
+                code: 'MAIN',
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.roles)
+            .insert(
+              RolesCompanion.insert(
+                id: rid,
+                name: 'مالك',
+                isSystem: const Value(true),
+                maxDiscountBp: const Value(10000),
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.members)
+            .insert(
+              MembersCompanion.insert(
+                id: mid,
+                displayName: 'أحمد علي',
+                roleId: rid,
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.pinLockouts)
+            .insert(PinLockoutsCompanion.insert(memberId: mid));
+        await db
+            .into(db.categories)
+            .insert(
+              CategoriesCompanion.insert(
+                id: catId,
+                name: 'ألبان',
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.units)
+            .insert(
+              UnitsCompanion.insert(
+                id: unitId,
+                name: 'قطعة',
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: prodId,
+                name: 'لبن 1 لتر',
+                categoryId: const Value(catId),
+                baseUnitId: unitId,
+                sellingPrice: 4500,
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.productUnits)
+            .insert(
+              ProductUnitsCompanion.insert(
+                id: pUnitId,
+                productId: prodId,
+                name: 'كرتونة 12',
+                factorMilli: 12000,
+                sellingPrice: const Value(52000),
+              ),
+            );
+        await db
+            .into(db.productBarcodes)
+            .insert(
+              ProductBarcodesCompanion.insert(
+                barcode: '6221234567890',
+                productId: prodId,
+                productUnitId: const Value(pUnitId),
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.productBranchPrices)
+            .insert(
+              ProductBranchPricesCompanion.insert(
+                id: '${bid}_${prodId}_base',
+                branchId: bid,
+                productId: prodId,
+                sellingPrice: 4600,
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.customers)
+            .insert(
+              CustomersCompanion.insert(
+                id: custId,
+                name: 'محمود سعيد',
+                phone: '01001234567',
+                creditLimit: const Value(500000),
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.suppliers)
+            .insert(
+              SuppliersCompanion.insert(
+                id: suppId,
+                name: 'شركة النيل للتوريدات',
+                phone: '01112345678',
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.partyBalances)
+            .insert(
+              PartyBalancesCompanion.insert(
+                id: 'customer_$custId',
+                partyType: 'customer',
+                partyId: custId,
+                balance: const Value(12500),
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: bid,
+                productId: prodId,
+                quantityMilli: const Value(24000),
+                appliedSeq: const Value(5),
+                revision: const Value(3),
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.localStockMovements)
+            .insert(
+              LocalStockMovementsCompanion.insert(
+                id: '01J0000000000000000000MV01',
+                branchId: bid,
+                productId: prodId,
+                quantityMilli: -2000,
+                sourceType: 'SALE',
+                sourceId: '01J0000000000000000000SL01',
+                lineNo: 1,
+                deviceSeq: 6,
+                deviceTime: now,
+              ),
+            );
+        await db
+            .into(db.syncCursors)
+            .insert(
+              SyncCursorsCompanion.insert(
+                collection: 'products',
+                updatedAt: const Value(now),
+                docId: const Value(prodId),
+              ),
+            );
+        await db
+            .into(db.syncState)
+            .insert(
+              SyncStateCompanion.insert(
+                key: 'next_seq',
+                value: '7',
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.localSettings)
+            .insert(
+              LocalSettingsCompanion.insert(
+                key: 'printer_paper_mm',
+                value: '58',
+                updatedAt: now,
+              ),
+            );
+
+        expect(
+          (await db.select(db.company).getSingle()).defaultVatRateBp,
+          1400,
+        );
+        expect((await db.select(db.branches).getSingle()).kind, 'store');
+        expect((await db.select(db.products).getSingle()).sellingPrice, 4500);
+        expect(
+          (await db.select(db.productUnits).getSingle()).factorMilli,
+          12000,
+        );
+        expect(
+          (await db.select(db.productBarcodes).getSingle()).barcode,
+          '6221234567890',
+        );
+        expect(
+          (await db.select(db.productBranchPrices).getSingle()).sellingPrice,
+          4600,
+        );
+        expect((await db.select(db.customers).getSingle()).buyerType, 'P');
+        expect((await db.select(db.suppliers).getSingle()).name, isNotEmpty);
+        expect((await db.select(db.partyBalances).getSingle()).balance, 12500);
+        expect((await db.select(db.stockSnapshot).getSingle()).appliedSeq, 5);
+        expect(
+          (await db.select(db.localStockMovements).getSingle()).quantityMilli,
+          -2000,
+        );
+        expect((await db.select(db.syncCursors).getSingle()).docId, prodId);
+        expect((await db.select(db.syncState).getSingle()).value, '7');
+        expect((await db.select(db.localSettings).getSingle()).value, '58');
+      },
+    );
+  });
+}

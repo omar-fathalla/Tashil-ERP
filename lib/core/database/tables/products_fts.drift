@@ -1,0 +1,8 @@
+-- Local FTS5 index over normalized Arabic/English product search fields
+-- (`core-schema §3.5`, `§6.1`).
+CREATE VIRTUAL TABLE products_fts USING fts5(
+  product_id UNINDEXED,
+  name,
+  name_en,
+  sku
+);

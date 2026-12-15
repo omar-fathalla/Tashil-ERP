@@ -7,7 +7,10 @@ import 'package:tashil_erp/core/auth/role_repository.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/hash/canonical_json.dart';
 
-/// Drift/SQLite-backed [RoleRepository] (`local_roles` table, `TAS2-36`).
+const String _kNextSeqKey = 'next_seq';
+const String _kLastHashKey = 'last_hash';
+
+/// Drift/SQLite-backed [RoleRepository] (`roles` table, `core-schema §2.4`).
 ///
 /// Idempotently seeds the 5 canonical system roles (`owner`, `manager`,
 /// `cashier`, `storekeeper`, `accountant`) when the table is empty so offline
@@ -20,7 +23,7 @@ class DriftRoleRepository implements RoleRepository {
   final DateTime Function() _now;
 
   Future<void> _ensureSeeded() async {
-    final existingCount = await (_db.select(_db.localRoles)..limit(1)).get();
+    final existingCount = await (_db.select(_db.roles)..limit(1)).get();
     if (existingCount.isNotEmpty) return;
 
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
@@ -28,7 +31,7 @@ class DriftRoleRepository implements RoleRepository {
       for (final template in kSystemRoles) {
         final role = Role.fromSystemTemplate(template, nowMs);
         batch.insert(
-          _db.localRoles,
+          _db.roles,
           _toCompanion(role),
           mode: InsertMode.insertOrIgnore,
         );
@@ -40,8 +43,8 @@ class DriftRoleRepository implements RoleRepository {
   Future<List<Role>> listRoles() async {
     await _ensureSeeded();
     final rows = await (_db.select(
-      _db.localRoles,
-    )..where((t) => t.deletedAtMs.isNull())).get();
+      _db.roles,
+    )..where((t) => t.deletedAt.isNull())).get();
     final roles = rows.map(_fromRow).toList()..sort(compareRoles);
     return List<Role>.unmodifiable(roles);
   }
@@ -50,8 +53,8 @@ class DriftRoleRepository implements RoleRepository {
   Future<Role?> findById(String roleId) async {
     await _ensureSeeded();
     final row =
-        await (_db.select(_db.localRoles)
-              ..where((t) => t.id.equals(roleId) & t.deletedAtMs.isNull()))
+        await (_db.select(_db.roles)
+              ..where((t) => t.id.equals(roleId) & t.deletedAt.isNull()))
             .getSingleOrNull();
     return row == null ? null : _fromRow(row);
   }
@@ -59,25 +62,25 @@ class DriftRoleRepository implements RoleRepository {
   @override
   Future<void> saveRole(Role role) async {
     await _ensureSeeded();
-    await _db.into(_db.localRoles).insertOnConflictUpdate(_toCompanion(role));
+    await _db.into(_db.roles).insertOnConflictUpdate(_toCompanion(role));
   }
 
-  LocalRolesCompanion _toCompanion(Role role) {
-    return LocalRolesCompanion.insert(
+  RolesCompanion _toCompanion(Role role) {
+    return RolesCompanion.insert(
       id: role.id,
       name: role.name,
       nameEn: Value(role.nameEn),
       isSystem: Value(role.isSystem),
       permissionsJson: Value(jsonEncode(role.permissions)),
       maxDiscountBp: Value(role.maxDiscountBp),
-      revision: Value(role.revision),
-      createdAtMs: role.createdAtMs,
-      updatedAtMs: role.updatedAtMs,
-      deletedAtMs: Value(role.deletedAtMs),
+      revision: role.revision,
+      createdAt: role.createdAtMs,
+      updatedAt: role.updatedAtMs,
+      deletedAt: Value(role.deletedAtMs),
     );
   }
 
-  Role _fromRow(LocalRole row) {
+  Role _fromRow(RoleRow row) {
     final decoded = jsonDecode(row.permissionsJson);
     final permissions = decoded is List
         ? decoded.whereType<String>().toList(growable: false)
@@ -90,21 +93,26 @@ class DriftRoleRepository implements RoleRepository {
       permissions: List<String>.unmodifiable(permissions),
       maxDiscountBp: row.maxDiscountBp,
       revision: row.revision,
-      createdAtMs: row.createdAtMs,
-      updatedAtMs: row.updatedAtMs,
-      deletedAtMs: row.deletedAtMs,
+      createdAtMs: row.createdAt,
+      updatedAtMs: row.updatedAt,
+      deletedAtMs: row.deletedAt,
     );
   }
 }
 
 /// Drift/SQLite-backed append-only Document store for sensitive operations and
-/// Manager PIN Overrides (`sensitive_audit_logs` + `sync_outbox`, `TAS2-36`).
+/// Manager PIN Overrides (`sensitive_audit_logs` + `sync_outbox §6.3`,
+/// `TAS2-36` / `TAS2-107`).
 ///
-/// Every [append] executes inside ONE Drift transaction writing:
-/// 1. One `sync_outbox` row (`EntityType.auditLog`, canonical JSON `hash_v1`).
-/// 2. One immutable `sensitive_audit_logs` document row carrying
-///    `DocumentColumns` (`branchId`, `deviceId`, `deviceSeq`, `deviceTime`,
-///    `businessDay`, `createdBy`, `payloadHash`, `syncStatus='pending'`).
+/// Every [append] executes inside ONE Drift transaction:
+/// 1. Allocates monotonic `seq` from `sync_state.next_seq` and reads
+///    `sync_state.last_hash` for the hash chain.
+/// 2. Serializes canonical JSON (`hash_v1`) and computes SHA-256 `payloadHash`.
+/// 3. Inserts one `sync_outbox` row (`docType='audit_log'`,
+///    `collection='auditLogs'`, `docId=entry.id`, `prevHash`).
+/// 4. Advances `sync_state.next_seq` and `sync_state.last_hash`.
+/// 5. Inserts one immutable `sensitive_audit_logs` document row carrying
+///    `DocumentColumns`.
 class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
   new(
     this._db, {
@@ -127,17 +135,29 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
     return _db.transaction(() async {
       final branchId = _branchId();
       final deviceId = _deviceId();
+      final nowMs = _now().toUtc().millisecondsSinceEpoch;
       final occurredUtc = DateTime.fromMillisecondsSinceEpoch(
         entry.occurredAtMs,
         isUtc: true,
       );
 
+      final nextSeqRow = await (_db.select(
+        _db.syncState,
+      )..where((t) => t.key.equals(_kNextSeqKey))).getSingleOrNull();
+      final lastHashRow = await (_db.select(
+        _db.syncState,
+      )..where((t) => t.key.equals(_kLastHashKey))).getSingleOrNull();
+
+      final seq = nextSeqRow == null
+          ? 1
+          : (int.tryParse(nextSeqRow.value) ?? 1);
+      final prevHash = lastHashRow?.value ?? '';
+
       final payload = <String, Object?>{
         'id': entry.id,
-        'collection': 'auditLogs',
-        'docType': 'audit_log',
         'branchId': branchId,
         'deviceId': deviceId,
+        'deviceSeq': seq,
         'deviceTime': occurredUtc,
         'businessDay': entry.businessDay,
         'createdBy': entry.actorMemberId,
@@ -155,15 +175,37 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
       final canonical = canonicalJson(payload);
       final payloadHash = sha256Hex(canonical);
 
-      final outboxSeq = await _db
+      await _db
           .into(_db.syncOutbox)
           .insert(
             SyncOutboxCompanion.insert(
-              entityType: EntityType.auditLog,
-              entityUuid: entry.id,
-              operation: OutboxOperation.create,
+              seq: Value(seq),
+              docType: 'audit_log',
+              collection: 'auditLogs',
+              docId: entry.id,
               payloadJson: canonical,
-              createdAt: _now(),
+              payloadHash: payloadHash,
+              prevHash: prevHash,
+              createdAt: nowMs,
+            ),
+          );
+
+      await _db
+          .into(_db.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion.insert(
+              key: _kNextSeqKey,
+              value: '${seq + 1}',
+              updatedAt: nowMs,
+            ),
+          );
+      await _db
+          .into(_db.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion.insert(
+              key: _kLastHashKey,
+              value: payloadHash,
+              updatedAt: nowMs,
             ),
           );
 
@@ -174,7 +216,7 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
               id: entry.id,
               branchId: branchId,
               deviceId: deviceId,
-              deviceSeq: outboxSeq,
+              deviceSeq: seq,
               deviceTime: entry.occurredAtMs,
               businessDay: entry.businessDay,
               createdBy: entry.actorMemberId,
@@ -213,7 +255,7 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
     return List<SensitiveAuditEntry>.unmodifiable(rows.map(_fromRow));
   }
 
-  SensitiveAuditEntry _fromRow(SensitiveAuditLog row) {
+  SensitiveAuditEntry _fromRow(SensitiveAuditLogRow row) {
     Map<String, Object?>? details;
     if (row.detailsJson != null && row.detailsJson!.isNotEmpty) {
       final decoded = jsonDecode(row.detailsJson!);
