@@ -24,6 +24,7 @@ export 'database/outbox_backup.dart';
 export 'database/outbox_writer.dart';
 export 'database/stock_reader.dart';
 export 'database/sync_state_keys.dart';
+export 'sync/connectivity_monitor.dart';
 export 'sync/firebase_sync_push_transport.dart';
 export 'sync/push_worker.dart';
 export 'sync/sync_models.dart';

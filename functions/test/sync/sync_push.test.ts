@@ -491,4 +491,61 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
     );
     expect(blockedPush.error?.status).toBe("PERMISSION_DENIED");
   });
+
+  it("fails only the offending doc when Firestore rejects a nested array without blocking sibling docs or raising a false seq_gap", async () => {
+    const db = getFirestore();
+    const goodBefore = buildChainedSaleDoc({ totalPiastres: 4100 });
+    const nestedArrayDoc = buildChainedSaleDoc({
+      totalPiastres: 4200,
+      extraPayload: { invalidNested: [[1, 2]] },
+    });
+    const goodAfter = buildChainedSaleDoc({ totalPiastres: 4300 });
+
+    const res = await callFunction<SyncPushResponse>(
+      "syncPush",
+      {
+        docs: [goodBefore, nestedArrayDoc, goodAfter],
+        deviceNowMs: Date.now(),
+      },
+      deviceToken
+    );
+    expect(res.status).toBe(200);
+    expect(res.result?.results).toHaveLength(3);
+    expect(res.result?.results[0]).toEqual({
+      seq: goodBefore.seq,
+      status: "created",
+      flags: [],
+    });
+    expect(res.result?.results[1]?.seq).toBe(nestedArrayDoc.seq);
+    expect(res.result?.results[1]?.status).toBe("failed");
+    expect(res.result?.results[1]?.reason).toMatch(/^write_error:/);
+    expect(res.result?.results[2]).toEqual({
+      seq: goodAfter.seq,
+      status: "created",
+      flags: [],
+    });
+    expect(res.result?.lastAckedSeq).toBe(goodAfter.seq);
+
+    // Sibling docs persisted cleanly; nested-array doc was not stored.
+    const beforeSnap = await db
+      .doc(`companies/${companyId}/sales/${goodBefore.docId}`)
+      .get();
+    const badSnap = await db
+      .doc(`companies/${companyId}/sales/${nestedArrayDoc.docId}`)
+      .get();
+    const afterSnap = await db
+      .doc(`companies/${companyId}/sales/${goodAfter.docId}`)
+      .get();
+    expect(beforeSnap.exists).toBe(true);
+    expect(badSnap.exists).toBe(false);
+    expect(afterSnap.exists).toBe(true);
+
+    // No false `sync.seq_gap` audit alert recorded for this batch.
+    const gapAlerts = await db
+      .collection(`companies/${companyId}/auditLogs`)
+      .where("action", "==", "sync.seq_gap")
+      .where("details.lastAckedSeq", "==", goodAfter.seq)
+      .get();
+    expect(gapAlerts.empty).toBe(true);
+  });
 });

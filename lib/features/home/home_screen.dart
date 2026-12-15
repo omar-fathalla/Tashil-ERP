@@ -51,7 +51,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lowStock = ref.watch(lowStockProvider);
     final pending = ref.watch(pendingSyncCountProvider);
-    final lastSyncAt = ref.watch(lastSyncAtProvider);
+    final syncStatus = ref.watch(syncStatusSnapshotProvider);
     final activation = ref.watch(deviceActivationProvider);
     final session = ref.watch(memberSessionProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
@@ -207,10 +207,10 @@ class HomeScreen extends ConsumerWidget {
               leading: const Icon(Icons.cloud_upload_outlined),
               title: const Text('عمليات في انتظار المزامنة'),
               subtitle: Text(
-                lastSyncAt.when(
-                  data: _formatLastSyncSubtitle,
-                  loading: () => 'جاري التحقق من آخر مزامنة…',
-                  error: (_, _) => 'تعذّر قراءة وقت آخر مزامنة',
+                syncStatus.when(
+                  data: _formatSyncStatusSubtitle,
+                  loading: () => 'جاري التحقق من حالة المزامنة…',
+                  error: (_, _) => 'تعذّر قراءة حالة المزامنة',
                 ),
               ),
               trailing: Text(
@@ -255,9 +255,23 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  /// Formats the last sync timestamp in Western digits wrapped in LTR marks
-  /// (`TAS2-32`).
-  static String _formatLastSyncSubtitle(int? lastSyncAtMs) {
+  /// Formats the last sync timestamp plus any stuck (`poison`/`failed`) or
+  /// clock-skew alerts in Arabic with Western digits (`TAS2-32`).
+  static String _formatSyncStatusSubtitle(SyncStatusSnapshot snapshot) {
+    final parts = <String>[_formatLastSyncTimestamp(snapshot.lastPushAtMs)];
+    if (snapshot.poisonCount > 0) {
+      parts.add('تعارض: ${snapshot.poisonCount}');
+    }
+    if (snapshot.failedCount > 0) {
+      parts.add('فشل: ${snapshot.failedCount}');
+    }
+    if (snapshot.clockSkew) {
+      parts.add('ساعة الجهاز غير مضبوطة');
+    }
+    return parts.join(' · ');
+  }
+
+  static String _formatLastSyncTimestamp(int? lastSyncAtMs) {
     if (lastSyncAtMs == null) return 'لم تتم المزامنة بعد';
     final dt = DateTime.fromMillisecondsSinceEpoch(
       lastSyncAtMs,

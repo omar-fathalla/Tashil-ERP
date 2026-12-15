@@ -8,10 +8,12 @@ import { getEnabledCompanyModules } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { HASH_VERSION, SERVER_ONLY_FIELDS } from "../core/canonicalJson";
 import {
+  classifyFirestoreTransactionError,
   computeDocumentFlags,
   evaluateDeviceSyncProgress,
   extractDeviceClaims,
   parseSyncPushBatch,
+  type ReceivedSyncDocProgress,
   type SyncPushFlag,
   type SyncPushItemResult,
   validateSyncPushItem,
@@ -124,12 +126,7 @@ export const syncPush = onCall(
     const serverNowMs = Date.now();
 
     const results: SyncPushItemResult[] = [];
-    const acceptedDocs: Array<{
-      seq: number;
-      hash: string;
-      prevHash: string;
-      status: "created" | "duplicate";
-    }> = [];
+    const receivedDocs: ReceivedSyncDocProgress[] = [];
     const alertEvents: Array<{
       action: string;
       targetType: string;
@@ -152,6 +149,9 @@ export const syncPush = onCall(
           status: "failed",
           reason: validation.reason,
         });
+        if (validation.seq > 0) {
+          receivedDocs.push({ seq: validation.seq, status: "failed" });
+        }
         continue;
       }
 
@@ -170,118 +170,131 @@ export const syncPush = onCall(
         `companies/${claims.companyId}/syncDeadLetters/${claims.deviceId}_${item.seq}`
       );
 
-      const txOutcome = await db.runTransaction(async (tx) => {
-        const docSnap = await tx.get(docRef);
-        const docNumberSnap = docNumberRef ? await tx.get(docNumberRef) : null;
+      let txOutcome: SyncPushItemResult;
+      try {
+        txOutcome = await db.runTransaction(async (tx) => {
+          const docSnap = await tx.get(docRef);
+          const docNumberSnap = docNumberRef ? await tx.get(docNumberRef) : null;
 
-        if (!docSnap.exists) {
-          const duplicateNumber =
-            docNumberSnap !== null &&
-            docNumberSnap.exists &&
-            docNumberSnap.data()?.docId !== item.docId;
+          if (!docSnap.exists) {
+            const duplicateNumber =
+              docNumberSnap !== null &&
+              docNumberSnap.exists &&
+              docNumberSnap.data()?.docId !== item.docId;
 
-          const flags = computeDocumentFlags({
-            docId: item.docId,
-            deviceTimeMs: item.deviceTime,
-            serverNowMs,
-            deviceRevokedAtMs,
-            duplicateNumber,
-            payload: item.payload,
-          });
-
-          const nowTs = FieldValue.serverTimestamp();
-
-          if (docNumberRef && docNumberSnap && !docNumberSnap.exists) {
-            tx.create(docNumberRef, {
-              id: item.printedNumber,
-              companyId: claims.companyId,
-              collection: item.collection,
+            const flags = computeDocumentFlags({
               docId: item.docId,
-              deviceId: claims.deviceId,
-              branchId: item.resolvedBranchId,
-              createdAt: nowTs,
+              deviceTimeMs: item.deviceTime,
+              serverNowMs,
+              deviceRevokedAtMs,
+              duplicateNumber,
+              payload: item.payload,
             });
+
+            const nowTs = FieldValue.serverTimestamp();
+
+            if (docNumberRef && docNumberSnap && !docNumberSnap.exists) {
+              tx.create(docNumberRef, {
+                id: item.printedNumber,
+                companyId: claims.companyId,
+                collection: item.collection,
+                docId: item.docId,
+                deviceId: claims.deviceId,
+                branchId: item.resolvedBranchId,
+                createdAt: nowTs,
+              });
+            }
+
+            const cleanPayload = sanitizeClientPayload(item.payload);
+            const docToWrite: Record<string, unknown> = {
+              ...cleanPayload,
+              id: item.docId,
+              companyId: claims.companyId,
+              deviceId: claims.deviceId,
+              deviceSeq: item.seq,
+              deviceTime: Timestamp.fromMillis(item.deviceTime),
+              deviceTimeMs: item.deviceTime,
+              payloadHash: item.hash,
+              prevHash: item.prevHash,
+              hashVersion: HASH_VERSION,
+              serverReceivedAt: nowTs,
+              flags,
+            };
+            if (item.resolvedBranchId !== null) {
+              docToWrite.branchId = item.resolvedBranchId;
+            }
+            if (item.docType !== undefined) {
+              docToWrite.docType = item.docType;
+            }
+
+            tx.create(docRef, docToWrite);
+
+            return {
+              seq: item.seq,
+              status: "created" as const,
+              flags,
+            };
           }
 
-          const cleanPayload = sanitizeClientPayload(item.payload);
-          const docToWrite: Record<string, unknown> = {
-            ...cleanPayload,
-            id: item.docId,
+          const existingData = docSnap.data()!;
+          const existingHash =
+            typeof existingData.payloadHash === "string"
+              ? existingData.payloadHash
+              : "";
+
+          if (existingHash === item.hash) {
+            return {
+              seq: item.seq,
+              status: "duplicate" as const,
+              flags: readExistingFlags(existingData),
+            };
+          }
+
+          tx.set(deadLetterRef, {
+            id: `${claims.deviceId}_${item.seq}`,
             companyId: claims.companyId,
             deviceId: claims.deviceId,
-            deviceSeq: item.seq,
+            branchId: claims.branchId,
+            seq: item.seq,
+            collection: item.collection,
+            docId: item.docId,
+            reason: "hash_conflict",
+            existingHash,
+            incomingHash: item.hash,
+            incomingPayload: sanitizeClientPayload(item.payload),
             deviceTime: Timestamp.fromMillis(item.deviceTime),
             deviceTimeMs: item.deviceTime,
-            payloadHash: item.hash,
-            prevHash: item.prevHash,
-            hashVersion: HASH_VERSION,
-            serverReceivedAt: nowTs,
-            flags,
-          };
-          if (item.resolvedBranchId !== null) {
-            docToWrite.branchId = item.resolvedBranchId;
-          }
-          if (item.docType !== undefined) {
-            docToWrite.docType = item.docType;
-          }
-
-          tx.create(docRef, docToWrite);
+            createdAt: FieldValue.serverTimestamp(),
+          });
 
           return {
             seq: item.seq,
-            status: "created" as const,
-            flags,
+            status: "conflict" as const,
+            reason: "hash_conflict",
           };
-        }
-
-        const existingData = docSnap.data()!;
-        const existingHash =
-          typeof existingData.payloadHash === "string"
-            ? existingData.payloadHash
-            : "";
-
-        if (existingHash === item.hash) {
-          return {
-            seq: item.seq,
-            status: "duplicate" as const,
-            flags: readExistingFlags(existingData),
-          };
-        }
-
-        tx.set(deadLetterRef, {
-          id: `${claims.deviceId}_${item.seq}`,
-          companyId: claims.companyId,
-          deviceId: claims.deviceId,
-          branchId: claims.branchId,
-          seq: item.seq,
-          collection: item.collection,
-          docId: item.docId,
-          reason: "hash_conflict",
-          existingHash,
-          incomingHash: item.hash,
-          incomingPayload: sanitizeClientPayload(item.payload),
-          deviceTime: Timestamp.fromMillis(item.deviceTime),
-          deviceTimeMs: item.deviceTime,
-          createdAt: FieldValue.serverTimestamp(),
         });
-
-        return {
+      } catch (error) {
+        const classified = classifyFirestoreTransactionError(error);
+        if (classified.retryable) {
+          throw new HttpsError(
+            classified.httpsCode,
+            `Transient Firestore error at seq ${item.seq}: ${classified.reason}`
+          );
+        }
+        txOutcome = {
           seq: item.seq,
-          status: "conflict" as const,
-          reason: "hash_conflict",
+          status: "failed",
+          reason: classified.reason,
         };
-      });
+      }
 
       results.push(txOutcome);
-
-      if (txOutcome.status === "created" || txOutcome.status === "duplicate") {
-        acceptedDocs.push({
-          seq: item.seq,
-          hash: item.hash,
-          prevHash: item.prevHash,
-          status: txOutcome.status,
-        });
-      }
+      receivedDocs.push({
+        seq: item.seq,
+        status: txOutcome.status,
+        hash: item.hash,
+        prevHash: item.prevHash,
+      });
 
       if (
         txOutcome.status === "created" &&
@@ -337,7 +350,7 @@ export const syncPush = onCall(
         previousLastChainHash,
         serverNowMs,
         deviceNowMs: effectiveDeviceNowMs,
-        acceptedDocs,
+        receivedDocs,
       });
 
       const nowTs = FieldValue.serverTimestamp();

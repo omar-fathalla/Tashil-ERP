@@ -82,9 +82,21 @@ void main() {
               ]),
             ),
             pendingSyncCountProvider.overrideWith((_) => Stream.value(4)),
-            lastSyncAtProvider.overrideWith(
+            syncStatusSnapshotProvider.overrideWith(
               (_) => Stream.value(
-                DateTime.utc(2026, 12, 15, 10, 30).millisecondsSinceEpoch,
+                SyncStatusSnapshot(
+                  pendingCount: 4,
+                  poisonCount: 1,
+                  failedCount: 2,
+                  lastPushAtMs: DateTime.utc(
+                    2026,
+                    12,
+                    15,
+                    10,
+                    30,
+                  ).millisecondsSinceEpoch,
+                  clockSkew: true,
+                ),
               ),
             ),
           ],
@@ -118,6 +130,9 @@ void main() {
 
       expect(find.text('4'), findsOneWidget);
       expect(find.textContaining('آخر مزامنة:'), findsOneWidget);
+      expect(find.textContaining('تعارض: 1'), findsOneWidget);
+      expect(find.textContaining('فشل: 2'), findsOneWidget);
+      expect(find.textContaining('ساعة الجهاز غير مضبوطة'), findsOneWidget);
       // Falls back to identity.label when branchName is null.
       expect(find.text('كاشير 1'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -167,7 +182,9 @@ void main() {
               pendingSyncCountProvider.overrideWith(
                 (_) => Stream<int>.error('sync-err'),
               ),
-              lastSyncAtProvider.overrideWith((_) => Stream.value(null)),
+              syncStatusSnapshotProvider.overrideWith(
+                (_) => Stream.value(const SyncStatusSnapshot(pendingCount: 0)),
+              ),
             ],
             child: TashilColorScope(
               controller: colorController,

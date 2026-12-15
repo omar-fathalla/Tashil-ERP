@@ -62,12 +62,14 @@ class PushWorker {
     DateTime Function()? now,
     this.backoffPolicy = const PushBackoffPolicy(),
     this.batchSize = kMaxSyncPushBatchSize,
+    this.inFlightTimeoutMs = 60 * 1000,
     Map<String, DocumentStatusMirrorCallback>? documentMirrors,
     this.onAfterAck,
   }) : assert(
          batchSize >= 1 && batchSize <= kMaxSyncPushBatchSize,
          'batchSize must be between 1 and $kMaxSyncPushBatchSize',
        ),
+       assert(inFlightTimeoutMs > 0, 'inFlightTimeoutMs must be positive'),
        _now = now ?? DateTime.now,
        _documentMirrors = <String, DocumentStatusMirrorCallback>{
          ...defaultDocumentStatusMirrors(),
@@ -79,6 +81,11 @@ class PushWorker {
   final DateTime Function() _now;
   final PushBackoffPolicy backoffPolicy;
   final int batchSize;
+
+  /// Lease duration for `in_flight` rows (`60s`, > 30s callable timeout) so a
+  /// concurrent isolate never clobbers an active push while crashed/stale
+  /// flights are still recovered automatically.
+  final int inFlightTimeoutMs;
   final Map<String, DocumentStatusMirrorCallback> _documentMirrors;
   final Future<void> Function()? onAfterAck;
 
@@ -143,13 +150,23 @@ class PushWorker {
   Future<PushRunSummary> _runSingleBatch() async {
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
 
-    // Step 1: Atomically recover any stale `in_flight` rows from an earlier
-    // crash/kill, select up to `_batchSize` eligible `pending` rows in strict
-    // `seq ASC` order, and transition them to `in_flight`.
+    // Step 1: Atomically recover stale/expired `in_flight` rows (whose lease
+    // expired or is missing), select up to `batchSize` eligible `pending` rows
+    // in strict `seq ASC` order, and transition them to `in_flight` with a
+    // lease (`next_attempt_at = nowMs + inFlightTimeoutMs`).
     final batchRows = await _db.transaction<List<OutboxRow>>(() async {
-      await (_db.update(_db.syncOutbox)
-            ..where((t) => t.status.equals('in_flight')))
-          .write(const SyncOutboxCompanion(status: Value('pending')));
+      await (_db.update(_db.syncOutbox)..where(
+            (t) =>
+                t.status.equals('in_flight') &
+                (t.nextAttemptAt.isNull() |
+                    t.nextAttemptAt.isSmallerOrEqualValue(nowMs)),
+          ))
+          .write(
+            const SyncOutboxCompanion(
+              status: Value('pending'),
+              nextAttemptAt: Value(null),
+            ),
+          );
 
       final eligible =
           await (_db.select(_db.syncOutbox)
@@ -169,7 +186,10 @@ class PushWorker {
 
       final seqs = eligible.map((r) => r.seq).toList(growable: false);
       await (_db.update(_db.syncOutbox)..where((t) => t.seq.isIn(seqs))).write(
-        const SyncOutboxCompanion(status: Value('in_flight')),
+        SyncOutboxCompanion(
+          status: const Value('in_flight'),
+          nextAttemptAt: Value(nowMs + inFlightTimeoutMs),
+        ),
       );
 
       return eligible;
@@ -384,6 +404,7 @@ class PushWorker {
           )..where((t) => t.seq.equals(row.seq))).write(
             SyncOutboxCompanion(
               status: const Value('pending'),
+              nextAttemptAt: const Value(null),
               lastError: Value(error.message),
             ),
           );

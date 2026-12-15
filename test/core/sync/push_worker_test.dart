@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -905,6 +906,143 @@ void main() {
       final acked = await wiredWorker.drain();
       expect(acked.syncedCount, 1);
       expect(recordedReasons, contains('outbox_backup_after_ack'));
+    });
+
+    test(
+      'syncLifecycleProvider starts scheduler on activation, drains on '
+      'connectivity online event and app resume, and stays off when inactive',
+      () async {
+        // Pure connectivity_plus result classification.
+        expect(ConnectivityPlusMonitor.isOnlineFromResults(const []), isFalse);
+        expect(
+          ConnectivityPlusMonitor.isOnlineFromResults(const [
+            ConnectivityResult.none,
+          ]),
+          isFalse,
+        );
+        expect(
+          ConnectivityPlusMonitor.isOnlineFromResults(const [
+            ConnectivityResult.wifi,
+          ]),
+          isTrue,
+        );
+        expect(
+          ConnectivityPlusMonitor.isOnlineFromResults(const [
+            ConnectivityResult.none,
+            ConnectivityResult.mobile,
+          ]),
+          isTrue,
+        );
+
+        // Unactivated device -> lifecycle stays inactive without opening DB.
+        final inactiveContainer = ProviderContainer(
+          overrides: [initialDeviceIdentityProvider.overrideWithValue(null)],
+        );
+        addTearDown(inactiveContainer.dispose);
+        final inactiveCtrl = inactiveContainer.read(syncLifecycleProvider);
+        expect(inactiveCtrl.isActive, isFalse);
+        expect(inactiveCtrl.isSchedulerRunning, isFalse);
+        expect(await inactiveCtrl.onAppResumed(), isNull);
+
+        // Activated device -> scheduler starts automatically, connectivity
+        // online event triggers drain, and app resume drains pending rows.
+        final identity = DeviceIdentity(
+          companyId: _companyId,
+          deviceId: _deviceId,
+          branchId: _branchId,
+          invoicePrefix: 'D1',
+          label: 'كاشير 1',
+          activatedAtMs: now.millisecondsSinceEpoch,
+        );
+        final onlineController = StreamController<bool>.broadcast();
+        addTearDown(onlineController.close);
+
+        final activeContainer = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            clockProvider.overrideWithValue(() => now),
+            initialDeviceIdentityProvider.overrideWithValue(identity),
+            syncPushTransportProvider.overrideWithValue(transport),
+            outboxBackupPathProvider.overrideWithValue(() async => null),
+            pushBackoffPolicyProvider.overrideWithValue(
+              const PushBackoffPolicy(nextRandomUnit: _zero),
+            ),
+            connectivityMonitorProvider.overrideWithValue(
+              StreamConnectivityMonitor(onlineController.stream),
+            ),
+          ],
+        );
+        addTearDown(activeContainer.dispose);
+
+        final lifecycle = activeContainer.read(syncLifecycleProvider);
+        expect(lifecycle.isActive, isTrue);
+        expect(lifecycle.isSchedulerRunning, isTrue);
+
+        // Enqueue offline doc directly into Drift (bypassing commit hook),
+        // then emit an online connectivity transition -> triggers drain!
+        await enqueueSale(totalPiastres: 3300);
+        onlineController.add(true);
+        for (var i = 0; i < 30; i++) {
+          if (transport.stored.isNotEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(transport.stored.length, 1);
+
+        // Enqueue another doc and simulate app resume -> triggers drain!
+        await enqueueSale(totalPiastres: 4400);
+        final resumed = await lifecycle.onAppResumed();
+        expect(resumed?.syncedCount, 1);
+        expect(transport.stored.length, 2);
+
+        // Disposing container stops the periodic scheduler cleanly.
+        activeContainer.dispose();
+        expect(lifecycle.isSchedulerRunning, isFalse);
+      },
+    );
+
+    test('in_flight lease guard protects active flights from concurrent '
+        'clobbering while still recovering expired flights', () async {
+      await enqueueSale(totalPiastres: 1100); // seq 1
+      await enqueueSale(totalPiastres: 2200); // seq 2
+
+      // Mark seq 1 as actively `in_flight` with an unexpired 60s lease,
+      // and seq 2 as stale `in_flight` whose lease already expired.
+      await (db.update(db.syncOutbox)..where((t) => t.seq.equals(1))).write(
+        SyncOutboxCompanion(
+          status: const Value('in_flight'),
+          nextAttemptAt: Value(now.millisecondsSinceEpoch + 60000),
+        ),
+      );
+      await (db.update(db.syncOutbox)..where((t) => t.seq.equals(2))).write(
+        SyncOutboxCompanion(
+          status: const Value('in_flight'),
+          nextAttemptAt: Value(now.millisecondsSinceEpoch - 1000),
+        ),
+      );
+
+      final worker = PushWorker(
+        db,
+        transport: transport,
+        now: () => now,
+        backoffPolicy: const PushBackoffPolicy(nextRandomUnit: _zero),
+      );
+
+      // Only expired seq 2 is recovered & pushed; active seq 1 stays
+      // untouched!
+      final first = await worker.pushOnce();
+      expect(first.syncedCount, 1);
+      expect(
+        transport.receivedRequests.single.items.map((i) => i.seq).toList(),
+        [2],
+      );
+
+      // Once clock passes seq 1's lease, seq 1 is recovered & pushed.
+      now = now.add(const Duration(seconds: 61));
+      final second = await worker.pushOnce();
+      expect(second.syncedCount, 1);
+      expect(transport.receivedRequests.last.items.map((i) => i.seq).toList(), [
+        1,
+      ]);
     });
   });
 }

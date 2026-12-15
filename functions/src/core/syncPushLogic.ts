@@ -427,19 +427,28 @@ export function computeDocumentFlags(options: {
   payload: Record<string, unknown>;
 }): SyncPushFlag[] {
   const flags = new Set<SyncPushFlag>();
+  const ulidMs = isValidUlid(options.docId)
+    ? extractUlidTimestampMs(options.docId)
+    : null;
 
   if (Math.abs(options.serverNowMs - options.deviceTimeMs) > CLOCK_SKEW_THRESHOLD_MS) {
     flags.add("clock_skew");
-  } else if (isValidUlid(options.docId)) {
-    const ulidMs = extractUlidTimestampMs(options.docId);
-    if (Math.abs(ulidMs - options.deviceTimeMs) > CLOCK_SKEW_THRESHOLD_MS) {
-      flags.add("clock_skew");
-    }
+  } else if (
+    ulidMs !== null &&
+    Math.abs(ulidMs - options.deviceTimeMs) > CLOCK_SKEW_THRESHOLD_MS
+  ) {
+    flags.add("clock_skew");
   }
 
+  // Compare max(deviceTimeMs, ulidMs) against revokedAt so a backdated wall
+  // clock cannot disguise a post-revocation sale (`sync-strategy §3.2`).
+  const effectiveDocTimeMs =
+    ulidMs !== null
+      ? Math.max(options.deviceTimeMs, ulidMs)
+      : options.deviceTimeMs;
   if (
     options.deviceRevokedAtMs !== null &&
-    options.deviceTimeMs >= options.deviceRevokedAtMs
+    effectiveDocTimeMs >= options.deviceRevokedAtMs
   ) {
     flags.add("device_revoked");
   }
@@ -477,17 +486,104 @@ function hasLinePriceBelowCost(payload: Record<string, unknown>): boolean {
   return false;
 }
 
+export type RetryableHttpsCode =
+  | "aborted"
+  | "unavailable"
+  | "deadline-exceeded"
+  | "resource-exhausted"
+  | "cancelled";
+
+export type FirestoreTxErrorClassification =
+  | { retryable: true; httpsCode: RetryableHttpsCode; reason: string }
+  | { retryable: false; reason: string };
+
+/**
+ * Classifies errors thrown by a per-document Firestore transaction inside
+ * `syncPush` (`sync-strategy §11.3`):
+ * - Retryable transient Firestore/gRPC errors (`ABORTED`, `UNAVAILABLE`,
+ *   `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED`, `CANCELLED`) rethrow so the
+ *   device retries the batch with exponential backoff.
+ * - Permanent write/serialization errors (e.g. `INVALID_ARGUMENT`, nested
+ *   arrays, reserved `__field__` names, oversized docs > 1 MiB,
+ *   `FAILED_PRECONDITION`) fail ONLY that document so sibling docs in the
+ *   batch still succeed and the queue is never blocked forever.
+ */
+export function classifyFirestoreTransactionError(
+  error: unknown
+): FirestoreTxErrorClassification {
+  const rawCode =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+
+  if (rawCode === 10 || normalizeErrorCode(rawCode) === "aborted") {
+    return { retryable: true, httpsCode: "aborted", reason: "aborted" };
+  }
+  if (rawCode === 14 || normalizeErrorCode(rawCode) === "unavailable") {
+    return { retryable: true, httpsCode: "unavailable", reason: "unavailable" };
+  }
+  if (
+    rawCode === 4 ||
+    normalizeErrorCode(rawCode) === "deadline-exceeded" ||
+    normalizeErrorCode(rawCode) === "deadline_exceeded"
+  ) {
+    return {
+      retryable: true,
+      httpsCode: "deadline-exceeded",
+      reason: "deadline_exceeded",
+    };
+  }
+  if (
+    rawCode === 8 ||
+    normalizeErrorCode(rawCode) === "resource-exhausted" ||
+    normalizeErrorCode(rawCode) === "resource_exhausted"
+  ) {
+    return {
+      retryable: true,
+      httpsCode: "resource-exhausted",
+      reason: "resource_exhausted",
+    };
+  }
+  if (rawCode === 1 || normalizeErrorCode(rawCode) === "cancelled") {
+    return { retryable: true, httpsCode: "cancelled", reason: "cancelled" };
+  }
+
+  const label =
+    rawCode === 3 || normalizeErrorCode(rawCode) === "invalid-argument"
+      ? "invalid_argument"
+      : rawCode === 9 || normalizeErrorCode(rawCode) === "failed-precondition"
+        ? "failed_precondition"
+        : typeof rawCode === "string" && rawCode.trim().length > 0
+          ? normalizeErrorCode(rawCode)
+          : typeof rawCode === "number"
+            ? String(rawCode)
+            : "invalid_document";
+
+  return {
+    retryable: false,
+    reason: `write_error:${label}`,
+  };
+}
+
+function normalizeErrorCode(code: unknown): string {
+  return typeof code === "string"
+    ? code.trim().toLowerCase().replace(/\s+/g, "_")
+    : "";
+}
+
+export interface ReceivedSyncDocProgress {
+  seq: number;
+  status: SyncPushItemStatus;
+  hash?: string;
+  prevHash?: string;
+}
+
 export interface DeviceSyncProgressInput {
   previousLastAckedSeq: number;
   previousLastChainHash: string;
   serverNowMs: number;
   deviceNowMs: number;
-  acceptedDocs: ReadonlyArray<{
-    seq: number;
-    hash: string;
-    prevHash: string;
-    status: "created" | "duplicate";
-  }>;
+  receivedDocs: ReadonlyArray<ReceivedSyncDocProgress>;
 }
 
 export interface DeviceSyncProgressResult {
@@ -502,6 +598,10 @@ export interface DeviceSyncProgressResult {
 /**
  * Computes the monotonic `devices/{did}` sync state update plus tamper-evident
  * sequence-gap / hash-chain checks (`sync-strategy §8.3`, `§10.6(4-5)`).
+ *
+ * Accepts EVERY seq the server received in this batch (`created`, `duplicate`,
+ * `conflict`, `failed`) so a rejected or conflicting seq never triggers a
+ * false `sync.seq_gap` or `sync.chain_break` alert on subsequent valid rows.
  */
 export function evaluateDeviceSyncProgress(
   input: DeviceSyncProgressInput
@@ -511,20 +611,23 @@ export function evaluateDeviceSyncProgress(
 
   let trackedSeq = input.previousLastAckedSeq;
   let trackedHash = input.previousLastChainHash;
+  let previousWasAccepted = true;
   let seqGapDetected = false;
   let chainBreakDetected = false;
 
-  for (const doc of input.acceptedDocs) {
+  for (const doc of input.receivedDocs) {
     if (doc.seq <= trackedSeq) {
-      // Idempotent retry of an already-acked seq; never regress tracked state.
+      // Idempotent retry of an already-processed seq; never regress tracked state.
       continue;
     }
 
+    const isAccepted = doc.status === "created" || doc.status === "duplicate";
+
     if (doc.seq > trackedSeq + 1) {
       seqGapDetected = true;
-    } else if (doc.seq === trackedSeq + 1) {
+    } else if (doc.seq === trackedSeq + 1 && isAccepted && previousWasAccepted) {
       if (trackedSeq === 0) {
-        if (doc.prevHash !== "") {
+        if ((doc.prevHash ?? "") !== "") {
           chainBreakDetected = true;
         }
       } else if (trackedHash !== "" && doc.prevHash !== trackedHash) {
@@ -533,7 +636,16 @@ export function evaluateDeviceSyncProgress(
     }
 
     trackedSeq = doc.seq;
-    trackedHash = doc.hash;
+    if (isAccepted) {
+      if (typeof doc.hash === "string" && doc.hash.length > 0) {
+        trackedHash = doc.hash;
+      }
+      previousWasAccepted = true;
+    } else {
+      // A failed or conflicting seq was still received by the server (no gap),
+      // but its hash was not accepted onto the ledger chain.
+      previousWasAccepted = false;
+    }
   }
 
   return {

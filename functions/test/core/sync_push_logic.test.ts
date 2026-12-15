@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { computePayloadHash, HASH_VERSION } from "../../src/core/hash";
 import { ALL_MODULE_IDS, type ModuleId } from "../../src/core/modules";
 import {
+  classifyFirestoreTransactionError,
   CLOCK_SKEW_THRESHOLD_MS,
   computeDocumentFlags,
   evaluateDeviceSyncProgress,
@@ -411,11 +412,73 @@ describe("syncPushLogic pure unit tests (TAS2-32)", () => {
         payload: {},
       });
       expect(ulidSkewFlags).toEqual(["clock_skew"]);
+
+      // Backdated deviceTime (< revokedAt) cannot hide a post-revocation ULID
+      const backdatedPostRevoke = computeDocumentFlags({
+        docId: new UlidFactory().next(baseMs + 10_000),
+        deviceTimeMs: baseMs - 60_000,
+        serverNowMs: baseMs + 10_000,
+        deviceRevokedAtMs: baseMs,
+        duplicateNumber: false,
+        payload: {},
+      });
+      expect(backdatedPostRevoke).toContain("device_revoked");
+    });
+  });
+
+  describe("classifyFirestoreTransactionError", () => {
+    it("marks transient Firestore/gRPC errors retryable and permanent write errors non-retryable", () => {
+      expect(classifyFirestoreTransactionError({ code: 10 })).toEqual({
+        retryable: true,
+        httpsCode: "aborted",
+        reason: "aborted",
+      });
+      expect(classifyFirestoreTransactionError({ code: "UNAVAILABLE" })).toEqual({
+        retryable: true,
+        httpsCode: "unavailable",
+        reason: "unavailable",
+      });
+      expect(classifyFirestoreTransactionError({ code: 4 })).toEqual({
+        retryable: true,
+        httpsCode: "deadline-exceeded",
+        reason: "deadline_exceeded",
+      });
+      expect(
+        classifyFirestoreTransactionError({ code: "resource-exhausted" })
+      ).toEqual({
+        retryable: true,
+        httpsCode: "resource-exhausted",
+        reason: "resource_exhausted",
+      });
+      expect(classifyFirestoreTransactionError({ code: 1 })).toEqual({
+        retryable: true,
+        httpsCode: "cancelled",
+        reason: "cancelled",
+      });
+
+      expect(classifyFirestoreTransactionError({ code: 3 })).toEqual({
+        retryable: false,
+        reason: "write_error:invalid_argument",
+      });
+      expect(
+        classifyFirestoreTransactionError({ code: "failed-precondition" })
+      ).toEqual({
+        retryable: false,
+        reason: "write_error:failed_precondition",
+      });
+      expect(
+        classifyFirestoreTransactionError(
+          new Error("Cannot convert an array value in an array value")
+        )
+      ).toEqual({
+        retryable: false,
+        reason: "write_error:invalid_document",
+      });
     });
   });
 
   describe("evaluateDeviceSyncProgress", () => {
-    it("advances lastAckedSeq monotonically, detects gaps and broken chains, and ignores retries", () => {
+    it("advances lastAckedSeq monotonically, avoids false gaps on failed/conflict seqs, and catches real gaps/chain breaks", () => {
       const h1 = "a".repeat(64);
       const h2 = "b".repeat(64);
       const h4 = "d".repeat(64);
@@ -425,7 +488,7 @@ describe("syncPushLogic pure unit tests (TAS2-32)", () => {
         previousLastChainHash: "",
         serverNowMs: 1000000,
         deviceNowMs: 999000,
-        acceptedDocs: [
+        receivedDocs: [
           { seq: 1, hash: h1, prevHash: "", status: "created" },
           { seq: 2, hash: h2, prevHash: h1, status: "created" },
         ],
@@ -445,7 +508,7 @@ describe("syncPushLogic pure unit tests (TAS2-32)", () => {
         previousLastChainHash: h2,
         serverNowMs: 1000000 + CLOCK_SKEW_THRESHOLD_MS + 100,
         deviceNowMs: 1000000,
-        acceptedDocs: [{ seq: 1, hash: h1, prevHash: "", status: "duplicate" }],
+        receivedDocs: [{ seq: 1, hash: h1, prevHash: "", status: "duplicate" }],
       });
       expect(retry.nextLastAckedSeq).toBe(2);
       expect(retry.nextLastChainHash).toBe(h2);
@@ -453,24 +516,57 @@ describe("syncPushLogic pure unit tests (TAS2-32)", () => {
       expect(retry.seqGapDetected).toBe(false);
       expect(retry.chainBreakDetected).toBe(false);
 
-      // Sequence gap (2 -> 4)
+      // Failed seq in the middle (seq 2 failed, seq 3 created) -> NO false gap or chain break!
+      const failedInMiddle = evaluateDeviceSyncProgress({
+        previousLastAckedSeq: 0,
+        previousLastChainHash: "",
+        serverNowMs: 1000000,
+        deviceNowMs: 1000000,
+        receivedDocs: [
+          { seq: 1, hash: h1, prevHash: "", status: "created" },
+          { seq: 2, status: "failed" },
+          { seq: 3, hash: "c".repeat(64), prevHash: "e".repeat(64), status: "created" },
+        ],
+      });
+      expect(failedInMiddle.nextLastAckedSeq).toBe(3);
+      expect(failedInMiddle.seqGapDetected).toBe(false);
+      expect(failedInMiddle.chainBreakDetected).toBe(false);
+
+      // Conflict seq in the middle -> NO false gap or chain break!
+      const conflictInMiddle = evaluateDeviceSyncProgress({
+        previousLastAckedSeq: 3,
+        previousLastChainHash: "c".repeat(64),
+        serverNowMs: 1000000,
+        deviceNowMs: 1000000,
+        receivedDocs: [
+          { seq: 4, status: "conflict" },
+          { seq: 5, hash: "e".repeat(64), prevHash: "d".repeat(64), status: "created" },
+        ],
+      });
+      expect(conflictInMiddle.nextLastAckedSeq).toBe(5);
+      expect(conflictInMiddle.seqGapDetected).toBe(false);
+      expect(conflictInMiddle.chainBreakDetected).toBe(false);
+
+      // True missing sequence gap (2 -> 4)
       const gap = evaluateDeviceSyncProgress({
         previousLastAckedSeq: 2,
         previousLastChainHash: h2,
         serverNowMs: 1000000,
         deviceNowMs: 1000000,
-        acceptedDocs: [{ seq: 4, hash: h4, prevHash: "c".repeat(64), status: "created" }],
+        receivedDocs: [
+          { seq: 4, hash: h4, prevHash: "c".repeat(64), status: "created" },
+        ],
       });
       expect(gap.nextLastAckedSeq).toBe(4);
       expect(gap.seqGapDetected).toBe(true);
 
-      // Broken hash chain on consecutive seq (2 -> 3 with wrong prevHash)
+      // Broken hash chain on consecutive accepted seq (2 -> 3 with wrong prevHash)
       const broken = evaluateDeviceSyncProgress({
         previousLastAckedSeq: 2,
         previousLastChainHash: h2,
         serverNowMs: 1000000,
         deviceNowMs: 1000000,
-        acceptedDocs: [
+        receivedDocs: [
           { seq: 3, hash: "c".repeat(64), prevHash: "f".repeat(64), status: "created" },
         ],
       });
@@ -482,7 +578,7 @@ describe("syncPushLogic pure unit tests (TAS2-32)", () => {
         previousLastChainHash: "",
         serverNowMs: 1000000,
         deviceNowMs: 1000000,
-        acceptedDocs: [{ seq: 1, hash: h1, prevHash: h2, status: "created" }],
+        receivedDocs: [{ seq: 1, hash: h1, prevHash: h2, status: "created" }],
       });
       expect(badGenesis.chainBreakDetected).toBe(true);
     });

@@ -10,9 +10,15 @@ import 'package:tashil_erp/core/providers.dart'
         outboxBackupServiceProvider,
         outboxWriterProvider,
         telemetryServiceProvider;
+import 'package:tashil_erp/core/sync/connectivity_monitor.dart';
 import 'package:tashil_erp/core/sync/firebase_sync_push_transport.dart';
 import 'package:tashil_erp/core/sync/push_worker.dart';
 import 'package:tashil_erp/core/sync/sync_models.dart';
+
+/// Injectable [ConnectivityMonitor] (defaults to `connectivity_plus`).
+final connectivityMonitorProvider = Provider<ConnectivityMonitor>(
+  (ref) => ConnectivityPlusMonitor(),
+);
 
 /// Injectable [SyncPushTransport] (defaults to `syncPush` in `europe-west1`).
 final syncPushTransportProvider = Provider<SyncPushTransport>(
@@ -85,6 +91,67 @@ final pushSyncSchedulerProvider = Provider<PushSyncScheduler>((ref) {
   );
   ref.onDispose(scheduler.dispose);
   return scheduler;
+});
+
+/// Coordinates activation-gated background push triggers (`TAS2-32`):
+/// - Starts [PushSyncScheduler] periodic timer once the device is activated.
+/// - Subscribes to [ConnectivityMonitor.onOnlineChanged] to drain with
+///   reconnect jitter (`0..10s`, `sync-strategy §11.5`) when network returns.
+/// - Triggers [PushSyncScheduler.triggerIfPending] on startup and app resume.
+/// - Tears everything down cleanly on deactivation, revocation, or dispose.
+class SyncLifecycleController {
+  new({required this.isActive, this.scheduler});
+
+  final bool isActive;
+  final PushSyncScheduler? scheduler;
+
+  bool get isSchedulerRunning => scheduler?.isRunning ?? false;
+
+  /// Invoked by `TashilApp` on `AppLifecycleState.resumed`.
+  Future<PushRunSummary?> onAppResumed() {
+    if (!isActive || scheduler == null) {
+      return Future<PushRunSummary?>.value();
+    }
+    return scheduler!.triggerIfPending();
+  }
+
+  void dispose() {
+    scheduler?.dispose();
+  }
+}
+
+/// App-level provider watched by `TashilApp` to start/stop periodic and
+/// connectivity-driven pushes based on `deviceActivationProvider` (`TAS2-32`).
+final syncLifecycleProvider = Provider<SyncLifecycleController>((ref) {
+  final identity = ref.watch(
+    deviceActivationProvider.select((s) => s.identity),
+  );
+  final isActive = identity != null && !identity.isRevoked;
+  if (!isActive) {
+    return SyncLifecycleController(isActive: false);
+  }
+
+  final scheduler = ref.watch(pushSyncSchedulerProvider);
+  final connectivity = ref.watch(connectivityMonitorProvider);
+
+  scheduler.start();
+  unawaited(scheduler.triggerIfPending());
+
+  final sub = connectivity.onOnlineChanged.listen((online) {
+    if (online) {
+      unawaited(scheduler.notifyOnline());
+    }
+  });
+
+  final controller = SyncLifecycleController(
+    isActive: true,
+    scheduler: scheduler,
+  );
+  ref.onDispose(() {
+    unawaited(sub.cancel());
+    controller.dispose();
+  });
+  return controller;
 });
 
 /// Streams the most recent successful sync timestamp (`last_push_at` /
