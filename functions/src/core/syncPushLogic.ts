@@ -1,6 +1,7 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { computePayloadHash, HASH_VERSION } from "./hash";
 import type { ModuleId } from "./modules";
+import type { BarcodeConflictDetails } from "./productsOffline";
 import { extractUlidTimestampMs, isValidUlid } from "./ulid";
 
 /** Maximum number of documents accepted in a single `syncPush` batch (sync-strategy §3). */
@@ -71,6 +72,8 @@ export const SYNC_PUSH_COLLECTION_SPECS: Readonly<
   expenses: { module: "expenses", branchMode: "single" },
   // Parties — offline customer_create exception (core-schema §4.1, §6.2)
   customers: { module: "parties", branchMode: "optional" },
+  // Products — offline product_create exception (Decision #23, TAS2-116)
+  products: { module: "products", branchMode: "optional" },
 };
 
 export type SyncPushFlag =
@@ -86,6 +89,7 @@ export interface SyncPushItemResult {
   status: SyncPushItemStatus;
   reason?: string;
   flags?: SyncPushFlag[];
+  conflict?: BarcodeConflictDetails;
 }
 
 export interface VerifiedDeviceClaims {

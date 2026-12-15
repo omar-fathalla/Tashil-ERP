@@ -3,6 +3,7 @@ import 'dart:async' show unawaited;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
@@ -17,6 +18,7 @@ import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/barcode_label_sheet.dart';
+import 'package:tashil_erp/features/products/presentation/duplicate_barcode_conflict_dialog.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
 import 'package:tashil_erp/features/scanning/barcode_scanner_listener.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
@@ -26,8 +28,8 @@ import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart'
 /// `TAS2-11`).
 typedef BarcodeScanCallback = Future<String?> Function(BuildContext context);
 
-/// Online-only M3 RTL product creation and editing screen (`TAS2-8`,
-/// `docs/plan/steps/07-products.md` Task 2, `core-schema §3.3–§3.6`).
+/// M3 RTL product creation and editing screen (`TAS2-8`, `TAS2-116`,
+/// Decision #23, `core-schema §3.3–§3.6`).
 ///
 /// Key invariants:
 /// - Prices are entered in EGP and converted to integer piastres without
@@ -36,12 +38,25 @@ typedef BarcodeScanCallback = Future<String?> Function(BuildContext context);
 ///   without `double` ([parseQuantityToMilli]).
 /// - Server-computed `costPrice` is read-only on edit (`core-schema §3.3`).
 /// - Products cannot be deleted from the UI — only deactivated via `isActive`.
-/// - Offline: saving is disabled with a clear Arabic explanation.
+/// - Adding a new product works offline (saved locally as pending with
+///   `revision = 0` and queued in `sync_outbox`). Editing an existing synced
+///   product requires connectivity.
+/// - `cashier` (anyone without `products.edit`) is blocked from this screen.
 class ProductFormScreen extends ConsumerStatefulWidget {
-  const new({super.key, this.productId, this.onScanBarcode});
+  const new({
+    super.key,
+    this.productId,
+    this.resolvingPendingProductId,
+    this.onScanBarcode,
+  });
 
   /// `null` for creating a new product, or the ULID of an existing product.
   final String? productId;
+
+  /// When non-null, saving edits to [productId] discards this pending offline
+  /// product (`revision == 0`) and re-points any local references to
+  /// [productId] (`TAS2-116`).
+  final String? resolvingPendingProductId;
 
   /// Optional barcode scanner trigger for primary/extra barcode fields.
   final BarcodeScanCallback? onScanBarcode;
@@ -135,9 +150,18 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   Future<void> _loadExistingProduct() async {
     try {
       final branchId = ref.read(deviceActivationProvider).identity?.branchId;
-      final record = await ref
+      var record = await ref
           .read(productRepositoryProvider)
           .loadForEdit(_activeProductId!, branchId: branchId);
+      if (record == null &&
+          ref.read(isOnlineProvider) &&
+          ref.read(syncLifecycleProvider).isActive) {
+        await ref.read(syncLifecycleProvider).triggerPull();
+        if (!mounted) return;
+        record = await ref
+            .read(productRepositoryProvider)
+            .loadForEdit(_activeProductId!, branchId: branchId);
+      }
       if (!mounted) return;
       if (record == null) {
         setState(() {
@@ -147,31 +171,34 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         return;
       }
 
+      final resolvedRecord = record;
       setState(() {
         _loading = false;
-        _expectedRevision = record.revision;
-        _initialSellingPrice = record.sellingPrice;
-        _readOnlyCostPrice = record.costPrice;
-        _nameController.text = record.name;
-        _nameEnController.text = record.nameEn ?? '';
-        _skuController.text = record.sku ?? '';
-        _selectedCategoryId = record.categoryId;
-        _selectedBaseUnitId = record.baseUnitId;
+        _expectedRevision = resolvedRecord.revision;
+        _initialSellingPrice = resolvedRecord.sellingPrice;
+        _readOnlyCostPrice = resolvedRecord.costPrice;
+        _nameController.text = resolvedRecord.name;
+        _nameEnController.text = resolvedRecord.nameEn ?? '';
+        _skuController.text = resolvedRecord.sku ?? '';
+        _selectedCategoryId = resolvedRecord.categoryId;
+        _selectedBaseUnitId = resolvedRecord.baseUnitId;
         _sellingPriceController.text = formatPiastresForInput(
-          record.sellingPrice,
+          resolvedRecord.sellingPrice,
         );
-        _branchBasePriceController.text = record.branchBasePrice == null
+        _branchBasePriceController.text = resolvedRecord.branchBasePrice == null
             ? ''
-            : formatPiastresForInput(record.branchBasePrice!);
-        _minStockController.text = formatQuantityMilli(record.minStockMilli);
-        _trackStock = record.trackStock;
-        _allowNegativeStock = record.allowNegativeStock;
-        _isWeighed = record.isWeighed;
-        _isActive = record.isActive;
+            : formatPiastresForInput(resolvedRecord.branchBasePrice!);
+        _minStockController.text = formatQuantityMilli(
+          resolvedRecord.minStockMilli,
+        );
+        _trackStock = resolvedRecord.trackStock;
+        _allowNegativeStock = resolvedRecord.allowNegativeStock;
+        _isWeighed = resolvedRecord.isWeighed;
+        _isActive = resolvedRecord.isActive;
         _units
           ..clear()
           ..addAll([
-            for (final u in record.units)
+            for (final u in resolvedRecord.units)
               _EditableUnit(
                 id: u.id,
                 name: u.name,
@@ -185,7 +212,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         _barcodes
           ..clear()
           ..addAll([
-            for (final b in record.barcodes)
+            for (final b in resolvedRecord.barcodes)
               _EditableBarcode(
                 barcode: b.barcode,
                 unitIndex: b.unitIndex,
@@ -200,6 +227,25 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         _loadError = 'تعذّر تحميل بيانات الصنف: $error';
       });
     }
+  }
+
+  Future<void> _handleBarcodeConflict(BarcodeConflictInfo conflict) async {
+    final action = await showDuplicateBarcodeConflictDialog(
+      context,
+      conflict: conflict,
+    );
+    if (!mounted || action != DuplicateBarcodeConflictAction.editExisting) {
+      return;
+    }
+    await Navigator.of(context).pushReplacement<SavedProductResult, Object?>(
+      MaterialPageRoute<SavedProductResult>(
+        builder: (_) => ProductFormScreen(
+          productId: conflict.existingProductId,
+          resolvingPendingProductId: widget.resolvingPendingProductId,
+          onScanBarcode: widget.onScanBarcode,
+        ),
+      ),
+    );
   }
 
   Future<void> _addBarcodeFromInput() async {
@@ -217,7 +263,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
     final conflict = await ref
         .read(productRepositoryProvider)
-        .findConflictingBarcodeProductName(
+        .findConflictingBarcode(
           normalized,
           excludingProductId: _activeProductId,
         );
@@ -225,8 +271,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     if (conflict != null) {
       setState(
         () => _barcodeError =
-            'الباركود $normalized مسجل بالفعل للصنف "$conflict".',
+            'الباركود $normalized مسجل بالفعل للصنف '
+            '"${conflict.existingProductName}".',
       );
+      await _handleBarcodeConflict(conflict);
       return;
     }
 
@@ -425,10 +473,17 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       return;
     }
 
-    final branchId = ref.read(deviceActivationProvider).identity?.branchId;
+    final identity = ref.read(deviceActivationProvider).identity;
+    final branchId = identity?.branchId;
     final hasBranch = branchId != null && branchId.isNotEmpty;
+    final isOnline = ref.read(isOnlineProvider);
+    final isDeviceActivated = identity != null && !identity.isRevoked;
+    final shouldCreateOffline = !_isEdit && (!isOnline || !isDeviceActivated);
+
     int? branchBasePrice;
-    if (hasBranch && _branchBasePriceController.text.trim().isNotEmpty) {
+    if (!shouldCreateOffline &&
+        hasBranch &&
+        _branchBasePriceController.text.trim().isNotEmpty) {
       branchBasePrice = parseEgpToPiastres(_branchBasePriceController.text);
       if (branchBasePrice == null) {
         setState(() => _formError = 'سعر الفرع غير صالح.');
@@ -442,52 +497,75 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       _barcodeError = null;
     });
 
+    final draft = ProductFormDraft(
+      id: _activeProductId,
+      expectedRevision: _expectedRevision,
+      name: _nameController.text.trim(),
+      nameEn: _nameEnController.text.trim().isEmpty
+          ? null
+          : _nameEnController.text.trim(),
+      categoryId: _selectedCategoryId,
+      baseUnitId: baseUnitId,
+      sku: _skuController.text.trim().isEmpty
+          ? null
+          : _skuController.text.trim(),
+      sellingPrice: sellingPrice,
+      minStockMilli: minStockMilli,
+      trackStock: _trackStock,
+      allowNegativeStock: _allowNegativeStock,
+      isWeighed: _isWeighed,
+      isActive: _isActive,
+      branchBasePrice: branchBasePrice,
+      units: <ProductUnitDraft>[
+        for (final u in _units)
+          ProductUnitDraft(
+            id: u.id,
+            name: u.name,
+            factorMilli: u.factorMilli,
+            sellingPrice: u.sellingPrice,
+            branchSellingPrice: u.branchSellingPrice,
+            isDefaultSale: u.isDefaultSale,
+            isDefaultPurchase: u.isDefaultPurchase,
+          ),
+      ],
+      barcodes: <ProductBarcodeDraft>[
+        for (final b in _barcodes)
+          ProductBarcodeDraft(
+            barcode: b.barcode,
+            unitIndex: b.unitIndex,
+            existingRevision: b.existingRevision,
+          ),
+      ],
+    );
+
     try {
-      final saved = await ref
-          .read(productRepositoryProvider)
-          .saveProduct(
-            ProductFormDraft(
-              id: _activeProductId,
-              expectedRevision: _expectedRevision,
-              name: _nameController.text.trim(),
-              nameEn: _nameEnController.text.trim().isEmpty
-                  ? null
-                  : _nameEnController.text.trim(),
-              categoryId: _selectedCategoryId,
-              baseUnitId: baseUnitId,
-              sku: _skuController.text.trim().isEmpty
-                  ? null
-                  : _skuController.text.trim(),
-              sellingPrice: sellingPrice,
-              minStockMilli: minStockMilli,
-              trackStock: _trackStock,
-              allowNegativeStock: _allowNegativeStock,
-              isWeighed: _isWeighed,
-              isActive: _isActive,
-              branchBasePrice: branchBasePrice,
-              units: <ProductUnitDraft>[
-                for (final u in _units)
-                  ProductUnitDraft(
-                    id: u.id,
-                    name: u.name,
-                    factorMilli: u.factorMilli,
-                    sellingPrice: u.sellingPrice,
-                    branchSellingPrice: u.branchSellingPrice,
-                    isDefaultSale: u.isDefaultSale,
-                    isDefaultPurchase: u.isDefaultPurchase,
-                  ),
-              ],
-              barcodes: <ProductBarcodeDraft>[
-                for (final b in _barcodes)
-                  ProductBarcodeDraft(
-                    barcode: b.barcode,
-                    unitIndex: b.unitIndex,
-                    existingRevision: b.existingRevision,
-                  ),
-              ],
-            ),
-            branchId: hasBranch ? branchId : null,
+      final repo = ref.read(productRepositoryProvider);
+      final SavedProductResult saved;
+      if (shouldCreateOffline) {
+        final memberId =
+            ref.read(memberSessionProvider).activeMember?.id ??
+            '01J00000000000000000000000';
+        saved = await repo.createProductOffline(
+          draft,
+          createdBy: memberId,
+          deviceId: identity?.deviceId,
+          branchId: hasBranch ? branchId : null,
+        );
+      } else {
+        saved = await repo.saveProduct(
+          draft,
+          branchId: hasBranch ? branchId : null,
+        );
+        final pendingToResolve = widget.resolvingPendingProductId;
+        if (pendingToResolve != null &&
+            pendingToResolve.isNotEmpty &&
+            pendingToResolve != saved.productId) {
+          await repo.resolvePendingProductConflict(
+            pendingProductId: pendingToResolve,
+            existingProductId: saved.productId,
           );
+        }
+      }
       if (!mounted) return;
       Navigator.of(context).pop(saved);
     } on ProductPartialSaveException catch (partial) {
@@ -510,6 +588,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           _formError = partial.cause.messageAr;
         }
       });
+      if (partial.cause.barcodeConflict != null) {
+        await _handleBarcodeConflict(partial.cause.barcodeConflict!);
+      }
     } on ProductIntegrityException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -520,6 +601,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           _formError = error.messageAr;
         }
       });
+      if (error.barcodeConflict != null) {
+        await _handleBarcodeConflict(error.barcodeConflict!);
+      }
     } on UpsertMasterException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -530,6 +614,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           _formError = error.messageAr;
         }
       });
+      if (error.barcodeConflict != null) {
+        await _handleBarcodeConflict(error.barcodeConflict!);
+      }
     }
   }
 
@@ -548,12 +635,30 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     final categories =
         ref.watch(categoriesStreamProvider).value ?? const <CatalogCategory>[];
     final units = ref.watch(unitsStreamProvider).value ?? const <CatalogUnit>[];
-    final branchId = ref.watch(
-      deviceActivationProvider.select((s) => s.identity?.branchId),
+    final identity = ref.watch(
+      deviceActivationProvider.select((s) => s.identity),
     );
+    final branchId = identity?.branchId;
     final hasBranch = branchId != null && branchId.isNotEmpty;
+    final isDeviceActivated = identity != null && !identity.isRevoked;
+    final willCreateOffline = !_isEdit && (!isOnline || !isDeviceActivated);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+
+    if (!canEdit) {
+      return Scaffold(
+        appBar: AppBar(title: Text(_isEdit ? 'تعديل صنف' : 'إضافة صنف جديد')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(TashilSpacing.page),
+            child: _OfflineNoticeBanner(
+              key: Key('product_form_readonly_banner'),
+              message: 'ليس لديك صلاحية إضافة أو تعديل الأصناف.',
+            ),
+          ),
+        ),
+      );
+    }
 
     final effectiveBaseUnitId =
         _selectedBaseUnitId != null &&
@@ -567,7 +672,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         ? _selectedCategoryId
         : null;
 
-    final canSubmit = isOnline && canEdit && !_saving && !_loading;
+    final canSubmit =
+        canEdit && !_saving && !_loading && (!_isEdit || isOnline);
 
     return BarcodeScannerListener(
       enabled: canEdit && !_saving && !_loading,
@@ -594,19 +700,20 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   TashilSpacing.xl,
                 ),
                 children: [
-                  if (!isOnline) ...[
+                  if (willCreateOffline) ...[
                     const _OfflineNoticeBanner(
                       key: Key('product_form_offline_banner'),
                       message:
-                          'إضافة أو تعديل الأصناف متاح عند الاتصال بالإنترنت '
-                          'فقط. أعد الاتصال بالشبكة لحفظ التعديلات.',
+                          'سيُحفظ الصنف محلياً كصنف معلق ويعمل فوراً في البحث '
+                          'والبيع، وستتم مزامنته تلقائياً عند الاتصال.',
                     ),
                     const SizedBox(height: TashilSpacing.md),
-                  ],
-                  if (!canEdit) ...[
+                  ] else if (_isEdit && !isOnline) ...[
                     const _OfflineNoticeBanner(
-                      key: Key('product_form_readonly_banner'),
-                      message: 'ليس لديك صلاحية إضافة أو تعديل الأصناف.',
+                      key: Key('product_form_offline_banner'),
+                      message:
+                          'تعديل الأصناف المسجّلة متاح عند الاتصال بالإنترنت '
+                          'فقط. أعد الاتصال بالشبكة لحفظ التعديلات.',
                     ),
                     const SizedBox(height: TashilSpacing.md),
                   ],

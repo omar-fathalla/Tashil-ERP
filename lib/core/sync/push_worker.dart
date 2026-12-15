@@ -34,6 +34,32 @@ Map<String, DocumentStatusMirrorCallback> defaultDocumentStatusMirrors() {
         ),
       );
     },
+    'products': (db, {required docId, required syncStatus, syncedAtMs}) async {
+      if (syncStatus != 'synced') return;
+      // Clear pending flag (`revision == 0 -> 1`) on the confirmed product and
+      // its pending barcodes without downgrading any higher pulled revision
+      // (`TAS2-116`, Decision #23).
+      await (db.update(
+        db.products,
+      )..where((t) => t.id.equals(docId) & t.revision.equals(0))).write(
+        ProductsCompanion(
+          revision: const Value(1),
+          updatedAt: syncedAtMs != null
+              ? Value(syncedAtMs)
+              : const Value.absent(),
+        ),
+      );
+      await (db.update(
+        db.productBarcodes,
+      )..where((t) => t.productId.equals(docId) & t.revision.equals(0))).write(
+        ProductBarcodesCompanion(
+          revision: const Value(1),
+          updatedAt: syncedAtMs != null
+              ? Value(syncedAtMs)
+              : const Value.absent(),
+        ),
+      );
+    },
   };
 }
 
@@ -333,10 +359,13 @@ class PushWorker {
             syncedCount++;
             duplicateCount++;
           case SyncPushItemStatus.conflict:
+            final conflictReason = itemResult.conflict != null
+                ? itemResult.conflict!.encodeOutboxReason()
+                : (itemResult.reason ?? 'hash_conflict');
             await _markRowPermanentFailure(
               row,
               status: 'poison',
-              reason: itemResult.reason ?? 'hash_conflict',
+              reason: conflictReason,
             );
             poisonCount++;
           case SyncPushItemStatus.failed:

@@ -246,6 +246,29 @@ class DocumentCommitter {
     return result;
   }
 
+  /// Re-points local stock movement references from a discarded pending
+  /// offline product (`revision == 0`) to the existing server-registered
+  /// product inside an active Drift transaction (`TAS2-116`, Decision #23).
+  ///
+  /// Does not create, delete, or alter any stock quantity — preserves
+  /// `AGENTS.md` Rule #8 while re-associating movements written while offline.
+  static Future<void> repointLocalMovementsProductInTransaction(
+    AppDatabase db, {
+    required String fromProductId,
+    required String toProductId,
+  }) async {
+    if (!db.isInTransaction) {
+      throw StateError(
+        'repointLocalMovementsProductInTransaction must be called inside '
+        'AppDatabase.transaction().',
+      );
+    }
+    if (fromProductId == toProductId) return;
+    await (db.update(db.localStockMovements)
+          ..where((t) => t.productId.equals(fromProductId)))
+        .write(LocalStockMovementsCompanion(productId: Value(toProductId)));
+  }
+
   /// Runs [onAfterCommit] outside of an enclosing Drift transaction after a
   /// nested [commit] call completes.
   Future<void> runAfterCommit() async {

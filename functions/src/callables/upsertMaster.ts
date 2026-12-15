@@ -3,6 +3,10 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { requireCallerPermission } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import {
+  buildBarcodeConflictDetails,
+  type OfflineProductBarcode,
+} from "../core/productsOffline";
+import {
   buildPriceChangeLogEntries,
   enforceBarcodeUniquenessGuard,
   enforceCatalogIntegrityGuards,
@@ -87,14 +91,113 @@ export const upsertMaster = onCall(
         caller,
       });
 
-      // Enforce company-wide barcode uniqueness inside the transaction (`TAS2-8`).
+      // Enforce company-wide barcode uniqueness inside the transaction (`TAS2-8`, `TAS2-116`).
       if (parsed.collection === "productBarcodes" && !parsed.delete) {
+        let existingProductName: string | undefined;
+        let existingSellingPrice: number | undefined;
+        const isActiveBarcode =
+          exists &&
+          existingData !== undefined &&
+          (existingData.deletedAt === null ||
+            existingData.deletedAt === undefined);
+        const existingProductId =
+          typeof existingData?.productId === "string"
+            ? existingData.productId
+            : "";
+        const incomingProductId = String(parsed.data?.productId ?? "");
+        if (
+          isActiveBarcode &&
+          existingProductId.length > 0 &&
+          (existingProductId !== incomingProductId ||
+            parsed.expectedRevision === undefined)
+        ) {
+          const existingProdSnap = await tx.get(
+            db.doc(
+              `companies/${caller.companyId}/products/${existingProductId}`
+            )
+          );
+          const conflictInfo = buildBarcodeConflictDetails({
+            barcode: parsed.id,
+            existingProductId,
+            existingProductData: existingProdSnap.exists
+              ? (existingProdSnap.data() as Record<string, unknown>)
+              : undefined,
+          });
+          existingProductName = conflictInfo.existingProductName;
+          existingSellingPrice = conflictInfo.existingSellingPrice;
+        }
         enforceBarcodeUniquenessGuard({
           barcode: parsed.id,
           exists,
           existingData,
-          incomingProductId: String(parsed.data?.productId ?? ""),
+          incomingProductId,
           expectedRevision: parsed.expectedRevision,
+          existingProductName,
+          existingSellingPrice,
+        });
+      }
+
+      // Optional atomic barcode registration when creating/updating a product
+      // (`TAS2-116`): read & verify every barcode inside the same transaction
+      // before writing `products/{id}` so a conflict leaves zero orphan writes.
+      const inlineBarcodes: readonly OfflineProductBarcode[] =
+        parsed.collection === "products" &&
+        !parsed.delete &&
+        Array.isArray(parsed.data?.barcodes)
+          ? (parsed.data!.barcodes as OfflineProductBarcode[])
+          : [];
+      const inlineBarcodeSnaps: Array<{
+        entry: OfflineProductBarcode;
+        ref: FirebaseFirestore.DocumentReference;
+        exists: boolean;
+        data?: Record<string, unknown>;
+      }> = [];
+      for (const entry of inlineBarcodes) {
+        const bcRef = db.doc(
+          `companies/${caller.companyId}/productBarcodes/${entry.barcode}`
+        );
+        const bcSnap = await tx.get(bcRef);
+        const bcData = bcSnap.exists
+          ? (bcSnap.data() as Record<string, unknown>)
+          : undefined;
+        const isActiveBc =
+          bcSnap.exists &&
+          bcData !== undefined &&
+          (bcData.deletedAt === null || bcData.deletedAt === undefined);
+        if (isActiveBc) {
+          const ownerProductId =
+            typeof bcData.productId === "string" ? bcData.productId : "";
+          if (ownerProductId !== parsed.id) {
+            const ownerProdSnap =
+              ownerProductId.length > 0
+                ? await tx.get(
+                    db.doc(
+                      `companies/${caller.companyId}/products/${ownerProductId}`
+                    )
+                  )
+                : null;
+            const conflictInfo = buildBarcodeConflictDetails({
+              barcode: entry.barcode,
+              existingProductId: ownerProductId,
+              existingProductData: ownerProdSnap?.exists
+                ? (ownerProdSnap.data() as Record<string, unknown>)
+                : undefined,
+            });
+            enforceBarcodeUniquenessGuard({
+              barcode: entry.barcode,
+              exists: true,
+              existingData: bcData,
+              incomingProductId: parsed.id,
+              existingProductName: conflictInfo.existingProductName,
+              existingSellingPrice: conflictInfo.existingSellingPrice,
+            });
+          }
+        }
+        inlineBarcodeSnaps.push({
+          entry,
+          ref: bcRef,
+          exists: bcSnap.exists,
+          data: bcData,
         });
       }
 
@@ -232,12 +335,19 @@ export const upsertMaster = onCall(
       };
 
       // Server-computed weighted-average costPrice on products is never
-      // writable by clients (`core-schema §3.3 & §5.3`).
+      // writable by clients (`core-schema §3.3 & §5.3`). Inline `barcodes`
+      // are stored in `productBarcodes/{barcode}`, never inside `products/{id}`.
+      // Also preserve `payloadHash` from offline `product_create` so late
+      // outbox retries after an online edit still ACK as `duplicate`.
       if (parsed.collection === "products") {
+        delete payloadToWrite.barcodes;
         payloadToWrite.costPrice =
           exists && typeof existingData?.costPrice === "number"
             ? existingData.costPrice
             : 0;
+        if (exists && typeof existingData?.payloadHash === "string") {
+          payloadToWrite.payloadHash = existingData.payloadHash;
+        }
       }
 
       // Preserve system marker and original offline creation payloadHash on
@@ -258,6 +368,30 @@ export const upsertMaster = onCall(
       } else {
         payloadToWrite.createdAt = now;
         tx.create(docRef, payloadToWrite);
+      }
+
+      for (const bc of inlineBarcodeSnaps) {
+        const prevRev =
+          bc.exists && typeof bc.data?.revision === "number"
+            ? bc.data.revision
+            : 0;
+        const bcPayload: Record<string, unknown> = {
+          id: bc.entry.barcode,
+          companyId: caller.companyId,
+          barcode: bc.entry.barcode,
+          productId: parsed.id,
+          productUnitId: bc.entry.productUnitId,
+          revision: prevRev + 1,
+          deletedAt: null,
+          updatedAt: now,
+          updatedBy: caller.memberId,
+          createdAt: bc.exists ? (bc.data?.createdAt ?? now) : now,
+        };
+        if (bc.exists) {
+          tx.set(bc.ref, bcPayload);
+        } else {
+          tx.create(bc.ref, bcPayload);
+        }
       }
 
       writePriceLogs();

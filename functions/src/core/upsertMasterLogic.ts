@@ -6,6 +6,11 @@ import {
   parseAndNormalizePartyPhone,
 } from "./parties";
 import { hasPermission, PERMISSIONS, type Permission } from "./permissions";
+import {
+  isSafeBarcodeDocId,
+  normalizeBarcodeDigits,
+  type OfflineProductBarcode,
+} from "./productsOffline";
 import { isValidUlid } from "./ulid";
 
 const ulidSchema = z.string().refine(isValidUlid, "Must be a valid ULID.");
@@ -156,6 +161,13 @@ const UnitDataSchema = z
   })
   .strict();
 
+const productBarcodeInlineSchema = z
+  .object({
+    barcode: z.string().trim().min(1).max(128),
+    productUnitId: ulidSchema.nullable().optional(),
+  })
+  .strict();
+
 const ProductDataSchema = z
   .object({
     name: nonEmptyStr(200),
@@ -175,6 +187,7 @@ const ProductDataSchema = z
     isWeighed: z.boolean().default(false),
     isActive: z.boolean().default(true),
     units: z.array(productUnitSchema).max(20).default([]),
+    barcodes: z.array(productBarcodeInlineSchema).max(50).optional(),
   })
   .strict();
 
@@ -439,6 +452,53 @@ function validateCollectionPayload(
     };
   }
 
+  if (collection === "products" && Array.isArray(normalized.barcodes)) {
+    const unitIds = new Set<string>(
+      Array.isArray(normalized.units)
+        ? normalized.units
+            .map((u) =>
+              typeof u === "object" && u !== null
+                ? (u as Record<string, unknown>).id
+                : null
+            )
+            .filter((id): id is string => typeof id === "string")
+        : []
+    );
+    const seen = new Set<string>();
+    const cleanBarcodes: OfflineProductBarcode[] = [];
+    for (const rawEntry of normalized.barcodes as Array<{
+      barcode: string;
+      productUnitId?: string | null;
+    }>) {
+      const code = normalizeBarcodeDigits(rawEntry.barcode);
+      if (!isSafeBarcodeDocId(code)) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Product barcode contains forbidden characters or is empty."
+        );
+      }
+      if (seen.has(code)) {
+        throw new HttpsError(
+          "invalid-argument",
+          `Duplicate barcode '${code}' in product request.`
+        );
+      }
+      const unitId = rawEntry.productUnitId ?? null;
+      if (unitId !== null && !unitIds.has(unitId)) {
+        throw new HttpsError(
+          "invalid-argument",
+          `Barcode '${code}' references an unknown productUnitId.`
+        );
+      }
+      seen.add(code);
+      cleanBarcodes.push({ barcode: code, productUnitId: unitId });
+    }
+    return {
+      ...normalized,
+      barcodes: cleanBarcodes,
+    };
+  }
+
   if (collection === "productBarcodes") {
     return {
       ...normalized,
@@ -633,9 +693,18 @@ export function enforceBarcodeUniquenessGuard(options: {
   existingData?: Record<string, unknown>;
   incomingProductId: string;
   expectedRevision?: number;
+  existingProductName?: string;
+  existingSellingPrice?: number;
 }): void {
-  const { barcode, exists, existingData, incomingProductId, expectedRevision } =
-    options;
+  const {
+    barcode,
+    exists,
+    existingData,
+    incomingProductId,
+    expectedRevision,
+    existingProductName,
+    existingSellingPrice,
+  } = options;
   if (!exists || !existingData) return;
 
   const isActive =
@@ -645,15 +714,23 @@ export function enforceBarcodeUniquenessGuard(options: {
   const existingProductId =
     typeof existingData.productId === "string" ? existingData.productId : "";
 
+  const conflictDetails: Record<string, unknown> = {
+    reason: "barcode_already_exists",
+    barcode,
+    existingProductId,
+  };
+  if (existingProductName !== undefined) {
+    conflictDetails.existingProductName = existingProductName;
+  }
+  if (existingSellingPrice !== undefined) {
+    conflictDetails.existingSellingPrice = existingSellingPrice;
+  }
+
   if (existingProductId !== incomingProductId) {
     throw new HttpsError(
       "already-exists",
       `Barcode '${barcode}' is already assigned to another active product.`,
-      {
-        reason: "barcode_already_exists",
-        barcode,
-        existingProductId,
-      }
+      conflictDetails
     );
   }
 
@@ -661,11 +738,7 @@ export function enforceBarcodeUniquenessGuard(options: {
     throw new HttpsError(
       "already-exists",
       `Barcode '${barcode}' already exists on this product.`,
-      {
-        reason: "barcode_already_exists",
-        barcode,
-        existingProductId,
-      }
+      conflictDetails
     );
   }
 }

@@ -1,44 +1,60 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
+import 'package:tashil_erp/core/database/document_committer.dart';
+import 'package:tashil_erp/core/database/outbox_writer.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/sync/master_data_client.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 
-/// Online-only Reference repository for creating and editing products, their
-/// packaging `units[]`, `productBarcodes`, and per-branch `productBranchPrices`
-/// (`TAS2-8`, `docs/plan/steps/07-products.md`, `core-schema §3`).
+/// Reference repository for creating and editing products, their packaging
+/// `units[]`, `productBarcodes`, and per-branch `productBranchPrices`
+/// (`TAS2-8`, `TAS2-116`, Decision #23, `core-schema §3`).
 ///
 /// Architectural contract:
-/// - Writes ALWAYS go online through [MasterDataClient] (`upsertMaster`).
-/// - Local Drift tables (`products`, `product_units`, `product_barcodes`,
-///   `product_branch_prices`, `products_fts`) are NEVER mutated before server
-///   ACK and NEVER written to `sync_outbox`.
+/// - Online edits and creates go through [MasterDataClient] (`upsertMaster`).
+/// - Offline product creation (`createProductOffline`, Decision #23) saves the
+///   new product + units + barcodes locally as **pending** (`revision = 0`),
+///   indexes it in `products_fts`, and enqueues one `product_create` outbox
+///   row in **one Drift transaction** so it is immediately usable offline.
 /// - Products are NEVER deleted from the device UI — only deactivated via
-///   `isActive = false`.
+///   `isActive = false` (pending unconfirmed copies may be discarded only when
+///   resolving a server duplicate-barcode conflict via
+///   [resolvePendingProductConflict]).
 /// - `costPrice` is server-computed (weighted average from receiving) and is
 ///   never sent by clients.
 class ProductRepository {
   new(
     this._db, {
     required this._client,
+    OutboxWriter? outboxWriter,
     int Function()? now,
     this._ulidFactory,
     this.onAfterMutation,
-  }) : _now = now ?? _defaultNowMs,
+    this.onAfterOutboxWrite,
+  }) : _outboxWriter = outboxWriter ?? OutboxWriter(_db),
+       _now = now ?? _defaultNowMs,
        _fts = ProductsFtsIndex(_db);
 
   final AppDatabase _db;
   final MasterDataClient _client;
+  final OutboxWriter _outboxWriter;
   final int Function() _now;
   final ProductsFtsIndex _fts;
   UlidFactory? _ulidFactory;
 
-  /// Optional fail-open callback invoked after an ACKed write or revision
-  /// conflict (typically `syncLifecycleProvider.triggerPull()`).
+  /// Optional fail-open callback invoked after an ACKed online write or
+  /// revision conflict (typically `syncLifecycleProvider.triggerPull()`).
   final Future<void> Function()? onAfterMutation;
+
+  /// Optional fail-open callback invoked after an offline `product_create`
+  /// outbox row commits (typically
+  /// `pushSyncSchedulerProvider.triggerIfPending()`).
+  final Future<void> Function()? onAfterOutboxWrite;
 
   static int _defaultNowMs() => DateTime.now().toUtc().millisecondsSinceEpoch;
 
@@ -151,8 +167,9 @@ class ProductRepository {
   }
 
   /// Checks locally whether [rawBarcode] is already assigned to another active
-  /// product in Drift. Returns the conflicting product's name if found.
-  Future<String?> findConflictingBarcodeProductName(
+  /// product in Drift. Returns structured [BarcodeConflictInfo] (existing ID,
+  /// name, and selling price in integer piastres) if found (`TAS2-116`).
+  Future<BarcodeConflictInfo?> findConflictingBarcode(
     String rawBarcode, {
     String? excludingProductId,
   }) async {
@@ -169,10 +186,31 @@ class ProductRepository {
       return null;
     }
 
-    final product = await (_db.select(
-      _db.products,
-    )..where((t) => t.id.equals(row.productId))).getSingleOrNull();
-    return product?.name ?? row.productId;
+    final product =
+        await (_db.select(_db.products)
+              ..where((t) => t.id.equals(row.productId) & t.deletedAt.isNull()))
+            .getSingleOrNull();
+    if (product == null) return null;
+
+    return BarcodeConflictInfo(
+      barcode: normalized,
+      existingProductId: product.id,
+      existingProductName: product.name,
+      existingSellingPrice: product.sellingPrice,
+    );
+  }
+
+  /// Checks locally whether [rawBarcode] is already assigned to another active
+  /// product in Drift. Returns the conflicting product's name if found.
+  Future<String?> findConflictingBarcodeProductName(
+    String rawBarcode, {
+    String? excludingProductId,
+  }) async {
+    final conflict = await findConflictingBarcode(
+      rawBarcode,
+      excludingProductId: excludingProductId,
+    );
+    return conflict?.existingProductName;
   }
 
   /// Creates or updates a product online via `upsertMaster`, followed by its
@@ -275,15 +313,18 @@ class ProductRepository {
           messageAr: 'الباركود $code مكرر في نفس الصنف.',
         );
       }
-      final conflictName = await findConflictingBarcodeProductName(
+      final conflict = await findConflictingBarcode(
         code,
         excludingProductId: resolvedProductId,
       );
-      if (conflictName != null) {
+      if (conflict != null) {
         throw ProductIntegrityException(
           kind: ProductIntegrityErrorKind.duplicateBarcode,
           conflictingBarcode: code,
-          messageAr: 'الباركود $code مسجل بالفعل للصنف "$conflictName".',
+          barcodeConflict: conflict,
+          messageAr:
+              'الباركود $code مسجل بالفعل للصنف '
+              '"${conflict.existingProductName}".',
         );
       }
       if (entry.unitIndex != null &&
@@ -712,6 +753,494 @@ class ProductRepository {
     );
   }
 
+  /// Creates a new product offline (or before device activation) by saving it
+  /// locally as **pending** (`revision = 0`) and queueing one `product_create`
+  /// outbox row in ONE Drift transaction (`TAS2-116`, Decision #23).
+  ///
+  /// The product is immediately searchable, sellable in POS, and printable for
+  /// barcode labels. When connectivity returns, `syncPush` confirms it on the
+  /// server (`revision = 1`) or returns a typed duplicate-barcode conflict.
+  Future<SavedProductResult> createProductOffline(
+    ProductFormDraft draft, {
+    required String createdBy,
+    String? deviceId,
+    String? branchId,
+  }) async {
+    // 1. Validate fields & integer invariants (identical to online save).
+    final nameError = validateProductName(draft.name);
+    if (nameError != null) {
+      throw ProductIntegrityException(
+        kind: ProductIntegrityErrorKind.invalidInput,
+        messageAr: nameError,
+      );
+    }
+    if (!isValidUlid(draft.baseUnitId)) {
+      throw const ProductIntegrityException(
+        kind: ProductIntegrityErrorKind.invalidInput,
+        messageAr: 'اختر وحدة قياس أساسية صالحة.',
+      );
+    }
+    if (draft.categoryId != null &&
+        draft.categoryId!.isNotEmpty &&
+        !isValidUlid(draft.categoryId!)) {
+      throw const ProductIntegrityException(
+        kind: ProductIntegrityErrorKind.invalidInput,
+        messageAr: 'التصنيف المختار غير صالح.',
+      );
+    }
+    if (draft.sellingPrice < 0) {
+      throw const ProductIntegrityException(
+        kind: ProductIntegrityErrorKind.invalidInput,
+        messageAr: 'سعر البيع لا يمكن أن يكون سالباً.',
+      );
+    }
+    if (draft.minStockMilli < 0) {
+      throw const ProductIntegrityException(
+        kind: ProductIntegrityErrorKind.invalidInput,
+        messageAr: 'الحد الأدنى للمخزون لا يمكن أن يكون سالباً.',
+      );
+    }
+    if (draft.units.length > maxProductUnitsCount) {
+      throw const ProductIntegrityException(
+        kind: ProductIntegrityErrorKind.invalidInput,
+        messageAr: 'الحد الأقصى لوحدات العبوة هو $maxProductUnitsCount وحدة.',
+      );
+    }
+
+    final seenUnitNames = <String>{};
+    for (final unit in draft.units) {
+      final err = validateProductUnit(unit);
+      if (err != null) {
+        throw ProductIntegrityException(
+          kind: ProductIntegrityErrorKind.invalidInput,
+          messageAr: err,
+        );
+      }
+      final key = unit.name.trim().toLowerCase();
+      if (!seenUnitNames.add(key)) {
+        throw ProductIntegrityException(
+          kind: ProductIntegrityErrorKind.invalidInput,
+          messageAr: 'اسم وحدة العبوة "${unit.name.trim()}" مكرر.',
+        );
+      }
+    }
+
+    final resolvedProductId = (draft.id != null && draft.id!.isNotEmpty)
+        ? draft.id!
+        : await _mintUlid();
+    if (!isValidUlid(resolvedProductId)) {
+      throw const ProductIntegrityException(
+        kind: ProductIntegrityErrorKind.invalidInput,
+        messageAr: 'معرّف الصنف غير صالح.',
+      );
+    }
+
+    final normalizedBarcodes = <_NormalizedBarcode>[];
+    final seenBarcodes = <String>{};
+    for (final entry in draft.barcodes) {
+      final err = validateProductBarcode(entry.barcode);
+      if (err != null) {
+        throw ProductIntegrityException(
+          kind: ProductIntegrityErrorKind.invalidInput,
+          messageAr: err,
+        );
+      }
+      final code = normalizeBarcodeInput(entry.barcode);
+      if (!seenBarcodes.add(code)) {
+        throw ProductIntegrityException(
+          kind: ProductIntegrityErrorKind.duplicateBarcode,
+          conflictingBarcode: code,
+          messageAr: 'الباركود $code مكرر في نفس الصنف.',
+        );
+      }
+      final conflict = await findConflictingBarcode(
+        code,
+        excludingProductId: resolvedProductId,
+      );
+      if (conflict != null) {
+        throw ProductIntegrityException(
+          kind: ProductIntegrityErrorKind.duplicateBarcode,
+          conflictingBarcode: code,
+          barcodeConflict: conflict,
+          messageAr:
+              'الباركود $code مسجل بالفعل للصنف '
+              '"${conflict.existingProductName}".',
+        );
+      }
+      if (entry.unitIndex != null &&
+          (entry.unitIndex! < 0 || entry.unitIndex! >= draft.units.length)) {
+        throw const ProductIntegrityException(
+          kind: ProductIntegrityErrorKind.invalidInput,
+          messageAr: 'وحدة العبوة المرتبطة بالباركود غير صالحة.',
+        );
+      }
+      normalizedBarcodes.add(
+        _NormalizedBarcode(barcode: code, unitIndex: entry.unitIndex),
+      );
+    }
+
+    final resolvedUnits = <_ResolvedUnit>[];
+    for (final unit in draft.units) {
+      final unitId = (unit.id != null && unit.id!.isNotEmpty)
+          ? unit.id!
+          : await _mintUlid();
+      if (!isValidUlid(unitId)) {
+        throw const ProductIntegrityException(
+          kind: ProductIntegrityErrorKind.invalidInput,
+          messageAr: 'معرّف وحدة العبوة غير صالح.',
+        );
+      }
+      resolvedUnits.add(
+        _ResolvedUnit(
+          id: unitId,
+          name: unit.name.trim(),
+          factorMilli: unit.factorMilli,
+          sellingPrice: unit.sellingPrice,
+          branchSellingPrice: unit.branchSellingPrice,
+          isDefaultSale: unit.isDefaultSale,
+          isDefaultPurchase: unit.isDefaultPurchase,
+        ),
+      );
+    }
+
+    final trimmedName = draft.name.trim();
+    final normalizedNameEn =
+        draft.nameEn == null || draft.nameEn!.trim().isEmpty
+        ? null
+        : draft.nameEn!.trim();
+    final normalizedCategoryId =
+        draft.categoryId == null || draft.categoryId!.trim().isEmpty
+        ? null
+        : draft.categoryId!.trim();
+    final normalizedSku = draft.sku == null || draft.sku!.trim().isEmpty
+        ? null
+        : draft.sku!.trim();
+    final nowMs = _now();
+
+    final outboxPayload = <String, Object?>{
+      'id': resolvedProductId,
+      'name': trimmedName,
+      'nameEn': normalizedNameEn,
+      'categoryId': normalizedCategoryId,
+      'baseUnitId': draft.baseUnitId,
+      'sku': normalizedSku,
+      'sellingPrice': draft.sellingPrice,
+      'vatRateBp': draft.vatRateBp,
+      'minStockMilli': draft.minStockMilli,
+      'trackStock': draft.trackStock,
+      'allowNegativeStock': draft.allowNegativeStock,
+      'isWeighed': draft.isWeighed,
+      'isActive': draft.isActive,
+      'units': <Map<String, Object?>>[
+        for (final u in resolvedUnits)
+          <String, Object?>{
+            'id': u.id,
+            'name': u.name,
+            'factorMilli': u.factorMilli,
+            'sellingPrice': u.sellingPrice,
+            'isDefaultSale': u.isDefaultSale,
+            'isDefaultPurchase': u.isDefaultPurchase,
+          },
+      ],
+      'barcodes': <Map<String, Object?>>[
+        for (final b in normalizedBarcodes)
+          <String, Object?>{
+            'barcode': b.barcode,
+            'productUnitId': b.unitIndex == null
+                ? null
+                : resolvedUnits[b.unitIndex!].id,
+          },
+      ],
+      'createdBy': createdBy,
+      if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
+      if (branchId != null && branchId.isNotEmpty) 'branchId': branchId,
+      'deviceTime': nowMs,
+    };
+
+    // 2. Persist pending product (`revision = 0`) + units + barcodes + FTS +
+    //    one `sync_outbox` row atomically in a single Drift transaction.
+    await _db.transaction(() async {
+      await _db
+          .into(_db.products)
+          .insertOnConflictUpdate(
+            ProductsCompanion(
+              id: Value(resolvedProductId),
+              name: Value(trimmedName),
+              nameEn: Value(normalizedNameEn),
+              categoryId: Value(normalizedCategoryId),
+              baseUnitId: Value(draft.baseUnitId),
+              sku: Value(normalizedSku),
+              sellingPrice: Value(draft.sellingPrice),
+              costPrice: const Value(0),
+              vatRateBp: Value(draft.vatRateBp),
+              minStockMilli: Value(draft.minStockMilli),
+              trackStock: Value(draft.trackStock),
+              allowNegativeStock: Value(draft.allowNegativeStock),
+              isWeighed: Value(draft.isWeighed),
+              isActive: Value(draft.isActive),
+              revision: const Value(0),
+              createdAt: Value(nowMs),
+              updatedAt: Value(nowMs),
+              deletedAt: const Value(null),
+            ),
+          );
+
+      await (_db.delete(
+        _db.productUnits,
+      )..where((t) => t.productId.equals(resolvedProductId))).go();
+      for (final u in resolvedUnits) {
+        await _db
+            .into(_db.productUnits)
+            .insert(
+              ProductUnitsCompanion.insert(
+                id: u.id,
+                productId: resolvedProductId,
+                name: u.name,
+                factorMilli: u.factorMilli,
+                sellingPrice: Value(u.sellingPrice),
+                isDefaultSale: Value(u.isDefaultSale),
+                isDefaultPurchase: Value(u.isDefaultPurchase),
+              ),
+            );
+      }
+
+      for (final b in normalizedBarcodes) {
+        final unitId = b.unitIndex == null
+            ? null
+            : resolvedUnits[b.unitIndex!].id;
+        await _db
+            .into(_db.productBarcodes)
+            .insertOnConflictUpdate(
+              ProductBarcodesCompanion(
+                barcode: Value(b.barcode),
+                productId: Value(resolvedProductId),
+                productUnitId: Value(unitId),
+                revision: const Value(0),
+                createdAt: Value(nowMs),
+                updatedAt: Value(nowMs),
+                deletedAt: const Value(null),
+              ),
+            );
+      }
+
+      await _fts.upsertProduct(
+        productId: resolvedProductId,
+        name: trimmedName,
+        nameEn: normalizedNameEn,
+        sku: normalizedSku,
+      );
+
+      await _outboxWriter.writeInTransaction(
+        docType: 'product_create',
+        collection: 'products',
+        docId: resolvedProductId,
+        buildPayload: (seq) => <String, Object?>{
+          ...outboxPayload,
+          'deviceSeq': seq,
+        },
+        createdAtMs: nowMs,
+      );
+    });
+
+    await _notifyAfterOutboxWriteFailOpen();
+    return SavedProductResult(
+      productId: resolvedProductId,
+      revision: 0,
+      unitIds: List<String>.unmodifiable(resolvedUnits.map((u) => u.id)),
+      barcodes: List<String>.unmodifiable(
+        normalizedBarcodes.map((b) => b.barcode),
+      ),
+      queuedOffline: true,
+    );
+  }
+
+  /// Resolves a duplicate-barcode conflict for a pending local product
+  /// (`revision == 0`) after the user edits [existingProductId] (`TAS2-116`):
+  ///
+  /// In ONE Drift transaction:
+  /// 1. Re-points local references (`local_stock_movements`,
+  ///    `stock_count_drafts`, `stock_alerts`, `stock_snapshot`) from
+  ///    [pendingProductId] to [existingProductId].
+  /// 2. Discards the pending local product row (`revision == 0`), its pending
+  ///    barcodes (`revision == 0`), packaging units, and FTS entry.
+  /// 3. Marks the `sync_outbox` `product_create` row as resolved (`synced`)
+  ///    while preserving `seq` and `prev_hash` chain integrity.
+  Future<void> resolvePendingProductConflict({
+    required String pendingProductId,
+    required String existingProductId,
+  }) async {
+    if (pendingProductId == existingProductId) return;
+    final nowMs = _now();
+
+    await _db.transaction(() async {
+      // 1. Re-point local stock movements via DocumentCommitter
+      //    (`AGENTS.md` #8).
+      await DocumentCommitter.repointLocalMovementsProductInTransaction(
+        _db,
+        fromProductId: pendingProductId,
+        toProductId: existingProductId,
+      );
+
+      // 2. Re-point any open local stock-count drafts (`items_json`).
+      final drafts = await _db.select(_db.stockCountDrafts).get();
+      for (final draft in drafts) {
+        if (!draft.itemsJson.contains(pendingProductId)) continue;
+        try {
+          final decoded = jsonDecode(draft.itemsJson);
+          if (decoded is! List) continue;
+          final byProductId = <String, Map<String, Object?>>{};
+          var changed = false;
+          for (final rawItem in decoded) {
+            if (rawItem is! Map) continue;
+            final item = Map<String, Object?>.of(
+              rawItem.cast<String, Object?>(),
+            );
+            final pid = item['productId'] as String?;
+            if (pid == null) continue;
+            final targetPid = pid == pendingProductId ? existingProductId : pid;
+            if (pid == pendingProductId) {
+              changed = true;
+              item['productId'] = existingProductId;
+            }
+            final prev = byProductId[targetPid];
+            if (prev != null) {
+              final prevCounted = (prev['countedMilli'] as num?)?.toInt() ?? 0;
+              final curCounted = (item['countedMilli'] as num?)?.toInt() ?? 0;
+              prev['countedMilli'] = prevCounted + curCounted;
+              prev['updatedAt'] = nowMs;
+            } else {
+              byProductId[targetPid] = item;
+            }
+          }
+          if (changed) {
+            await (_db.update(
+              _db.stockCountDrafts,
+            )..where((t) => t.id.equals(draft.id))).write(
+              StockCountDraftsCompanion(
+                itemsJson: Value(jsonEncode(byProductId.values.toList())),
+                updatedAt: Value(nowMs),
+              ),
+            );
+          }
+        } on Object {
+          // Skip malformed draft JSON without aborting resolution.
+        }
+      }
+
+      // 3. Re-point or deduplicate local `stock_alerts`.
+      final pendingAlerts = await (_db.select(
+        _db.stockAlerts,
+      )..where((t) => t.productId.equals(pendingProductId))).get();
+      for (final alert in pendingAlerts) {
+        final existingAlert =
+            await (_db.select(_db.stockAlerts)..where(
+                  (t) =>
+                      t.branchId.equals(alert.branchId) &
+                      t.productId.equals(existingProductId),
+                ))
+                .getSingleOrNull();
+        if (existingAlert != null) {
+          await (_db.delete(
+            _db.stockAlerts,
+          )..where((t) => t.id.equals(alert.id))).go();
+        } else {
+          await (_db.update(
+            _db.stockAlerts,
+          )..where((t) => t.id.equals(alert.id))).write(
+            StockAlertsCompanion(
+              productId: Value(existingProductId),
+              updatedAt: Value(nowMs),
+            ),
+          );
+        }
+      }
+
+      // 4. Discard the local pending copy ONLY if it is still unconfirmed
+      //    (`revision == 0`).
+      final pendingProduct =
+          await (_db.select(_db.products)..where(
+                (t) => t.id.equals(pendingProductId) & t.revision.equals(0),
+              ))
+              .getSingleOrNull();
+      if (pendingProduct != null) {
+        await (_db.delete(_db.productBarcodes)..where(
+              (t) =>
+                  t.productId.equals(pendingProductId) & t.revision.equals(0),
+            ))
+            .go();
+        await (_db.delete(
+          _db.productUnits,
+        )..where((t) => t.productId.equals(pendingProductId))).go();
+        await (_db.delete(_db.productBranchPrices)..where(
+              (t) =>
+                  t.productId.equals(pendingProductId) & t.revision.equals(0),
+            ))
+            .go();
+        await _fts.removeProduct(pendingProductId);
+        await (_db.delete(_db.products)..where(
+              (t) => t.id.equals(pendingProductId) & t.revision.equals(0),
+            ))
+            .go();
+      }
+
+      // 5. Mark the `product_create` outbox row as resolved while preserving
+      //    `seq` and `prev_hash` chain continuity.
+      await (_db.update(_db.syncOutbox)..where(
+            (t) =>
+                t.collection.equals('products') &
+                t.docId.equals(pendingProductId) &
+                t.status.isIn(const <String>['poison', 'pending', 'failed']),
+          ))
+          .write(
+            SyncOutboxCompanion(
+              status: const Value('synced'),
+              ackedAt: Value(nowMs),
+              nextAttemptAt: const Value(null),
+              lastError: Value('resolved_to:$existingProductId'),
+            ),
+          );
+    });
+  }
+
+  /// Watches unresolved offline product duplicate-barcode conflicts from
+  /// `sync_outbox` (`status == 'poison'`, `collection == 'products'`).
+  Stream<List<PendingProductConflict>> watchPendingProductConflicts() {
+    final query = _db.select(_db.syncOutbox)
+      ..where(
+        (t) => t.collection.equals('products') & t.status.equals('poison'),
+      )
+      ..orderBy([(t) => OrderingTerm.desc(t.seq)]);
+    return query.watch().map((rows) {
+      final out = <PendingProductConflict>[];
+      for (final row in rows) {
+        final conflict = BarcodeConflictInfo.tryDecodeOutboxReason(
+          row.lastError,
+        );
+        if (conflict == null) continue;
+        var pendingName = row.docId;
+        try {
+          final decoded = jsonDecode(row.payloadJson);
+          if (decoded is Map && decoded['name'] is String) {
+            final trimmed = (decoded['name'] as String).trim();
+            if (trimmed.isNotEmpty) pendingName = trimmed;
+          }
+        } on Object {
+          // Fall back to docId.
+        }
+        out.add(
+          PendingProductConflict(
+            outboxSeq: row.seq,
+            pendingProductId: row.docId,
+            pendingProductName: pendingName,
+            conflict: conflict,
+            createdAtMs: row.createdAt,
+          ),
+        );
+      }
+      return List<PendingProductConflict>.unmodifiable(out);
+    });
+  }
+
   Future<String> _mintUlid() async {
     var factory = _ulidFactory;
     if (factory == null) {
@@ -750,6 +1279,16 @@ class ProductRepository {
       await callback();
     } on Object {
       // Background refresh is best-effort; never fail an ACKed write.
+    }
+  }
+
+  Future<void> _notifyAfterOutboxWriteFailOpen() async {
+    final callback = onAfterOutboxWrite;
+    if (callback == null) return;
+    try {
+      await callback();
+    } on Object {
+      // Background push trigger is best-effort; outbox row is already durable.
     }
   }
 }

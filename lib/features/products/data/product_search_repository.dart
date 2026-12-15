@@ -81,6 +81,7 @@ class ProductSearchRepository {
         p.min_stock_milli AS min_stock_milli,
         p.track_stock AS track_stock,
         p.is_weighed AS is_weighed,
+        p.revision AS revision,
         pb.barcode AS matched_barcode,
         pu.id AS matched_unit_id,
         pu.name AS matched_unit_name,
@@ -365,6 +366,7 @@ class ProductSearchRepository {
         p.min_stock_milli AS min_stock_milli,
         p.track_stock AS track_stock,
         p.is_weighed AS is_weighed,
+        p.revision AS revision,
         NULL AS matched_barcode,
         NULL AS matched_unit_id,
         NULL AS matched_unit_name,
@@ -446,6 +448,7 @@ class ProductSearchRepository {
         p.min_stock_milli AS min_stock_milli,
         p.track_stock AS track_stock,
         p.is_weighed AS is_weighed,
+        p.revision AS revision,
         NULL AS matched_barcode,
         NULL AS matched_unit_id,
         NULL AS matched_unit_name,
@@ -530,6 +533,7 @@ class ProductSearchRepository {
       trackStock: row.read<bool>('track_stock'),
       isWeighed: row.read<bool>('is_weighed'),
       matchKind: matchKind,
+      isPendingSync: row.read<int>('revision') == 0,
     );
   }
 }
