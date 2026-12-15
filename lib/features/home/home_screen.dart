@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
+import 'package:tashil_erp/core/printing/printing_provider.dart';
 
 import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/auth/presentation/device_activation_screen.dart';
@@ -14,6 +15,7 @@ import 'package:tashil_erp/features/auth/presentation/manager_pin_override_dialo
 import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
+import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
 class HomeScreen extends ConsumerWidget {
@@ -50,6 +52,7 @@ class HomeScreen extends ConsumerWidget {
     final pending = ref.watch(pendingSyncCountProvider);
     final activation = ref.watch(deviceActivationProvider);
     final session = ref.watch(memberSessionProvider);
+    final isDevFlavor = ref.watch(isDevFlavorProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -96,6 +99,19 @@ class HomeScreen extends ConsumerWidget {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const PlaygroundScreen(),
+                ),
+              ),
+            ),
+          // Thermal printing spike test screen (04b / TAS2-4), dev flavor only
+          // (available in debug, profile, and release dev builds for AOT).
+          if (isDevFlavor)
+            IconButton(
+              key: const Key('home_printing_spike_button'),
+              tooltip: 'اختبار الطباعة الحرارية (Dev)',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const PrintingSpikeScreen(),
                 ),
               ),
             ),
