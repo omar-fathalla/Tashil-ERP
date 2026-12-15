@@ -188,7 +188,7 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                           }
                         : null,
                     icon: const Icon(Icons.edit_outlined),
-                    label: const Text('تعديل بيانات العميل'),
+                    label: const Text('تعديل العميل'),
                   ),
                   if (!isOnline) ...[
                     const SizedBox(height: TashilSpacing.xs),
@@ -291,7 +291,7 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                           }
                         : null,
                     icon: const Icon(Icons.edit_outlined),
-                    label: const Text('تعديل بيانات المورد'),
+                    label: const Text('تعديل المورد'),
                   ),
                 ],
               ],

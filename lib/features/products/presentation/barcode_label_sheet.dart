@@ -239,7 +239,7 @@ class _BarcodeLabelPrintSheetState
                                   }
                                 : null,
                             icon: const Icon(Icons.edit_outlined),
-                            label: const Text('تعديل الصنف لتوليد باركود'),
+                            label: const Text('تعديل الصنف'),
                           ),
                           if (!widget.isOnline) ...[
                             const SizedBox(height: TashilSpacing.xs),
@@ -386,19 +386,33 @@ class _BarcodeLabelPrintSheetState
                 ],
                 const SizedBox(height: TashilSpacing.md),
 
-                FilledButton.icon(
-                  key: const Key('barcode_label_print_button'),
-                  onPressed: _printing ? null : () => _print(storeName),
-                  icon: _printing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.print_outlined),
-                  label: Text(
-                    _copies == 1 ? 'طباعة ليبل واحد' : 'طباعة ($_copies نسخة)',
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      _copies == 1 ? 'نسخة واحدة' : '$_copies نسخة',
+                      key: const Key('barcode_label_copies_summary'),
+                      style: textTheme.labelLarge?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: TashilSpacing.md),
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const Key('barcode_label_print_button'),
+                        onPressed: _printing ? null : () => _print(storeName),
+                        icon: _printing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.print_outlined),
+                        label: const Text('طباعة'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ],

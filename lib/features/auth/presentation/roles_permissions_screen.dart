@@ -78,7 +78,12 @@ class _RolesPermissionsScreenState
               key: const Key('add_role_fab'),
               onPressed: _openEditor,
               icon: const Icon(Icons.add),
-              label: const Text('دور جديد'),
+              label: const Text(
+                'دور جديد',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+              ),
             )
           : null,
       body: SafeArea(

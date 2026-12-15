@@ -668,7 +668,7 @@ void main() {
         expect(find.text('Network (emulator)'), findsOneWidget);
 
         // Select short preset + Network (emulator) target and print 1 copy.
-        await tester.tap(find.text('قصيرة (3 أصناف)'));
+        await tester.tap(find.text('قصيرة'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Network (emulator)'));
         await tester.pumpAndSettle();

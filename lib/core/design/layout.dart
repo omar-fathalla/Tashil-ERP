@@ -700,7 +700,12 @@ class AdaptiveFab extends StatelessWidget {
       return FloatingActionButton.extended(
         onPressed: onPressed,
         icon: Icon(icon),
-        label: Text(label),
+        label: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+        ),
       );
     }
     return FloatingActionButton(

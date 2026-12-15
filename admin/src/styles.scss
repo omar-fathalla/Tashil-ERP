@@ -58,6 +58,19 @@ body {
   color: var(--mat-sys-on-surface);
 }
 
+// Button label rule (TAS2-115): one or two words, single line, never wrap.
+.mat-mdc-button-base,
+.mdc-button,
+.mat-mdc-extended-fab {
+  white-space: nowrap;
+
+  .mdc-button__label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 .tashil-status-badge {
   display: inline-flex;
   align-items: center;

@@ -209,7 +209,7 @@ class _DeviceActivationScreenState
                       child: OutlinedButton.icon(
                         onPressed: state.isActivating ? null : _handleScanQr,
                         icon: const Icon(Icons.qr_code_scanner_outlined),
-                        label: const Text('مسح رمز QR'),
+                        label: const Text('مسح QR'),
                       ),
                     ),
                   ],
@@ -231,7 +231,7 @@ class _DeviceActivationScreenState
                           ? null
                           : _handleContinueOffline,
                       icon: const Icon(Icons.cloud_off_outlined),
-                      label: const Text('متابعة في الوضع الأوفلاين'),
+                      label: const Text('وضع أوفلاين'),
                     ),
                   ),
                 ] else ...[
@@ -243,7 +243,7 @@ class _DeviceActivationScreenState
                           Navigator.of(context).pop();
                         }
                       },
-                      child: const Text('العودة لنقطة البيع'),
+                      child: const Text('نقطة البيع'),
                     ),
                   ),
                 ],
@@ -257,7 +257,7 @@ class _DeviceActivationScreenState
                             ? null
                             : _confirmManagerDeactivate,
                         icon: const Icon(Icons.admin_panel_settings_outlined),
-                        label: const Text('فصل الجهاز (بصلاحية المدير)'),
+                        label: const Text('فصل الجهاز'),
                       ),
                     )
                   else

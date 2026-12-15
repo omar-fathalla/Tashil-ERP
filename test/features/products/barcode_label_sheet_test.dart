@@ -140,7 +140,8 @@ void main() {
         await tester.tap(find.byKey(const Key('barcode_label_copies_plus')));
         await tester.pumpAndSettle();
         expect(find.text('6'), findsOneWidget);
-        expect(find.text('طباعة (6 نسخة)'), findsOneWidget);
+        expect(find.text('6 نسخة'), findsOneWidget);
+        expect(find.text('طباعة'), findsOneWidget);
 
         // Toggle price off and back on.
         await tester.tap(

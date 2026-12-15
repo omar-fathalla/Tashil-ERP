@@ -110,16 +110,16 @@ class _SnackbarsDemoState extends State<SnackbarsDemo> {
                       children: [
                         OutlinedButton(
                           onPressed: _cart == 0 ? null : () => _remove(c),
-                          child: const Text('شيل صنف (مع تراجع)'),
+                          child: const Text('شيل صنف'),
                         ),
                         OutlinedButton(
                           onPressed: () =>
                               showTashilSnackBar(c, 'اتبعت للطابعة'),
-                          child: const Text('اطبع (يختفي لوحده)'),
+                          child: const Text('اطبع إيصال'),
                         ),
                         OutlinedButton(
                           onPressed: () => _syncNow(c),
-                          child: const Text('زامن (الجديد يشيل القديم)'),
+                          child: const Text('زامن الآن'),
                         ),
                         FilledButton.icon(
                           onPressed: _saved ? null : () => _save(c),

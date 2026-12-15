@@ -497,7 +497,7 @@ class _EnterExitDemo extends StatelessWidget {
           ],
         ),
       ),
-      child: const Text('افتح حوار بـ Fade + scale'),
+      child: const Text('افتح حوار'),
     );
   }
 }

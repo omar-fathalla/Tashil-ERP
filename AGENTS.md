@@ -65,7 +65,13 @@ answer in `docs/decisions.md` in the same PR.
 13. **UI is Material Design 3**: Flutter imports `package:material_ui/material_ui.dart`
     and uses `lib/core/design/` tokens and widgets; Angular uses Angular
     Material M3 theme. No hard-coded colors, sizes or fonts. Font: Cairo.
-    Western digits everywhere.
+    Western digits everywhere. **Button labels** (Flutter `FilledButton`,
+    `ElevatedButton`, `OutlinedButton`, `TextButton`, `SegmentedButton`,
+    `ButtonGroup`, `FloatingActionButton.extended`, dialog/SnackBar actions,
+    and Angular `mat-button` variants) are **one or two words only** (Arabic
+    and English), contain no newlines, and **never wrap to a second line**
+    (`maxLines: 1`, `softWrap: false`, `overflow: TextOverflow.ellipsis` in
+    Flutter; `white-space: nowrap` in Angular).
 14. Prefer Google/Firebase tools when they fit (ML Kit, Crashlytics,
     Analytics, Remote Config, App Check, BigQuery).
 

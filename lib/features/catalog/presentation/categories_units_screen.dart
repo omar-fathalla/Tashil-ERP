@@ -297,6 +297,9 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
                 _section == _CatalogSection.categories
                     ? 'تصنيف جديد'
                     : 'وحدة جديدة',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
               ),
             )
           : null,
@@ -399,7 +402,7 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
                 ButtonGroupItem<_CategoryFilter>(
                   value: _CategoryFilter.activeOnly,
                   label:
-                      'النشطة فقط '
+                      'النشطة '
                       '(${categories.where((c) => c.isActive).length})',
                 ),
               ],
@@ -439,7 +442,7 @@ class _CategoriesUnitsScreenState extends ConsumerState<CategoriesUnitsScreen> {
                           onPressed: () =>
                               _openCategoryForm(allCategories: categories),
                           icon: const Icon(Icons.add),
-                          label: const Text('إضافة أول تصنيف'),
+                          label: const Text('إضافة تصنيف'),
                         ),
                       ],
                     ],

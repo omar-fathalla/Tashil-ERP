@@ -186,11 +186,21 @@ class _PrintingSpikeScreenState extends ConsumerState<PrintingSpikeScreen> {
                           segments: const [
                             ButtonSegment(
                               value: _ReceiptPreset.short,
-                              label: Text('قصيرة (3 أصناف)'),
+                              label: Text(
+                                'قصيرة',
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                             ButtonSegment(
                               value: _ReceiptPreset.long15,
-                              label: Text('طويلة (15 صنف)'),
+                              label: Text(
+                                'طويلة',
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ],
                           selected: {_preset},
@@ -251,7 +261,7 @@ class _PrintingSpikeScreenState extends ConsumerState<PrintingSpikeScreen> {
                                   ? null
                                   : () => _runPrint(copies: 1),
                               icon: const Icon(Icons.print_outlined),
-                              label: const Text('طباعة نسخة واحدة'),
+                              label: const Text('طباعة نسخة'),
                             ),
                             FilledButton.tonalIcon(
                               key: const Key('print_spike_batch_btn'),
@@ -261,7 +271,7 @@ class _PrintingSpikeScreenState extends ConsumerState<PrintingSpikeScreen> {
                               icon: const Icon(
                                 Icons.collections_bookmark_outlined,
                               ),
-                              label: const Text('اختبار 20 نسخة'),
+                              label: const Text('طباعة 20'),
                             ),
                           ],
                         ),

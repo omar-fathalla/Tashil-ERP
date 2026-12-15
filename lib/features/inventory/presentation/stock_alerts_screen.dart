@@ -199,7 +199,7 @@ class _StockAlertsScreenState extends ConsumerState<StockAlertsScreen> {
                   _openMovements(branchId, item);
                 },
                 icon: const Icon(Icons.history),
-                label: const Text('عرض سجل حركات الصنف'),
+                label: const Text('سجل الحركات'),
               ),
             ],
           ),

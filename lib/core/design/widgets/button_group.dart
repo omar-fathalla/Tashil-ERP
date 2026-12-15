@@ -204,6 +204,7 @@ class _ButtonGroupState<T> extends State<ButtonGroup<T>> {
               child: Text(
                 item.label!,
                 maxLines: 1,
+                softWrap: false,
                 overflow: TextOverflow.ellipsis,
                 style: size.textStyle(text)?.copyWith(color: fg),
               ),

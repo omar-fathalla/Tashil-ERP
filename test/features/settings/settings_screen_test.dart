@@ -288,8 +288,8 @@ void main() {
       // 80mm segment is disabled ("قريباً"); 58mm stays selected, while sound
       // and auto-print switches toggle and persist cleanly.
       expect(find.text('58 مم'), findsOneWidget);
-      expect(find.text('80 مم (قريباً)'), findsOneWidget);
-      await tester.tap(find.text('80 مم (قريباً)'));
+      expect(find.text('80 مم'), findsOneWidget);
+      await tester.tap(find.text('80 مم'));
       await tester.pumpAndSettle();
       expect(memRepo.current.paperWidth, PrinterPaperWidth.mm58);
 

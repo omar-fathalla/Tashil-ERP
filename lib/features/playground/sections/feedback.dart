@@ -73,7 +73,7 @@ class FeedbackSection extends StatelessWidget {
                   ],
                 ),
               ),
-              child: const Text('إقرار بزرار واحد'),
+              child: const Text('حوار إقرار'),
             ),
             OutlinedButton(
               onPressed: () async {
@@ -95,7 +95,7 @@ class FeedbackSection extends StatelessWidget {
                   showTashilSnackBar(context, 'اتسجل المرتجع');
                 }
               },
-              child: const Text('اختيار من قائمة'),
+              child: const Text('قائمة اختيار'),
             ),
           ]),
         ],

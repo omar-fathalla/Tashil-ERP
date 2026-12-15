@@ -563,20 +563,22 @@ class _InventoryOperationsScreenState
               TashilSpacing.page,
               TashilSpacing.xs,
             ),
-            child: ButtonGroup<InventoryOpsTab>(
-              key: const Key('inventory_ops_tab_group'),
-              variant: ButtonGroupVariant.connected,
-              size: ButtonGroupSize.xs,
-              expand: true,
-              selected: {_activeTab},
-              onSelectionChanged: (v) => setState(() => _activeTab = v.first),
-              items: [
-                for (final tab in InventoryOpsTab.values)
-                  ButtonGroupItem<InventoryOpsTab>(
-                    value: tab,
-                    label: tab.labelAr,
-                  ),
-              ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ButtonGroup<InventoryOpsTab>(
+                key: const Key('inventory_ops_tab_group'),
+                variant: ButtonGroupVariant.connected,
+                size: ButtonGroupSize.xs,
+                selected: {_activeTab},
+                onSelectionChanged: (v) => setState(() => _activeTab = v.first),
+                items: [
+                  for (final tab in InventoryOpsTab.values)
+                    ButtonGroupItem<InventoryOpsTab>(
+                      value: tab,
+                      label: tab.labelAr,
+                    ),
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -639,7 +641,7 @@ class _InventoryOperationsScreenState
             key: const Key('start_new_count_button'),
             onPressed: () => unawaited(_startNewCountDraft(branchId)),
             icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('بدء جرد جديد (كامل أو بالتصنيف)'),
+            label: const Text('جرد جديد'),
           ),
         ),
         Expanded(
@@ -782,7 +784,7 @@ class _InventoryOperationsScreenState
           key: const Key('waste_add_product_button'),
           onPressed: () => unawaited(_pickProductForWaste()),
           icon: const Icon(Icons.add),
-          label: const Text('إضافة صنف للتالف / التسوية'),
+          label: const Text('إضافة صنف'),
         ),
         const SizedBox(height: TashilSpacing.sm),
         if (_wasteLines.isEmpty)
@@ -871,9 +873,7 @@ class _InventoryOperationsScreenState
               ? null
               : () => unawaited(_submitWaste(branchId)),
           icon: const Icon(Icons.check),
-          label: Text(
-            _submittingWaste ? 'جارٍ التسجيل...' : 'تسجيل التالف / التسوية',
-          ),
+          label: Text(_submittingWaste ? 'جارٍ التسجيل...' : 'تسجيل التالف'),
         ),
       ],
     );
@@ -917,7 +917,7 @@ class _InventoryOperationsScreenState
           key: const Key('opening_add_product_button'),
           onPressed: () => unawaited(_pickProductForOpening()),
           icon: const Icon(Icons.add),
-          label: const Text('إضافة صنف لرصيد أول المدة'),
+          label: const Text('إضافة صنف'),
         ),
         const SizedBox(height: TashilSpacing.sm),
         if (_openingLines.isEmpty)
@@ -1005,7 +1005,7 @@ class _InventoryOperationsScreenState
               : () => unawaited(_submitOpeningBalance(branchId)),
           icon: const Icon(Icons.check),
           label: Text(
-            _submittingOpening ? 'جارٍ الاعتماد...' : 'اعتماد رصيد أول المدة',
+            _submittingOpening ? 'جارٍ الاعتماد...' : 'اعتماد الرصيد',
           ),
         ),
       ],
