@@ -8,13 +8,27 @@ import 'package:tashil_erp/core/database/app_database.dart';
 ///     + SUM(local_stock_movements.quantity_milli
 ///           WHERE branch_id = branch
 ///             AND product_id = product
-///             AND device_seq > snapshot.applied_seq)
+///             AND device_seq > snapshot.applied_seq
+///             AND NOT EXISTS (
+///               SELECT 1 FROM sync_outbox o
+///               WHERE o.seq = device_seq
+///                 AND o.status IN ('failed', 'poison')
+///             ))
 /// ```
+///
+/// Permanently rejected outbox documents (`failed` / `poison`) never reach
+/// Firestore or the server stock projector, so their immutable local movements
+/// are excluded from available stock to prevent double-subtraction on retry.
 ///
 /// All values are signed integer thousandths of the product's base unit
 /// (`*Milli`). Never reads a mutable `currentStock` column.
 class StockReader {
   const new(this._db);
+
+  static const List<String> _rejectedOutboxStatuses = <String>[
+    'failed',
+    'poison',
+  ];
 
   final AppDatabase _db;
 
@@ -33,20 +47,30 @@ class StockReader {
     final baseQty = snap?.quantityMilli ?? 0;
     final appliedSeq = snap?.appliedSeq ?? 0;
 
-    final sumExp = _db.localStockMovements.quantityMilli.sum();
-    final localRow =
-        await (_db.selectOnly(_db.localStockMovements)
-              ..addColumns([sumExp])
-              ..where(
-                _db.localStockMovements.branchId.equals(branchId) &
-                    _db.localStockMovements.productId.equals(productId) &
-                    _db.localStockMovements.deviceSeq.isBiggerThanValue(
-                      appliedSeq,
-                    ),
-              ))
-            .getSingle();
+    final localRow = await _db
+        .customSelect(
+          '''
+          SELECT COALESCE(SUM(m.quantity_milli), 0) AS unsynced_delta
+          FROM local_stock_movements m
+          WHERE m.branch_id = ?
+            AND m.product_id = ?
+            AND m.device_seq > ?
+            AND NOT EXISTS (
+              SELECT 1 FROM sync_outbox o
+              WHERE o.seq = m.device_seq
+                AND o.status IN ('failed', 'poison')
+            )
+          ''',
+          variables: [
+            Variable<String>(branchId),
+            Variable<String>(productId),
+            Variable<int>(appliedSeq),
+          ],
+          readsFrom: {_db.localStockMovements, _db.syncOutbox},
+        )
+        .getSingle();
 
-    final unsyncedDelta = localRow.read(sumExp) ?? 0;
+    final unsyncedDelta = localRow.read<int>('unsynced_delta');
     return baseQty + unsyncedDelta;
   }
 
@@ -66,14 +90,29 @@ class StockReader {
       for (final s in snapshots) s.productId: s,
     };
 
-    final movements = await (_db.select(
-      _db.localStockMovements,
-    )..where((t) => t.branchId.equals(branchId) & t.productId.isIn(ids))).get();
+    final movementRows =
+        await (_db.select(_db.localStockMovements).join(
+              <Join<HasResultSet, Object?>>[
+                leftOuterJoin(
+                  _db.syncOutbox,
+                  _db.syncOutbox.seq.equalsExp(
+                    _db.localStockMovements.deviceSeq,
+                  ),
+                ),
+              ],
+            )..where(
+              _db.localStockMovements.branchId.equals(branchId) &
+                  _db.localStockMovements.productId.isIn(ids) &
+                  (_db.syncOutbox.status.isNull() |
+                      _db.syncOutbox.status.isNotIn(_rejectedOutboxStatuses)),
+            ))
+            .get();
 
     final totals = <String, int>{
       for (final id in ids) id: snapByProduct[id]?.quantityMilli ?? 0,
     };
-    for (final m in movements) {
+    for (final row in movementRows) {
+      final m = row.readTable(_db.localStockMovements);
       final appliedSeq = snapByProduct[m.productId]?.appliedSeq ?? 0;
       if (m.deviceSeq > appliedSeq) {
         totals[m.productId] = (totals[m.productId] ?? 0) + m.quantityMilli;
@@ -83,8 +122,8 @@ class StockReader {
   }
 
   /// Reactively watches available stock (`*Milli`) for [productId] at
-  /// [branchId], emitting whenever either `stock_snapshot` or
-  /// `local_stock_movements` changes.
+  /// [branchId], emitting whenever `stock_snapshot`, `local_stock_movements`,
+  /// or `sync_outbox` changes.
   Stream<int> watchAvailable({
     required String branchId,
     required String productId,
@@ -106,6 +145,11 @@ class StockReader {
                    (SELECT applied_seq FROM stock_snapshot
                     WHERE branch_id = ? AND product_id = ?),
                    0
+                 )
+                 AND NOT EXISTS (
+                   SELECT 1 FROM sync_outbox o
+                   WHERE o.seq = m.device_seq
+                     AND o.status IN ('failed', 'poison')
                  )),
               0
             ) AS available_milli
@@ -118,7 +162,11 @@ class StockReader {
             Variable<String>(branchId),
             Variable<String>(productId),
           ],
-          readsFrom: {_db.stockSnapshot, _db.localStockMovements},
+          readsFrom: {
+            _db.stockSnapshot,
+            _db.localStockMovements,
+            _db.syncOutbox,
+          },
         )
         .watchSingle()
         .map((row) => row.read<int>('available_milli'));
@@ -143,7 +191,12 @@ class StockReader {
                FROM local_stock_movements m
                WHERE m.branch_id = ?
                  AND m.product_id = bp.product_id
-                 AND m.device_seq > COALESCE(s.applied_seq, 0)),
+                 AND m.device_seq > COALESCE(s.applied_seq, 0)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM sync_outbox o
+                   WHERE o.seq = m.device_seq
+                     AND o.status IN ('failed', 'poison')
+                 )),
               0
             ) AS available_milli
           FROM branch_products bp
@@ -156,7 +209,11 @@ class StockReader {
             Variable<String>(branchId),
             Variable<String>(branchId),
           ],
-          readsFrom: {_db.stockSnapshot, _db.localStockMovements},
+          readsFrom: {
+            _db.stockSnapshot,
+            _db.localStockMovements,
+            _db.syncOutbox,
+          },
         )
         .watch()
         .map(

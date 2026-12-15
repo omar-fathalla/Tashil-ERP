@@ -1290,5 +1290,294 @@ void main() {
       expect(r1.tax + r2.tax + r3.tax, 28);
       expect(r1.total + r2.total + r3.total, 228);
     });
+
+    test('maps server purchase-return stale-sync rejections to fixed Arabic '
+        'message and surfaces syncErrorReason from outbox (TAS2-43)', () async {
+      for (final code in const <String>[
+        'purchase_return_line_net_mismatch',
+        'purchase_return_line_tax_mismatch',
+        'purchase_return_qty_exceeded',
+      ]) {
+        final msg = formatPurchaseReturnSyncErrorAr(code);
+        expect(msg, kPurchaseReturnStaleSyncMessageAr);
+        expect(msg, isNot(contains(code)));
+        expect(msg, contains('المزامنة'));
+      }
+      final voidMsg = formatPurchaseReturnSyncErrorAr(
+        'purchase_already_voided',
+      );
+      expect(voidMsg, isNot(contains('purchase_already_voided')));
+      expect(voidMsg, contains('المزامنة'));
+      final rawMsg = formatPurchaseReturnSyncErrorAr(
+        'Exception: internal stack trace',
+      );
+      expect(rawMsg, isNot(contains('Exception')));
+      expect(rawMsg, isNot(contains('stack trace')));
+
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedCatalog(db);
+
+      final service = PurchaseService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+      final purchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierId: _supplierId,
+        supplierName: 'شركة الألبان',
+        lines: const <PurchaseLineInput>[
+          PurchaseLineInput(
+            productId: _prodMilk,
+            quantityMilli: 3000,
+            purchaseUnitCost: 1000,
+          ),
+        ],
+      );
+      final ret = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: purchase.id,
+        reason: 'تالف',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+
+      // Simulate server accepting purchase (seq 1) and rejecting the return
+      // (seq 2) because another device's return hasn't synced yet.
+      final worker = PushWorker(
+        db,
+        transport: _FakePushTransport(
+          (req) => SyncPushResponse(
+            serverTimeMs: _nowMs + 9000,
+            clockOffsetMs: 0,
+            clockSkew: false,
+            deviceStatus: 'active',
+            lastAckedSeq: 1,
+            results: [
+              for (final item in req.items)
+                if (item.collection == 'purchaseReturns')
+                  SyncPushItemResult(
+                    seq: item.seq,
+                    status: SyncPushItemStatus.failed,
+                    reason: 'purchase_return_line_net_mismatch',
+                  )
+                else
+                  SyncPushItemResult(
+                    seq: item.seq,
+                    status: SyncPushItemStatus.created,
+                  ),
+            ],
+          ),
+        ),
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 9000),
+      );
+      await worker.pushOnce();
+
+      final loaded = await service.getPurchaseReturnById(ret.id);
+      expect(loaded, isNotNull);
+      expect(loaded!.syncStatus, 'failed');
+      expect(loaded.hasSyncError, isTrue);
+      expect(loaded.syncErrorReason, 'purchase_return_line_net_mismatch');
+
+      final list = await service.getReturnsForPurchase(purchase.id);
+      expect(list.single.hasSyncError, isTrue);
+      expect(list.single.syncErrorReason, 'purchase_return_line_net_mismatch');
+    });
+
+    test(
+      'excludes server-rejected returns from returned progress, local '
+      'available stock, and void blocking so retries compute exact pro-rata '
+      'amounts without double-subtracting stock (TAS2-43 follow-up)',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedCatalog(db);
+
+        // Strict product with allowNegativeStock == false so any double
+        // subtraction of stock on retry would immediately fail!
+        const prodStrictRetry = '01J0000000PR0DVCT000000007';
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: prodStrictRetry,
+                name: 'صنف إعادة محاولة صارم',
+                baseUnitId: _unitPiece,
+                sellingPrice: 1000,
+                costPrice: const Value(67),
+                allowNegativeStock: const Value(false),
+                revision: 1,
+                createdAt: _nowMs,
+                updatedAt: _nowMs,
+              ),
+            );
+
+        final service = PurchaseService(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+        final stockReader = StockReader(db);
+
+        // Purchase 3 units: lineNet = 200, exclusive 14% VAT -> lineTax = 28,
+        // total = 228. First unit pro-rata = 67 net / 9 tax / 76 total.
+        final purchase = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierId: _supplierId,
+          supplierName: 'شركة الألبان',
+          paymentMethod: PurchasePaymentMethod.credit,
+          pricesIncludeVat: false,
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: prodStrictRetry,
+              quantityMilli: 3000,
+              purchaseUnitCost: 67,
+              lineDiscount: 1,
+              vatRateBp: 1400,
+            ),
+          ],
+        );
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: prodStrictRetry,
+          ),
+          3000,
+        );
+
+        // First return attempt (1 unit) succeeds locally -> stock 2000.
+        final rejectedRet = await service.commitPurchaseReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: purchase.id,
+          reason: 'محاولة أولى مرفوضة',
+          lines: const <PurchaseReturnLineInput>[
+            PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+          ],
+        );
+        expect(rejectedRet.subTotal, 67);
+        expect(rejectedRet.tax, 9);
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: prodStrictRetry,
+          ),
+          2000,
+        );
+
+        // Server accepts purchase (seq 1) and rejects return (seq 2).
+        final worker = PushWorker(
+          db,
+          transport: _FakePushTransport(
+            (req) => SyncPushResponse(
+              serverTimeMs: _nowMs + 10000,
+              clockOffsetMs: 0,
+              clockSkew: false,
+              deviceStatus: 'active',
+              lastAckedSeq: 1,
+              results: [
+                for (final item in req.items)
+                  if (item.collection == 'purchaseReturns')
+                    SyncPushItemResult(
+                      seq: item.seq,
+                      status: SyncPushItemStatus.failed,
+                      reason: 'purchase_return_line_net_mismatch',
+                    )
+                  else
+                    SyncPushItemResult(
+                      seq: item.seq,
+                      status: SyncPushItemStatus.created,
+                    ),
+              ],
+            ),
+          ),
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 10000),
+        );
+        await worker.pushOnce();
+
+        // Rejected return is excluded from returned progress, local stock, and
+        // void precheck!
+        expect(await service.getReturnedProgressByLine(purchase.id), isEmpty);
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: prodStrictRetry,
+          ),
+          3000,
+        );
+        final voidPrecheck = await service.precheckVoidPurchase(
+          branchId: _branchId,
+          purchaseId: purchase.id,
+        );
+        expect(voidPrecheck.hasReturns, isFalse);
+        expect(voidPrecheck.canProceed, isTrue);
+
+        // Retrying the same 1-unit return produces exact first-time pro-rata
+        // amounts (67 net / 9 tax) and reduces stock 3000 -> 2000 (NO double
+        // subtraction!).
+        final retry1 = await service.commitPurchaseReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: purchase.id,
+          reason: 'إعادة المحاولة 1',
+          lines: const <PurchaseReturnLineInput>[
+            PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+          ],
+        );
+        expect(retry1.subTotal, 67);
+        expect(retry1.tax, 9);
+        expect(retry1.total, 76);
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: prodStrictRetry,
+          ),
+          2000,
+        );
+
+        // Returning the remaining 2 units (1 + 1) succeeds even with
+        // allowNegativeStock == false and sums to exact 200 net / 28 tax / 228.
+        final retry2 = await service.commitPurchaseReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: purchase.id,
+          reason: 'إعادة المحاولة 2',
+          lines: const <PurchaseReturnLineInput>[
+            PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+          ],
+        );
+        final retry3 = await service.commitPurchaseReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: purchase.id,
+          reason: 'إعادة المحاولة 3',
+          lines: const <PurchaseReturnLineInput>[
+            PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+          ],
+        );
+        expect(
+          [retry1.subTotal, retry2.subTotal, retry3.subTotal],
+          [67, 67, 66],
+        );
+        expect([retry1.tax, retry2.tax, retry3.tax], [9, 9, 10]);
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: prodStrictRetry,
+          ),
+          0,
+        );
+      },
+    );
   });
 }

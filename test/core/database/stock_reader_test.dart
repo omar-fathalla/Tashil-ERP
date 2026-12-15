@@ -278,5 +278,140 @@ void main() {
       expect(lowItems, hasLength(1));
       expect(lowItems.single.availableMilli, 4000);
     });
+
+    test(
+      'excludes local_stock_movements for failed/poison outbox rows across '
+      'available, availableMany, watchAvailable, and watchBranchStock',
+      () async {
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: _branchA,
+                productId: _prodA,
+                quantityMilli: const Value(5000),
+                appliedSeq: const Value(1),
+                revision: const Value(1),
+                updatedAt: _nowMs,
+              ),
+            );
+
+        // Seq 2: pending purchase return (-2000) -> included -> 3000.
+        await db
+            .into(db.syncOutbox)
+            .insert(
+              SyncOutboxCompanion.insert(
+                seq: const Value(2),
+                docType: 'purchase_return',
+                collection: 'purchaseReturns',
+                docId: '01J0000000000000000000PR02',
+                payloadJson: '{}',
+                payloadHash: 'hash2',
+                prevHash: 'GENESIS',
+                createdAt: _nowMs,
+              ),
+            );
+        await db
+            .into(db.localStockMovements)
+            .insert(
+              LocalStockMovementsCompanion.insert(
+                id: '01J0000000000000000000MV20',
+                branchId: _branchA,
+                productId: _prodA,
+                quantityMilli: -2000,
+                sourceType: 'PURCHASE_RETURN',
+                sourceId: '01J0000000000000000000PR02',
+                lineNo: 1,
+                deviceSeq: 2,
+                deviceTime: _nowMs,
+              ),
+            );
+
+        // Seq 3: poison movement (-1000) -> immediately excluded!
+        await db
+            .into(db.syncOutbox)
+            .insert(
+              SyncOutboxCompanion.insert(
+                seq: const Value(3),
+                docType: 'purchase_return',
+                collection: 'purchaseReturns',
+                docId: '01J0000000000000000000PR03',
+                payloadJson: '{}',
+                payloadHash: 'hash3',
+                prevHash: 'hash2',
+                status: const Value('poison'),
+                createdAt: _nowMs + 1,
+              ),
+            );
+        await db
+            .into(db.localStockMovements)
+            .insert(
+              LocalStockMovementsCompanion.insert(
+                id: '01J0000000000000000000MV21',
+                branchId: _branchA,
+                productId: _prodA,
+                quantityMilli: -1000,
+                sourceType: 'PURCHASE_RETURN',
+                sourceId: '01J0000000000000000000PR03',
+                lineNo: 1,
+                deviceSeq: 3,
+                deviceTime: _nowMs + 1,
+              ),
+            );
+
+        // 5000 - 2000 (pending seq 2) = 3000; poison seq 3 (-1000) ignored.
+        expect(
+          await reader.available(branchId: _branchA, productId: _prodA),
+          3000,
+        );
+        expect(
+          await reader.availableMany(
+            branchId: _branchA,
+            productIds: const [_prodA],
+          ),
+          <String, int>{_prodA: 3000},
+        );
+        expect(
+          await reader
+              .watchAvailable(branchId: _branchA, productId: _prodA)
+              .first,
+          3000,
+        );
+        expect(
+          await reader.watchBranchStock(branchId: _branchA).first,
+          <String, int>{_prodA: 3000},
+        );
+
+        // Transition seq 2 from pending -> failed: all 4 readers immediately
+        // restore available stock back to 5000 without mutating movements!
+        final restoredFuture = reader
+            .watchAvailable(branchId: _branchA, productId: _prodA)
+            .firstWhere((v) => v == 5000);
+        final branchRestoredFuture = reader
+            .watchBranchStock(branchId: _branchA)
+            .firstWhere((m) => m[_prodA] == 5000);
+
+        await (db.update(db.syncOutbox)..where((t) => t.seq.equals(2))).write(
+          const SyncOutboxCompanion(
+            status: Value('failed'),
+            lastError: Value('purchase_return_line_net_mismatch'),
+          ),
+        );
+
+        expect(await restoredFuture, 5000);
+        expect((await branchRestoredFuture)[_prodA], 5000);
+        expect(
+          await reader.available(branchId: _branchA, productId: _prodA),
+          5000,
+        );
+        expect(
+          await reader.availableMany(
+            branchId: _branchA,
+            productIds: const [_prodA],
+          ),
+          <String, int>{_prodA: 5000},
+        );
+      },
+    );
   });
 }

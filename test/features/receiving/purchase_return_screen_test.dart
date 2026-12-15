@@ -21,12 +21,15 @@ import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/printing/receipt_document.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/core/printing/receipt_renderer.dart';
+import 'package:tashil_erp/core/sync/push_worker.dart';
+import 'package:tashil_erp/core/sync/sync_models.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/receiving/data/purchase_service.dart';
 import 'package:tashil_erp/features/receiving/domain/purchase_models.dart';
 import 'package:tashil_erp/features/receiving/domain/purchase_return_receipt.dart';
 import 'package:tashil_erp/features/receiving/presentation/purchase_return_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/recent_purchases_screen.dart';
+import 'package:tashil_erp/features/sync/presentation/sync_inspector_screen.dart';
 
 const _nowMs = 1765792800000;
 const _companyId = '01J0000000C0MPANY000000001';
@@ -583,6 +586,158 @@ void main() {
           expect(doc.lines, hasLength(1));
         },
       );
+
+      testWidgets(
+        'shows fixed Arabic sync-and-retry message (no raw error code) when '
+        'server rejects purchase return due to unsynced return from another '
+        'device (TAS2-43 follow-up)',
+        (tester) async {
+          tester.view.physicalSize = const Size(360, 780);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+
+          final db = AppDatabase(NativeDatabase.memory());
+          addTearDown(db.close);
+          final purchase = await _seedCreditPurchase(db);
+          final service = PurchaseService(
+            db,
+            now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+          );
+          final ret = await service.commitPurchaseReturn(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _ownerId,
+            purchaseId: purchase.id,
+            reason: 'مرتجع متعارض',
+            lines: const <PurchaseReturnLineInput>[
+              PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+            ],
+          );
+
+          // Simulate server rejecting the purchase return because another
+          // device's return for the same invoice hasn't synced yet.
+          final worker = PushWorker(
+            db,
+            transport: const _RejectReturnTransport(
+              'purchase_return_line_net_mismatch',
+            ),
+            now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 5000),
+          );
+          await worker.pushOnce();
+
+          final printer = _StubReceiptPrinter();
+          await tester.pumpWidget(
+            _buildHost(
+              db: db,
+              member: _ownerMember,
+              home: const RecentPurchasesScreen(),
+              printer: printer,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(
+            find.byKey(Key('recent_purchase_card_${purchase.id}')),
+          );
+          await tester.pumpAndSettle();
+
+          // Fixed Arabic guidance shown; raw server reason is NEVER displayed.
+          // Because the only return on this invoice was rejected by the server,
+          // voiding remains available alongside creating a new return.
+          expect(
+            find.byKey(Key('purchase_return_sync_error_${ret.id}')),
+            findsOneWidget,
+          );
+          expect(find.text(kPurchaseReturnStaleSyncMessageAr), findsOneWidget);
+          expect(
+            find.textContaining('purchase_return_line_net_mismatch'),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('purchase_details_void_button')),
+            findsOneWidget,
+          );
+
+          // Unmount the first ProviderScope cleanly before mounting
+          // SyncInspectorScreen with its own overrides.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(Duration.zero);
+
+          // SyncInspectorScreen also displays the fixed Arabic message (no raw
+          // code) for the failed `purchaseReturns` outbox item.
+          await tester.pumpWidget(
+            ProviderScope(
+              key: const Key('sync_inspector_scope'),
+              overrides: [
+                appDatabaseProvider.overrideWithValue(db),
+                isDevFlavorProvider.overrideWithValue(true),
+                isOnlineProvider.overrideWithValue(false),
+                deviceActivationProvider.overrideWith(
+                  () => _FixedActivation(
+                    DeviceActivationState.fromIdentity(_identity),
+                  ),
+                ),
+              ],
+              child: MaterialApp(
+                locale: TashilLocale.arabic,
+                supportedLocales: TashilLocale.supported,
+                localizationsDelegates: TashilLocale.delegates,
+                theme: TashilTheme.light(),
+                home: const SyncInspectorScreen(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.scrollUntilVisible(
+            find.textContaining(kPurchaseReturnStaleSyncMessageAr),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(
+            find.textContaining(kPurchaseReturnStaleSyncMessageAr),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('purchase_return_line_net_mismatch'),
+            findsNothing,
+          );
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(Duration.zero);
+        },
+      );
     },
   );
+}
+
+class _RejectReturnTransport implements SyncPushTransport {
+  const new(this.reason);
+
+  final String reason;
+
+  @override
+  Future<SyncPushResponse> pushBatch(SyncPushRequest request) async {
+    return SyncPushResponse(
+      serverTimeMs: _nowMs + 5000,
+      clockOffsetMs: 0,
+      clockSkew: false,
+      deviceStatus: 'active',
+      lastAckedSeq: 1,
+      results: [
+        for (final item in request.items)
+          if (item.collection == 'purchaseReturns')
+            SyncPushItemResult(
+              seq: item.seq,
+              status: SyncPushItemStatus.failed,
+              reason: reason,
+            )
+          else
+            SyncPushItemResult(
+              seq: item.seq,
+              status: SyncPushItemStatus.created,
+            ),
+      ],
+    );
+  }
 }

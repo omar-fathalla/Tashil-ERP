@@ -466,6 +466,7 @@ class CommittedPurchaseReturn {
     required this.syncStatus,
     this.supplierId,
     this.negativeStockProductIds = const <String>[],
+    this.syncErrorReason,
   });
 
   final String id;
@@ -492,6 +493,37 @@ class CommittedPurchaseReturn {
   /// Tracked product IDs whose available balance went negative on return
   /// because `allowNegativeStock` was enabled.
   final List<String> negativeStockProductIds;
+
+  /// Raw server rejection reason recorded on `sync_outbox.last_error` when
+  /// [syncStatus] is `'failed'` or `'poison'`. Always format through
+  /// [formatPurchaseReturnSyncErrorAr] before showing to users.
+  final String? syncErrorReason;
+
+  bool get hasSyncError => syncStatus == 'failed' || syncStatus == 'poison';
+}
+
+/// Fixed Arabic message displayed when `syncPush` rejects a supplier purchase
+/// return because another device's return for the same invoice has not synced
+/// to this device yet (`TAS2-43` follow-up).
+const String kPurchaseReturnStaleSyncMessageAr =
+    'تم رفض المرتجع من الخادم لوجود مرتجع آخر على نفس الفاتورة لم يتزامن بعد. '
+    'يرجى تشغيل المزامنة ثم إعادة المحاولة.';
+
+/// Maps a server `syncPush` rejection reason for `purchaseReturns` to a fixed,
+/// user-safe Arabic message (never exposing raw codes or exceptions).
+String formatPurchaseReturnSyncErrorAr(String? serverReason) {
+  switch (serverReason?.trim()) {
+    case 'purchase_return_line_net_mismatch':
+    case 'purchase_return_line_tax_mismatch':
+    case 'purchase_return_qty_exceeded':
+      return kPurchaseReturnStaleSyncMessageAr;
+    case 'purchase_already_voided':
+      return 'تم رفض المرتجع لأن فاتورة الاستلام الأصلية تم إلغاؤها من جهاز '
+          'آخر. يرجى تشغيل المزامنة لمراجعة الحالة.';
+    default:
+      return 'تعذّرت مزامنة مرتجع المشتريات مع الخادم. يرجى تشغيل المزامنة ثم '
+          'إعادة المحاولة.';
+  }
 }
 
 /// Pre-return stock and eligibility check summary (`TAS2-43`).
