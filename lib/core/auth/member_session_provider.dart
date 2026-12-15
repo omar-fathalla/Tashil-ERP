@@ -1,27 +1,36 @@
-import 'dart:async' show unawaited;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/drift_member_store.dart';
 import 'package:tashil_erp/core/auth/member.dart';
 import 'package:tashil_erp/core/auth/member_repository.dart';
 import 'package:tashil_erp/core/auth/member_session_service.dart';
 import 'package:tashil_erp/core/auth/pin_hasher.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 
-/// Local member source (fake/in-memory in Step 03; swapped to Drift `members`
-/// in Step 04 + pull in Step 05 per `03-core-tenancy.md`).
+/// Persistent local member repository (`local_members` SQLite table).
+///
+/// Overridable in tests with [InMemoryMemberRepository]; populated by Step 05
+/// Firestore pull (`TAS2-78`) once sync lands.
 final memberRepositoryProvider = Provider<MemberRepository>(
-  (ref) => InMemoryMemberRepository(),
+  (ref) => DriftMemberRepository(ref.watch(appDatabaseProvider)),
 );
 
-/// Per-member PIN lockout tracker (survives navigation and user switches).
+/// Persistent per-member PIN lockout store (`pin_lockouts` SQLite table).
+///
+/// Survives app restarts and force-stops (`core-schema §2.5`).
 final pinLockoutStoreProvider = Provider<PinLockoutStore>(
-  (ref) => InMemoryPinLockoutStore(),
+  (ref) => DriftPinLockoutStore(ref.watch(appDatabaseProvider)),
 );
 
-///PBKDF2 iteration count used when creating a local first-run manager PIN.
-///Defaults to [kDefaultPinIterations] (`100000`); overridable in tests.
+/// PBKDF2 iteration count used when creating a local first-run manager PIN.
+/// Defaults to [kDefaultPinIterations] (`100000`); overridable in tests.
 final pinHashIterationsProvider = Provider<int>((ref) => kDefaultPinIterations);
+
+/// Async PIN verifier (defaults to off-thread `Isolate.run` [verifyPinAsync]).
+final pinVerifierProvider = Provider<PinVerifier>((ref) => verifyPinAsync);
+
+/// Async PIN hasher (defaults to off-thread `Isolate.run` [hashPinAsync]).
+final pinHasherProvider = Provider<PinHasherFn>((ref) => hashPinAsync);
 
 /// Offline PIN authentication and first-run manager onboarding service.
 final memberSessionServiceProvider = Provider<MemberSessionService>(
@@ -30,6 +39,8 @@ final memberSessionServiceProvider = Provider<MemberSessionService>(
     lockoutStore: ref.watch(pinLockoutStoreProvider),
     now: ref.watch(clockProvider),
     hashIterations: ref.watch(pinHashIterationsProvider),
+    pinVerifier: ref.watch(pinVerifierProvider),
+    pinHasher: ref.watch(pinHasherProvider),
   ),
 );
 
@@ -39,6 +50,8 @@ class MemberSessionState {
     this.members = const <Member>[],
     this.activeMember,
     this.selectedMemberId,
+    this.lockoutsByMember = const <String, Duration>{},
+    this.deviceActivated = false,
     this.isLoading = true,
     this.isSubmitting = false,
     this.errorMessage,
@@ -48,6 +61,16 @@ class MemberSessionState {
   final List<Member> members;
   final Member? activeMember;
   final String? selectedMemberId;
+
+  /// Active lockout durations keyed by member ULID (hydrated from persistent
+  /// [PinLockoutStore] so the UI renders lock badges synchronously).
+  final Map<String, Duration> lockoutsByMember;
+
+  /// `true` when the terminal is already linked to a company
+  /// (`identity != null`). Activated devices receive members from the server
+  /// and must NEVER expose local first-run manager creation.
+  final bool deviceActivated;
+
   final bool isLoading;
   final bool isSubmitting;
   final String? errorMessage;
@@ -55,7 +78,18 @@ class MemberSessionState {
 
   bool get isSignedIn => activeMember != null;
 
-  bool get needsFirstRunSetup => !isLoading && members.isEmpty;
+  /// First-run local manager setup is allowed ONLY on unactivated devices with
+  /// zero persisted local members (temporary offline bootstrap until Step 05).
+  bool get needsFirstRunSetup =>
+      !isLoading && members.isEmpty && !deviceActivated;
+
+  /// True when an activated company device has not yet pulled any members from
+  /// Firestore.
+  bool get awaitingMemberSync =>
+      !isLoading && members.isEmpty && deviceActivated;
+
+  bool isMemberLocked(String memberId) =>
+      lockoutsByMember.containsKey(memberId);
 
   bool get isSelectedMemberLocked =>
       lockoutRemaining != null && lockoutRemaining! > Duration.zero;
@@ -75,6 +109,8 @@ class MemberSessionState {
     bool clearActiveMember = false,
     String? selectedMemberId,
     bool clearSelectedMemberId = false,
+    Map<String, Duration>? lockoutsByMember,
+    bool? deviceActivated,
     bool? isLoading,
     bool? isSubmitting,
     String? errorMessage,
@@ -90,6 +126,8 @@ class MemberSessionState {
       selectedMemberId: clearSelectedMemberId
           ? null
           : (selectedMemberId ?? this.selectedMemberId),
+      lockoutsByMember: lockoutsByMember ?? this.lockoutsByMember,
+      deviceActivated: deviceActivated ?? this.deviceActivated,
       isLoading: isLoading ?? this.isLoading,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -114,15 +152,14 @@ final activeMemberIdProvider = Provider<String?>(
 
 class MemberSessionNotifier extends Notifier<MemberSessionState> {
   @override
-  MemberSessionState build() {
-    unawaited(loadMembers());
-    return const MemberSessionState();
-  }
+  MemberSessionState build() => const MemberSessionState();
 
-  /// Reloads active members for the device's branch (if activated).
+  /// Loads persisted members and active lockout state from local storage.
   Future<void> loadMembers() async {
     final service = ref.read(memberSessionServiceProvider);
-    final branchId = ref.read(deviceActivationProvider).identity?.branchId;
+    final activation = ref.read(deviceActivationProvider);
+    final deviceActivated = activation.identity != null;
+    final branchId = activation.identity?.branchId;
     final members = await service.listAvailableMembers(branchId: branchId);
 
     var nextSelected = state.selectedMemberId;
@@ -130,14 +167,22 @@ class MemberSessionNotifier extends Notifier<MemberSessionState> {
       nextSelected = members.isNotEmpty ? members.first.id : null;
     }
 
-    final lockedFor = nextSelected != null
-        ? service.lockoutRemaining(nextSelected)
-        : null;
+    final lockouts = <String, Duration>{};
+    for (final m in members) {
+      final rem = await service.lockoutRemaining(m.id);
+      if (rem != null) {
+        lockouts[m.id] = rem;
+      }
+    }
+
+    final lockedFor = nextSelected != null ? lockouts[nextSelected] : null;
 
     state = state.copyWith(
       members: members,
       selectedMemberId: nextSelected,
       clearSelectedMemberId: nextSelected == null,
+      lockoutsByMember: Map<String, Duration>.unmodifiable(lockouts),
+      deviceActivated: deviceActivated,
       isLoading: false,
       lockoutRemaining: lockedFor,
       clearLockout: lockedFor == null,
@@ -148,12 +193,21 @@ class MemberSessionNotifier extends Notifier<MemberSessionState> {
     );
   }
 
-  /// Selects a member on the PIN screen and refreshes their lockout state.
-  void selectMember(String memberId) {
+  /// Selects a member on the PIN screen and refreshes their persisted lockout
+  /// status.
+  Future<void> selectMember(String memberId) async {
     final service = ref.read(memberSessionServiceProvider);
-    final lockedFor = service.lockoutRemaining(memberId);
+    final lockedFor = await service.lockoutRemaining(memberId);
+    final updatedLockouts = Map<String, Duration>.of(state.lockoutsByMember);
+    if (lockedFor != null) {
+      updatedLockouts[memberId] = lockedFor;
+    } else {
+      updatedLockouts.remove(memberId);
+    }
+
     state = state.copyWith(
       selectedMemberId: memberId,
+      lockoutsByMember: Map<String, Duration>.unmodifiable(updatedLockouts),
       lockoutRemaining: lockedFor,
       clearLockout: lockedFor == null,
       errorMessage: lockedFor != null
@@ -165,19 +219,10 @@ class MemberSessionNotifier extends Notifier<MemberSessionState> {
 
   /// Re-evaluates lockout status for the currently selected member (for
   /// example after the 5-minute window expires).
-  void refreshLockout() {
+  Future<void> refreshLockout() async {
     final selectedId = state.selectedMemberId;
     if (selectedId == null) return;
-    final service = ref.read(memberSessionServiceProvider);
-    final lockedFor = service.lockoutRemaining(selectedId);
-    state = state.copyWith(
-      lockoutRemaining: lockedFor,
-      clearLockout: lockedFor == null,
-      errorMessage: lockedFor != null
-          ? PinLoginResult.locked(remaining: lockedFor).messageAr
-          : null,
-      clearError: lockedFor == null,
-    );
+    await selectMember(selectedId);
   }
 
   /// Submits [pin] for the currently selected member. Returns the full
@@ -195,21 +240,30 @@ class MemberSessionNotifier extends Notifier<MemberSessionState> {
     final service = ref.read(memberSessionServiceProvider);
     final result = await service.signInWithPin(memberId: memberId, pin: pin);
 
+    final updatedLockouts = Map<String, Duration>.of(state.lockoutsByMember);
     if (result.isSuccess && result.member != null) {
+      updatedLockouts.remove(memberId);
       state = state.copyWith(
         activeMember: result.member,
+        lockoutsByMember: Map<String, Duration>.unmodifiable(updatedLockouts),
         isSubmitting: false,
         clearError: true,
         clearLockout: true,
       );
     } else if (result.isLocked) {
+      if (result.lockoutRemaining != null) {
+        updatedLockouts[memberId] = result.lockoutRemaining!;
+      }
       state = state.copyWith(
+        lockoutsByMember: Map<String, Duration>.unmodifiable(updatedLockouts),
         isSubmitting: false,
         errorMessage: result.messageAr,
         lockoutRemaining: result.lockoutRemaining,
       );
     } else {
+      updatedLockouts.remove(memberId);
       state = state.copyWith(
+        lockoutsByMember: Map<String, Duration>.unmodifiable(updatedLockouts),
         isSubmitting: false,
         errorMessage: result.messageAr,
         clearLockout: true,
@@ -219,12 +273,22 @@ class MemberSessionNotifier extends Notifier<MemberSessionState> {
     return result;
   }
 
-  /// Creates the initial local manager account on first run and signs them in.
+  /// Creates the initial local manager account on first run (only permitted on
+  /// unactivated devices with zero persisted members) and signs them in.
   Future<bool> setupInitialManager({
     required String displayName,
     required String pin,
     String? phone,
   }) async {
+    if (ref.read(deviceActivationProvider).identity != null) {
+      state = state.copyWith(
+        deviceActivated: true,
+        errorMessage:
+            'الجهاز مفعّل بالفعل — يتم إضافة الموظفين من لوحة الإدارة.',
+      );
+      return false;
+    }
+
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
       final service = ref.read(memberSessionServiceProvider);
@@ -238,6 +302,7 @@ class MemberSessionNotifier extends Notifier<MemberSessionState> {
         members: members,
         activeMember: created,
         selectedMemberId: created.id,
+        deviceActivated: false,
         isLoading: false,
         isSubmitting: false,
         clearError: true,

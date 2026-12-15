@@ -1,10 +1,11 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:tashil_erp/core/auth/member.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
-import 'package:tashil_erp/core/auth/member_session_service.dart';
 import 'package:tashil_erp/core/auth/pin_hasher.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
@@ -50,6 +51,16 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
   String? _setupValidationError;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(
+      Future<void>.microtask(
+        () => ref.read(memberSessionProvider.notifier).loadMembers(),
+      ),
+    );
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _setupPinController.dispose();
@@ -84,7 +95,7 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
   }
 
   void _onMemberSelected(String memberId) {
-    ref.read(memberSessionProvider.notifier).selectMember(memberId);
+    unawaited(ref.read(memberSessionProvider.notifier).selectMember(memberId));
     setState(() {
       _pin = '';
     });
@@ -153,7 +164,6 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(memberSessionProvider);
-    final service = ref.watch(memberSessionServiceProvider);
     final title = state.needsFirstRunSetup
         ? 'إعداد حساب المدير الأول'
         : (widget.isSwitching ? 'تبديل المستخدم' : 'تسجيل الدخول بالـ PIN');
@@ -168,18 +178,68 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
                 ? const Center(child: DelayedLoadingIndicator())
                 : state.needsFirstRunSetup
                 ? _buildFirstRunSetup(context, state)
-                : _buildPinLoginBody(context, state, service),
+                : state.awaitingMemberSync
+                ? _buildAwaitingSync(context)
+                : _buildPinLoginBody(context, state),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildPinLoginBody(
-    BuildContext context,
-    MemberSessionState state,
-    MemberSessionService service,
-  ) {
+  Widget _buildAwaitingSync(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.all(TashilSpacing.page),
+      child: Center(
+        child: Card(
+          key: const Key('awaiting_member_sync_card'),
+          color: scheme.surfaceContainerHigh,
+          child: Padding(
+            padding: const EdgeInsets.all(TashilSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.sync_problem_outlined,
+                  size: 40,
+                  color: scheme.primary,
+                ),
+                const SizedBox(height: TashilSpacing.md),
+                Text(
+                  'لم يتم مزامنة الموظفين بعد',
+                  style: theme.textTheme.titleMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: TashilSpacing.sm),
+                Text(
+                  'هذا الجهاز مفعّل ومرتبط بالشركة. قم بالمزامنة مع السحابة '
+                  'أو تواصل مع المدير لإضافة حسابات الكاشيرات.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: TashilSpacing.lg),
+                SizedBox(
+                  height: TashilSizes.minTouch,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () =>
+                        ref.read(memberSessionProvider.notifier).loadMembers(),
+                    icon: const Icon(Icons.refresh_outlined),
+                    label: const Text('إعادة المحاولة'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPinLoginBody(BuildContext context, MemberSessionState state) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final locked = state.isSelectedMemberLocked;
@@ -204,7 +264,7 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
           _MemberSelectorList(
             members: state.members,
             selectedMemberId: state.selectedMemberId,
-            isLocked: (id) => service.lockoutRemaining(id) != null,
+            isLocked: state.isMemberLocked,
             onSelected: _onMemberSelected,
           ),
           const SizedBox(height: TashilSpacing.lg),

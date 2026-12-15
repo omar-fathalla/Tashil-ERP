@@ -65,16 +65,14 @@ void main() {
       fileNamePrefix: 'pin_login_screen',
       builder: (_) {
         final members = _sampleMembers();
-        final lockedStore = InMemoryPinLockoutStore()
-          ..write(
-            _ownerId,
-            PinLockoutRecord(
-              failedAttempts: kMaxFailedPinAttempts,
-              lockedUntilMs: _fixedClock
-                  .add(kPinLockoutDuration)
-                  .millisecondsSinceEpoch,
-            ),
-          );
+        final lockedStore = InMemoryPinLockoutStore(<String, PinLockoutRecord>{
+          _ownerId: PinLockoutRecord(
+            failedAttempts: kMaxFailedPinAttempts,
+            lockedUntilMs: _fixedClock
+                .add(kPinLockoutDuration)
+                .millisecondsSinceEpoch,
+          ),
+        });
 
         return GoldenTestGroup(
           columns: 3,

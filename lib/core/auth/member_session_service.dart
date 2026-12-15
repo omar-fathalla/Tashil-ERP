@@ -68,8 +68,20 @@ String formatLockoutCountdown(Duration remaining) {
   return '$minutes:$secStr';
 }
 
-/// Offline PIN authentication, per-member lockout enforcement, and first-run
-/// local manager onboarding (`TAS2-6` / `core-schema §2.5`).
+/// Signature for async PIN verification (defaults to [verifyPinAsync] via
+/// `Isolate.run`).
+typedef PinVerifier = Future<bool> Function(String pin, String encodedHash);
+
+/// Signature for async PIN hashing (defaults to [hashPinAsync] via
+/// `Isolate.run`).
+typedef PinHasherFn = Future<String> Function(String pin, {int iterations});
+
+/// Offline PIN authentication, persistent per-member lockout enforcement, and
+/// temporary first-run local manager onboarding (`TAS2-6` / `core-schema §2.5`).
+///
+/// PBKDF2-HMAC-SHA256 hashing and verification execute off the UI thread via
+/// `Isolate.run` ([hashPinAsync] / [verifyPinAsync]) so 100k iterations never
+/// freeze the SUNMI V3 keypad or frame pipeline.
 class MemberSessionService {
   new({
     required this.repository,
@@ -77,14 +89,25 @@ class MemberSessionService {
     DateTime Function()? now,
     UlidFactory? ulidFactory,
     this.hashIterations = kDefaultPinIterations,
+    PinVerifier? pinVerifier,
+    PinHasherFn? pinHasher,
   }) : _now = now ?? DateTime.now,
-       _ulidFactory = ulidFactory ?? UlidFactory();
+       _ulidFactory = ulidFactory ?? UlidFactory(),
+       _verifyPin = pinVerifier ?? verifyPinAsync,
+       _hashPin = pinHasher ?? _defaultHashPinAsync;
+
+  static Future<String> _defaultHashPinAsync(
+    String pin, {
+    int iterations = kDefaultPinIterations,
+  }) => hashPinAsync(pin, iterations: iterations);
 
   final MemberRepository repository;
   final PinLockoutStore lockoutStore;
   final DateTime Function() _now;
   final UlidFactory _ulidFactory;
   final int hashIterations;
+  final PinVerifier _verifyPin;
+  final PinHasherFn _hashPin;
 
   /// Lists active members eligible for PIN login on this device.
   Future<List<Member>> listAvailableMembers({String? branchId}) async {
@@ -93,22 +116,22 @@ class MemberSessionService {
   }
 
   /// Returns the active lockout duration remaining for [memberId], or `null` if
-  /// not locked (automatically clearing any expired lockout).
-  Duration? lockoutRemaining(String memberId) {
-    final record = lockoutStore.read(memberId);
+  /// not locked (automatically clearing any expired lockout in [lockoutStore]).
+  Future<Duration?> lockoutRemaining(String memberId) async {
+    final record = await lockoutStore.read(memberId);
     if (record == null || record.lockedUntilMs == null) return null;
 
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
     final remainingMs = record.lockedUntilMs! - nowMs;
     if (remainingMs <= 0) {
-      lockoutStore.clear(memberId);
+      await lockoutStore.clear(memberId);
       return null;
     }
     return Duration(milliseconds: remainingMs);
   }
 
-  /// Verifies [pin] offline for [memberId], enforcing 5-try / 5-minute lockout
-  /// independently per member.
+  /// Verifies [pin] offline for [memberId] on a background isolate, enforcing
+  /// a persistent 5-try / 5-minute lockout independently per member.
   Future<PinLoginResult> signInWithPin({
     required String memberId,
     required String pin,
@@ -118,23 +141,24 @@ class MemberSessionService {
       return PinLoginResult.memberUnavailable();
     }
 
-    final lockedFor = lockoutRemaining(memberId);
+    final lockedFor = await lockoutRemaining(memberId);
     if (lockedFor != null) {
       return PinLoginResult.locked(remaining: lockedFor);
     }
 
-    if (verifyPin(pin, member.pinHash!)) {
-      lockoutStore.clear(memberId);
+    final matched = await _verifyPin(pin, member.pinHash!);
+    if (matched) {
+      await lockoutStore.clear(memberId);
       return PinLoginResult.success(member);
     }
 
-    final previous = lockoutStore.read(memberId);
+    final previous = await lockoutStore.read(memberId);
     final nextAttempts = (previous?.failedAttempts ?? 0) + 1;
 
     if (nextAttempts >= kMaxFailedPinAttempts) {
       final nowMs = _now().toUtc().millisecondsSinceEpoch;
       final lockedUntilMs = nowMs + kPinLockoutDuration.inMilliseconds;
-      lockoutStore.write(
+      await lockoutStore.write(
         memberId,
         PinLockoutRecord(
           failedAttempts: nextAttempts,
@@ -144,7 +168,7 @@ class MemberSessionService {
       return PinLoginResult.locked(remaining: kPinLockoutDuration);
     }
 
-    lockoutStore.write(
+    await lockoutStore.write(
       memberId,
       PinLockoutRecord(failedAttempts: nextAttempts),
     );
@@ -153,10 +177,12 @@ class MemberSessionService {
     );
   }
 
-  /// First-run local manager setup when no synced members exist yet (`TAS2-6`).
+  /// Temporary local-only first-run manager bootstrap for **unactivated**
+  /// devices until Step 05 pull syncs `companies/{cid}/members` (`TAS2-6`).
   ///
-  /// Mints a monotonic ULID, hashes [pin] with `pbkdf2-sha256`, saves the
-  /// active `owner` member, and returns it.
+  /// Mints a monotonic ULID, hashes [pin] with `pbkdf2-sha256` on a worker
+  /// isolate, persists the active `owner` member in [repository], and returns
+  /// it. Never called once the device is activated against a company.
   Future<Member> createInitialManager({
     required String displayName,
     required String pin,
@@ -171,12 +197,13 @@ class MemberSessionService {
     }
 
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
+    final hashed = await _hashPin(pin, iterations: hashIterations);
     final member = Member(
       id: _ulidFactory.next(nowMs),
       displayName: trimmedName,
       phone: phone?.trim().isEmpty ?? true ? null : phone!.trim(),
       roleId: SystemRoleId.owner,
-      pinHash: hashPin(pin, iterations: hashIterations),
+      pinHash: hashed,
       status: MemberStatus.active,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,

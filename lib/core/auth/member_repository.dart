@@ -2,9 +2,9 @@ import 'package:tashil_erp/core/auth/member.dart';
 
 /// Persistence boundary for local offline [Member] records (`TAS2-6`).
 ///
-/// Backed by [InMemoryMemberRepository] in Step 03 (`03-core-tenancy.md`) and
-/// swapped to the Drift `members` table in Step 04 (`TAS2-107`) + pull cursor
-/// in Step 05 (`TAS2-78`).
+/// Backed by `DriftMemberRepository` (`local_members` table in SQLite) in
+/// production so the first-run local manager persists across cold starts.
+/// Replaced/populated by Step 05 Firestore pull (`TAS2-78`) once sync lands.
 abstract interface class MemberRepository {
   /// Returns active, non-deleted members eligible to sign in on this device.
   /// When [branchId] is provided, filters to members allowed in that branch.
@@ -18,7 +18,7 @@ abstract interface class MemberRepository {
   Future<void> saveMember(Member member);
 }
 
-/// In-memory [MemberRepository] implementation for Step 03 and tests.
+/// In-memory [MemberRepository] implementation for fast unit/widget tests.
 class InMemoryMemberRepository implements MemberRepository {
   new([Iterable<Member> initial = const <Member>[]]) {
     for (final member in initial) {
@@ -55,27 +55,30 @@ class PinLockoutRecord {
   final int? lockedUntilMs;
 }
 
-/// Storage boundary for per-member PIN lockout counters.
+/// Persistent storage boundary for per-member PIN lockout counters.
 abstract interface class PinLockoutStore {
-  PinLockoutRecord? read(String memberId);
-  void write(String memberId, PinLockoutRecord record);
-  void clear(String memberId);
+  Future<PinLockoutRecord?> read(String memberId);
+  Future<void> write(String memberId, PinLockoutRecord record);
+  Future<void> clear(String memberId);
 }
 
-/// In-memory [PinLockoutStore] keeping lockout state across screen navigation.
+/// In-memory [PinLockoutStore] for unit/widget tests.
 class InMemoryPinLockoutStore implements PinLockoutStore {
-  final Map<String, PinLockoutRecord> _records = <String, PinLockoutRecord>{};
+  new([Map<String, PinLockoutRecord> initial = const {}])
+    : _records = Map<String, PinLockoutRecord>.of(initial);
+
+  final Map<String, PinLockoutRecord> _records;
 
   @override
-  PinLockoutRecord? read(String memberId) => _records[memberId];
+  Future<PinLockoutRecord?> read(String memberId) async => _records[memberId];
 
   @override
-  void write(String memberId, PinLockoutRecord record) {
+  Future<void> write(String memberId, PinLockoutRecord record) async {
     _records[memberId] = record;
   }
 
   @override
-  void clear(String memberId) {
+  Future<void> clear(String memberId) async {
     _records.remove(memberId);
   }
 }

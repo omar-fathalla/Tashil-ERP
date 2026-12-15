@@ -53,20 +53,44 @@ void main() {
       expect(verifyPin('4822', hashA), isFalse);
     });
 
-    test('rejects invalid inputs, low iterations, and malformed hashes', () {
-      expect(() => hashPin('12'), throwsArgumentError);
-      expect(() => hashPin('1234', iterations: 9999), throwsArgumentError);
-      expect(
-        () => hashPin('1234', salt: Uint8List(0), iterations: 10000),
-        throwsArgumentError,
-      );
+    test(
+      'rejects invalid inputs, out-of-range iterations, and malformed hashes',
+      () {
+        expect(() => hashPin('12'), throwsArgumentError);
+        expect(() => hashPin('1234', iterations: 9999), throwsArgumentError);
+        expect(
+          () => hashPin('1234', iterations: kMaxPinIterations + 1),
+          throwsArgumentError,
+        );
+        expect(
+          () => hashPin('1234', salt: Uint8List(0), iterations: 10000),
+          throwsArgumentError,
+        );
 
-      expect(verifyPin('12', nodeHash1234), isFalse);
-      expect(verifyPin('1234', 'not-a-hash'), isFalse);
-      expect(verifyPin('1234', r'sha256$100000$AAAA$BBBB'), isFalse);
-      expect(verifyPin('1234', r'pbkdf2-sha256$5000$AAAA$BBBB'), isFalse);
-      expect(verifyPin('1234', r'pbkdf2-sha256$10000$!!!$BBBB'), isFalse);
-      expect(verifyPin('1234', r'pbkdf2-sha256$10000$$BBBB'), isFalse);
-    });
+        expect(verifyPin('12', nodeHash1234), isFalse);
+        expect(verifyPin('1234', 'not-a-hash'), isFalse);
+        expect(verifyPin('1234', r'sha256$100000$AAAA$BBBB'), isFalse);
+        expect(verifyPin('1234', r'pbkdf2-sha256$5000$AAAA$BBBB'), isFalse);
+        expect(
+          verifyPin(
+            '1234',
+            'pbkdf2-sha256\$${kMaxPinIterations + 1}\$AAAA\$BBBB',
+          ),
+          isFalse,
+        );
+        expect(verifyPin('1234', r'pbkdf2-sha256$10000$!!!$BBBB'), isFalse);
+        expect(verifyPin('1234', r'pbkdf2-sha256$10000$$BBBB'), isFalse);
+      },
+    );
+
+    test(
+      'hashPinAsync and verifyPinAsync run off-thread via Isolate.run',
+      () async {
+        final hash = await hashPinAsync('049281', salt: fixedSalt);
+        expect(hash, nodeHash049281);
+        expect(await verifyPinAsync('049281', hash), isTrue);
+        expect(await verifyPinAsync('000000', hash), isFalse);
+      },
+    );
   });
 }

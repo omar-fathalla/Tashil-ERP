@@ -60,6 +60,7 @@ class StockLedger {
               referenceUuid: Value(referenceUuid),
               note: Value(note),
               balanceAfter: balanceAfter,
+              createdByMemberId: Value(createdByMemberId),
               createdAt: now,
               updatedAt: now,
             ),

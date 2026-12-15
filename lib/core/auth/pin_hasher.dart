@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -13,6 +14,10 @@ final RegExp pinRegex = RegExp(r'^[0-9]{4,6}$');
 const String kPinHashScheme = 'pbkdf2-sha256';
 const int kDefaultPinIterations = 100000;
 const int kMinPinIterations = 10000;
+
+/// Upper bound on PBKDF2 iterations so a malformed synced hash cannot stall
+/// a low-end SUNMI V3 CPU.
+const int kMaxPinIterations = 500000;
 const int _kSaltBytes = 16;
 const int _kKeyLength = 32;
 
@@ -30,11 +35,11 @@ String hashPin(
   if (!isValidPin(pin)) {
     throw ArgumentError.value(pin, 'pin', 'PIN must be 4 to 6 ASCII digits.');
   }
-  if (iterations < kMinPinIterations) {
+  if (iterations < kMinPinIterations || iterations > kMaxPinIterations) {
     throw ArgumentError.value(
       iterations,
       'iterations',
-      'Iterations must be >= $kMinPinIterations.',
+      'Iterations must be between $kMinPinIterations and $kMaxPinIterations.',
     );
   }
 
@@ -69,7 +74,11 @@ bool verifyPin(String pin, String encodedHash) {
   if (scheme != kPinHashScheme) return false;
 
   final iterations = int.tryParse(iterStr);
-  if (iterations == null || iterations < kMinPinIterations) return false;
+  if (iterations == null ||
+      iterations < kMinPinIterations ||
+      iterations > kMaxPinIterations) {
+    return false;
+  }
 
   final Uint8List salt;
   final Uint8List expected;
@@ -90,6 +99,26 @@ bool verifyPin(String pin, String encodedHash) {
   );
   return _constantTimeEquals(derived, expected);
 }
+
+/// Runs [hashPin] on a background worker isolate so 100k PBKDF2 iterations
+/// never block the Flutter UI isolate on SUNMI V3 hardware.
+Future<String> hashPinAsync(
+  String pin, {
+  Uint8List? salt,
+  int iterations = kDefaultPinIterations,
+}) {
+  // Generate cryptographically secure random salt before crossing isolate
+  // boundary (deterministic & avoids passing non-sendable Random instances).
+  final actualSalt = salt ?? _randomBytes(_kSaltBytes, null);
+  return Isolate.run(
+    () => hashPin(pin, salt: actualSalt, iterations: iterations),
+  );
+}
+
+/// Runs [verifyPin] on a background worker isolate so 100k PBKDF2 iterations
+/// never freeze the keypad or frame pipeline on SUNMI V3 hardware.
+Future<bool> verifyPinAsync(String pin, String encodedHash) =>
+    Isolate.run(() => verifyPin(pin, encodedHash));
 
 Uint8List _randomBytes(int length, Random? random) {
   final rng = random ?? Random.secure();

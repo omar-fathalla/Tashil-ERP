@@ -89,6 +89,9 @@ class SalesService {
     }
 
     final actorMemberId = draft.createdByMemberId ?? currentMemberId?.call();
+    if (actorMemberId == null || actorMemberId.trim().isEmpty) {
+      throw InvalidOperationException('سجّل دخول بالـ PIN أولاً');
+    }
 
     return telemetry
         .traceInvoiceSave(
@@ -133,6 +136,7 @@ class SalesService {
                     paymentMethod: draft.paymentMethod,
                     customerName: Value(draft.customerName),
                     notes: Value(draft.notes),
+                    createdByMemberId: Value(actorMemberId),
                     createdAt: now,
                     updatedAt: now,
                   ),
@@ -204,9 +208,12 @@ class SalesService {
   Future<Sale> cancelSale(
     int saleId, {
     String? reason,
-    String? createdByMemberId,
+    String? cancelledByMemberId,
   }) {
-    final actorMemberId = createdByMemberId ?? currentMemberId?.call();
+    final actorMemberId = cancelledByMemberId ?? currentMemberId?.call();
+    if (actorMemberId == null || actorMemberId.trim().isEmpty) {
+      throw InvalidOperationException('سجّل دخول بالـ PIN أولاً');
+    }
     return _db.transaction(() async {
       final sale = await (_db.select(
         _db.sales,
@@ -246,6 +253,9 @@ class SalesService {
                 ),
               ))
               .single;
+      // Never overwrite the original cashier (`sale.createdByMemberId`);
+      // record the cancelling actor separately under `cancelledBy` so the
+      // audit trail stays intact (`core-schema §0.1 #2`, `§1.6(b)`).
       await _outbox.enqueue(
         entityType: EntityType.sale,
         entityUuid: sale.localUuid,
@@ -254,7 +264,8 @@ class SalesService {
           updated,
           items,
           uuids,
-          createdByMemberId: actorMemberId,
+          createdByMemberId: updated.createdByMemberId,
+          cancelledByMemberId: actorMemberId,
         ),
       );
       return updated;

@@ -24,6 +24,9 @@ class InventoryService {
       throw InvalidOperationException('الكمية لا يمكن أن تكون بالسالب');
     }
     final actorMemberId = createdByMemberId ?? currentMemberId?.call();
+    if (actorMemberId == null || actorMemberId.trim().isEmpty) {
+      throw InvalidOperationException('سجّل دخول بالـ PIN أولاً');
+    }
     return _db.transaction(() async {
       final p = await (_db.select(
         _db.products,

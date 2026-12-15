@@ -17,6 +17,9 @@ class Sales extends Table with SyncColumns {
       textEnum<SaleStatus>().withDefault(Constant(SaleStatus.completed.name))();
   TextColumn get customerName => text().nullable()();
   TextColumn get notes => text().nullable()();
+
+  /// Cashier/member ULID who created this sale (`core-schema §0.1 #2`).
+  TextColumn get createdByMemberId => text().nullable()();
 }
 
 /// Name and prices are snapshots taken at sale time, so editing a product

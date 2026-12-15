@@ -19,4 +19,7 @@ class StockMovements extends Table with SyncColumns {
 
   /// Balance right after this movement, handy for audits.
   RealColumn get balanceAfter => real()();
+
+  /// Member ULID who initiated this stock movement (`core-schema §1.6(b)`).
+  TextColumn get createdByMemberId => text().nullable()();
 }
