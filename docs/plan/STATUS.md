@@ -9,7 +9,7 @@ States: `todo` · `in-progress` · `in-review` · `merged` · `blocked (reason)`
 | 03 | Core tenancy | TAS2-57, TAS2-77, TAS2-31, TAS2-30, TAS2-6, TAS2-36, TAS2-111 | merged | `step/03-security-hardening` | #13 (merged), #14 (merged), #15 (merged), #35 (merged), #38 (merged), #39 (merged) |
 | 04 | Device database | TAS2-58, TAS2-107, TAS2-108, TAS2-5 | merged | `step/04-local-settings-screen` | #41 (merged), #42 (merged), #43 (merged) |
 | 04b | Printing spike | TAS2-59 | todo | | |
-| 05 | Sync engine | TAS2-60, TAS2-32, TAS2-78, TAS2-109, TAS2-82 | in-review | `step/05-projector` | #44 (merged), #45 (merged), pending PR |
+| 05 | Sync engine | TAS2-60, TAS2-32, TAS2-78, TAS2-109, TAS2-82 | in-review | `step/05-projector` | #44 (merged), #45 (merged), #46 |
 | 06 | Sync field test | TAS2-61 | todo | | |
 | 07 | Products | TAS2-62 | todo | | |
 | 07b | Mini admin | TAS2-63, TAS2-79 | todo | | |
