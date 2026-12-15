@@ -930,7 +930,21 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
         : {};
     }
 
-    if (process.env.FUNCTIONS_EMULATOR_HOST) {
+    async function isFunctionsEmulatorRunning(): Promise<boolean> {
+      if (process.env.FUNCTIONS_EMULATOR_HOST) return true;
+      const hub = process.env.FIREBASE_EMULATOR_HUB;
+      if (!hub) return false;
+      try {
+        const res = await fetch(`http://${hub}/emulators`);
+        if (!res.ok) return false;
+        const json = (await res.json()) as Record<string, unknown>;
+        return Boolean(json.functions);
+      } catch {
+        return false;
+      }
+    }
+
+    if (await isFunctionsEmulatorRunning()) {
       // Let the live Functions Emulator trigger project each doc so every
       // background event has demonstrably settled before rebuild wipes state.
       await db
