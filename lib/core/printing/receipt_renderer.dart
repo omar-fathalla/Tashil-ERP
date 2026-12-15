@@ -174,8 +174,11 @@ class ReceiptRenderer {
     }
   }
 
+  /// Expected thermal printhead width in pixels (58mm @ 203 dpi).
+  static int get expectedWidthPx => TashilSizes.receiptDots.toInt();
+
   /// Rasterizes [document], sends it to [printer], feeds paper, and optionally
-  /// cuts, returning render + print timing metrics.
+  /// cuts, enforcing [expectedWidthPx] and returning render + print timings.
   Future<PrintJobMetrics> renderAndPrint({
     required ReceiptDocument document,
     required ReceiptPrinter printer,
@@ -183,6 +186,12 @@ class ReceiptRenderer {
     bool cutPaper = true,
   }) async {
     final raster = await renderDocument(document);
+    if (raster.widthPx != expectedWidthPx) {
+      throw StateError(
+        'Expected ${expectedWidthPx}px receipt bitmap, '
+        'got ${raster.widthPx}px.',
+      );
+    }
     final printWatch = Stopwatch()..start();
     await printer.printBitmap(raster.pngBytes);
     await printer.feed(lines: feedLines);

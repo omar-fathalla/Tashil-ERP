@@ -65,9 +65,9 @@ class ReceiptDocument {
     );
   }
 
-  /// Builds a multi-line Arabic receipt (default 10 items) with tashkeel,
+  /// Builds a multi-line Arabic receipt (default 15 items) with tashkeel,
   /// long wrapping item names, mixed Arabic/Latin SKUs, and a verification QR.
-  factory longSample({int itemCount = 10}) {
+  factory longSample({int itemCount = 15}) {
     const catalog = [
       ('أرز مصري فاخر المطبخ 5 كجم — إنتاج جديد', 1000, 16500),
       ('زيت عباد الشمس كريستال 2.2 لتر عبوة التوفير', 2000, 18950),
@@ -79,6 +79,11 @@ class ReceiptDocument {
       ('مياه معدنية نستله بيور لايف كرتونة 20 زجاجة', 2000, 9500),
       ('مناديل فاين كلاسيك سحب 550 منديل ثلاثي الطبقات', 2000, 4650),
       ('تونة صن شاين قطع في زيت نباتي 185 جم سهلة الفتح', 3000, 6200),
+      ('سمن بلدي نقي برطمان 700 جم — إنتاج مزارع الدلتا', 1000, 24500),
+      ('عسل نحل طبيعي امتنان زهرة البرسيم 450 جم', 1000, 14800),
+      ('صلصة طماطم هاينز برطمان زجاج 360 جم × 2', 2000, 3900),
+      ('دقيق الضحى الفاخر لجميع المخبوزات 1 كجم', 3000, 3450),
+      ('مسحوق غسيل أوتوماتيك أريال 2.5 كجم باللافندر', 1000, 21500),
     ];
 
     final generatedLines = <ReceiptLine>[];

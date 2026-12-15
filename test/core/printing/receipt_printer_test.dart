@@ -1,17 +1,18 @@
-import 'dart:convert';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sunmi_printer_plus/sunmi_printer_plus.dart';
+import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/receipt_preview.dart';
+import 'package:tashil_erp/core/firebase/firebase_bootstrap.dart';
 import 'package:tashil_erp/core/printing/fake_receipt_printer.dart';
+import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/printing/receipt_document.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/core/printing/receipt_renderer.dart';
@@ -24,6 +25,23 @@ Future<void> _loadBundledCairo() async {
   final loader = FontLoader('Cairo')
     ..addFont(rootBundle.load('assets/fonts/cairo/Cairo-Variable.ttf'));
   await loader.load();
+}
+
+Future<void> _pumpUntil(WidgetTester tester, bool Function() condition) async {
+  for (var i = 0; i < 200 && !condition(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+  if (!condition()) {
+    throw StateError('Timed out waiting for async print completion.');
+  }
+}
+
+class _StatusPreservingPrinter extends FakeReceiptPrinter {
+  @override
+  Future<ReceiptPrinterStatus> status() async => ReceiptPrinterStatus.unknown;
 }
 
 void main() {
@@ -203,12 +221,13 @@ void main() {
 
   group('ReceiptRenderer & 58mm Arabic layout', () {
     testWidgets(
-      'rasterizes 10-item Arabic receipt offscreen at exact 384 px width '
-      'under 3s with visible thermal ink',
+      'rasterizes 15-item Arabic receipt offscreen at exact 384 px width '
+      'under 2s with visible thermal ink',
       (tester) async {
         const renderer = ReceiptRenderer();
         final printer = FakeReceiptPrinter();
         final doc = ReceiptDocument.longSample();
+        expect(doc.lines, hasLength(15));
 
         late ReceiptRasterResult raster;
         late PrintJobMetrics metrics;
@@ -221,10 +240,10 @@ void main() {
         });
 
         expect(raster.widthPx, TashilSizes.receiptDots.toInt());
-        expect(raster.heightPx, greaterThan(500));
+        expect(raster.heightPx, greaterThan(1000));
         expect(raster.pngBytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
-        expect(raster.renderDuration, lessThan(const Duration(seconds: 3)));
-        expect(metrics.totalDuration, lessThan(const Duration(seconds: 3)));
+        expect(raster.renderDuration, lessThan(const Duration(seconds: 2)));
+        expect(metrics.totalDuration, lessThan(const Duration(seconds: 2)));
         expect(printer.printedBitmaps, hasLength(1));
         expect(printer.cutCount, 1);
 
@@ -253,8 +272,8 @@ void main() {
             whitePixels += 1;
           }
         }
-        expect(darkPixels, greaterThan(500));
-        expect(whitePixels, greaterThan(5000));
+        expect(darkPixels, greaterThan(800));
+        expect(whitePixels, greaterThan(10000));
       },
     );
 
@@ -304,16 +323,22 @@ void main() {
     );
   });
 
-  group('PrintingSpikeScreen', () {
+  group('PrintingSpikeScreen & dev-flavor gating', () {
     testWidgets(
-      'prints 1 copy and 20 copies via FakePrinter, handles outOfPaper retry, '
-      'and opens from HomeScreen in debug mode',
+      'always prints 384 px bitmap even on 360 dp SUNMI V3 viewport, enforces '
+      '< 2s SLA, handles 20 copies and outOfPaper retry',
       (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
         final fakePrinter = FakeReceiptPrinter();
+        final devConfig = AppConfig.fromEnvironment(AppFlavor.dev);
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              appConfigProvider.overrideWithValue(devConfig),
               lowStockProvider.overrideWith((_) => Stream.value(const [])),
               pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
             ],
@@ -328,27 +353,41 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Short preset toggle works.
-        await tester.tap(find.text('قصيرة (3 أصناف)'));
-        await tester.pumpAndSettle();
+        expect(find.text('طويلة (15 صنف)'), findsOneWidget);
 
-        // Single print triggers FakePrinter.
+        // Single 15-item print at 360 dp screen width must rasterize at 384 px.
         await tester.tap(find.byKey(const Key('print_spike_single_btn')));
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
+        await _pumpUntil(tester, () => fakePrinter.printedBitmaps.isNotEmpty);
         await tester.pumpAndSettle();
 
         expect(fakePrinter.printedBitmaps, hasLength(1));
-        expect(find.textContaining('هدف < 3 ثواني: متحقق'), findsOneWidget);
+        await tester.runAsync(() async {
+          final codec = await ui.instantiateImageCodec(
+            fakePrinter.printedBitmaps.single,
+          );
+          final frame = await codec.getNextFrame();
+          expect(frame.image.width, 384);
+          frame.image.dispose();
+          codec.dispose();
+        });
+        expect(find.textContaining('الأبعاد: 384×'), findsOneWidget);
+        expect(find.textContaining('هدف < 2 ثانية: متحقق'), findsOneWidget);
+
+        // Short preset toggle works.
+        await tester.tap(find.text('قصيرة (3 أصناف)'));
+        await tester.pumpAndSettle();
 
         // Simulate out-of-paper fault then retry recovery.
         await tester.tap(find.text(ReceiptPrinterStatus.outOfPaper.name));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('print_spike_single_btn')));
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
+        await _pumpUntil(
+          tester,
+          () => find
+              .textContaining(ReceiptPrinterStatus.outOfPaper.labelAr)
+              .evaluate()
+              .isNotEmpty,
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -357,28 +396,73 @@ void main() {
         );
 
         await tester.tap(find.text('إعادة المحاولة'));
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
+        await _pumpUntil(tester, () => fakePrinter.printedBitmaps.length >= 2);
         await tester.pumpAndSettle();
         expect(fakePrinter.printedBitmaps, hasLength(2));
 
-        // 20-copy stress run completes cleanly.
+        // 20-copy stress run executes full per-copy render + print loop.
         fakePrinter.reset();
         await tester.tap(find.byKey(const Key('print_spike_batch_btn')));
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        });
+        await _pumpUntil(tester, () => fakePrinter.printedBitmaps.length == 20);
         await tester.pumpAndSettle();
 
         expect(fakePrinter.printedBitmaps, hasLength(20));
         expect(fakePrinter.cutCount, 20);
         expect(find.textContaining('النسخ: 20'), findsOneWidget);
+      },
+    );
 
-        // Verify HomeScreen debug shortcut opens PrintingSpikeScreen.
+    testWidgets(
+      'preserves post-print unknown printer status instead of hardcoding ready',
+      (tester) async {
+        final unknownPrinter = _StatusPreservingPrinter();
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              appConfigProvider.overrideWithValue(
+                AppConfig.fromEnvironment(AppFlavor.dev),
+              ),
+              receiptPrinterProvider.overrideWithValue(unknownPrinter),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: const PrintingSpikeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('SUNMI V3'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('print_spike_single_btn')));
+        await _pumpUntil(
+          tester,
+          () => unknownPrinter.printedBitmaps.isNotEmpty,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('الحالة: ${ReceiptPrinterStatus.unknown.labelAr}'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'gates HomeScreen button and PrintingSpikeScreen on AppFlavor.dev '
+      '(hidden & blocked in prod)',
+      (tester) async {
+        // 1. Prod flavor hides HomeScreen printing button and locks screen.
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('prod_home'),
+            overrides: [
+              appConfigProvider.overrideWithValue(
+                AppConfig.fromEnvironment(AppFlavor.prod),
+              ),
               lowStockProvider.overrideWith((_) => Stream.value(const [])),
               pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
             ],
@@ -393,16 +477,63 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        if (kDebugMode) {
-          final button = find.byKey(const Key('home_printing_spike_button'));
-          expect(button, findsOneWidget);
-          await tester.tap(button);
-          await tester.pumpAndSettle();
-          expect(find.byType(PrintingSpikeScreen), findsOneWidget);
-        }
+        expect(
+          find.byKey(const Key('home_printing_spike_button')),
+          findsNothing,
+        );
 
-        // Keep utf8 import used cleanly via payload verification.
-        expect(utf8.encode('tashil').length, 6);
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('prod_spike'),
+            overrides: [
+              appConfigProvider.overrideWithValue(
+                AppConfig.fromEnvironment(AppFlavor.prod),
+              ),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: PrintingSpikeScreen(fakePrinter: FakeReceiptPrinter()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('شاشة اختبار الطباعة مفعلة لنسخة التطوير (dev) فقط.'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('print_spike_single_btn')), findsNothing);
+
+        // 2. Dev flavor exposes HomeScreen printing button and opens screen.
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('dev_home'),
+            overrides: [
+              appConfigProvider.overrideWithValue(
+                AppConfig.fromEnvironment(AppFlavor.dev),
+              ),
+              lowStockProvider.overrideWith((_) => Stream.value(const [])),
+              pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final button = find.byKey(const Key('home_printing_spike_button'));
+        expect(button, findsOneWidget);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.byType(PrintingSpikeScreen), findsOneWidget);
       },
     );
   });

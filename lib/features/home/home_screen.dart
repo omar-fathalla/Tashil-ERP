@@ -6,6 +6,7 @@ import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
+import 'package:tashil_erp/core/printing/printing_provider.dart';
 
 import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/auth/presentation/device_activation_screen.dart';
@@ -23,6 +24,7 @@ class HomeScreen extends ConsumerWidget {
     final pending = ref.watch(pendingSyncCountProvider);
     final activation = ref.watch(deviceActivationProvider);
     final session = ref.watch(memberSessionProvider);
+    final isDevFlavor = ref.watch(isDevFlavorProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -76,8 +78,9 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
-          // Thermal printing spike test screen (04b / TAS2-4), dev-only.
-          if (kDebugMode)
+          // Thermal printing spike test screen (04b / TAS2-4), dev flavor only
+          // (available in debug, profile, and release dev builds for AOT).
+          if (isDevFlavor)
             IconButton(
               key: const Key('home_printing_spike_button'),
               tooltip: 'اختبار الطباعة الحرارية (Dev)',
