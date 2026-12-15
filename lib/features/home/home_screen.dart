@@ -9,6 +9,7 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 
 import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/auth/presentation/device_activation_screen.dart';
+import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
@@ -20,11 +21,28 @@ class HomeScreen extends ConsumerWidget {
     final lowStock = ref.watch(lowStockProvider);
     final pending = ref.watch(pendingSyncCountProvider);
     final activation = ref.watch(deviceActivationProvider);
+    final session = ref.watch(memberSessionProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('تسهيل ERP'),
         actions: [
+          IconButton(
+            key: const Key('home_switch_user_button'),
+            tooltip: session.isSignedIn
+                ? 'تبديل المستخدم'
+                : 'تسجيل دخول بالـ PIN',
+            icon: Icon(
+              session.isSignedIn
+                  ? Icons.switch_account_outlined
+                  : Icons.pin_outlined,
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => PinLoginScreen(isSwitching: session.isSignedIn),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'تفعيل الجهاز',
             icon: Icon(
@@ -62,6 +80,34 @@ class HomeScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(TashilSpacing.page),
         children: [
+          Card(
+            child: ListTile(
+              leading: Icon(
+                session.isSignedIn
+                    ? Icons.badge_outlined
+                    : Icons.person_outline,
+              ),
+              title: Text(
+                session.isSignedIn
+                    ? '${session.activeMember!.displayName} '
+                          '(${session.activeMember!.roleLabelAr})'
+                    : 'لم يتم تسجيل دخول كاشير',
+              ),
+              subtitle: Text(
+                session.isSignedIn
+                    ? 'اضغط لتبديل المستخدم بسرعة بالـ PIN'
+                    : 'اضغط لتسجيل الدخول بالـ PIN أو إعداد المدير',
+              ),
+              trailing: const MirroredIcon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      PinLoginScreen(isSwitching: session.isSignedIn),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: TashilSpacing.md),
           Card(
             child: ListTile(
               leading: Icon(

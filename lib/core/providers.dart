@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
@@ -8,6 +9,7 @@ import 'package:tashil_erp/features/purchases/data/purchase_service.dart';
 import 'package:tashil_erp/features/sales/data/sales_service.dart';
 import 'package:tashil_erp/features/sync/data/sync_outbox_dao.dart';
 
+export 'auth/member_session_provider.dart';
 export 'config/remote_config_provider.dart';
 export 'database/database_provider.dart';
 export 'telemetry/telemetry_provider.dart';
@@ -24,6 +26,7 @@ final salesServiceProvider = Provider<SalesService>(
     ref.watch(appDatabaseProvider),
     ref.watch(clockProvider),
     telemetry: ref.watch(telemetryServiceProvider),
+    currentMemberId: () => ref.read(activeMemberIdProvider),
   ),
 );
 
@@ -36,6 +39,7 @@ final inventoryServiceProvider = Provider<InventoryService>(
   (ref) => InventoryService(
     ref.watch(appDatabaseProvider),
     ref.watch(clockProvider),
+    currentMemberId: () => ref.read(activeMemberIdProvider),
   ),
 );
 

@@ -26,6 +26,7 @@ class SaleDraft {
     this.taxRatePercent = 0,
     this.customerName,
     this.notes,
+    this.createdByMemberId,
   });
   final List<SaleLine> lines;
   final PaymentMethod paymentMethod;
@@ -35,6 +36,9 @@ class SaleDraft {
   final double taxRatePercent;
   final String? customerName;
   final String? notes;
+
+  /// Optional cashier/manager member ULID (`core-schema §0.1 #2`).
+  final String? createdByMemberId;
 }
 
 class SaleResult {
@@ -53,6 +57,7 @@ class SalesService {
     this.deviceCode = 'POS1',
     this.allowNegativeStock = false,
     this.telemetry = const NoopTelemetryService(),
+    this.currentMemberId,
   }) : _ledger = StockLedger(_db, _now),
        _outbox = OutboxWriter(_db, _now);
 
@@ -61,6 +66,7 @@ class SalesService {
   final StockLedger _ledger;
   final OutboxWriter _outbox;
   final TelemetryService telemetry;
+  final String? Function()? currentMemberId;
 
   /// Prefix that keeps invoice numbers unique across devices.
   final String deviceCode;
@@ -81,6 +87,8 @@ class SalesService {
         'الخصم والضريبة لا يمكن أن يكونا بالسالب',
       );
     }
+
+    final actorMemberId = draft.createdByMemberId ?? currentMemberId?.call();
 
     return telemetry
         .traceInvoiceSave(
@@ -158,6 +166,7 @@ class SalesService {
                 referenceUuid: saleUuid,
                 unitCost: p.costPrice,
                 allowNegative: allowNegativeStock,
+                createdByMemberId: actorMemberId,
               );
             }
 
@@ -167,7 +176,7 @@ class SalesService {
               operation: OutboxOperation.create,
               payload: salePayload(sale, items, {
                 for (final p in products.values) p.id: p.localUuid,
-              }),
+              }, createdByMemberId: actorMemberId),
             );
             return SaleResult(sale, items);
           }),
@@ -192,7 +201,12 @@ class SalesService {
 
   /// Cancels a completed sale: stock comes back through RETURN movements.
   /// Nothing is deleted, so the audit trail stays intact.
-  Future<Sale> cancelSale(int saleId, {String? reason}) {
+  Future<Sale> cancelSale(
+    int saleId, {
+    String? reason,
+    String? createdByMemberId,
+  }) {
+    final actorMemberId = createdByMemberId ?? currentMemberId?.call();
     return _db.transaction(() async {
       final sale = await (_db.select(
         _db.sales,
@@ -217,6 +231,7 @@ class SalesService {
           unitCost: i.costPrice,
           note: reason,
           allowNegative: true,
+          createdByMemberId: actorMemberId,
         );
       }
       final now = _now();
@@ -235,7 +250,12 @@ class SalesService {
         entityType: EntityType.sale,
         entityUuid: sale.localUuid,
         operation: OutboxOperation.update,
-        payload: salePayload(updated, items, uuids),
+        payload: salePayload(
+          updated,
+          items,
+          uuids,
+          createdByMemberId: actorMemberId,
+        ),
       );
       return updated;
     });

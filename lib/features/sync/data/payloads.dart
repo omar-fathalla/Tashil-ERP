@@ -26,7 +26,11 @@ Map<String, Object?> categoryPayload(Category c) => {
   'updatedAt': _iso(c.updatedAt),
 };
 
-Map<String, Object?> movementPayload(StockMovement m, String productUuid) => {
+Map<String, Object?> movementPayload(
+  StockMovement m,
+  String productUuid, {
+  String? createdByMemberId,
+}) => {
   'uuid': m.localUuid,
   'productUuid': productUuid,
   'type': m.type.code,
@@ -37,13 +41,15 @@ Map<String, Object?> movementPayload(StockMovement m, String productUuid) => {
   'note': m.note,
   'balanceAfter': m.balanceAfter,
   'createdAt': _iso(m.createdAt),
+  'createdBy': ?createdByMemberId,
 };
 
 Map<String, Object?> salePayload(
   Sale s,
   List<SaleItem> items,
-  Map<int, String> productUuids,
-) => {
+  Map<int, String> productUuids, {
+  String? createdByMemberId,
+}) => {
   'uuid': s.localUuid,
   'invoiceNumber': s.invoiceNumber,
   'date': _iso(s.date),
@@ -56,6 +62,10 @@ Map<String, Object?> salePayload(
   'customerName': s.customerName,
   'notes': s.notes,
   'updatedAt': _iso(s.updatedAt),
+  if (createdByMemberId != null) ...{
+    'createdBy': createdByMemberId,
+    'cashierMemberId': createdByMemberId,
+  },
   'items': [
     for (final i in items)
       {

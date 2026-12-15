@@ -26,6 +26,7 @@ class StockLedger {
     int unitCost = 0,
     String? note,
     bool allowNegative = false,
+    String? createdByMemberId,
   }) {
     return _db.transaction(() async {
       final balanceAfter = product.currentStock + delta;
@@ -67,7 +68,11 @@ class StockLedger {
         entityType: EntityType.stockMovement,
         entityUuid: movement.localUuid,
         operation: OutboxOperation.create,
-        payload: movementPayload(movement, product.localUuid),
+        payload: movementPayload(
+          movement,
+          product.localUuid,
+          createdByMemberId: createdByMemberId,
+        ),
       );
       return movement;
     });
