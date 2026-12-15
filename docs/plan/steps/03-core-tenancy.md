@@ -37,7 +37,11 @@ only if `request.auth.token.cid == cid`, module in `mods`, branch in `bids`
   id, branch, prefix in secure storage + `sync_state` (table arrives in 04;
   until then keep in secure storage behind an interface).
 - PIN login screen (choose member + PIN, offline, lockout 5 tries / 5 min) —
-  using a fake member source until pull exists in step 05.
+  persists local members and per-member lockout counters in Drift (`local_members`,
+  `pin_lockouts`). First-run local manager creation is a temporary offline-only
+  bootstrap shown **only** on unactivated devices with zero local members and is
+  hidden once the device is activated (`deviceActivationProvider.identity != null`),
+  until Step 05 pull syncs `companies/{cid}/members` from Firestore.
 
 ## Acceptance criteria
 - [ ] Emulator test: create company → owner claims contain `cid, mid, role=owner, mods, pv`.

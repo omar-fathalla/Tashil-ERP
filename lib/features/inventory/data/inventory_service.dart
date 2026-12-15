@@ -7,18 +7,25 @@ import 'package:tashil_erp/features/inventory/data/stock_ledger.dart';
 /// Manual stock corrections (stock-take). Records an ADJUST movement for the
 /// difference instead of overwriting the balance.
 class InventoryService {
-  new(this._db, DateTime Function() now) : _ledger = StockLedger(_db, now);
+  new(this._db, DateTime Function() now, {this.currentMemberId})
+    : _ledger = StockLedger(_db, now);
   final AppDatabase _db;
   final StockLedger _ledger;
+  final String? Function()? currentMemberId;
 
   /// Sets the stock to [countedQuantity]. Returns null if nothing changed.
   Future<StockMovement?> adjustStock(
     int productId,
     double countedQuantity, {
     required String note,
+    String? createdByMemberId,
   }) {
     if (countedQuantity < 0) {
       throw InvalidOperationException('الكمية لا يمكن أن تكون بالسالب');
+    }
+    final actorMemberId = createdByMemberId ?? currentMemberId?.call();
+    if (actorMemberId == null || actorMemberId.trim().isEmpty) {
+      throw InvalidOperationException('سجّل دخول بالـ PIN أولاً');
     }
     return _db.transaction(() async {
       final p = await (_db.select(
@@ -34,6 +41,7 @@ class InventoryService {
         referenceType: ReferenceType.adjust,
         unitCost: p.costPrice,
         note: note,
+        createdByMemberId: actorMemberId,
       );
     });
   }

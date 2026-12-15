@@ -13,12 +13,17 @@ class TestEnv {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     db = AppDatabase(NativeDatabase.memory());
     products = ProductsRepository(db, clock);
-    sales = SalesService(db, clock);
+    sales = SalesService(db, clock, currentMemberId: () => activeMemberId);
     purchases = PurchaseService(db, clock);
-    inventory = InventoryService(db, clock);
+    inventory = InventoryService(
+      db,
+      clock,
+      currentMemberId: () => activeMemberId,
+    );
     outbox = SyncOutboxDao(db, clock);
   }
 
+  String activeMemberId = '01JTESTMEMBER00000000000001';
   DateTime now = DateTime(2026, 11, 25, 10);
   DateTime clock() => now;
 

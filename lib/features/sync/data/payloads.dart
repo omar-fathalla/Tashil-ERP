@@ -26,50 +26,65 @@ Map<String, Object?> categoryPayload(Category c) => {
   'updatedAt': _iso(c.updatedAt),
 };
 
-Map<String, Object?> movementPayload(StockMovement m, String productUuid) => {
-  'uuid': m.localUuid,
-  'productUuid': productUuid,
-  'type': m.type.code,
-  'quantity': m.quantity,
-  'unitCost': m.unitCost,
-  'referenceType': m.referenceType.code,
-  'referenceUuid': m.referenceUuid,
-  'note': m.note,
-  'balanceAfter': m.balanceAfter,
-  'createdAt': _iso(m.createdAt),
-};
+Map<String, Object?> movementPayload(
+  StockMovement m,
+  String productUuid, {
+  String? createdByMemberId,
+}) {
+  final creator = createdByMemberId ?? m.createdByMemberId;
+  return {
+    'uuid': m.localUuid,
+    'productUuid': productUuid,
+    'type': m.type.code,
+    'quantity': m.quantity,
+    'unitCost': m.unitCost,
+    'referenceType': m.referenceType.code,
+    'referenceUuid': m.referenceUuid,
+    'note': m.note,
+    'balanceAfter': m.balanceAfter,
+    'createdAt': _iso(m.createdAt),
+    'createdBy': ?creator,
+  };
+}
 
 Map<String, Object?> salePayload(
   Sale s,
   List<SaleItem> items,
-  Map<int, String> productUuids,
-) => {
-  'uuid': s.localUuid,
-  'invoiceNumber': s.invoiceNumber,
-  'date': _iso(s.date),
-  'subTotal': s.subTotal,
-  'discount': s.discount,
-  'tax': s.tax,
-  'total': s.total,
-  'paymentMethod': s.paymentMethod.name,
-  'status': s.status.name,
-  'customerName': s.customerName,
-  'notes': s.notes,
-  'updatedAt': _iso(s.updatedAt),
-  'items': [
-    for (final i in items)
-      {
-        'uuid': i.localUuid,
-        'productUuid': productUuids[i.productId],
-        'productName': i.productName,
-        'barcode': i.barcode,
-        'quantity': i.quantity,
-        'unitPrice': i.unitPrice,
-        'costPrice': i.costPrice,
-        'total': i.total,
-      },
-  ],
-};
+  Map<int, String> productUuids, {
+  String? createdByMemberId,
+  String? cancelledByMemberId,
+}) {
+  final creator = createdByMemberId ?? s.createdByMemberId;
+  return {
+    'uuid': s.localUuid,
+    'invoiceNumber': s.invoiceNumber,
+    'date': _iso(s.date),
+    'subTotal': s.subTotal,
+    'discount': s.discount,
+    'tax': s.tax,
+    'total': s.total,
+    'paymentMethod': s.paymentMethod.name,
+    'status': s.status.name,
+    'customerName': s.customerName,
+    'notes': s.notes,
+    'updatedAt': _iso(s.updatedAt),
+    if (creator != null) ...{'createdBy': creator, 'cashierMemberId': creator},
+    'cancelledBy': ?cancelledByMemberId,
+    'items': [
+      for (final i in items)
+        {
+          'uuid': i.localUuid,
+          'productUuid': productUuids[i.productId],
+          'productName': i.productName,
+          'barcode': i.barcode,
+          'quantity': i.quantity,
+          'unitPrice': i.unitPrice,
+          'costPrice': i.costPrice,
+          'total': i.total,
+        },
+    ],
+  };
+}
 
 Map<String, Object?> purchasePayload(
   Purchase p,
