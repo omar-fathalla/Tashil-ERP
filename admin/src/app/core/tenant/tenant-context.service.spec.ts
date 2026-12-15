@@ -112,6 +112,7 @@ describe('TenantContextService', () => {
         'comp-2': {
           ...DEFAULT_ADMIN_CLAIMS,
           cid: 'comp-2',
+          mid: 'm2',
           role: 'manager',
           bids: ['b2'],
         },
@@ -137,5 +138,135 @@ describe('TenantContextService', () => {
     expect(tenant.canViewAllBranches()).toBe(true);
     expect(tenant.selectedBranchId()).toBe(ALL_BRANCHES_VALUE);
     expect(tenant.branches().map((b) => b.id)).toEqual(['b1']);
+  });
+
+  it('falls back to members/{mid}.branchIds when bids claim is omitted instead of assuming all branches', async () => {
+    const { gateway, authService, tenant } = setup({
+      initialSession: {
+        uid: 'u-large',
+        email: 'manager@tashil.eg',
+        displayName: 'مدير الفروع',
+        claims: {
+          ...DEFAULT_ADMIN_CLAIMS,
+          cid: 'comp-1',
+          mid: 'mem-large',
+          role: 'manager',
+          bids: undefined,
+        },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-large',
+          companyName: 'شركة متعددة الفروع',
+          roleId: 'manager',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'MULTI',
+          legalName: 'شركة متعددة الفروع',
+          tradeName: 'شركة متعددة الفروع',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+      },
+      memberBranchIds: {
+        'comp-1/mem-large': ['b2'],
+      },
+      branchesByCompany: {
+        'comp-1': [
+          {
+            id: 'b1',
+            companyId: 'comp-1',
+            name: 'فرع 1',
+            code: 'B1',
+            kind: 'store',
+            isActive: true,
+          },
+          {
+            id: 'b2',
+            companyId: 'comp-1',
+            name: 'فرع 2',
+            code: 'B2',
+            kind: 'store',
+            isActive: true,
+          },
+        ],
+      },
+    });
+
+    await authService.waitUntilReady();
+    TestBed.tick();
+    await flushAsync();
+
+    expect(gateway.getMemberBranchIdsSpy).toHaveBeenCalledWith('comp-1', 'mem-large');
+    expect(gateway.listAccessibleBranchesSpy).toHaveBeenCalledWith('comp-1', ['b2']);
+    expect(tenant.canViewAllBranches()).toBe(false);
+    expect(tenant.branches().map((b) => b.id)).toEqual(['b2']);
+    expect(tenant.selectedBranchId()).toBe('b2');
+  });
+
+  it('does not grant all-branches access when both bids and mid are missing', async () => {
+    const { gateway, authService, tenant } = setup({
+      initialSession: {
+        uid: 'u-nomid',
+        email: 'staff@tashil.eg',
+        displayName: 'عضو',
+        claims: {
+          ...DEFAULT_ADMIN_CLAIMS,
+          cid: 'comp-1',
+          mid: undefined,
+          bids: undefined,
+        },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: '',
+          companyName: 'الشركة الأولى',
+          roleId: 'cashier',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'COMP1',
+          legalName: 'الشركة الأولى',
+          tradeName: 'الشركة الأولى',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+      },
+      branchesByCompany: {
+        'comp-1': [
+          {
+            id: 'b1',
+            companyId: 'comp-1',
+            name: 'فرع 1',
+            code: 'B1',
+            kind: 'store',
+            isActive: true,
+          },
+        ],
+      },
+    });
+
+    await authService.waitUntilReady();
+    TestBed.tick();
+    await flushAsync();
+
+    expect(gateway.listAccessibleBranchesSpy).not.toHaveBeenCalled();
+    expect(tenant.canViewAllBranches()).toBe(false);
+    expect(tenant.branches()).toEqual([]);
   });
 });

@@ -50,7 +50,7 @@ export class AuthService {
   readonly initialized = this._initialized.asReadonly();
   readonly errorMessage = this._errorMessage.asReadonly();
   readonly isAuthenticated = computed(
-    () => this._session() !== null && !this._session()!.claims.dev,
+    () => this._session() !== null && !this._session()!.claims.isDevice,
   );
   readonly currentClaims = computed<AdminClaims | null>(
     () => this._session()?.claims ?? null,
@@ -58,7 +58,7 @@ export class AuthService {
 
   constructor() {
     const unsubscribe = this.gateway.observeSession((nextSession) => {
-      if (nextSession?.claims.dev) {
+      if (nextSession?.claims.isDevice) {
         this._session.set(null);
         this._errorMessage.set(DEVICE_SESSION_REJECTED_ERROR);
         void this.gateway.signOut();
@@ -83,7 +83,7 @@ export class AuthService {
     this._errorMessage.set(null);
     try {
       const signedIn = await this.gateway.signInWithEmail(email.trim(), password);
-      if (signedIn.claims.dev) {
+      if (signedIn.claims.isDevice) {
         await this.gateway.signOut();
         throw new Error(DEVICE_SESSION_REJECTED_ERROR);
       }

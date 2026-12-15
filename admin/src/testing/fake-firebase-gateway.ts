@@ -17,7 +17,7 @@ export const DEFAULT_ADMIN_CLAIMS: AdminClaims = {
   mods: ['core', 'pos', 'inventory'],
   pv: 1,
   sa: false,
-  dev: false,
+  isDevice: false,
 };
 
 export interface FakeGatewaySeed {
@@ -25,6 +25,7 @@ export interface FakeGatewaySeed {
   profile?: UserProfileDoc | null;
   memberships?: readonly CompanyMembership[];
   companies?: Readonly<Record<string, CompanySummary>>;
+  memberBranchIds?: Readonly<Record<string, readonly string[] | null>>;
   branchesByCompany?: Readonly<Record<string, readonly BranchSummary[]>>;
   claimsByCompany?: Readonly<Record<string, AdminClaims>>;
 }
@@ -36,12 +37,14 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   profile: UserProfileDoc | null;
   memberships: readonly CompanyMembership[];
   companies: Record<string, CompanySummary>;
+  memberBranchIds: Record<string, readonly string[] | null>;
   branchesByCompany: Record<string, readonly BranchSummary[]>;
   claimsByCompany: Record<string, AdminClaims>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
   readonly callRefreshClaimsSpy = vi.fn<FirebaseGateway['callRefreshClaims']>();
+  readonly getMemberBranchIdsSpy = vi.fn<FirebaseGateway['getMemberBranchIds']>();
   readonly listAccessibleBranchesSpy =
     vi.fn<FirebaseGateway['listAccessibleBranches']>();
 
@@ -50,6 +53,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.profile = seed.profile ?? null;
     this.memberships = seed.memberships ?? [];
     this.companies = { ...(seed.companies ?? {}) };
+    this.memberBranchIds = { ...(seed.memberBranchIds ?? {}) };
     this.branchesByCompany = { ...(seed.branchesByCompany ?? {}) };
     this.claimsByCompany = { ...(seed.claimsByCompany ?? {}) };
   }
@@ -100,6 +104,18 @@ export class FakeFirebaseGateway implements FirebaseGateway {
 
   async getCompany(companyId: string): Promise<CompanySummary | null> {
     return this.companies[companyId] ?? null;
+  }
+
+  async getMemberBranchIds(
+    companyId: string,
+    memberId: string,
+  ): Promise<readonly string[] | null> {
+    this.getMemberBranchIdsSpy(companyId, memberId);
+    const compositeKey = `${companyId}/${memberId}`;
+    if (compositeKey in this.memberBranchIds) {
+      return this.memberBranchIds[compositeKey] ?? null;
+    }
+    return this.memberBranchIds[memberId] ?? null;
   }
 
   async listAccessibleBranches(

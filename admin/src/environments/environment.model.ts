@@ -15,3 +15,17 @@ export interface AdminEnvironment {
   readonly firebase: FirebaseOptions;
   readonly emulators?: EmulatorEndpoints;
 }
+
+export function isProdConfigPlaceholder(env: AdminEnvironment): boolean {
+  if (env.useEmulators) {
+    return false;
+  }
+  const apiKey = env.firebase.apiKey ?? '';
+  const appId = env.firebase.appId ?? '';
+  return (
+    apiKey.length === 0 ||
+    appId.length === 0 ||
+    apiKey.startsWith('REPLACE_WITH_') ||
+    appId.startsWith('REPLACE_WITH_')
+  );
+}

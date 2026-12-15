@@ -7,6 +7,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
+import { isProdConfigPlaceholder } from '../../../environments/environment.model';
 import { AuthService } from '../../core/auth/auth.service';
 
 @Component({
@@ -29,6 +30,7 @@ export class LoginPageComponent {
   private readonly router = inject(Router);
 
   protected readonly useEmulators = environment.useEmulators;
+  protected readonly configPlaceholderWarning = isProdConfigPlaceholder(environment);
   protected readonly projectId = environment.firebase.projectId ?? 'tashil-erp';
   protected readonly submitting = signal(false);
   protected readonly hidePassword = signal(true);

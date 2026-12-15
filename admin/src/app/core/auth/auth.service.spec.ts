@@ -2,8 +2,9 @@ import { EnvironmentInjector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, provideRouter, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { vi } from 'vitest';
-import { FakeFirebaseGateway, DEFAULT_ADMIN_CLAIMS } from '../../../testing/fake-firebase-gateway';
+import { DEFAULT_ADMIN_CLAIMS, FakeFirebaseGateway } from '../../../testing/fake-firebase-gateway';
 import { FIREBASE_GATEWAY } from '../firebase/firebase-gateway';
+import { parseAdminClaims } from '../models/admin.models';
 import { authGuard, guestGuard } from './auth.guards';
 import { AuthService, DEVICE_SESSION_REJECTED_ERROR, mapAuthErrorMessage } from './auth.service';
 
@@ -44,13 +45,24 @@ describe('AuthService & Guards', () => {
     expect(gateway.signOutSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects POS device sessions from entering the admin portal', async () => {
+  it('derives isDevice from role === "device" and rejects device sessions on hydrate and signIn', async () => {
+    const parsedDeviceClaims = parseAdminClaims({
+      cid: 'comp-1',
+      role: 'device',
+      did: 'dev-1',
+      bid: 'b1',
+      mods: ['core'],
+      pv: 1,
+    });
+    expect(parsedDeviceClaims.isDevice).toBe(true);
+    expect(parsedDeviceClaims.bids).toBeUndefined();
+
     setup({
       initialSession: {
         uid: 'device-uid-1',
         email: null,
         displayName: 'POS 1',
-        claims: { ...DEFAULT_ADMIN_CLAIMS, dev: true },
+        claims: parsedDeviceClaims,
       },
     });
 
@@ -58,6 +70,17 @@ describe('AuthService & Guards', () => {
     expect(authService.isAuthenticated()).toBe(false);
     expect(authService.errorMessage()).toBe(DEVICE_SESSION_REJECTED_ERROR);
     expect(gateway.signOutSpy).toHaveBeenCalledTimes(1);
+
+    vi.spyOn(gateway, 'signInWithEmail').mockResolvedValueOnce({
+      uid: 'device-uid-1',
+      email: 'pos@tashil.eg',
+      displayName: 'POS 1',
+      claims: parsedDeviceClaims,
+    });
+    await expect(authService.signIn('pos@tashil.eg', 'secret-password')).rejects.toThrow(
+      DEVICE_SESSION_REJECTED_ERROR,
+    );
+    expect(gateway.signOutSpy).toHaveBeenCalledTimes(2);
   });
 
   it('maps Firebase error codes into localized Arabic messages', async () => {

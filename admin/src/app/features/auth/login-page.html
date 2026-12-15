@@ -12,6 +12,10 @@
       <div class="emulator-pill" role="status">
         بيئة التطوير والمحاكي المحلي ({{ projectId }})
       </div>
+    } @else if (configPlaceholderWarning) {
+      <div class="auth-error" role="alert">
+        إعدادات تطبيق الويب غير مكتملة (REPLACE_WITH_PROD_WEB_*). يرجى ضبط قيم Firebase Web App قبل النشر.
+      </div>
     }
 
     <form class="login-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>

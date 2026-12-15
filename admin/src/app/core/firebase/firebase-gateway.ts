@@ -13,8 +13,6 @@ import {
   Firestore,
   getDoc,
   getDocs,
-  query,
-  where,
 } from '@angular/fire/firestore';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import {
@@ -35,6 +33,7 @@ export interface FirebaseGateway {
   getUserProfile(uid: string): Promise<UserProfileDoc | null>;
   listUserMemberships(uid: string): Promise<readonly CompanyMembership[]>;
   getCompany(companyId: string): Promise<CompanySummary | null>;
+  getMemberBranchIds(companyId: string, memberId: string): Promise<readonly string[] | null>;
   listAccessibleBranches(
     companyId: string,
     branchScope: readonly string[],
@@ -161,8 +160,20 @@ function createAngularFireGateway(): FirebaseGateway {
       return mapCompanyDoc(snap.id, snap.data());
     },
 
+    async getMemberBranchIds(companyId, memberId) {
+      const snap = await getDoc(doc(firestore, 'companies', companyId, 'members', memberId));
+      if (!snap.exists()) {
+        return null;
+      }
+      const rawBranchIds = snap.data()['branchIds'];
+      if (!Array.isArray(rawBranchIds)) {
+        return [];
+      }
+      return rawBranchIds.filter((item): item is string => typeof item === 'string');
+    },
+
     async listAccessibleBranches(companyId, branchScope) {
-      // Branch-scoped staff must read explicit branch documents so queries obey
+      // Branch-scoped staff must read explicit branch documents so reads obey
       // `inBranch(cid, branchId)` in `firestore.rules`.
       if (branchScope.length > 0) {
         const snaps = await Promise.all(
@@ -176,12 +187,7 @@ function createAngularFireGateway(): FirebaseGateway {
           .filter((branch): branch is BranchSummary => branch !== null);
       }
 
-      const snapshot = await getDocs(
-        query(
-          collection(firestore, 'companies', companyId, 'branches'),
-          where('deletedAt', '==', null),
-        ),
-      );
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'branches'));
       return snapshot.docs
         .map((snap) => mapBranchDoc(snap.id, companyId, snap.data()))
         .filter((branch): branch is BranchSummary => branch !== null);

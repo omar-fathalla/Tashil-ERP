@@ -2,11 +2,11 @@ export interface AdminClaims {
   readonly cid?: string;
   readonly mid?: string;
   readonly role?: string;
-  readonly bids: readonly string[];
+  readonly bids: readonly string[] | undefined;
   readonly mods: readonly string[];
   readonly pv?: number;
   readonly sa: boolean;
-  readonly dev: boolean;
+  readonly isDevice: boolean;
 }
 
 export interface AdminUserSession {
@@ -63,15 +63,18 @@ function asStringArray(value: unknown): readonly string[] {
 }
 
 export function parseAdminClaims(raw: Record<string, unknown>): AdminClaims {
+  const role = asOptionalString(raw['role']);
+  const bids = Array.isArray(raw['bids']) ? asStringArray(raw['bids']) : undefined;
+
   return {
     cid: asOptionalString(raw['cid']),
     mid: asOptionalString(raw['mid']),
-    role: asOptionalString(raw['role']),
-    bids: asStringArray(raw['bids']),
+    role,
+    bids,
     mods: asStringArray(raw['mods']),
     pv: typeof raw['pv'] === 'number' ? raw['pv'] : undefined,
     sa: raw['sa'] === true,
-    dev: raw['dev'] === true,
+    isDevice: role === 'device',
   };
 }
 
