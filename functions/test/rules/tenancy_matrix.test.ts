@@ -117,6 +117,7 @@ const TENANCY_MATRIX: readonly MatrixRow[] = [
   { label: "members (cashier Y)", docPath: `companies/${CO_A}/members/${MEM_CASHIER_Y}`, allowRead: ["owner", "deviceY"] },
   { label: "members (storekeeper X)", docPath: `companies/${CO_A}/members/${MEM_STOREKEEPER_X}`, allowRead: ["owner", "managerX", "storekeeperX", "deviceX"] },
   { label: "members (owner all-branch)", docPath: `companies/${CO_A}/members/${MEM_OWNER}`, allowRead: ["owner", "deviceX", "deviceY"] },
+  { label: "deviceActivations", docPath: `companies/${CO_A}/deviceActivations/act-hash-1`, allowRead: ["owner", "managerX"] },
 
   // Devices (revoked/inactive devices may read ONLY their own status doc)
   { label: "devices (device X)", docPath: `companies/${CO_A}/devices/${DEV_X}`, allowRead: BRANCH_X_ACTIVE },
@@ -263,6 +264,7 @@ const NEW_DOC_CREATE_PATHS: readonly string[] = [
   `companies/${CO_A}/roles/new-role`,
   `companies/${CO_A}/members/01JMATR1XNEWMEMBER00000099`,
   `companies/${CO_A}/devices/01JMATR1XNEWDEV1CE00000099`,
+  `companies/${CO_A}/deviceActivations/new-act-hash`,
   `companies/${CO_A}/counters/new-counter`,
   `companies/${CO_A}/auditLogs/new-audit`,
   `companies/${CO_A}/syncDeadLetters/new-dl`,
@@ -676,6 +678,79 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
       ]) {
         await assertSucceeds(getDoc(doc(mgrAllFallbackDb, p)));
       }
+    });
+
+    it("denies >20-branch fallback member immediately when token pv is stale (TAS2-111)", async () => {
+      const staleFallbackDb = testEnv
+        .authenticatedContext("u-mgr-21-stale", {
+          cid: CO_A,
+          mid: MEM_FALLBACK_21,
+          role: "manager",
+          mods: [...ALL_MODS],
+          pv: 0,
+        })
+        .firestore();
+
+      await assertFails(
+        getDoc(doc(staleFallbackDb, `companies/${CO_A}/sales/s-fb1`))
+      );
+      await assertFails(
+        getDoc(doc(staleFallbackDb, `companies/${CO_A}/branches/${FALLBACK_BRANCH_1}`))
+      );
+    });
+  });
+
+  describe("Top-level platform & user rules (TAS2-94 coverage findings / TAS2-111)", () => {
+    it("enforces allow + deny on /platformAdmins/{uid}, /companyCodes/{code}, /users/{uid}, and /users/{uid}/companies/{cid}", async () => {
+      const saDb = testEnv
+        .authenticatedContext("u-sa", { sa: true })
+        .firestore();
+      const ownerDb = dbForActor("owner"); // uid: u-owner-a
+      const cashierDb = dbForActor("cashierX"); // uid: u-cashier-x
+      const deviceDb = dbForActor("deviceX"); // uid: device_${DEV_X}, role: device
+      const anonDb = dbForActor("anonymous");
+
+      // /platformAdmins/{uid}: superAdmin ALLOW, own staff user ALLOW, other user DENY, device DENY, anon DENY, write DENY.
+      await assertSucceeds(getDoc(doc(saDb, "platformAdmins/u-owner-a")));
+      await assertSucceeds(getDoc(doc(ownerDb, "platformAdmins/u-owner-a")));
+      await assertFails(getDoc(doc(cashierDb, "platformAdmins/u-owner-a")));
+      await assertFails(getDoc(doc(deviceDb, `platformAdmins/device_${DEV_X}`)));
+      await assertFails(getDoc(doc(anonDb, "platformAdmins/u-sa")));
+      await assertFails(
+        setDoc(doc(saDb, "platformAdmins/u-new"), { role: "super_admin" })
+      );
+
+      // /companyCodes/{code}: superAdmin ALLOW, everyone else DENY, write DENY.
+      await assertSucceeds(getDoc(doc(saDb, "companyCodes/ACME")));
+      await assertFails(getDoc(doc(ownerDb, "companyCodes/ACME")));
+      await assertFails(getDoc(doc(cashierDb, "companyCodes/ACME")));
+      await assertFails(getDoc(doc(deviceDb, "companyCodes/ACME")));
+      await assertFails(getDoc(doc(anonDb, "companyCodes/ACME")));
+      await assertFails(
+        setDoc(doc(saDb, "companyCodes/NEWCO"), { companyId: CO_A })
+      );
+
+      // /users/{uid} and /users/{uid}/companies/{cid}: superAdmin ALLOW, own staff ALLOW,
+      // other user DENY, POS device (even matching uid!) DENY, anon DENY, write DENY.
+      await assertSucceeds(getDoc(doc(saDb, `users/u-owner-a/companies/${CO_A}`)));
+      await assertSucceeds(
+        getDoc(doc(ownerDb, `users/u-owner-a/companies/${CO_A}`))
+      );
+      await assertFails(
+        getDoc(doc(cashierDb, `users/u-owner-a/companies/${CO_A}`))
+      );
+      await assertFails(getDoc(doc(deviceDb, `users/device_${DEV_X}`)));
+      await assertFails(
+        getDoc(doc(deviceDb, `users/device_${DEV_X}/companies/${CO_A}`))
+      );
+      await assertFails(
+        getDoc(doc(anonDb, `users/u-owner-a/companies/${CO_A}`))
+      );
+      await assertFails(
+        setDoc(doc(ownerDb, `users/u-owner-a/companies/${CO_B}`), {
+          roleId: "owner",
+        })
+      );
     });
   });
 });

@@ -86,8 +86,16 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       await setDoc(doc(db, "users/u-b"), { displayName: "Owner B" });
 
       // Companies A & B
-      await setDoc(doc(db, `companies/${CO_A}`), { id: CO_A, status: "active" });
-      await setDoc(doc(db, `companies/${CO_B}`), { id: CO_B, status: "active" });
+      await setDoc(doc(db, `companies/${CO_A}`), {
+        id: CO_A,
+        status: "active",
+        permissionsVersion: 1,
+      });
+      await setDoc(doc(db, `companies/${CO_B}`), {
+        id: CO_B,
+        status: "active",
+        permissionsVersion: 1,
+      });
       await setDoc(doc(db, `companies/${CO_A}/subscription/current`), { plan: "pro" });
       await setDoc(doc(db, `companies/${CO_A}/counters/devicePrefix`), { nextValue: 3 });
       await setDoc(doc(db, `companies/${CO_A}/auditLogs/a1`), { action: "device.revoke" });
@@ -335,6 +343,13 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
     await assertFails(getDoc(doc(cashierNoExpensesDb, `companies/${CO_A}/accountEntries/ae-global`)));
     await assertFails(getDoc(doc(cashierNoExpensesDb, `companies/${CO_A}/dailySummaries/${B1}_20261214`)));
     await assertFails(getDoc(doc(cashierNoExpensesDb, `companies/${CO_A}/eta/settings`)));
+
+    // Enabling credit & expenses via setCompanyModules bumps company permissionsVersion to 2.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), `companies/${CO_A}`), {
+        permissionsVersion: 2,
+      });
+    });
 
     const cashierWithCreditDb = testEnv
       .authenticatedContext("u-credit", {
@@ -734,5 +749,84 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
     await assertSucceeds(getDoc(doc(saDb, "companyCodes/ACME")));
     await assertSucceeds(getDoc(doc(saDb, `companies/${CO_A}/sales/s1`)));
     await assertSucceeds(getDoc(doc(saDb, `companies/${CO_B}/sales/sb1`)));
+  });
+
+  it("enforces permissionsVersion (pv) immediately on reads/writes when bumped (TAS2-111)", async () => {
+    const staffOldPv = testEnv
+      .authenticatedContext("u-mgr-pv", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const deviceOldPv = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const missingPv = testEnv
+      .authenticatedContext("u-no-pv", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: POS_MODS,
+      })
+      .firestore();
+
+    // While company permissionsVersion == 1, pv:1 tokens succeed and missing pv fails.
+    await assertSucceeds(getDoc(doc(staffOldPv, `companies/${CO_A}/sales/s1`)));
+    await assertSucceeds(getDoc(doc(deviceOldPv, `companies/${CO_A}/products/p1`)));
+    await assertFails(getDoc(doc(missingPv, `companies/${CO_A}/sales/s1`)));
+
+    // Simulate role change / module change bumping companies/{cid}.permissionsVersion -> 2.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), `companies/${CO_A}`), {
+        permissionsVersion: 2,
+      });
+    });
+
+    // Old pv:1 tokens (staff + device) are IMMEDIATELY rejected on reads and writes.
+    await assertFails(getDoc(doc(staffOldPv, `companies/${CO_A}`)));
+    await assertFails(getDoc(doc(staffOldPv, `companies/${CO_A}/sales/s1`)));
+    await assertFails(getDoc(doc(staffOldPv, `companies/${CO_A}/members/${MEM_MGR_B1}`)));
+    await assertFails(setDoc(doc(staffOldPv, `companies/${CO_A}/sales/s-new`), { branchId: B1 }));
+    await assertFails(getDoc(doc(deviceOldPv, `companies/${CO_A}/products/p1`)));
+    await assertFails(getDoc(doc(deviceOldPv, `companies/${CO_A}/devices/${DEV_ACTIVE}`)));
+
+    // Fresh pv:2 tokens are immediately allowed; superAdmin still bypasses pv.
+    const staffFreshPv = testEnv
+      .authenticatedContext("u-mgr-pv-fresh", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 2,
+      })
+      .firestore();
+    const deviceFreshPv = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: POS_MODS,
+        pv: 2,
+      })
+      .firestore();
+    const saDb = testEnv.authenticatedContext("sa-pv", { sa: true }).firestore();
+
+    await assertSucceeds(getDoc(doc(staffFreshPv, `companies/${CO_A}/sales/s1`)));
+    await assertSucceeds(getDoc(doc(deviceFreshPv, `companies/${CO_A}/products/p1`)));
+    await assertSucceeds(getDoc(doc(saDb, `companies/${CO_A}/sales/s1`)));
   });
 });

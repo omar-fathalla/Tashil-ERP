@@ -64,9 +64,30 @@ export async function seedTenancyMatrixFixture(
     const put = (docPath: string, data: Record<string, unknown>) =>
       setDoc(doc(db, docPath), data);
 
+    // Platform & user top-level docs (for TAS2-94 / TAS2-111 rules coverage)
+    await put("platform/modules", { count: 12 });
+    await put("platformAdmins/u-sa", { role: "super_admin" });
+    await put("platformAdmins/u-owner-a", { role: "support" });
+    await put(`platformAdmins/device_${DEV_X}`, { role: "support" });
+    await put("companyCodes/ACME", { companyId: CO_A });
+    await put("users/u-owner-a", { displayName: "Owner A" });
+    await put(`users/u-owner-a/companies/${CO_A}`, { roleId: "owner" });
+    await put("users/u-cashier-x", { displayName: "Cashier X" });
+    await put(`users/u-cashier-x/companies/${CO_A}`, { roleId: "cashier" });
+    await put(`users/device_${DEV_X}`, { displayName: "Fake Device Profile" });
+    await put(`users/device_${DEV_X}/companies/${CO_A}`, { roleId: "device" });
+
     // Company A & B root docs
-    await put(`companies/${CO_A}`, { id: CO_A, status: "active" });
-    await put(`companies/${CO_B}`, { id: CO_B, status: "active" });
+    await put(`companies/${CO_A}`, {
+      id: CO_A,
+      status: "active",
+      permissionsVersion: 1,
+    });
+    await put(`companies/${CO_B}`, {
+      id: CO_B,
+      status: "active",
+      permissionsVersion: 1,
+    });
     await put(`companies/${CO_B}/products/pb1`, { name: "Company B Tea" });
     await put(`companies/${CO_B}/sales/sb1`, { branchId: BRANCH_X, total: 500 });
     await put(`companies/${CO_B}/branches/${BRANCH_X}`, {
@@ -191,6 +212,13 @@ export async function seedTenancyMatrixFixture(
       id: DEV_INACTIVE,
       branchId: BRANCH_X,
       status: "inactive",
+    });
+    await put(`companies/${CO_A}/deviceActivations/act-hash-1`, {
+      id: "act-hash-1",
+      companyId: CO_A,
+      branchId: BRANCH_X,
+      deviceId: DEV_X,
+      status: "used",
     });
 
     // Sync Admin / Operational

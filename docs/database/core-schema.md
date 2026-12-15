@@ -269,6 +269,8 @@ invoice.total    = Σ lineTotal
 
 الحقول زي الـ DBML (`branchId`, `label`, `serialNo`, `invoicePrefix`, `status`, `revokedAt`, `lastAckedSeq`, `lastChainHash`, `clockOffsetMs`, `syncCursors`, `appVersion`, …) من غير تغيير.
 
+- **استهلاك كود التفعيل لمرة واحدة:** `companies/{cid}/deviceActivations/{codeHash}` (معرّف المستند = `SHA-256` لكود التفعيل، مفيش كود خام في Firestore). بيتم إنشاؤه أو استهلاكه ذرّياً في نفس transaction دالة `activateDevice` بحقول `deviceId`، `branchId`، `status: "used" | "pending" | "revoked" | "failed"`، `usedAt`، `usedByMemberId`، `expiresAt?`. أي إعادة استخدام لنفس الكود تترفض فوراً بـ `already-exists` (`TAS2-111`). القراءة لـ `owner` / `admin.devices` فقط والكتابة للـ Functions فقط.
+
 ### 2.7 الـ Custom Claims (النهائي)
 
 ```jsonc
@@ -282,6 +284,7 @@ invoice.total    = Σ lineTotal
 
 - `mid` **جديد** (member id). `role` = الـ `roleId`، والـ Rules بتستخدم `role == 'owner'` لأن الـ id ثابت.
 - الحد 1000 byte. لو `bids` كتير (أكتر من 20 فرع) بتتشال من الـ claim، والـ Rules بترجع لـ `members/{mid}.branchIds`.
+- **`pv` (`permissionsVersion`):** الـ Rules تتحقق في `tenantOk(cid)` إن `request.auth.token.pv == companies/{cid}.permissionsVersion` لرفض أي توكن قديم فوراً بعد تغيير دور أو موديول بدون انتظار انتهاء صلاحية التوكن (`TAS2-111`).
 
 ---
 
