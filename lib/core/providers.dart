@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -9,6 +11,7 @@ import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/outbox_backup.dart';
 import 'package:tashil_erp/core/database/outbox_writer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
+import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
 
 export 'auth/member_session_provider.dart';
@@ -21,6 +24,11 @@ export 'database/outbox_backup.dart';
 export 'database/outbox_writer.dart';
 export 'database/stock_reader.dart';
 export 'database/sync_state_keys.dart';
+export 'sync/connectivity_monitor.dart';
+export 'sync/firebase_sync_push_transport.dart';
+export 'sync/push_worker.dart';
+export 'sync/sync_models.dart';
+export 'sync/sync_provider.dart';
 export 'telemetry/telemetry_provider.dart';
 
 /// Canonical [OutboxWriter] bound to the active company database.
@@ -66,17 +74,23 @@ final documentCommitterProvider = Provider<DocumentCommitter>((ref) {
     onAfterCommit: () async {
       try {
         final backupPath = await resolveBackupPath();
-        if (backupPath == null || backupPath.isEmpty) return;
-        await backupService.backupUnsynced(
-          sourceDb: db,
-          backupPath: backupPath,
-        );
+        if (backupPath != null && backupPath.isNotEmpty) {
+          await backupService.backupUnsynced(
+            sourceDb: db,
+            backupPath: backupPath,
+          );
+        }
       } on Object catch (error, stackTrace) {
         await telemetry.recordError(
           error,
           stackTrace,
           reason: 'outbox_backup_after_commit',
         );
+      }
+
+      final identity = ref.read(deviceActivationProvider).identity;
+      if (identity != null && !identity.isRevoked) {
+        unawaited(ref.read(pushSyncSchedulerProvider).notifyCommit());
       }
     },
   );

@@ -82,6 +82,23 @@ void main() {
               ]),
             ),
             pendingSyncCountProvider.overrideWith((_) => Stream.value(4)),
+            syncStatusSnapshotProvider.overrideWith(
+              (_) => Stream.value(
+                SyncStatusSnapshot(
+                  pendingCount: 4,
+                  poisonCount: 1,
+                  failedCount: 2,
+                  lastPushAtMs: DateTime.utc(
+                    2026,
+                    12,
+                    15,
+                    10,
+                    30,
+                  ).millisecondsSinceEpoch,
+                  clockSkew: true,
+                ),
+              ),
+            ),
           ],
           child: MaterialApp(
             locale: TashilLocale.arabic,
@@ -94,11 +111,29 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('4'), findsOneWidget);
+      expect(find.textContaining('آخر مزامنة:'), findsOneWidget);
+      expect(find.textContaining('متوقفة: 1'), findsOneWidget);
+      expect(find.textContaining('فشل: 2'), findsOneWidget);
+      expect(find.textContaining('ساعة الجهاز غير مضبوطة'), findsOneWidget);
+      // Falls back to identity.label when branchName is null.
+      expect(find.text('كاشير 1'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('لبن 1 لتر'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('لبن 1 لتر'), findsOneWidget);
       expect(find.text('الحد الأدنى: 5'), findsOneWidget);
       expect(find.text('2 قطعة'), findsOneWidget);
 
-      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.scrollUntilVisible(
+        find.text('زيت ذرة'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('جبنة رومي'), findsOneWidget);
@@ -107,13 +142,6 @@ void main() {
 
       expect(find.text('زيت ذرة'), findsOneWidget);
       expect(find.text('-0.5 زجاجة'), findsOneWidget);
-
-      await tester.drag(find.byType(ListView), const Offset(0, 300));
-      await tester.pumpAndSettle();
-
-      expect(find.text('4'), findsOneWidget);
-      // Falls back to identity.label when branchName is null.
-      expect(find.text('كاشير 1'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -161,6 +189,9 @@ void main() {
               pendingSyncCountProvider.overrideWith(
                 (_) => Stream<int>.error('sync-err'),
               ),
+              syncStatusSnapshotProvider.overrideWith(
+                (_) => Stream.value(const SyncStatusSnapshot(pendingCount: 0)),
+              ),
             ],
             child: TashilColorScope(
               controller: colorController,
@@ -178,6 +209,7 @@ void main() {
         await tester.pump();
 
         expect(find.text('تم إلغاء تفعيل الجهاز'), findsOneWidget);
+        expect(find.text('لم تتم المزامنة بعد'), findsOneWidget);
         expect(find.text('!'), findsOneWidget);
 
         // Push error into lowStock stream.

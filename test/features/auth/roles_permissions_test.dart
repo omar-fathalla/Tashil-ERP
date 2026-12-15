@@ -25,7 +25,12 @@ import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/hash/canonical_json.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/providers.dart'
-    show LowStockItem, lowStockProvider, pendingSyncCountProvider;
+    show
+        LowStockItem,
+        SyncStatusSnapshot,
+        lowStockProvider,
+        pendingSyncCountProvider,
+        syncStatusSnapshotProvider;
 import 'package:tashil_erp/features/auth/presentation/manager_pin_override_dialog.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/home/home_screen.dart';
@@ -1065,6 +1070,9 @@ void main() {
               const AsyncData(<LowStockItem>[]),
             ),
             pendingSyncCountProvider.overrideWithValue(const AsyncData(0)),
+            syncStatusSnapshotProvider.overrideWithValue(
+              const AsyncData(SyncStatusSnapshot(pendingCount: 0)),
+            ),
             memberRepositoryProvider.overrideWithValue(
               InMemoryMemberRepository(members),
             ),

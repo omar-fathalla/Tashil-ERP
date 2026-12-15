@@ -341,6 +341,9 @@ void main() {
               appConfigProvider.overrideWithValue(devConfig),
               lowStockProvider.overrideWith((_) => Stream.value(const [])),
               pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+              syncStatusSnapshotProvider.overrideWith(
+                (_) => Stream.value(const SyncStatusSnapshot(pendingCount: 0)),
+              ),
             ],
             child: MaterialApp(
               locale: TashilLocale.arabic,
@@ -465,6 +468,9 @@ void main() {
               ),
               lowStockProvider.overrideWith((_) => Stream.value(const [])),
               pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+              syncStatusSnapshotProvider.overrideWith(
+                (_) => Stream.value(const SyncStatusSnapshot(pendingCount: 0)),
+              ),
             ],
             child: MaterialApp(
               locale: TashilLocale.arabic,
@@ -517,6 +523,9 @@ void main() {
               ),
               lowStockProvider.overrideWith((_) => Stream.value(const [])),
               pendingSyncCountProvider.overrideWith((_) => Stream.value(0)),
+              syncStatusSnapshotProvider.overrideWith(
+                (_) => Stream.value(const SyncStatusSnapshot(pendingCount: 0)),
+              ),
             ],
             child: MaterialApp(
               locale: TashilLocale.arabic,
