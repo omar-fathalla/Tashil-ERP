@@ -15,6 +15,7 @@ import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
+import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
 
 /// Fast offline-first product search screen by Arabic/English name (FTS5) and
 /// exact barcode (`TAS2-12`, `docs/plan/steps/07-products.md`).
@@ -51,6 +52,17 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
 
   void _onQueryChanged(String value) {
     ref.read(productSearchQueryProvider.notifier).updateQuery(value);
+  }
+
+  Future<void> _scanToSearch() async {
+    final event = await CameraBarcodeScannerScreen.scanOnce(
+      context,
+      title: 'مسح للبحث عن صنف',
+    );
+    if (!mounted || event == null) return;
+    final query = event.lookupBarcode;
+    _searchController.text = query;
+    _onQueryChanged(query);
   }
 
   Future<void> _openProductForm({String? productId}) async {
@@ -158,13 +170,27 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
               TashilSpacing.page,
               TashilSpacing.sm,
             ),
-            child: TashilTextField(
-              key: const Key('product_search_field'),
-              controller: _searchController,
-              label: 'ابحث بالاسم أو الباركود أو الكود',
-              leadingIcon: Icons.search,
-              clearable: true,
-              onChanged: _onQueryChanged,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TashilTextField(
+                    key: const Key('product_search_field'),
+                    controller: _searchController,
+                    label: 'ابحث بالاسم أو الباركود أو الكود',
+                    leadingIcon: Icons.search,
+                    clearable: true,
+                    onChanged: _onQueryChanged,
+                  ),
+                ),
+                const SizedBox(width: TashilSpacing.xs),
+                IconButton.filledTonal(
+                  key: const Key('product_search_scan_button'),
+                  tooltip: 'مسح الباركود بالكاميرا',
+                  onPressed: _scanToSearch,
+                  icon: const Icon(Icons.qr_code_scanner),
+                ),
+              ],
             ),
           ),
           CategoryFilterBar(
