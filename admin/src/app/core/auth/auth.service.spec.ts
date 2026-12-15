@@ -171,7 +171,14 @@ describe('AuthService & Guards', () => {
             name: 'كاشير',
             nameEn: 'Cashier',
             isSystem: true,
-            permissions: ['pos.sell', 'shifts.open_close'],
+            permissions: [
+              'products.view',
+              'inventory.view',
+              'pos.sell',
+              'shifts.open_close',
+              'shifts.cash_in',
+              'parties.view',
+            ],
             maxDiscountBp: 0,
             revision: 1,
           },
@@ -182,11 +189,32 @@ describe('AuthService & Guards', () => {
     const dummyRoute = {} as ActivatedRouteSnapshot;
     const dummyState = {} as RouterStateSnapshot;
 
-    const productsGuard = permissionGuard(['products.edit', 'products.view']);
+    const productsGuard = permissionGuard(['products.edit', 'products.price_change']);
     const result = await runInInjectionContext(injector, () =>
       productsGuard(dummyRoute, dummyState),
     );
     expect(result instanceof UrlTree).toBe(true);
     expect((result as UrlTree).toString()).toBe('/overview');
+
+    const companiesGuard = permissionGuard(['admin.settings', 'admin.branches']);
+    expect(
+      ((await runInInjectionContext(injector, () =>
+        companiesGuard(dummyRoute, dummyState),
+      )) as UrlTree).toString(),
+    ).toBe('/overview');
+
+    const membersGuard = permissionGuard(['admin.members', 'admin.roles']);
+    expect(
+      ((await runInInjectionContext(injector, () =>
+        membersGuard(dummyRoute, dummyState),
+      )) as UrlTree).toString(),
+    ).toBe('/overview');
+
+    const devicesGuard = permissionGuard(['admin.devices']);
+    expect(
+      ((await runInInjectionContext(injector, () =>
+        devicesGuard(dummyRoute, dummyState),
+      )) as UrlTree).toString(),
+    ).toBe('/overview');
   });
 });

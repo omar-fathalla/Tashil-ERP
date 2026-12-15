@@ -17,7 +17,7 @@ import { FIREBASE_GATEWAY } from '../../core/firebase/firebase-gateway';
 import { AddressData, BranchSummary, CompanySummary } from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
-import { parseBasisPoints } from '../../core/utils/money';
+import { formatBasisPointsForInput, parseBasisPoints } from '../../core/utils/money';
 import { nextUlid } from '../../core/utils/ulid';
 
 function nullableTrimmed(value: string): string | null {
@@ -279,7 +279,7 @@ export class CompaniesPageComponent {
       taxRegistrationNo: company.taxRegistrationNo ?? '',
       commercialRegisterNo: company.commercialRegisterNo ?? '',
       pricesIncludeVat: company.pricesIncludeVat,
-      defaultVatPercentText: String(company.defaultVatRateBp / 100),
+      defaultVatPercentText: formatBasisPointsForInput(company.defaultVatRateBp),
       maxOfflineHours: company.maxOfflineHours,
       receiptHeader: company.receiptHeader ?? '',
       receiptFooter: company.receiptFooter ?? '',

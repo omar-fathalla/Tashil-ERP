@@ -29,6 +29,7 @@ import {
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
 import {
+  formatBasisPointsForInput,
   formatMilli,
   formatPiastres,
   formatPiastresForInput,
@@ -115,6 +116,14 @@ export class ProductsPageComponent {
   protected readonly savingCategory = signal(false);
   protected readonly savingUnit = signal(false);
   protected readonly importingCsv = signal(false);
+  protected readonly csvImportProgress = signal<{ current: number; total: number } | null>(null);
+
+  protected readonly canEditCatalog = computed(() =>
+    this.tenant.hasAnyPermission(['products.edit']),
+  );
+  protected readonly canChangePrices = computed(() =>
+    this.tenant.hasAnyPermission(['products.price_change']),
+  );
 
   protected readonly csvText = signal('');
   protected readonly csvPreview = signal<CsvParseResult | null>(null);
@@ -300,7 +309,8 @@ export class ProductsPageComponent {
       baseUnitId: product.baseUnitId,
       sku: product.sku ?? '',
       sellingPriceText: formatPiastresForInput(product.sellingPrice),
-      vatPercentText: product.vatRateBp !== null ? String(product.vatRateBp / 100) : '',
+      vatPercentText:
+        product.vatRateBp !== null ? formatBasisPointsForInput(product.vatRateBp) : '',
       minStockText: formatMilli(product.minStockMilli),
       etaItemType: product.etaItemType ?? '',
       etaItemCode: product.etaItemCode ?? '',
@@ -392,6 +402,19 @@ export class ProductsPageComponent {
   }
 
   protected removePackagingUnit(unitId: string): void {
+    const productId = this.editingProductId();
+    const hasBarcodeRef = this.barcodes().some(
+      (b) => b.productUnitId === unitId && (!productId || b.productId === productId),
+    );
+    const hasPriceRef = this.branchPrices().some(
+      (bp) => bp.productUnitId === unitId && (!productId || bp.productId === productId),
+    );
+    if (hasBarcodeRef || hasPriceRef) {
+      this.errorMessage.set(
+        'لا يمكن إزالة وحدة التعبئة لوجود باركود أو سعر فرع مرتبط بها. أزل الربط أولاً.',
+      );
+      return;
+    }
     this.productUnits.update((list) => list.filter((u) => u.id !== unitId));
   }
 
@@ -672,6 +695,8 @@ export class ProductsPageComponent {
     const result = parseProductsCsv(raw, {
       units: this.units(),
       categories: this.categories(),
+      existingBarcodes: this.barcodes(),
+      existingProducts: this.products(),
     });
     this.csvPreview.set(result);
     return result;
@@ -690,6 +715,7 @@ export class ProductsPageComponent {
     }
 
     this.importingCsv.set(true);
+    this.csvImportProgress.set({ current: 0, total: preview.validRows.length });
     this.errorMessage.set(null);
     this.statusMessage.set(null);
 
@@ -697,8 +723,11 @@ export class ProductsPageComponent {
     const runtimeErrors = [...preview.errors];
 
     try {
-      for (const row of preview.validRows) {
+      for (let idx = 0; idx < preview.validRows.length; idx++) {
+        const row = preview.validRows[idx]!;
         const productId = nextUlid();
+        let productCreated = false;
+
         try {
           await this.gateway.upsertMaster({
             collection: 'products',
@@ -723,14 +752,7 @@ export class ProductsPageComponent {
               units: [],
             },
           });
-
-          if (row.barcode) {
-            await this.gateway.upsertMaster({
-              collection: 'productBarcodes',
-              id: row.barcode,
-              data: { productId, productUnitId: null },
-            });
-          }
+          productCreated = true;
           importedCount++;
         } catch (error) {
           runtimeErrors.push({
@@ -740,6 +762,25 @@ export class ProductsPageComponent {
             rawValue: row.name,
           });
         }
+
+        if (productCreated && row.barcode) {
+          try {
+            await this.gateway.upsertMaster({
+              collection: 'productBarcodes',
+              id: row.barcode,
+              data: { productId, productUnitId: null },
+            });
+          } catch (error) {
+            runtimeErrors.push({
+              rowNumber: row.rowNumber,
+              field: 'barcode',
+              message: `تم إنشاء المنتج، ولكن تعذر ربط الباركود (${mapCallableErrorMessage(error)}) — لا تعِد استيراد نفس الصف.`,
+              rawValue: row.barcode,
+            });
+          }
+        }
+
+        this.csvImportProgress.set({ current: idx + 1, total: preview.validRows.length });
       }
 
       this.csvPreview.set({
@@ -748,11 +789,19 @@ export class ProductsPageComponent {
         totalDataRows: preview.totalDataRows,
       });
       await this.loadCatalog(companyId);
-      this.statusMessage.set(
-        `تم استيراد ${importedCount} منتج بنجاح (إجمالي الصفوف: ${preview.totalDataRows}).`,
-      );
+      const barcodeFailures = runtimeErrors.length - preview.errors.length;
+      if (barcodeFailures > 0) {
+        this.errorMessage.set(
+          `تم إنشاء ${importedCount} منتج، ولكن فشل ربط الباركود في ${barcodeFailures} صفوف. راجع تقرير الأخطاء أسفل الاستيراد.`,
+        );
+      } else {
+        this.statusMessage.set(
+          `تم استيراد ${importedCount} منتج بنجاح (إجمالي الصفوف: ${preview.totalDataRows}).`,
+        );
+      }
     } finally {
       this.importingCsv.set(false);
+      this.csvImportProgress.set(null);
     }
   }
 

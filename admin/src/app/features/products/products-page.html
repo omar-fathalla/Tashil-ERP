@@ -26,7 +26,8 @@
   <mat-tab-group>
     <mat-tab label="المنتجات والأسعار">
       <div class="tab-workspace">
-        <mat-card appearance="outlined" class="panel-card">
+        @if (canEditCatalog()) {
+          <mat-card appearance="outlined" class="panel-card">
           <div class="panel-header">
             <div>
               <h2>{{ editingProductId() ? 'تعديل منتج' : 'إضافة منتج جديد' }}</h2>
@@ -242,6 +243,7 @@
             </div>
           }
         </mat-card>
+        }
 
         @if (selectedProductForBranchPricing(); as priceProduct) {
           <mat-card appearance="outlined" class="panel-card">
@@ -291,7 +293,7 @@
                 <input matInput dir="ltr" formControlName="sellingPriceText" />
               </mat-form-field>
 
-              <button mat-flat-button type="submit" [disabled]="savingBranchPrice()">
+              <button mat-flat-button type="submit" [disabled]="savingBranchPrice() || !canChangePrices()">
                 تعيين سعر الفرع
               </button>
             </form>
@@ -393,17 +395,23 @@
                         </span>
                       </td>
                       <td class="row-actions">
-                        <button mat-button type="button" (click)="editProduct(product)">تعديل</button>
-                        <button
-                          mat-button
-                          type="button"
-                          (click)="selectProductForBranchPrice(product)"
-                        >
-                          أسعار الفروع
-                        </button>
-                        <button mat-button type="button" (click)="archiveProduct(product)">
-                          أرشفة
-                        </button>
+                        @if (canEditCatalog()) {
+                          <button mat-button type="button" (click)="editProduct(product)">تعديل</button>
+                        }
+                        @if (canChangePrices()) {
+                          <button
+                            mat-button
+                            type="button"
+                            (click)="selectProductForBranchPrice(product)"
+                          >
+                            أسعار الفروع
+                          </button>
+                        }
+                        @if (canEditCatalog()) {
+                          <button mat-button type="button" (click)="archiveProduct(product)">
+                            أرشفة
+                          </button>
+                        }
                       </td>
                     </tr>
                   }
@@ -415,7 +423,8 @@
       </div>
     </mat-tab>
 
-    <mat-tab label="استيراد CSV">
+    @if (canEditCatalog()) {
+      <mat-tab label="استيراد CSV">
       <div class="tab-workspace">
         <mat-card appearance="outlined" class="panel-card">
           <div class="panel-header">
@@ -464,11 +473,22 @@
                 </span>
               </div>
 
+              @if (csvImportProgress(); as progress) {
+                <div class="csv-progress" role="status">
+                  <span>جاري الاستيراد: {{ progress.current }} / {{ progress.total }}</span>
+                  <mat-progress-bar
+                    mode="determinate"
+                    [value]="(progress.current / progress.total) * 100"
+                    aria-label="تقدم استيراد CSV"
+                  />
+                </div>
+              }
+
               <div class="actions-row">
                 <button
                   mat-flat-button
                   type="button"
-                  [disabled]="importingCsv() || preview.validRows.length === 0"
+                  [disabled]="importingCsv() || preview.validRows.length === 0 || !canEditCatalog()"
                   (click)="importValidCsvRows()"
                 >
                   {{
@@ -508,10 +528,12 @@
         </mat-card>
       </div>
     </mat-tab>
+    }
 
     <mat-tab label="التصنيفات">
       <div class="tab-workspace">
-        <mat-card appearance="outlined" class="panel-card">
+        @if (canEditCatalog()) {
+          <mat-card appearance="outlined" class="panel-card">
           <div class="panel-header">
             <h2>{{ editingCategoryId() ? 'تعديل تصنيف' : 'إضافة تصنيف' }}</h2>
             @if (editingCategoryId()) {
@@ -551,6 +573,7 @@
             </div>
           </form>
         </mat-card>
+        }
 
         <mat-card appearance="outlined" class="panel-card">
           <h2 class="table-heading">التصنيفات ({{ categories().length }})</h2>
@@ -573,8 +596,10 @@
                     <td>{{ category.sortOrder }}</td>
                     <td>{{ category.isActive ? 'مفعل' : 'موقوف' }}</td>
                     <td class="row-actions">
-                      <button mat-button type="button" (click)="editCategory(category)">تعديل</button>
-                      <button mat-button type="button" (click)="deleteCategory(category)">حذف</button>
+                      @if (canEditCatalog()) {
+                        <button mat-button type="button" (click)="editCategory(category)">تعديل</button>
+                        <button mat-button type="button" (click)="deleteCategory(category)">حذف</button>
+                      }
                     </td>
                   </tr>
                 }
@@ -587,7 +612,8 @@
 
     <mat-tab label="الوحدات">
       <div class="tab-workspace">
-        <mat-card appearance="outlined" class="panel-card">
+        @if (canEditCatalog()) {
+          <mat-card appearance="outlined" class="panel-card">
           <div class="panel-header">
             <h2>{{ editingUnitId() ? 'تعديل وحدة قياس' : 'إضافة وحدة قياس' }}</h2>
             @if (editingUnitId()) {
@@ -616,6 +642,7 @@
             </div>
           </form>
         </mat-card>
+        }
 
         <mat-card appearance="outlined" class="panel-card">
           <h2 class="table-heading">وحدات القياس ({{ units().length }})</h2>
@@ -636,8 +663,10 @@
                     <td dir="ltr">{{ unit.etaUnitCode || '—' }}</td>
                     <td>{{ unit.decimals }}</td>
                     <td class="row-actions">
-                      <button mat-button type="button" (click)="editUnit(unit)">تعديل</button>
-                      <button mat-button type="button" (click)="deleteUnit(unit)">حذف</button>
+                      @if (canEditCatalog()) {
+                        <button mat-button type="button" (click)="editUnit(unit)">تعديل</button>
+                        <button mat-button type="button" (click)="deleteUnit(unit)">حذف</button>
+                      }
                     </td>
                   </tr>
                 }

@@ -1,4 +1,9 @@
-import { CategorySummary, UnitSummary } from '../models/admin.models';
+import {
+  CategorySummary,
+  ProductBarcodeSummary,
+  ProductSummary,
+  UnitSummary,
+} from '../models/admin.models';
 import { parseProductsCsv } from './products-csv';
 
 describe('parseProductsCsv', () => {
@@ -44,5 +49,58 @@ describe('parseProductsCsv', () => {
     ]);
     expect(result.validRows[0]?.vatRateBp).toBe(1400);
     expect(result.validRows[1]?.sellingPrice).toBe(2550);
+  });
+
+  it('flags duplicate barcodes and SKUs both within the CSV file and against existing catalog', () => {
+    const existingBarcodes: readonly ProductBarcodeSummary[] = [
+      { barcode: '6223001111111', productId: 'p-existing', productUnitId: null, revision: 1 },
+    ];
+    const existingProducts: readonly ProductSummary[] = [
+      {
+        id: 'p-existing',
+        companyId: 'c1',
+        name: 'منتج حالي',
+        nameEn: null,
+        categoryId: null,
+        baseUnitId: units[0]!.id,
+        sku: 'SKU-EXIST',
+        sellingPrice: 1000,
+        vatRateBp: null,
+        etaItemType: null,
+        etaItemCode: null,
+        etaTaxType: null,
+        etaTaxSubtype: null,
+        minStockMilli: 0,
+        trackStock: true,
+        allowNegativeStock: true,
+        isWeighed: false,
+        isActive: true,
+        units: [],
+        revision: 1,
+      },
+    ];
+
+    const csv = [
+      'name,sku,baseUnit,sellingPrice,barcode',
+      'صنف 1,SKU-NEW,قطعة,10.00,6223002222222',
+      'صنف 2,sku-new,قطعة,12.00,6223003333333',
+      'صنف 3,SKU-3,قطعة,14.00,6223002222222',
+      'صنف 4,sku-exist,قطعة,16.00,6223001111111',
+    ].join('\n');
+
+    const result = parseProductsCsv(csv, {
+      units,
+      categories,
+      existingBarcodes,
+      existingProducts,
+    });
+
+    expect(result.validRows).toHaveLength(1);
+    expect(result.errors.map((e) => [e.rowNumber, e.field])).toEqual([
+      [3, 'sku'],
+      [4, 'barcode'],
+      [5, 'sku'],
+      [5, 'barcode'],
+    ]);
   });
 });

@@ -38,7 +38,7 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     path: '/products',
     label: 'المنتجات والأسعار',
-    requiredPermissions: ['products.edit', 'products.view', 'products.price_change'],
+    requiredPermissions: ['products.edit', 'products.price_change'],
   },
   {
     path: '/devices',

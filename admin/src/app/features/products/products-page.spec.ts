@@ -303,6 +303,64 @@ describe('ProductsPageComponent', () => {
     expect(barcodeCalls[0]![0].id).toBe('622100000001');
   });
 
+  it('reports explicit partial failure when product succeeds in CSV import but barcode link fails', async () => {
+    const { fixture, gateway } = await setup();
+    const originalUpsert = gateway.upsertMaster.bind(gateway);
+    gateway.upsertMaster = async (req) => {
+      gateway.upsertMasterSpy(req);
+      if (req.collection === 'productBarcodes') {
+        throw Object.assign(new Error('Barcode already exists'), {
+          code: 'functions/already-exists',
+        });
+      }
+      return originalUpsert(req);
+    };
+
+    const comp = fixture.componentInstance as unknown as {
+      onCsvInput(raw: string): void;
+      importValidCsvRows(): Promise<void>;
+      csvPreview(): { errors: readonly { field: string; message: string }[] } | null;
+    };
+
+    comp.onCsvInput(
+      'name,baseUnit,sellingPrice,barcode\n' + '"شاي سيلاني","قطعة",22.00,"622100000099"\n',
+    );
+    await comp.importValidCsvRows();
+    fixture.detectChanges();
+
+    const errors = comp.csvPreview()?.errors ?? [];
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.field).toBe('barcode');
+    expect(errors[0]?.message).toContain('تم إنشاء المنتج، ولكن تعذر ربط الباركود');
+    expect(errors[0]?.message).toContain('لا تعِد استيراد نفس الصف');
+    expect(fixture.nativeElement.textContent).toContain('فشل ربط الباركود');
+  });
+
+  it('blocks removing a packaging unit while barcodes reference it', async () => {
+    const { fixture } = await setup();
+    const comp = fixture.componentInstance as unknown as {
+      editProduct(p: ProductSummary): void;
+      barcodes: { set(v: readonly { barcode: string; productId: string; productUnitId: string | null; revision: number }[]): void };
+      removePackagingUnit(id: string): void;
+      productUnits(): readonly { id: string }[];
+    };
+
+    comp.editProduct(EXISTING_PRODUCT);
+    comp.barcodes.set([
+      {
+        barcode: '6223009999999',
+        productId: PROD_ID,
+        productUnitId: PACK_UNIT_ID,
+        revision: 1,
+      },
+    ]);
+    comp.removePackagingUnit(PACK_UNIT_ID);
+    fixture.detectChanges();
+
+    expect(comp.productUnits().some((u) => u.id === PACK_UNIT_ID)).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('لا يمكن إزالة وحدة التعبئة');
+  });
+
   it('surfaces backend failed-precondition errors cleanly when deleting an in-use unit', async () => {
     const { fixture, gateway } = await setup();
     const originalUpsert = gateway.upsertMaster.bind(gateway);

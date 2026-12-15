@@ -1,4 +1,9 @@
-import { CategorySummary, UnitSummary } from '../models/admin.models';
+import {
+  CategorySummary,
+  ProductBarcodeSummary,
+  ProductSummary,
+  UnitSummary,
+} from '../models/admin.models';
 import { parseBasisPoints, parseMilli, parsePiastres } from './money';
 
 export interface ParsedCsvProductRow {
@@ -147,6 +152,8 @@ export function parseProductsCsv(
   options: {
     readonly units: readonly UnitSummary[];
     readonly categories: readonly CategorySummary[];
+    readonly existingBarcodes?: readonly ProductBarcodeSummary[];
+    readonly existingProducts?: readonly ProductSummary[];
   },
 ): CsvParseResult {
   const matrix = parseCsvMatrix(rawCsv);
@@ -195,6 +202,18 @@ export function parseProductsCsv(
     categoryByLookup.set(cat.name.trim().toLowerCase(), cat.id);
   }
 
+  const existingBarcodeSet = new Set<string>(
+    (options.existingBarcodes ?? []).map((b) => b.barcode.trim()),
+  );
+  const seenCsvBarcodes = new Set<string>();
+
+  const existingSkuSet = new Set<string>(
+    (options.existingProducts ?? [])
+      .map((p) => p.sku?.trim().toLowerCase() ?? '')
+      .filter((sku) => sku.length > 0),
+  );
+  const seenCsvSkus = new Set<string>();
+
   const getCell = (row: readonly string[], key: string): string => {
     const idx = colIndexByKey.get(key);
     return idx === undefined ? '' : (row[idx] ?? '');
@@ -216,6 +235,18 @@ export function parseProductsCsv(
     const name = getCell(row, 'name').trim();
     if (!name || name.length > 200) {
       addError('name', 'اسم المنتج مطلوب ولا يتجاوز 200 حرف.', name);
+    }
+
+    const rawSku = getCell(row, 'sku').trim();
+    const skuKey = rawSku.toLowerCase();
+    if (skuKey.length > 0) {
+      if (existingSkuSet.has(skuKey)) {
+        addError('sku', 'كود الصنف (SKU) مستخدم بالفعل في الكتالوج الحالي.', rawSku);
+      } else if (seenCsvSkus.has(skuKey)) {
+        addError('sku', 'كود الصنف (SKU) مكرر داخل ملف CSV.', rawSku);
+      } else {
+        seenCsvSkus.add(skuKey);
+      }
     }
 
     const rawUnit = getCell(row, 'baseUnit').trim();
@@ -259,8 +290,16 @@ export function parseProductsCsv(
     }
 
     const rawBarcode = getCell(row, 'barcode').trim();
-    if (rawBarcode.length > 0 && (rawBarcode.includes('/') || rawBarcode.startsWith('__'))) {
-      addError('barcode', 'صيغة الباركود غير صالحة.', rawBarcode);
+    if (rawBarcode.length > 0) {
+      if (rawBarcode.includes('/') || rawBarcode.startsWith('__')) {
+        addError('barcode', 'صيغة الباركود غير صالحة.', rawBarcode);
+      } else if (existingBarcodeSet.has(rawBarcode)) {
+        addError('barcode', 'الباركود مستخدم بالفعل لمنتج آخر في الكتالوج.', rawBarcode);
+      } else if (seenCsvBarcodes.has(rawBarcode)) {
+        addError('barcode', 'الباركود مكرر داخل ملف CSV.', rawBarcode);
+      } else {
+        seenCsvBarcodes.add(rawBarcode);
+      }
     }
 
     const trackStock = parseBooleanCell(getCell(row, 'trackStock'), true);

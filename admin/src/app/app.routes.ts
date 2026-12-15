@@ -38,7 +38,7 @@ export const routes: Routes = [
       },
       {
         path: 'products',
-        canActivate: [permissionGuard(['products.edit', 'products.view', 'products.price_change'])],
+        canActivate: [permissionGuard(['products.edit', 'products.price_change'])],
         loadComponent: () =>
           import('./features/products/products-page').then((m) => m.ProductsPageComponent),
         title: 'المنتجات والأسعار — لوحة إدارة تسهيل',

@@ -1,4 +1,5 @@
 import {
+  formatBasisPointsForInput,
   formatMilli,
   formatPiastres,
   formatPiastresForInput,
@@ -38,6 +39,10 @@ describe('money & ulid utilities', () => {
     expect(parseBasisPoints('14.')).toBeNull();
     expect(parseBasisPoints('')).toBeNull();
     expect(parseBasisPoints('-5')).toBeNull();
+
+    expect(formatBasisPointsForInput(1400)).toBe('14');
+    expect(formatBasisPointsForInput(1450)).toBe('14.5');
+    expect(formatBasisPointsForInput(1425)).toBe('14.25');
   });
 
   it('parses and formats integer quantityMilli cleanly', () => {

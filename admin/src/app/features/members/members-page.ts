@@ -26,7 +26,7 @@ import {
 } from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
-import { parseBasisPoints } from '../../core/utils/money';
+import { formatBasisPointsForInput, parseBasisPoints } from '../../core/utils/money';
 
 function basisPointsValidator(control: AbstractControl<string>): ValidationErrors | null {
   return parseBasisPoints(control.value) === null ? { invalidBasisPoints: true } : null;
@@ -189,7 +189,7 @@ export class MembersPageComponent {
     this.roleForm.reset({
       name: role.name,
       nameEn: role.nameEn ?? '',
-      maxDiscountPercentText: String(role.maxDiscountBp / 100),
+      maxDiscountPercentText: formatBasisPointsForInput(role.maxDiscountBp),
     });
     this.selectedPermissions.set(new Set(role.permissions));
     this.errorMessage.set(null);

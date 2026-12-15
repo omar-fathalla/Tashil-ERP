@@ -76,6 +76,17 @@ export function parseBasisPoints(raw: string): number | null {
   return bp >= 0 && bp <= 10000 ? bp : null;
 }
 
+export function formatBasisPointsForInput(basisPoints: number): string {
+  const safe = Math.max(0, Math.min(10000, Math.trunc(basisPoints)));
+  const whole = Math.trunc(safe / 100);
+  const frac = safe % 100;
+  if (frac === 0) {
+    return String(whole);
+  }
+  const fracStr = String(frac).padStart(2, '0').replace(/0+$/, '');
+  return `${whole}.${fracStr}`;
+}
+
 export function formatPiastresAmount(piastres: number): string {
   const safe = Math.trunc(piastres);
   const negative = safe < 0;
