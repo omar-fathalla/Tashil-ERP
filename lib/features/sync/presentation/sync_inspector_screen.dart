@@ -16,6 +16,8 @@ import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/presentation/duplicate_barcode_conflict_dialog.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
+import 'package:tashil_erp/features/receiving/domain/purchase_models.dart'
+    show formatPurchaseReturnSyncErrorAr;
 import 'package:tashil_erp/features/sync/domain/sync_inspector_models.dart';
 import 'package:tashil_erp/features/sync/presentation/sync_inspector_provider.dart';
 
@@ -519,9 +521,14 @@ class _OutboxSection extends StatelessWidget {
                     item.collection == 'products' && item.status == 'poison'
                     ? BarcodeConflictInfo.tryDecodeOutboxReason(item.lastError)
                     : null;
+                final isPurchaseReturnError =
+                    item.collection == 'purchaseReturns' &&
+                    (item.status == 'failed' || item.status == 'poison');
                 final errorSummary = barcodeConflict != null
                     ? 'تعارض باركود ${Bidi.ltr(barcodeConflict.barcode)} مع '
                           '"${barcodeConflict.existingProductName}"'
+                    : isPurchaseReturnError
+                    ? formatPurchaseReturnSyncErrorAr(item.lastError)
                     : (item.lastError != null && item.lastError!.isNotEmpty
                           ? 'خطأ: ${item.lastError}'
                           : null);

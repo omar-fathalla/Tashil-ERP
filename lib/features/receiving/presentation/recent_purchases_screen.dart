@@ -273,6 +273,31 @@ class RecentPurchasesScreen extends ConsumerWidget {
                                 ),
                               ],
                             ),
+                            if (ret.hasSyncError) ...[
+                              Container(
+                                key: Key(
+                                  'purchase_return_sync_error_${ret.id}',
+                                ),
+                                margin: const EdgeInsets.only(
+                                  bottom: TashilSpacing.xs,
+                                ),
+                                padding: const EdgeInsets.all(TashilSpacing.sm),
+                                decoration: BoxDecoration(
+                                  color: scheme.errorContainer,
+                                  borderRadius: BorderRadius.circular(
+                                    TashilRadius.medium,
+                                  ),
+                                ),
+                                child: Text(
+                                  formatPurchaseReturnSyncErrorAr(
+                                    ret.syncErrorReason,
+                                  ),
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: scheme.onErrorContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                           const SizedBox(height: TashilSpacing.sm),
                         ],

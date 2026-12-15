@@ -792,32 +792,51 @@ class PurchaseService {
     };
   }
 
-  /// Loads all committed supplier returns for [purchaseId], newest first.
+  /// Loads all committed supplier returns for [purchaseId], newest first,
+  /// joined with `sync_outbox` so server-rejected returns expose their reason.
   Future<List<CommittedPurchaseReturn>> getReturnsForPurchase(
     String purchaseId,
   ) async {
-    final rows =
-        await (_db.select(_db.purchaseReturns)
-              ..where((t) => t.purchaseId.equals(purchaseId))
-              ..orderBy([(t) => OrderingTerm.desc(t.deviceTime)]))
-            .get();
-    return List<CommittedPurchaseReturn>.unmodifiable(
-      rows.map(_mapPurchaseReturnRow),
-    );
+    final rows = await _returnsWithOutboxQuery(purchaseId).get();
+    return List<CommittedPurchaseReturn>.unmodifiable([
+      for (final r in rows)
+        _mapPurchaseReturnRow(
+          r.readTable(_db.purchaseReturns),
+          syncErrorReason: r.readTableOrNull(_db.syncOutbox)?.lastError,
+        ),
+    ]);
   }
 
-  /// Watches committed supplier returns for [purchaseId], newest first.
+  /// Watches committed supplier returns for [purchaseId], newest first,
+  /// joined with `sync_outbox` so server-rejected returns surface immediately.
   Stream<List<CommittedPurchaseReturn>> watchReturnsForPurchase(
     String purchaseId,
   ) {
-    final query = _db.select(_db.purchaseReturns)
-      ..where((t) => t.purchaseId.equals(purchaseId))
-      ..orderBy([(t) => OrderingTerm.desc(t.deviceTime)]);
-    return query.watch().map(
-      (rows) => List<CommittedPurchaseReturn>.unmodifiable(
-        rows.map(_mapPurchaseReturnRow),
-      ),
+    return _returnsWithOutboxQuery(purchaseId).watch().map(
+      (rows) => List<CommittedPurchaseReturn>.unmodifiable([
+        for (final r in rows)
+          _mapPurchaseReturnRow(
+            r.readTable(_db.purchaseReturns),
+            syncErrorReason: r.readTableOrNull(_db.syncOutbox)?.lastError,
+          ),
+      ]),
     );
+  }
+
+  JoinedSelectStatement<HasResultSet, dynamic> _returnsWithOutboxQuery(
+    String purchaseId,
+  ) {
+    return _db.select(_db.purchaseReturns).join(<Join<HasResultSet, Object?>>[
+        leftOuterJoin(
+          _db.syncOutbox,
+          _db.syncOutbox.collection.equals('purchaseReturns') &
+              _db.syncOutbox.docId.equalsExp(_db.purchaseReturns.id),
+        ),
+      ])
+      ..where(_db.purchaseReturns.purchaseId.equals(purchaseId))
+      ..orderBy(<OrderingTerm>[
+        OrderingTerm.desc(_db.purchaseReturns.deviceTime),
+      ]);
   }
 
   /// Loads one committed supplier purchase return by ID, or `null` if absent.
@@ -827,7 +846,15 @@ class PurchaseService {
     final row = await (_db.select(
       _db.purchaseReturns,
     )..where((t) => t.id.equals(returnId))).getSingleOrNull();
-    return row == null ? null : _mapPurchaseReturnRow(row);
+    if (row == null) return null;
+    final outboxRow =
+        await (_db.select(_db.syncOutbox)..where(
+              (t) =>
+                  t.collection.equals('purchaseReturns') &
+                  t.docId.equals(returnId),
+            ))
+            .getSingleOrNull();
+    return _mapPurchaseReturnRow(row, syncErrorReason: outboxRow?.lastError);
   }
 
   /// Pre-checks stock availability and eligibility before committing a
@@ -1359,7 +1386,10 @@ class PurchaseService {
     );
   }
 
-  static CommittedPurchaseReturn _mapPurchaseReturnRow(PurchaseReturnRow row) {
+  static CommittedPurchaseReturn _mapPurchaseReturnRow(
+    PurchaseReturnRow row, {
+    String? syncErrorReason,
+  }) {
     final rawList = jsonDecode(row.linesJson) as List<dynamic>;
     final lines = <PurchaseReturnLineSnapshot>[
       for (final entry in rawList)
@@ -1388,6 +1418,7 @@ class PurchaseService {
       total: row.total,
       lines: List<PurchaseReturnLineSnapshot>.unmodifiable(lines),
       syncStatus: row.syncStatus,
+      syncErrorReason: syncErrorReason,
     );
   }
 

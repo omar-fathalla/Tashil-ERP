@@ -1290,5 +1290,103 @@ void main() {
       expect(r1.tax + r2.tax + r3.tax, 28);
       expect(r1.total + r2.total + r3.total, 228);
     });
+
+    test('maps server purchase-return stale-sync rejections to fixed Arabic '
+        'message and surfaces syncErrorReason from outbox (TAS2-43)', () async {
+      for (final code in const <String>[
+        'purchase_return_line_net_mismatch',
+        'purchase_return_line_tax_mismatch',
+        'purchase_return_qty_exceeded',
+      ]) {
+        final msg = formatPurchaseReturnSyncErrorAr(code);
+        expect(msg, kPurchaseReturnStaleSyncMessageAr);
+        expect(msg, isNot(contains(code)));
+        expect(msg, contains('المزامنة'));
+      }
+      final voidMsg = formatPurchaseReturnSyncErrorAr(
+        'purchase_already_voided',
+      );
+      expect(voidMsg, isNot(contains('purchase_already_voided')));
+      expect(voidMsg, contains('المزامنة'));
+      final rawMsg = formatPurchaseReturnSyncErrorAr(
+        'Exception: internal stack trace',
+      );
+      expect(rawMsg, isNot(contains('Exception')));
+      expect(rawMsg, isNot(contains('stack trace')));
+
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedCatalog(db);
+
+      final service = PurchaseService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+      final purchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierId: _supplierId,
+        supplierName: 'شركة الألبان',
+        lines: const <PurchaseLineInput>[
+          PurchaseLineInput(
+            productId: _prodMilk,
+            quantityMilli: 3000,
+            purchaseUnitCost: 1000,
+          ),
+        ],
+      );
+      final ret = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: purchase.id,
+        reason: 'تالف',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+
+      // Simulate server accepting purchase (seq 1) and rejecting the return
+      // (seq 2) because another device's return hasn't synced yet.
+      final worker = PushWorker(
+        db,
+        transport: _FakePushTransport(
+          (req) => SyncPushResponse(
+            serverTimeMs: _nowMs + 9000,
+            clockOffsetMs: 0,
+            clockSkew: false,
+            deviceStatus: 'active',
+            lastAckedSeq: 1,
+            results: [
+              for (final item in req.items)
+                if (item.collection == 'purchaseReturns')
+                  SyncPushItemResult(
+                    seq: item.seq,
+                    status: SyncPushItemStatus.failed,
+                    reason: 'purchase_return_line_net_mismatch',
+                  )
+                else
+                  SyncPushItemResult(
+                    seq: item.seq,
+                    status: SyncPushItemStatus.created,
+                  ),
+            ],
+          ),
+        ),
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 9000),
+      );
+      await worker.pushOnce();
+
+      final loaded = await service.getPurchaseReturnById(ret.id);
+      expect(loaded, isNotNull);
+      expect(loaded!.syncStatus, 'failed');
+      expect(loaded.hasSyncError, isTrue);
+      expect(loaded.syncErrorReason, 'purchase_return_line_net_mismatch');
+
+      final list = await service.getReturnsForPurchase(purchase.id);
+      expect(list.single.hasSyncError, isTrue);
+      expect(list.single.syncErrorReason, 'purchase_return_line_net_mismatch');
+    });
   });
 }
