@@ -7,8 +7,15 @@ abstract final class SyncStateKeys {
   static const String lastHash = 'last_hash';
   static const String ulidLastMs = 'ulid_last_ms';
   static const String lastPullAt = 'last_pull_at';
+  static const String lastFullSnapshotAt = 'last_full_snapshot_at';
   static const String lastPushAt = 'last_push_at';
   static const String clockOffsetMs = 'clock_offset_ms';
   static const String clockSkew = 'clock_skew';
   static const String memberSession = 'member_session';
+
+  /// Per-collection full-snapshot completion timestamp key
+  /// (`last_full_snapshot_at:<collection>`) so a single failing collection
+  /// never forces re-snapshotting healthy collections (`TAS2-78`).
+  static String lastFullSnapshotAtFor(String collection) =>
+      '$lastFullSnapshotAt:$collection';
 }

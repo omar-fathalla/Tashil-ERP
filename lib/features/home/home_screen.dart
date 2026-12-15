@@ -258,7 +258,7 @@ class HomeScreen extends ConsumerWidget {
   /// Formats the last sync timestamp plus any stuck (`poison`/`failed`) or
   /// clock-skew alerts in Arabic with Western digits (`TAS2-32`).
   static String _formatSyncStatusSubtitle(SyncStatusSnapshot snapshot) {
-    final parts = <String>[_formatLastSyncTimestamp(snapshot.lastPushAtMs)];
+    final parts = <String>[_formatLastSyncTimestamp(snapshot.lastSyncAtMs)];
     if (snapshot.poisonCount > 0) {
       parts.add('متوقفة: ${snapshot.poisonCount}');
     }

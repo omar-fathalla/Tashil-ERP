@@ -279,20 +279,21 @@ class PushRunSummary {
   }
 }
 
-/// Read-only snapshot surfaced in the Home sync indicator (`TAS2-32`).
+/// Read-only snapshot surfaced in the Home sync indicator (`TAS2-32`,
+/// `TAS2-78`).
 class SyncStatusSnapshot {
   const new({
     required this.pendingCount,
     this.poisonCount = 0,
     this.failedCount = 0,
-    this.lastPushAtMs,
+    this.lastSyncAtMs,
     this.clockSkew = false,
   });
 
   final int pendingCount;
   final int poisonCount;
   final int failedCount;
-  final int? lastPushAtMs;
+  final int? lastSyncAtMs;
   final bool clockSkew;
 
   int get attentionCount => poisonCount + failedCount;

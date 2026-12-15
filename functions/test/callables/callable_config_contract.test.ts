@@ -21,6 +21,7 @@ const EXPECTED_CALLABLES = [
   "revokeDevice",
   "setCompanyModules",
   "syncPush",
+  "upsertMaster",
   "upsertMember",
   "upsertRole",
 ] as const;
