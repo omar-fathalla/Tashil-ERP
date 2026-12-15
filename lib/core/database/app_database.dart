@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/tables/core_tables.dart';
 import 'package:tashil_erp/core/database/tables/parties_tables.dart';
 import 'package:tashil_erp/core/database/tables/products_tables.dart';
@@ -82,6 +83,9 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      if (!details.wasCreated) {
+        await ProductsFtsIndex(this).ensureUpToDate();
+      }
     },
   );
 }

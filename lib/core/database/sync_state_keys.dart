@@ -13,6 +13,11 @@ abstract final class SyncStateKeys {
   static const String clockSkew = 'clock_skew';
   static const String memberSession = 'member_session';
 
+  /// Tracks the normalization version currently indexed in `products_fts`
+  /// so existing installs re-index once after normalization updates
+  /// (`TAS2-12`).
+  static const String productsFtsVersion = 'products_fts_version';
+
   /// Per-collection full-snapshot completion timestamp key
   /// (`last_full_snapshot_at:<collection>`) so a single failing collection
   /// never forces re-snapshotting healthy collections (`TAS2-78`).
