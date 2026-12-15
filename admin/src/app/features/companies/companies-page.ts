@@ -6,7 +6,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -14,14 +14,45 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { FIREBASE_GATEWAY } from '../../core/firebase/firebase-gateway';
-import { BranchSummary, CompanySummary } from '../../core/models/admin.models';
+import { AddressData, BranchSummary, CompanySummary } from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
+import { parseBasisPoints } from '../../core/utils/money';
 import { nextUlid } from '../../core/utils/ulid';
 
 function nullableTrimmed(value: string): string | null {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function basisPointsValidator(control: AbstractControl<string>): ValidationErrors | null {
+  return parseBasisPoints(control.value) === null ? { invalidBasisPoints: true } : null;
+}
+
+function buildAddressPayload(raw: {
+  country: string;
+  governorate: string;
+  regionCity: string;
+  street: string;
+  buildingNumber: string;
+}): AddressData | null {
+  const country = raw.country.trim();
+  const governorate = raw.governorate.trim();
+  const regionCity = raw.regionCity.trim();
+  const street = raw.street.trim();
+  const buildingNumber = raw.buildingNumber.trim();
+
+  if (!country && !governorate && !regionCity && !street && !buildingNumber) {
+    return null;
+  }
+
+  return {
+    ...(country ? { country } : {}),
+    ...(governorate ? { governorate } : {}),
+    ...(regionCity ? { regionCity } : {}),
+    ...(street ? { street } : {}),
+    ...(buildingNumber ? { buildingNumber } : {}),
+  };
 }
 
 @Component({
@@ -57,7 +88,7 @@ export class CompaniesPageComponent {
     taxRegistrationNo: ['', [Validators.maxLength(50)]],
     commercialRegisterNo: ['', [Validators.maxLength(50)]],
     pricesIncludeVat: [true],
-    defaultVatPercent: [14, [Validators.required, Validators.min(0), Validators.max(100)]],
+    defaultVatPercentText: ['14', [Validators.required, basisPointsValidator]],
     maxOfflineHours: [24, [Validators.required, Validators.min(1), Validators.max(720)]],
     receiptHeader: ['', [Validators.maxLength(500)]],
     receiptFooter: ['', [Validators.maxLength(500)]],
@@ -69,6 +100,11 @@ export class CompaniesPageComponent {
     kind: ['store' as 'store' | 'warehouse', [Validators.required]],
     phone: ['', [Validators.maxLength(32)]],
     etaBranchId: ['', [Validators.maxLength(64)]],
+    country: ['EG', [Validators.maxLength(4)]],
+    governorate: ['', [Validators.maxLength(100)]],
+    regionCity: ['', [Validators.maxLength(100)]],
+    street: ['', [Validators.maxLength(200)]],
+    buildingNumber: ['', [Validators.maxLength(50)]],
     isActive: [true],
   });
 
@@ -89,6 +125,11 @@ export class CompaniesPageComponent {
       kind: branch.kind === 'warehouse' ? 'warehouse' : 'store',
       phone: branch.phone ?? '',
       etaBranchId: branch.etaBranchId ?? '',
+      country: branch.address?.country ?? '',
+      governorate: branch.address?.governorate ?? '',
+      regionCity: branch.address?.regionCity ?? '',
+      street: branch.address?.street ?? '',
+      buildingNumber: branch.address?.buildingNumber ?? '',
       isActive: branch.isActive,
     });
     this.errorMessage.set(null);
@@ -103,6 +144,11 @@ export class CompaniesPageComponent {
       kind: 'store',
       phone: '',
       etaBranchId: '',
+      country: 'EG',
+      governorate: '',
+      regionCity: '',
+      street: '',
+      buildingNumber: '',
       isActive: true,
     });
   }
@@ -119,6 +165,12 @@ export class CompaniesPageComponent {
     }
 
     const raw = this.companyForm.getRawValue();
+    const defaultVatRateBp = parseBasisPoints(raw.defaultVatPercentText);
+    if (defaultVatRateBp === null) {
+      this.errorMessage.set('نسبة الضريبة يجب أن تكون بين 0 و 100.');
+      return;
+    }
+
     this.savingCompany.set(true);
     this.errorMessage.set(null);
     this.statusMessage.set(null);
@@ -134,7 +186,7 @@ export class CompaniesPageComponent {
           taxRegistrationNo: nullableTrimmed(raw.taxRegistrationNo),
           commercialRegisterNo: nullableTrimmed(raw.commercialRegisterNo),
           pricesIncludeVat: raw.pricesIncludeVat,
-          defaultVatRateBp: Math.round(raw.defaultVatPercent * 100),
+          defaultVatRateBp,
           maxOfflineHours: Math.trunc(raw.maxOfflineHours),
           receiptHeader: nullableTrimmed(raw.receiptHeader),
           receiptFooter: nullableTrimmed(raw.receiptFooter),
@@ -177,6 +229,7 @@ export class CompaniesPageComponent {
           name: raw.name.trim(),
           code: raw.code.trim().toUpperCase(),
           kind: raw.kind,
+          address: buildAddressPayload(raw),
           phone: nullableTrimmed(raw.phone),
           etaBranchId: nullableTrimmed(raw.etaBranchId),
           isActive: raw.isActive,
@@ -226,7 +279,7 @@ export class CompaniesPageComponent {
       taxRegistrationNo: company.taxRegistrationNo ?? '',
       commercialRegisterNo: company.commercialRegisterNo ?? '',
       pricesIncludeVat: company.pricesIncludeVat,
-      defaultVatPercent: company.defaultVatRateBp / 100,
+      defaultVatPercentText: String(company.defaultVatRateBp / 100),
       maxOfflineHours: company.maxOfflineHours,
       receiptHeader: company.receiptHeader ?? '',
       receiptFooter: company.receiptFooter ?? '',

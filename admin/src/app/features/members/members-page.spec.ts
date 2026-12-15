@@ -45,6 +45,7 @@ describe('MembersPageComponent', () => {
             code: 'MAIN',
             kind: 'store',
             isActive: true,
+            address: null,
           },
         ],
       },
@@ -149,11 +150,11 @@ describe('MembersPageComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Custom Claims');
   });
 
-  it('creates a custom role with selected permissions via upsertRole', async () => {
+  it('creates a custom role converting Arabic-Indic discount percentage into integer basis points', async () => {
     const { fixture, gateway } = await setup();
     const comp = fixture.componentInstance as unknown as {
       roleForm: {
-        setValue(v: { name: string; nameEn: string; maxDiscountPercent: number }): void;
+        setValue(v: { name: string; nameEn: string; maxDiscountPercentText: string }): void;
       };
       togglePermission(id: string, checked: boolean): void;
       saveRole(): Promise<void>;
@@ -162,7 +163,7 @@ describe('MembersPageComponent', () => {
     comp.roleForm.setValue({
       name: 'مشرف مبيعات',
       nameEn: 'Sales Lead',
-      maxDiscountPercent: 15,
+      maxDiscountPercentText: '١٢٫٥',
     });
     comp.togglePermission('pos.sell', true);
     comp.togglePermission('pos.discount', true);
@@ -172,7 +173,7 @@ describe('MembersPageComponent', () => {
       name: 'مشرف مبيعات',
       nameEn: 'Sales Lead',
       permissions: ['pos.sell', 'pos.discount'],
-      maxDiscountBp: 1500,
+      maxDiscountBp: 1250,
     });
   });
 });

@@ -7,7 +7,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -26,6 +26,11 @@ import {
 } from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
+import { parseBasisPoints } from '../../core/utils/money';
+
+function basisPointsValidator(control: AbstractControl<string>): ValidationErrors | null {
+  return parseBasisPoints(control.value) === null ? { invalidBasisPoints: true } : null;
+}
 
 interface PermissionGroup {
   readonly group: string;
@@ -106,7 +111,7 @@ export class MembersPageComponent {
   protected readonly roleForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(80)]],
     nameEn: ['', [Validators.maxLength(80)]],
-    maxDiscountPercent: [10, [Validators.required, Validators.min(0), Validators.max(100)]],
+    maxDiscountPercentText: ['10', [Validators.required, basisPointsValidator]],
   });
 
   constructor() {
@@ -184,7 +189,7 @@ export class MembersPageComponent {
     this.roleForm.reset({
       name: role.name,
       nameEn: role.nameEn ?? '',
-      maxDiscountPercent: role.maxDiscountBp / 100,
+      maxDiscountPercentText: String(role.maxDiscountBp / 100),
     });
     this.selectedPermissions.set(new Set(role.permissions));
     this.errorMessage.set(null);
@@ -196,7 +201,7 @@ export class MembersPageComponent {
     this.roleForm.reset({
       name: '',
       nameEn: '',
-      maxDiscountPercent: 10,
+      maxDiscountPercentText: '10',
     });
     this.selectedPermissions.set(new Set());
   }
@@ -287,6 +292,12 @@ export class MembersPageComponent {
     }
 
     const raw = this.roleForm.getRawValue();
+    const maxDiscountBp = parseBasisPoints(raw.maxDiscountPercentText);
+    if (maxDiscountBp === null) {
+      this.errorMessage.set('نسبة الخصم يجب أن تكون بين 0 و 100.');
+      return;
+    }
+
     const editingId = this.editingRoleId();
     const nameEn = raw.nameEn.trim();
 
@@ -300,7 +311,7 @@ export class MembersPageComponent {
         name: raw.name.trim(),
         nameEn: nameEn.length > 0 ? nameEn : null,
         permissions: Array.from(this.selectedPermissions()),
-        maxDiscountBp: Math.round(raw.maxDiscountPercent * 100),
+        maxDiscountBp,
       });
 
       await this.loadData(companyId);

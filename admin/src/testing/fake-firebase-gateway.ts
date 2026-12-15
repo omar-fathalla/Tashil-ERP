@@ -1,16 +1,21 @@
 import { vi } from 'vitest';
 import type { FirebaseGateway } from '../app/core/firebase/firebase-gateway';
 import type {
+  ActivateDeviceRequest,
+  ActivateDeviceResult,
   AdminClaims,
   AdminUserSession,
   BranchSummary,
   CategorySummary,
   CompanyMembership,
   CompanySummary,
+  DeviceSummary,
   MemberSummary,
   ProductBarcodeSummary,
   ProductBranchPriceSummary,
   ProductSummary,
+  RevokeDeviceRequest,
+  RevokeDeviceResult,
   RoleSummary,
   UnitSummary,
   UpsertMasterRequest,
@@ -48,6 +53,7 @@ export interface FakeGatewaySeed {
   productsByCompany?: Readonly<Record<string, readonly ProductSummary[]>>;
   barcodesByCompany?: Readonly<Record<string, readonly ProductBarcodeSummary[]>>;
   branchPricesByCompany?: Readonly<Record<string, readonly ProductBranchPriceSummary[]>>;
+  devicesByCompany?: Readonly<Record<string, readonly DeviceSummary[]>>;
 }
 
 export class FakeFirebaseGateway implements FirebaseGateway {
@@ -67,6 +73,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   productsByCompany: Record<string, readonly ProductSummary[]>;
   barcodesByCompany: Record<string, readonly ProductBarcodeSummary[]>;
   branchPricesByCompany: Record<string, readonly ProductBranchPriceSummary[]>;
+  devicesByCompany: Record<string, readonly DeviceSummary[]>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
@@ -78,6 +85,8 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly upsertMasterSpy = vi.fn<FirebaseGateway['upsertMaster']>();
   readonly upsertMemberSpy = vi.fn<FirebaseGateway['upsertMember']>();
   readonly upsertRoleSpy = vi.fn<FirebaseGateway['upsertRole']>();
+  readonly activateDeviceSpy = vi.fn<FirebaseGateway['activateDevice']>();
+  readonly revokeDeviceSpy = vi.fn<FirebaseGateway['revokeDevice']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
     this.currentSession = seed.initialSession ?? null;
@@ -94,6 +103,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.productsByCompany = { ...(seed.productsByCompany ?? {}) };
     this.barcodesByCompany = { ...(seed.barcodesByCompany ?? {}) };
     this.branchPricesByCompany = { ...(seed.branchPricesByCompany ?? {}) };
+    this.devicesByCompany = { ...(seed.devicesByCompany ?? {}) };
   }
 
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void {
@@ -143,6 +153,11 @@ export class FakeFirebaseGateway implements FirebaseGateway {
 
   async getCompany(companyId: string): Promise<CompanySummary | null> {
     return this.companies[companyId] ?? null;
+  }
+
+  async getRole(companyId: string, roleId: string): Promise<RoleSummary | null> {
+    const roles = this.rolesByCompany[companyId] ?? [];
+    return roles.find((r) => r.id === roleId) ?? null;
   }
 
   async getMemberBranchIds(
@@ -215,6 +230,10 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     return this.branchPricesByCompany[companyId] ?? [];
   }
 
+  async listDevices(companyId: string): Promise<readonly DeviceSummary[]> {
+    return this.devicesByCompany[companyId] ?? [];
+  }
+
   async upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult> {
     this.upsertMasterSpy(request);
     return {
@@ -247,6 +266,28 @@ export class FakeFirebaseGateway implements FirebaseGateway {
       maxDiscountBp: request.maxDiscountBp ?? 0,
       revision: 1,
       permissionsVersion: 2,
+    };
+  }
+
+  async activateDevice(request: ActivateDeviceRequest): Promise<ActivateDeviceResult> {
+    this.activateDeviceSpy(request);
+    return {
+      deviceId: '01JDEVNEW00000000000000001',
+      deviceUid: 'device_01JDEVNEW00000000000000001',
+      companyId: this.currentSession?.claims.cid ?? 'comp-1',
+      branchId: request.branchId,
+      invoicePrefix: 'DEV-01',
+      activationCode: request.activationCode ?? 'MINTED_CODE_1234567890',
+    };
+  }
+
+  async revokeDevice(request: RevokeDeviceRequest): Promise<RevokeDeviceResult> {
+    this.revokeDeviceSpy(request);
+    return {
+      deviceId: request.deviceId,
+      companyId: this.currentSession?.claims.cid ?? 'comp-1',
+      status: 'revoked',
+      immediateLockout: request.immediateLockout,
     };
   }
 }

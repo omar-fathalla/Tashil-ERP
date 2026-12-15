@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard } from './core/auth/auth.guards';
+import { authGuard, guestGuard, permissionGuard } from './core/auth/auth.guards';
 
 export const routes: Routes = [
   {
@@ -24,21 +24,31 @@ export const routes: Routes = [
       },
       {
         path: 'companies',
+        canActivate: [permissionGuard(['admin.settings', 'admin.branches'])],
         loadComponent: () =>
           import('./features/companies/companies-page').then((m) => m.CompaniesPageComponent),
         title: 'الشركات والفروع — لوحة إدارة تسهيل',
       },
       {
         path: 'members',
+        canActivate: [permissionGuard(['admin.members', 'admin.roles'])],
         loadComponent: () =>
           import('./features/members/members-page').then((m) => m.MembersPageComponent),
         title: 'المستخدمون والأدوار — لوحة إدارة تسهيل',
       },
       {
         path: 'products',
+        canActivate: [permissionGuard(['products.edit', 'products.view', 'products.price_change'])],
         loadComponent: () =>
           import('./features/products/products-page').then((m) => m.ProductsPageComponent),
         title: 'المنتجات والأسعار — لوحة إدارة تسهيل',
+      },
+      {
+        path: 'devices',
+        canActivate: [permissionGuard(['admin.devices'])],
+        loadComponent: () =>
+          import('./features/devices/devices-page').then((m) => m.DevicesPageComponent),
+        title: 'أجهزة نقطة البيع — لوحة إدارة تسهيل',
       },
     ],
   },

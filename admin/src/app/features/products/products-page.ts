@@ -23,6 +23,7 @@ import {
   ProductBarcodeSummary,
   ProductBranchPriceSummary,
   ProductSummary,
+  ProductUnitOption,
   UnitSummary,
 } from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
@@ -31,17 +32,44 @@ import {
   formatMilli,
   formatPiastres,
   formatPiastresForInput,
+  parseBasisPoints,
   parseMilli,
   parsePiastres,
 } from '../../core/utils/money';
+import {
+  CsvParseResult,
+  parseProductsCsv,
+  PRODUCTS_CSV_TEMPLATE,
+} from '../../core/utils/products-csv';
 import { nextUlid } from '../../core/utils/ulid';
 
 function piastresValidator(control: AbstractControl<string>): ValidationErrors | null {
   return parsePiastres(control.value) === null ? { invalidPiastres: true } : null;
 }
 
+function optionalPiastresValidator(control: AbstractControl<string>): ValidationErrors | null {
+  const trimmed = control.value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  return parsePiastres(trimmed) === null ? { invalidPiastres: true } : null;
+}
+
+function optionalBasisPointsValidator(control: AbstractControl<string>): ValidationErrors | null {
+  const trimmed = control.value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  return parseBasisPoints(trimmed) === null ? { invalidBasisPoints: true } : null;
+}
+
 function milliValidator(control: AbstractControl<string>): ValidationErrors | null {
   return parseMilli(control.value) === null ? { invalidMilli: true } : null;
+}
+
+function positiveMilliValidator(control: AbstractControl<string>): ValidationErrors | null {
+  const parsed = parseMilli(control.value);
+  return parsed === null || parsed <= 0 ? { invalidPositiveMilli: true } : null;
 }
 
 function nullableTrimmed(value: string): string | null {
@@ -77,6 +105,7 @@ export class ProductsPageComponent {
   protected readonly units = signal<readonly UnitSummary[]>([]);
   protected readonly barcodes = signal<readonly ProductBarcodeSummary[]>([]);
   protected readonly branchPrices = signal<readonly ProductBranchPriceSummary[]>([]);
+  protected readonly productUnits = signal<readonly ProductUnitOption[]>([]);
 
   protected readonly searchQuery = signal('');
   protected readonly loading = signal(false);
@@ -85,6 +114,10 @@ export class ProductsPageComponent {
   protected readonly savingBranchPrice = signal(false);
   protected readonly savingCategory = signal(false);
   protected readonly savingUnit = signal(false);
+  protected readonly importingCsv = signal(false);
+
+  protected readonly csvText = signal('');
+  protected readonly csvPreview = signal<CsvParseResult | null>(null);
 
   protected readonly editingProductId = signal<string | null>(null);
   protected readonly editingCategoryId = signal<string | null>(null);
@@ -122,6 +155,10 @@ export class ProductsPageComponent {
     return map;
   });
 
+  protected readonly editingProductUnits = computed<readonly ProductUnitOption[]>(() =>
+    this.productUnits(),
+  );
+
   protected readonly filteredProducts = computed<readonly ProductSummary[]>(() => {
     const q = this.searchQuery().trim().toLowerCase();
     const list = this.products();
@@ -157,7 +194,7 @@ export class ProductsPageComponent {
     if (!id) {
       return [];
     }
-    return this.branchPrices().filter((bp) => bp.productId === id && bp.productUnitId === null);
+    return this.branchPrices().filter((bp) => bp.productId === id);
   });
 
   protected readonly productForm = this.fb.nonNullable.group({
@@ -167,20 +204,34 @@ export class ProductsPageComponent {
     baseUnitId: ['', [Validators.required]],
     sku: ['', [Validators.maxLength(64)]],
     sellingPriceText: ['0.00', [Validators.required, piastresValidator]],
-    vatPercentText: [''],
+    vatPercentText: ['', [optionalBasisPointsValidator]],
     minStockText: ['0', [Validators.required, milliValidator]],
+    etaItemType: ['', [Validators.maxLength(32)]],
+    etaItemCode: ['', [Validators.maxLength(64)]],
+    etaTaxType: ['', [Validators.maxLength(32)]],
+    etaTaxSubtype: ['', [Validators.maxLength(32)]],
     trackStock: [true],
     allowNegativeStock: [true],
     isWeighed: [false],
     isActive: [true],
   });
 
+  protected readonly packagingUnitForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(80)]],
+    factorMilliText: ['12', [Validators.required, positiveMilliValidator]],
+    sellingPriceText: ['', [optionalPiastresValidator]],
+    isDefaultSale: [false],
+    isDefaultPurchase: [false],
+  });
+
   protected readonly barcodeForm = this.fb.nonNullable.group({
     barcode: ['', [Validators.required, Validators.maxLength(64)]],
+    productUnitId: [''],
   });
 
   protected readonly branchPriceForm = this.fb.nonNullable.group({
     branchId: ['', [Validators.required]],
+    productUnitId: [''],
     sellingPriceText: ['0.00', [Validators.required, piastresValidator]],
   });
 
@@ -212,12 +263,23 @@ export class ProductsPageComponent {
     return formatPiastres(piastres);
   }
 
+  protected formatFactor(factorMilli: number): string {
+    return formatMilli(factorMilli);
+  }
+
   protected previewProductPiastres(): number | null {
     return parsePiastres(this.productForm.controls.sellingPriceText.value);
   }
 
   protected branchName(branchId: string): string {
     return this.tenant.branches().find((b) => b.id === branchId)?.name ?? branchId;
+  }
+
+  protected productUnitLabel(product: ProductSummary, productUnitId: string | null): string {
+    if (!productUnitId) {
+      return 'الوحدة الأساسية';
+    }
+    return product.units.find((u) => u.id === productUnitId)?.name ?? productUnitId;
   }
 
   protected async refresh(): Promise<void> {
@@ -230,6 +292,7 @@ export class ProductsPageComponent {
   protected editProduct(product: ProductSummary): void {
     this.editingProductId.set(product.id);
     this.selectedBranchPriceProductId.set(product.id);
+    this.productUnits.set([...product.units]);
     this.productForm.reset({
       name: product.name,
       nameEn: product.nameEn ?? '',
@@ -239,10 +302,24 @@ export class ProductsPageComponent {
       sellingPriceText: formatPiastresForInput(product.sellingPrice),
       vatPercentText: product.vatRateBp !== null ? String(product.vatRateBp / 100) : '',
       minStockText: formatMilli(product.minStockMilli),
+      etaItemType: product.etaItemType ?? '',
+      etaItemCode: product.etaItemCode ?? '',
+      etaTaxType: product.etaTaxType ?? '',
+      etaTaxSubtype: product.etaTaxSubtype ?? '',
       trackStock: product.trackStock,
       allowNegativeStock: product.allowNegativeStock,
       isWeighed: product.isWeighed,
       isActive: product.isActive,
+    });
+    this.barcodeForm.reset({ barcode: '', productUnitId: '' });
+    const defaultBranchId =
+      this.tenant.selectedBranchId() !== 'all' && this.tenant.selectedBranchId()
+        ? this.tenant.selectedBranchId()
+        : (this.tenant.branches()[0]?.id ?? '');
+    this.branchPriceForm.reset({
+      branchId: defaultBranchId,
+      productUnitId: '',
+      sellingPriceText: formatPiastresForInput(product.sellingPrice),
     });
     this.errorMessage.set(null);
     this.statusMessage.set(null);
@@ -250,6 +327,7 @@ export class ProductsPageComponent {
 
   protected resetProductForm(): void {
     this.editingProductId.set(null);
+    this.productUnits.set([]);
     this.productForm.reset({
       name: '',
       nameEn: '',
@@ -259,11 +337,62 @@ export class ProductsPageComponent {
       sellingPriceText: '0.00',
       vatPercentText: '',
       minStockText: '0',
+      etaItemType: '',
+      etaItemCode: '',
+      etaTaxType: '',
+      etaTaxSubtype: '',
       trackStock: true,
       allowNegativeStock: true,
       isWeighed: false,
       isActive: true,
     });
+  }
+
+  protected addPackagingUnit(): void {
+    this.packagingUnitForm.markAllAsTouched();
+    if (this.packagingUnitForm.invalid) {
+      return;
+    }
+
+    const raw = this.packagingUnitForm.getRawValue();
+    const name = raw.name.trim();
+    const factorMilli = parseMilli(raw.factorMilliText);
+    const priceTrimmed = raw.sellingPriceText.trim();
+    const sellingPrice = priceTrimmed.length === 0 ? null : parsePiastres(priceTrimmed);
+
+    if (factorMilli === null || factorMilli <= 0 || (priceTrimmed.length > 0 && sellingPrice === null)) {
+      this.errorMessage.set('بيانات وحدة التعبئة غير صالحة.');
+      return;
+    }
+
+    const normalizedName = name.toLowerCase();
+    if (this.productUnits().some((u) => u.name.trim().toLowerCase() === normalizedName)) {
+      this.errorMessage.set(`وحدة التعبئة "${name}" مضافة بالفعل لهذا المنتج.`);
+      return;
+    }
+
+    const nextUnit: ProductUnitOption = {
+      id: nextUlid(),
+      name,
+      factorMilli,
+      sellingPrice,
+      isDefaultSale: raw.isDefaultSale,
+      isDefaultPurchase: raw.isDefaultPurchase,
+    };
+
+    this.productUnits.update((list) => [...list, nextUnit]);
+    this.packagingUnitForm.reset({
+      name: '',
+      factorMilliText: '12',
+      sellingPriceText: '',
+      isDefaultSale: false,
+      isDefaultPurchase: false,
+    });
+    this.errorMessage.set(null);
+  }
+
+  protected removePackagingUnit(unitId: string): void {
+    this.productUnits.update((list) => list.filter((u) => u.id !== unitId));
   }
 
   protected async saveProduct(): Promise<void> {
@@ -283,16 +412,15 @@ export class ProductsPageComponent {
     const raw = this.productForm.getRawValue();
     const sellingPrice = parsePiastres(raw.sellingPriceText);
     const minStockMilli = parseMilli(raw.minStockText);
-    if (sellingPrice === null || minStockMilli === null) {
-      this.errorMessage.set('صيغة السعر أو الحد الأدنى للمخزون غير صالحة.');
-      return;
-    }
-
     const vatTrimmed = raw.vatPercentText.trim();
-    const vatRateBp =
-      vatTrimmed.length === 0 ? null : Math.round(Number.parseFloat(vatTrimmed) * 100);
-    if (vatRateBp !== null && (!Number.isFinite(vatRateBp) || vatRateBp < 0 || vatRateBp > 10000)) {
-      this.errorMessage.set('نسبة الضريبة يجب أن تكون بين 0% و 100%.');
+    const vatRateBp = vatTrimmed.length === 0 ? null : parseBasisPoints(vatTrimmed);
+
+    if (
+      sellingPrice === null ||
+      minStockMilli === null ||
+      (vatTrimmed.length > 0 && vatRateBp === null)
+    ) {
+      this.errorMessage.set('صيغة السعر أو الضريبة أو الحد الأدنى للمخزون غير صالحة.');
       return;
     }
 
@@ -317,12 +445,16 @@ export class ProductsPageComponent {
           sku: nullableTrimmed(raw.sku),
           sellingPrice,
           vatRateBp,
+          etaItemType: nullableTrimmed(raw.etaItemType),
+          etaItemCode: nullableTrimmed(raw.etaItemCode),
+          etaTaxType: nullableTrimmed(raw.etaTaxType),
+          etaTaxSubtype: nullableTrimmed(raw.etaTaxSubtype),
           minStockMilli,
           trackStock: raw.trackStock,
           allowNegativeStock: raw.allowNegativeStock,
           isWeighed: raw.isWeighed,
           isActive: raw.isActive,
-          units: existing?.units ?? [],
+          units: this.productUnits().map((u) => ({ ...u })),
         },
       });
       await this.loadCatalog(companyId);
@@ -378,6 +510,7 @@ export class ProductsPageComponent {
     }
 
     const barcode = this.barcodeForm.controls.barcode.value.trim();
+    const unitId = nullableTrimmed(this.barcodeForm.controls.productUnitId.value);
     if (!barcode || barcode.includes('/') || barcode.startsWith('__')) {
       this.errorMessage.set('صيغة الباركود غير صالحة.');
       return;
@@ -393,10 +526,10 @@ export class ProductsPageComponent {
         id: barcode,
         data: {
           productId,
-          productUnitId: null,
+          productUnitId: unitId,
         },
       });
-      this.barcodeForm.reset({ barcode: '' });
+      this.barcodeForm.reset({ barcode: '', productUnitId: '' });
       await this.loadCatalog(companyId);
       this.statusMessage.set(`تم ربط الباركود ${barcode} بالمنتج.`);
     } catch (error) {
@@ -435,6 +568,7 @@ export class ProductsPageComponent {
         : (this.tenant.branches()[0]?.id ?? '');
     this.branchPriceForm.reset({
       branchId: defaultBranchId,
+      productUnitId: '',
       sellingPriceText: formatPiastresForInput(product.sellingPrice),
     });
   }
@@ -456,7 +590,9 @@ export class ProductsPageComponent {
       return;
     }
 
-    const docId = `${raw.branchId}_${product.id}_base`;
+    const productUnitId = nullableTrimmed(raw.productUnitId);
+    const unitKey = productUnitId ?? 'base';
+    const docId = `${raw.branchId}_${product.id}_${unitKey}`;
     const existing = this.branchPrices().find((bp) => bp.id === docId);
 
     this.savingBranchPrice.set(true);
@@ -471,7 +607,7 @@ export class ProductsPageComponent {
         data: {
           branchId: raw.branchId,
           productId: product.id,
-          productUnitId: null,
+          productUnitId,
           sellingPrice,
         },
       });
@@ -502,6 +638,121 @@ export class ProductsPageComponent {
       this.statusMessage.set('تمت إزالة سعر الفرع المخصص واستعادة السعر الأساسي.');
     } catch (error) {
       this.errorMessage.set(mapCallableErrorMessage(error));
+    }
+  }
+
+  protected onCsvInput(raw: string): void {
+    this.csvText.set(raw);
+    this.previewCsv(raw);
+  }
+
+  protected async onCsvFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file) {
+      return;
+    }
+    const text = await file.text();
+    this.onCsvInput(text);
+  }
+
+  protected downloadCsvTemplate(): void {
+    const blob = new Blob([`\uFEFF${PRODUCTS_CSV_TEMPLATE}`], {
+      type: 'text/csv;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'tashil-products-template.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  protected previewCsv(raw: string = this.csvText()): CsvParseResult {
+    const result = parseProductsCsv(raw, {
+      units: this.units(),
+      categories: this.categories(),
+    });
+    this.csvPreview.set(result);
+    return result;
+  }
+
+  protected async importValidCsvRows(): Promise<void> {
+    const companyId = this.tenant.selectedCompanyId();
+    if (!companyId || this.importingCsv()) {
+      return;
+    }
+
+    const preview = this.csvPreview() ?? this.previewCsv();
+    if (preview.validRows.length === 0) {
+      this.errorMessage.set('لا توجد صفوف صالحة للاستيراد.');
+      return;
+    }
+
+    this.importingCsv.set(true);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+
+    let importedCount = 0;
+    const runtimeErrors = [...preview.errors];
+
+    try {
+      for (const row of preview.validRows) {
+        const productId = nextUlid();
+        try {
+          await this.gateway.upsertMaster({
+            collection: 'products',
+            id: productId,
+            data: {
+              name: row.name,
+              nameEn: row.nameEn,
+              categoryId: row.categoryId,
+              baseUnitId: row.baseUnitId,
+              sku: row.sku,
+              sellingPrice: row.sellingPrice,
+              vatRateBp: row.vatRateBp,
+              etaItemType: row.etaItemType,
+              etaItemCode: row.etaItemCode,
+              etaTaxType: row.etaTaxType,
+              etaTaxSubtype: row.etaTaxSubtype,
+              minStockMilli: row.minStockMilli,
+              trackStock: row.trackStock,
+              allowNegativeStock: row.allowNegativeStock,
+              isWeighed: row.isWeighed,
+              isActive: row.isActive,
+              units: [],
+            },
+          });
+
+          if (row.barcode) {
+            await this.gateway.upsertMaster({
+              collection: 'productBarcodes',
+              id: row.barcode,
+              data: { productId, productUnitId: null },
+            });
+          }
+          importedCount++;
+        } catch (error) {
+          runtimeErrors.push({
+            rowNumber: row.rowNumber,
+            field: 'server',
+            message: mapCallableErrorMessage(error),
+            rawValue: row.name,
+          });
+        }
+      }
+
+      this.csvPreview.set({
+        validRows: [],
+        errors: runtimeErrors,
+        totalDataRows: preview.totalDataRows,
+      });
+      await this.loadCatalog(companyId);
+      this.statusMessage.set(
+        `تم استيراد ${importedCount} منتج بنجاح (إجمالي الصفوف: ${preview.totalDataRows}).`,
+      );
+    } finally {
+      this.importingCsv.set(false);
     }
   }
 
@@ -695,5 +946,6 @@ export class ProductsPageComponent {
     this.units.set([]);
     this.barcodes.set([]);
     this.branchPrices.set([]);
+    this.productUnits.set([]);
   }
 }

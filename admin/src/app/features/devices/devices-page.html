@@ -1,0 +1,165 @@
+<section class="devices-page" dir="rtl">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">أجهزة نقطة البيع (POS)</h1>
+      <p class="page-subtitle">
+        تفعيل أجهزة SUNMI عبر رمز التفعيل / QR وإدارتها أو إيقافها عند الفقد أو الاستبدال.
+      </p>
+    </div>
+
+    <button mat-stroked-button type="button" [disabled]="loading()" (click)="refresh()">
+      تحديث الأجهزة
+    </button>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل الأجهزة" />
+  }
+
+  @if (statusMessage(); as message) {
+    <div class="feedback-banner feedback-banner--success" role="status">{{ message }}</div>
+  }
+  @if (errorMessage(); as error) {
+    <div class="feedback-banner feedback-banner--error" role="alert">{{ error }}</div>
+  }
+
+  @if (lastActivated(); as activated) {
+    <mat-card appearance="outlined" class="activation-receipt">
+      <h2>بيانات تفعيل الجهاز الجديد</h2>
+      <div class="activation-meta">
+        <span>المعرف: <strong dir="ltr">{{ activated.deviceId }}</strong></span>
+        <span>بادئة الفواتير: <strong dir="ltr">{{ activated.invoicePrefix }}</strong></span>
+        <span>رمز التفعيل (QR/كود أحادي الاستخدام): <strong dir="ltr">{{ activated.activationCode }}</strong></span>
+      </div>
+    </mat-card>
+  }
+
+  <mat-card appearance="outlined" class="panel-card">
+    <div class="panel-header">
+      <div>
+        <h2>تفعيل جهاز جديد</h2>
+        <p class="panel-caption">
+          اترك رمز التفعيل فارغاً لتوليد رمز عشوائي من الخادم، أو أدخل/امسح رمز QR مكون من 16 إلى 128 حرفاً.
+        </p>
+      </div>
+    </div>
+
+    <form class="form-grid" [formGroup]="activateForm" (ngSubmit)="activate()" novalidate>
+      <mat-form-field appearance="outline">
+        <mat-label>الفرع (محل بيع نشط)</mat-label>
+        <mat-select formControlName="branchId">
+          @for (branch of storeBranches(); track branch.id) {
+            <mat-option [value]="branch.id">{{ branch.name }} ({{ branch.code }})</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>اسم الجهاز (مثال: كاشير 1 - SUNMI V3)</mat-label>
+        <input matInput formControlName="label" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>الرقم التسلسلي (اختياري)</mat-label>
+        <input matInput dir="ltr" formControlName="serialNo" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>رمز التفعيل / QR (اختياري)</mat-label>
+        <input matInput dir="ltr" formControlName="activationCode" placeholder="يولّد تلقائياً عند تركه فارغاً" />
+      </mat-form-field>
+
+      <div class="full-span actions-row">
+        <button
+          mat-flat-button
+          type="submit"
+          [disabled]="activating() || storeBranches().length === 0"
+        >
+          {{ activating() ? 'جاري التفعيل...' : 'تفعيل الجهاز' }}
+        </button>
+      </div>
+    </form>
+  </mat-card>
+
+  @if (revokingTarget(); as target) {
+    <mat-card appearance="outlined" class="panel-card revoke-card">
+      <div class="panel-header">
+        <div>
+          <h2>إيقاف الجهاز: {{ target.label }}</h2>
+          <p class="panel-caption">بادئة الفواتير: {{ target.invoicePrefix }}</p>
+        </div>
+        <button mat-button type="button" (click)="cancelRevoke()">إلغاء</button>
+      </div>
+
+      <form class="form-grid" [formGroup]="revokeForm" (ngSubmit)="confirmRevoke()" novalidate>
+        <mat-form-field appearance="outline" class="full-span">
+          <mat-label>سبب الإيقاف</mat-label>
+          <input matInput formControlName="reason" placeholder="مثال: استبدال الجهاز أو فقدانه" />
+        </mat-form-field>
+
+        <div class="full-span">
+          <mat-slide-toggle formControlName="immediateLockout">
+            قفل فوري لحساب الجهاز (في حالة السرقة أو الفقدان — يمنع أي مزامنة لاحقة)
+          </mat-slide-toggle>
+        </div>
+
+        <div class="full-span actions-row">
+          <button mat-flat-button type="submit" [disabled]="revoking()">
+            {{ revoking() ? 'جاري الإيقاف...' : 'تأكيد إيقاف الجهاز' }}
+          </button>
+        </div>
+      </form>
+    </mat-card>
+  }
+
+  <mat-card appearance="outlined" class="panel-card">
+    <h2 class="table-heading">الأجهزة المسجلة ({{ devices().length }})</h2>
+    @if (devices().length === 0) {
+      <p class="empty-note">لا توجد أجهزة مفعّلة في هذا النطاق.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>الاسم</th>
+              <th>الفرع</th>
+              <th>بادئة الفواتير</th>
+              <th>الرقم التسلسلي</th>
+              <th>الحالة</th>
+              <th>إجراء</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (device of devices(); track device.id) {
+              <tr>
+                <td>{{ device.label }}</td>
+                <td>{{ branchName(device.branchId) }}</td>
+                <td dir="ltr">{{ device.invoicePrefix }}</td>
+                <td dir="ltr">{{ device.serialNo || '—' }}</td>
+                <td>
+                  <span
+                    class="tashil-status-badge"
+                    [class.tashil-status-badge--success]="device.status === 'active'"
+                    [class.tashil-status-badge--warning]="device.status !== 'active'"
+                  >
+                    {{ device.status === 'active' ? 'مفعل' : 'موقوف' }}
+                  </span>
+                  @if (device.revokeReason) {
+                    <div class="secondary-note">{{ device.revokeReason }}</div>
+                  }
+                </td>
+                <td>
+                  @if (device.status === 'active') {
+                    <button mat-button type="button" (click)="openRevoke(device)">إيقاف</button>
+                  } @else {
+                    <span>—</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </mat-card>
+</section>

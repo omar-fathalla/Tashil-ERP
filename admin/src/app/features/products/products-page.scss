@@ -154,7 +154,7 @@
   th,
   td {
     padding: var(--tashil-space-3) var(--tashil-space-2);
-    text-align: start;
+    text-align: right;
     border-bottom: 1px solid var(--mat-sys-outline-variant);
     font-size: 0.875rem;
   }
@@ -176,4 +176,23 @@
 
 .row-actions {
   white-space: nowrap;
+}
+
+.csv-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tashil-space-3);
+}
+
+.file-upload-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tashil-space-3);
+  font-size: 0.875rem;
+}
+
+.csv-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tashil-space-2);
 }

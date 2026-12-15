@@ -51,7 +51,7 @@
 
           <mat-form-field appearance="outline">
             <mat-label>ضريبة القيمة المضافة الافتراضية (%)</mat-label>
-            <input matInput type="number" dir="ltr" formControlName="defaultVatPercent" />
+            <input matInput dir="ltr" formControlName="defaultVatPercentText" placeholder="14" />
           </mat-form-field>
 
           <mat-form-field appearance="outline">
@@ -118,9 +118,34 @@
             <input matInput dir="ltr" formControlName="phone" />
           </mat-form-field>
 
-          <mat-form-field appearance="outline" class="full-span">
+          <mat-form-field appearance="outline">
             <mat-label>كود الفرع الضريبي (ETA Branch ID)</mat-label>
             <input matInput dir="ltr" formControlName="etaBranchId" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>المحافظة (للفاتورة الضريبية)</mat-label>
+            <input matInput formControlName="governorate" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>المدينة / المنطقة</mat-label>
+            <input matInput formControlName="regionCity" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>الشارع</mat-label>
+            <input matInput formControlName="street" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>رقم العقار</mat-label>
+            <input matInput dir="ltr" formControlName="buildingNumber" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>كود الدولة</mat-label>
+            <input matInput dir="ltr" formControlName="country" placeholder="EG" />
           </mat-form-field>
 
           <div class="full-span toggle-row">

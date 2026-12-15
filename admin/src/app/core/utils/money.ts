@@ -1,5 +1,6 @@
 /**
- * Integer-only currency (piastres) and quantity (milli) utilities matching `lib/core/design/money.dart`.
+ * Integer-only currency (piastres), quantity (milli), and basis-points utilities
+ * matching `lib/core/design/money.dart`. Never parses or converts via `double`.
  */
 
 export function normalizeNumericInput(raw: string): string {
@@ -24,11 +25,12 @@ export function normalizeNumericInput(raw: string): string {
 /**
  * Parses a non-negative EGP string (at most 2 decimal places) into integer piastres
  * using integer math only (never `double`). Accepts Western and Arabic-Indic digits.
+ * Returns `null` for empty or invalid input.
  */
 export function parsePiastres(raw: string): number | null {
   const cleaned = normalizeNumericInput(raw).trim().replaceAll(',', '');
   if (cleaned.length === 0) {
-    return 0;
+    return null;
   }
   const match = /^(\d{0,12})(?:\.(\d{0,2}))?$/.exec(cleaned);
   if (!match) {
@@ -39,6 +41,9 @@ export function parsePiastres(raw: string): number | null {
   if (wholeStr.length === 0 && fracStr.length === 0) {
     return null;
   }
+  if (cleaned.includes('.') && fracStr.length === 0) {
+    return null;
+  }
   const whole = wholeStr.length === 0 ? 0 : Number.parseInt(wholeStr, 10);
   const frac = fracStr.length === 0 ? 0 : Number.parseInt(fracStr.padEnd(2, '0'), 10);
   if (!Number.isSafeInteger(whole) || !Number.isSafeInteger(frac)) {
@@ -46,6 +51,29 @@ export function parsePiastres(raw: string): number | null {
   }
   const total = whole * 100 + frac;
   return Number.isSafeInteger(total) ? total : null;
+}
+
+/**
+ * Parses a percentage string (`0` to `100`, at most 2 decimal places) into integer
+ * basis points (`0..10000`) using integer math only. Accepts Western and Arabic-Indic digits.
+ */
+export function parseBasisPoints(raw: string): number | null {
+  const cleaned = normalizeNumericInput(raw).trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  const match = /^(\d{1,3})(?:\.(\d{0,2}))?$/.exec(cleaned);
+  if (!match) {
+    return null;
+  }
+  if (cleaned.includes('.') && (match[2] ?? '').length === 0) {
+    return null;
+  }
+  const whole = Number.parseInt(match[1]!, 10);
+  const fracStr = match[2] ?? '';
+  const frac = fracStr.length === 0 ? 0 : Number.parseInt(fracStr.padEnd(2, '0'), 10);
+  const bp = whole * 100 + frac;
+  return bp >= 0 && bp <= 10000 ? bp : null;
 }
 
 export function formatPiastresAmount(piastres: number): string {
@@ -75,7 +103,7 @@ export function formatPiastresForInput(piastres: number): string {
 export function parseMilli(raw: string): number | null {
   const cleaned = normalizeNumericInput(raw).trim().replaceAll(',', '');
   if (cleaned.length === 0) {
-    return 0;
+    return null;
   }
   const match = /^(\d{0,9})(?:\.(\d{0,3}))?$/.exec(cleaned);
   if (!match) {
@@ -84,6 +112,9 @@ export function parseMilli(raw: string): number | null {
   const wholeStr = match[1] ?? '';
   const fracStr = match[2] ?? '';
   if (wholeStr.length === 0 && fracStr.length === 0) {
+    return null;
+  }
+  if (cleaned.includes('.') && fracStr.length === 0) {
     return null;
   }
   const whole = wholeStr.length === 0 ? 0 : Number.parseInt(wholeStr, 10);

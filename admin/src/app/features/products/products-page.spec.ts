@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../core/auth/auth.service';
 import { FIREBASE_GATEWAY } from '../../core/firebase/firebase-gateway';
+import { ProductSummary } from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { isValidUlid } from '../../core/utils/ulid';
 import { DEFAULT_ADMIN_CLAIMS, FakeFirebaseGateway } from '../../../testing/fake-firebase-gateway';
@@ -10,6 +11,39 @@ const BRANCH_ID = '01JBR000000000000000000001';
 const UNIT_ID = '01JUNIT0000000000000000001';
 const CAT_ID = '01JCAT00000000000000000001';
 const PROD_ID = '01JPROD0000000000000000001';
+const PACK_UNIT_ID = '01JPACK0000000000000000001';
+
+const EXISTING_PRODUCT: ProductSummary = {
+  id: PROD_ID,
+  companyId: 'comp-1',
+  name: 'قهوة تركي',
+  nameEn: 'Turkish Coffee',
+  categoryId: CAT_ID,
+  baseUnitId: UNIT_ID,
+  sku: 'COF-01',
+  sellingPrice: 3500,
+  vatRateBp: 1400,
+  etaItemType: 'GS1',
+  etaItemCode: '10001234',
+  etaTaxType: 'T1',
+  etaTaxSubtype: 'V009',
+  minStockMilli: 5000,
+  trackStock: true,
+  allowNegativeStock: true,
+  isWeighed: false,
+  isActive: true,
+  units: [
+    {
+      id: PACK_UNIT_ID,
+      name: 'كرتونة',
+      factorMilli: 12000,
+      sellingPrice: 40000,
+      isDefaultSale: false,
+      isDefaultPurchase: true,
+    },
+  ],
+  revision: 2,
+};
 
 describe('ProductsPageComponent', () => {
   async function setup() {
@@ -51,6 +85,7 @@ describe('ProductsPageComponent', () => {
             code: 'MAIN',
             kind: 'store',
             isActive: true,
+            address: null,
           },
         ],
       },
@@ -80,26 +115,7 @@ describe('ProductsPageComponent', () => {
         ],
       },
       productsByCompany: {
-        'comp-1': [
-          {
-            id: PROD_ID,
-            companyId: 'comp-1',
-            name: 'قهوة تركي',
-            nameEn: 'Turkish Coffee',
-            categoryId: CAT_ID,
-            baseUnitId: UNIT_ID,
-            sku: 'COF-01',
-            sellingPrice: 3500,
-            vatRateBp: null,
-            minStockMilli: 5000,
-            trackStock: true,
-            allowNegativeStock: true,
-            isWeighed: false,
-            isActive: true,
-            units: [],
-            revision: 2,
-          },
-        ],
+        'comp-1': [EXISTING_PRODUCT],
       },
     });
 
@@ -120,7 +136,7 @@ describe('ProductsPageComponent', () => {
     return { fixture, gateway };
   }
 
-  it('creates a product converting Arabic-Indic decimal price into exact integer piastres', async () => {
+  it('creates a product converting Arabic-Indic price and VAT percent into integer piastres and basis points', async () => {
     const { fixture, gateway } = await setup();
     const comp = fixture.componentInstance as unknown as {
       productForm: {
@@ -130,9 +146,20 @@ describe('ProductsPageComponent', () => {
           baseUnitId: string;
           sku: string;
           sellingPriceText: string;
+          vatPercentText: string;
           minStockText: string;
         }>): void;
       };
+      packagingUnitForm: {
+        setValue(v: {
+          name: string;
+          factorMilliText: string;
+          sellingPriceText: string;
+          isDefaultSale: boolean;
+          isDefaultPurchase: boolean;
+        }): void;
+      };
+      addPackagingUnit(): void;
       saveProduct(): Promise<void>;
     };
 
@@ -142,8 +169,18 @@ describe('ProductsPageComponent', () => {
       baseUnitId: UNIT_ID,
       sku: 'TEA-02',
       sellingPriceText: '٢٥٫٥٠',
+      vatPercentText: '١٤',
       minStockText: '3.5',
     });
+    comp.packagingUnitForm.setValue({
+      name: 'علبة',
+      factorMilliText: '6',
+      sellingPriceText: '140.00',
+      isDefaultSale: false,
+      isDefaultPurchase: true,
+    });
+    comp.addPackagingUnit();
+
     await comp.saveProduct();
     fixture.detectChanges();
 
@@ -154,93 +191,120 @@ describe('ProductsPageComponent', () => {
       expect.objectContaining({
         name: 'شاي أخضر',
         sellingPrice: 2550,
+        vatRateBp: 1400,
         minStockMilli: 3500,
         baseUnitId: UNIT_ID,
+        units: [
+          expect.objectContaining({
+            name: 'علبة',
+            factorMilli: 6000,
+            sellingPrice: 14000,
+          }),
+        ],
       }),
     );
-    expect(fixture.nativeElement.textContent).toContain('2550 قرش');
   });
 
-  it('assigns barcodes and branch price overrides using exact backend keys and piastres', async () => {
+  it('preserves existing ETA fields when editing a product and supports unit-targeted barcodes/branch prices', async () => {
     const { fixture, gateway } = await setup();
     const comp = fixture.componentInstance as unknown as {
-      editProduct(p: {
-        id: string;
-        companyId: string;
-        name: string;
-        nameEn: string | null;
-        categoryId: string | null;
-        baseUnitId: string;
-        sku: string | null;
-        sellingPrice: number;
-        vatRateBp: number | null;
-        minStockMilli: number;
-        trackStock: boolean;
-        allowNegativeStock: boolean;
-        isWeighed: boolean;
-        isActive: boolean;
-        units: readonly [];
-        revision: number;
-      }): void;
-      barcodeForm: { setValue(v: { barcode: string }): void };
+      editProduct(p: ProductSummary): void;
+      productForm: {
+        patchValue(v: Partial<{ name: string }>): void;
+      };
+      saveProduct(): Promise<void>;
+      barcodeForm: { setValue(v: { barcode: string; productUnitId: string }): void };
       addBarcode(): Promise<void>;
-      branchPriceForm: { setValue(v: { branchId: string; sellingPriceText: string }): void };
+      branchPriceForm: {
+        setValue(v: { branchId: string; productUnitId: string; sellingPriceText: string }): void;
+      };
       saveBranchPrice(): Promise<void>;
     };
 
-    comp.editProduct({
-      id: PROD_ID,
-      companyId: 'comp-1',
-      name: 'قهوة تركي',
-      nameEn: 'Turkish Coffee',
-      categoryId: CAT_ID,
-      baseUnitId: UNIT_ID,
-      sku: 'COF-01',
-      sellingPrice: 3500,
-      vatRateBp: null,
-      minStockMilli: 5000,
-      trackStock: true,
-      allowNegativeStock: true,
-      isWeighed: false,
-      isActive: true,
-      units: [],
-      revision: 2,
-    });
+    comp.editProduct(EXISTING_PRODUCT);
+    comp.productForm.patchValue({ name: 'قهوة تركي ممتازة' });
+    await comp.saveProduct();
 
-    comp.barcodeForm.setValue({ barcode: '6223001234567' });
+    expect(gateway.upsertMasterSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collection: 'products',
+        id: PROD_ID,
+        expectedRevision: 2,
+        data: expect.objectContaining({
+          name: 'قهوة تركي ممتازة',
+          etaItemType: 'GS1',
+          etaItemCode: '10001234',
+          etaTaxType: 'T1',
+          etaTaxSubtype: 'V009',
+          units: EXISTING_PRODUCT.units,
+        }),
+      }),
+    );
+
+    comp.editProduct(EXISTING_PRODUCT);
+    comp.barcodeForm.setValue({ barcode: '6223001234567', productUnitId: PACK_UNIT_ID });
     await comp.addBarcode();
     expect(gateway.upsertMasterSpy).toHaveBeenCalledWith({
       collection: 'productBarcodes',
       id: '6223001234567',
       data: {
         productId: PROD_ID,
-        productUnitId: null,
+        productUnitId: PACK_UNIT_ID,
       },
     });
 
-    comp.branchPriceForm.setValue({ branchId: BRANCH_ID, sellingPriceText: '٤٠٫٢٥' });
+    comp.branchPriceForm.setValue({
+      branchId: BRANCH_ID,
+      productUnitId: PACK_UNIT_ID,
+      sellingPriceText: '٣٨٠٫٥٠',
+    });
     await comp.saveBranchPrice();
     expect(gateway.upsertMasterSpy).toHaveBeenLastCalledWith({
       collection: 'productBranchPrices',
-      id: `${BRANCH_ID}_${PROD_ID}_base`,
+      id: `${BRANCH_ID}_${PROD_ID}_${PACK_UNIT_ID}`,
       data: {
         branchId: BRANCH_ID,
         productId: PROD_ID,
-        productUnitId: null,
-        sellingPrice: 4025,
+        productUnitId: PACK_UNIT_ID,
+        sellingPrice: 38050,
       },
     });
   });
 
-  it('surfaces backend failed-precondition errors nicely when deleting an in-use unit', async () => {
+  it('imports validated CSV rows through upsertMaster', async () => {
     const { fixture, gateway } = await setup();
-    gateway.upsertMasterSpy.mockImplementationOnce(() => {
-      throw Object.assign(new Error('Unit in use'), {
-        code: 'functions/failed-precondition',
-        details: { reason: 'unit_in_use' },
-      });
-    });
+    const comp = fixture.componentInstance as unknown as {
+      onCsvInput(raw: string): void;
+      importValidCsvRows(): Promise<void>;
+    };
 
+    comp.onCsvInput(
+      'name,baseUnit,category,sellingPrice,vatPercent,barcode\n' +
+        '"عصير مانجو","قطعة","مشروبات",18.50,14,"622100000001"\n' +
+        '"منتج خاطئ","وحدة غير موجودة","مشروبات",bad,14,""\n',
+    );
+    await comp.importValidCsvRows();
+
+    const productCalls = gateway.upsertMasterSpy.mock.calls.filter(
+      ([req]) => req.collection === 'products',
+    );
+    const barcodeCalls = gateway.upsertMasterSpy.mock.calls.filter(
+      ([req]) => req.collection === 'productBarcodes',
+    );
+    expect(productCalls).toHaveLength(1);
+    expect(productCalls[0]![0].data).toEqual(
+      expect.objectContaining({
+        name: 'عصير مانجو',
+        sellingPrice: 1850,
+        vatRateBp: 1400,
+      }),
+    );
+    expect(barcodeCalls).toHaveLength(1);
+    expect(barcodeCalls[0]![0].id).toBe('622100000001');
+  });
+
+  it('surfaces backend failed-precondition errors cleanly when deleting an in-use unit', async () => {
+    const { fixture, gateway } = await setup();
     const originalUpsert = gateway.upsertMaster.bind(gateway);
     gateway.upsertMaster = async (req) => {
       gateway.upsertMasterSpy(req);

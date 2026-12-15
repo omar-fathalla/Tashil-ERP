@@ -34,7 +34,7 @@
                 @if (units().length === 0) {
                   يرجى إضافة وحدة قياس واحدة على الأقل أولاً من تبويب "الوحدات".
                 } @else {
-                  يدعم الأرقام العربية والإنجليزية في السعر ويحوّلها تلقائياً لقروش صحيحة.
+                  يدعم الأرقام العربية والإنجليزية في السعر ويحوّلها تلقائياً لقروش صحيحة مع الحفاظ على أكواد الفاتورة الإلكترونية.
                 }
               </p>
             </div>
@@ -98,6 +98,26 @@
               <input matInput dir="ltr" formControlName="minStockText" placeholder="0" />
             </mat-form-field>
 
+            <mat-form-field appearance="outline">
+              <mat-label>نوع كود ETA (GS1 / EGS)</mat-label>
+              <input matInput dir="ltr" formControlName="etaItemType" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>كود الصنف الضريبي (ETA Item Code)</mat-label>
+              <input matInput dir="ltr" formControlName="etaItemCode" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>نوع الضريبة (ETA Tax Type)</mat-label>
+              <input matInput dir="ltr" formControlName="etaTaxType" placeholder="T1" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>النوع الفرعي للضريبة (ETA Subtype)</mat-label>
+              <input matInput dir="ltr" formControlName="etaTaxSubtype" placeholder="V009" />
+            </mat-form-field>
+
             <div class="full-span toggles-row">
               <mat-slide-toggle formControlName="trackStock">تتبع المخزون</mat-slide-toggle>
               <mat-slide-toggle formControlName="allowNegativeStock">السماح بالبيع بالسالب</mat-slide-toggle>
@@ -122,6 +142,60 @@
             </div>
           </form>
 
+          <div class="subpanel">
+            <h3>وحدات التعبئة الإضافية للمنتج ({{ productUnits().length }})</h3>
+            <form
+              class="inline-form"
+              [formGroup]="packagingUnitForm"
+              (ngSubmit)="addPackagingUnit()"
+              novalidate
+            >
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>اسم الوحدة (مثل: كرتونة)</mat-label>
+                <input matInput formControlName="name" />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>معامل التحويل</mat-label>
+                <input matInput dir="ltr" formControlName="factorMilliText" placeholder="12" />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>سعر الوحدة (ج.م اختياري)</mat-label>
+                <input matInput dir="ltr" formControlName="sellingPriceText" />
+              </mat-form-field>
+
+              <mat-slide-toggle formControlName="isDefaultSale">افتراضي للبيع</mat-slide-toggle>
+              <mat-slide-toggle formControlName="isDefaultPurchase">افتراضي للشراء</mat-slide-toggle>
+
+              <button mat-stroked-button type="submit">إضافة وحدة للمنتج</button>
+            </form>
+
+            @if (productUnits().length > 0) {
+              <div class="barcode-chips">
+                @for (unit of productUnits(); track unit.id) {
+                  <span class="tashil-status-badge tashil-status-badge--neutral barcode-chip">
+                    <span>
+                      {{ unit.name }} (×{{ formatFactor(unit.factorMilli) }})
+                      @if (unit.sellingPrice !== null) {
+                        — {{ formatPrice(unit.sellingPrice) }}
+                      }
+                    </span>
+                    <button
+                      mat-button
+                      type="button"
+                      class="chip-remove"
+                      (click)="removePackagingUnit(unit.id)"
+                      [attr.aria-label]="'إزالة الوحدة ' + unit.name"
+                    >
+                      حذف
+                    </button>
+                  </span>
+                }
+              </div>
+            }
+          </div>
+
           @if (editingProductId(); as currentProductId) {
             <div class="subpanel">
               <h3>الباركود المرتبطة بالمنتج</h3>
@@ -130,6 +204,17 @@
                   <mat-label>باركود جديد</mat-label>
                   <input matInput dir="ltr" formControlName="barcode" placeholder="6223001234567" />
                 </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>الوحدة المستهدفة</mat-label>
+                  <mat-select formControlName="productUnitId">
+                    <mat-option value="">الوحدة الأساسية</mat-option>
+                    @for (unit of editingProductUnits(); track unit.id) {
+                      <mat-option [value]="unit.id">{{ unit.name }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
                 <button mat-stroked-button type="submit" [disabled]="savingBarcode()">
                   إضافة باركود
                 </button>
@@ -139,6 +224,9 @@
                 @for (item of barcodesByProduct().get(currentProductId) ?? []; track item.barcode) {
                   <span class="tashil-status-badge tashil-status-badge--neutral barcode-chip">
                     <span dir="ltr">{{ item.barcode }}</span>
+                    @if (item.productUnitId) {
+                      <span>({{ item.productUnitId }})</span>
+                    }
                     <button
                       mat-button
                       type="button"
@@ -189,6 +277,16 @@
               </mat-form-field>
 
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>الوحدة</mat-label>
+                <mat-select formControlName="productUnitId">
+                  <mat-option value="">الوحدة الأساسية</mat-option>
+                  @for (unit of priceProduct.units; track unit.id) {
+                    <mat-option [value]="unit.id">{{ unit.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>سعر الفرع (ج.م)</mat-label>
                 <input matInput dir="ltr" formControlName="sellingPriceText" />
               </mat-form-field>
@@ -204,6 +302,7 @@
                   <thead>
                     <tr>
                       <th>الفرع</th>
+                      <th>الوحدة</th>
                       <th>السعر المخصص</th>
                       <th>القيمة بالقروش</th>
                       <th>إجراء</th>
@@ -213,6 +312,7 @@
                     @for (bp of branchPricesForSelectedProduct(); track bp.id) {
                       <tr>
                         <td>{{ branchName(bp.branchId) }}</td>
+                        <td>{{ productUnitLabel(priceProduct, bp.productUnitId) }}</td>
                         <td>{{ formatPrice(bp.sellingPrice) }}</td>
                         <td dir="ltr">{{ bp.sellingPrice }}</td>
                         <td>
@@ -268,7 +368,12 @@
                         }
                       </td>
                       <td>{{ product.categoryId ? (categoryNames().get(product.categoryId) ?? '—') : '—' }}</td>
-                      <td>{{ unitNames().get(product.baseUnitId) ?? product.baseUnitId }}</td>
+                      <td>
+                        <div>{{ unitNames().get(product.baseUnitId) ?? product.baseUnitId }}</div>
+                        @if (product.units.length > 0) {
+                          <div class="secondary-cell">+ {{ product.units.length }} وحدة تعبئة</div>
+                        }
+                      </td>
                       <td>
                         <div>{{ formatPrice(product.sellingPrice) }}</div>
                         <div class="secondary-cell" dir="ltr">{{ product.sellingPrice }} ق</div>
@@ -306,6 +411,100 @@
               </table>
             </div>
           }
+        </mat-card>
+      </div>
+    </mat-tab>
+
+    <mat-tab label="استيراد CSV">
+      <div class="tab-workspace">
+        <mat-card appearance="outlined" class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>استيراد المنتجات بالجملة عبر CSV</h2>
+              <p class="panel-caption">
+                يتحقق من جميع الصفوف ويستخرج تقرير الأخطاء لكل صف قبل إرسال المنتجات للخادم.
+              </p>
+            </div>
+            <button mat-stroked-button type="button" (click)="downloadCsvTemplate()">
+              تحميل نموذج CSV
+            </button>
+          </div>
+
+          <div class="csv-controls">
+            <label class="file-upload-label">
+              <span>اختيار ملف CSV:</span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                (change)="onCsvFileSelected($event)"
+              />
+            </label>
+
+            <mat-form-field appearance="outline" class="full-span">
+              <mat-label>أو الصق محتوى CSV هنا</mat-label>
+              <textarea
+                matInput
+                rows="6"
+                dir="ltr"
+                [value]="csvText()"
+                (input)="onCsvInput($any($event.target).value)"
+              ></textarea>
+            </mat-form-field>
+
+            @if (csvPreview(); as preview) {
+              <div class="csv-summary">
+                <span class="tashil-status-badge tashil-status-badge--neutral">
+                  إجمالي الصفوف: {{ preview.totalDataRows }}
+                </span>
+                <span class="tashil-status-badge tashil-status-badge--success">
+                  صالح للاستيراد: {{ preview.validRows.length }}
+                </span>
+                <span class="tashil-status-badge tashil-status-badge--warning">
+                  صفوف بها أخطاء: {{ preview.errors.length }}
+                </span>
+              </div>
+
+              <div class="actions-row">
+                <button
+                  mat-flat-button
+                  type="button"
+                  [disabled]="importingCsv() || preview.validRows.length === 0"
+                  (click)="importValidCsvRows()"
+                >
+                  {{
+                    importingCsv()
+                      ? 'جاري استيراد المنتجات...'
+                      : 'استيراد الصفوف الصالحة (' + preview.validRows.length + ')'
+                  }}
+                </button>
+              </div>
+
+              @if (preview.errors.length > 0) {
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>رقم الصف</th>
+                        <th>الحقل</th>
+                        <th>الخطأ</th>
+                        <th>القيمة</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (err of preview.errors; track $index) {
+                        <tr>
+                          <td>{{ err.rowNumber }}</td>
+                          <td dir="ltr">{{ err.field }}</td>
+                          <td>{{ err.message }}</td>
+                          <td dir="ltr">{{ err.rawValue }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            }
+          </div>
         </mat-card>
       </div>
     </mat-tab>

@@ -17,7 +17,7 @@
 
     <nav aria-label="القائمة الرئيسية للوحة الإدارة">
       <mat-nav-list class="sidenav-links">
-        @for (item of navItems; track item.path) {
+        @for (item of navItems(); track item.path) {
           <a
             mat-list-item
             [routerLink]="item.path"

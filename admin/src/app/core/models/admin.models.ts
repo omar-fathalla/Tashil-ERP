@@ -47,6 +47,14 @@ export interface CompanySummary {
   readonly revision?: number;
 }
 
+export interface AddressData {
+  readonly country?: string;
+  readonly governorate?: string;
+  readonly regionCity?: string;
+  readonly street?: string;
+  readonly buildingNumber?: string;
+}
+
 export interface BranchSummary {
   readonly id: string;
   readonly companyId: string;
@@ -54,6 +62,7 @@ export interface BranchSummary {
   readonly code: string;
   readonly kind: 'store' | 'warehouse' | string;
   readonly isActive: boolean;
+  readonly address: AddressData | null;
   readonly phone?: string | null;
   readonly etaBranchId?: string | null;
   readonly revision?: number;
@@ -121,6 +130,10 @@ export interface ProductSummary {
   readonly sku: string | null;
   readonly sellingPrice: number;
   readonly vatRateBp: number | null;
+  readonly etaItemType: string | null;
+  readonly etaItemCode: string | null;
+  readonly etaTaxType: string | null;
+  readonly etaTaxSubtype: string | null;
   readonly minStockMilli: number;
   readonly trackStock: boolean;
   readonly allowNegativeStock: boolean;
@@ -128,6 +141,48 @@ export interface ProductSummary {
   readonly isActive: boolean;
   readonly units: readonly ProductUnitOption[];
   readonly revision: number;
+}
+
+export interface DeviceSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly label: string;
+  readonly serialNo: string | null;
+  readonly invoicePrefix: string;
+  readonly status: 'active' | 'revoked' | 'failed' | string;
+  readonly revokeReason: string | null;
+  readonly immediateLockout: boolean;
+  readonly revision: number;
+}
+
+export interface ActivateDeviceRequest {
+  readonly branchId: string;
+  readonly label: string;
+  readonly serialNo?: string;
+  readonly activationCode?: string;
+}
+
+export interface ActivateDeviceResult {
+  readonly deviceId: string;
+  readonly deviceUid: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly invoicePrefix: string;
+  readonly activationCode: string;
+}
+
+export interface RevokeDeviceRequest {
+  readonly deviceId: string;
+  readonly reason: string;
+  readonly immediateLockout: boolean;
+}
+
+export interface RevokeDeviceResult {
+  readonly deviceId: string;
+  readonly companyId: string;
+  readonly status: string;
+  readonly immediateLockout: boolean;
 }
 
 export interface ProductBarcodeSummary {

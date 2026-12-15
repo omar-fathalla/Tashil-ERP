@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import { DEFAULT_ADMIN_CLAIMS, FakeFirebaseGateway } from '../../../testing/fake-firebase-gateway';
 import { FIREBASE_GATEWAY } from '../firebase/firebase-gateway';
 import { parseAdminClaims } from '../models/admin.models';
-import { authGuard, guestGuard } from './auth.guards';
+import { authGuard, guestGuard, permissionGuard } from './auth.guards';
 import { AuthService, DEVICE_SESSION_REJECTED_ERROR, mapAuthErrorMessage } from './auth.service';
 
 describe('AuthService & Guards', () => {
@@ -131,5 +131,62 @@ describe('AuthService & Guards', () => {
     );
     expect(guestRedirect instanceof UrlTree).toBe(true);
     expect((guestRedirect as UrlTree).toString()).toBe('/overview');
+  });
+
+  it('redirects a cashier without admin/product permissions away from protected routes', async () => {
+    setup({
+      initialSession: {
+        uid: 'u-cashier',
+        email: 'cashier@tashil.eg',
+        displayName: 'كاشير',
+        claims: { ...DEFAULT_ADMIN_CLAIMS, role: 'cashier', bids: ['b1'] },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-c1',
+          companyName: 'متجر النيل',
+          roleId: 'cashier',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'NILE01',
+          legalName: 'شركة النيل',
+          tradeName: 'متجر النيل',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+      },
+      rolesByCompany: {
+        'comp-1': [
+          {
+            id: 'cashier',
+            companyId: 'comp-1',
+            name: 'كاشير',
+            nameEn: 'Cashier',
+            isSystem: true,
+            permissions: ['pos.sell', 'shifts.open_close'],
+            maxDiscountBp: 0,
+            revision: 1,
+          },
+        ],
+      },
+    });
+
+    const dummyRoute = {} as ActivatedRouteSnapshot;
+    const dummyState = {} as RouterStateSnapshot;
+
+    const productsGuard = permissionGuard(['products.edit', 'products.view']);
+    const result = await runInInjectionContext(injector, () =>
+      productsGuard(dummyRoute, dummyState),
+    );
+    expect(result instanceof UrlTree).toBe(true);
+    expect((result as UrlTree).toString()).toBe('/overview');
   });
 });

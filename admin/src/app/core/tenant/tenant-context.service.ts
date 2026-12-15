@@ -6,6 +6,7 @@ import {
   BranchSummary,
   CompanyMembership,
   CompanySummary,
+  RoleSummary,
   UserProfileDoc,
 } from '../models/admin.models';
 
@@ -20,6 +21,7 @@ export class TenantContextService {
   private readonly _memberships = signal<readonly CompanyMembership[]>([]);
   private readonly _selectedCompanyId = signal<string | null>(null);
   private readonly _activeCompany = signal<CompanySummary | null>(null);
+  private readonly _activeRole = signal<RoleSummary | null>(null);
   private readonly _branches = signal<readonly BranchSummary[]>([]);
   private readonly _resolvedBranchScope = signal<readonly string[] | null>(null);
   private readonly _selectedBranchId = signal<string>(ALL_BRANCHES_VALUE);
@@ -29,11 +31,13 @@ export class TenantContextService {
 
   private loadedUid: string | null = null;
   private activeLoadToken = 0;
+  private activeLoadPromise: Promise<void> | null = null;
 
   readonly profile = this._profile.asReadonly();
   readonly memberships = this._memberships.asReadonly();
   readonly selectedCompanyId = this._selectedCompanyId.asReadonly();
   readonly activeCompany = this._activeCompany.asReadonly();
+  readonly activeRole = this._activeRole.asReadonly();
   readonly branches = this._branches.asReadonly();
   readonly resolvedBranchScope = this._resolvedBranchScope.asReadonly();
   readonly selectedBranchId = this._selectedBranchId.asReadonly();
@@ -77,8 +81,35 @@ export class TenantContextService {
         return;
       }
 
-      void untracked(() => this.loadForUser(uid, session.claims));
+      this.activeLoadPromise = untracked(() => this.loadForUser(uid, session.claims));
     });
+  }
+
+  async ensureLoaded(): Promise<void> {
+    await this.authService.waitUntilReady();
+    const session = this.authService.session();
+    if (!session || session.claims.isDevice) {
+      return;
+    }
+    if (this.loadedUid !== session.uid) {
+      this.loadedUid = session.uid;
+      this.activeLoadPromise = this.loadForUser(session.uid, session.claims);
+    }
+    if (this.activeLoadPromise) {
+      await this.activeLoadPromise;
+    }
+  }
+
+  hasAnyPermission(required: readonly string[]): boolean {
+    const claims = this.authService.currentClaims();
+    if (!claims || claims.isDevice) {
+      return false;
+    }
+    if (required.length === 0 || claims.sa || claims.role === 'owner') {
+      return true;
+    }
+    const granted = this._activeRole()?.permissions ?? [];
+    return required.some((perm) => granted.includes(perm));
   }
 
   async reload(): Promise<void> {
@@ -88,7 +119,9 @@ export class TenantContextService {
       return;
     }
     this.loadedUid = session.uid;
-    await this.loadForUser(session.uid, session.claims);
+    const promise = this.loadForUser(session.uid, session.claims);
+    this.activeLoadPromise = promise;
+    await promise;
   }
 
   async selectCompany(companyId: string): Promise<void> {
@@ -156,6 +189,7 @@ export class TenantContextService {
       if (activeMemberships.length === 0) {
         this._selectedCompanyId.set(null);
         this._activeCompany.set(null);
+        this._activeRole.set(null);
         this._branches.set([]);
         this._resolvedBranchScope.set(null);
         this._selectedBranchId.set(ALL_BRANCHES_VALUE);
@@ -201,8 +235,6 @@ export class TenantContextService {
     if (!claims.mid) {
       return null;
     }
-    // `buildMemberClaims` omits `bids` when a member has >20 branches or claims
-    // exceed Firebase's 1000-byte limit; Firestore Rules fall back to `members/{mid}.branchIds`.
     return this.gateway.getMemberBranchIds(companyId, claims.mid);
   }
 
@@ -216,8 +248,9 @@ export class TenantContextService {
       return;
     }
 
-    const [company, branches] = await Promise.all([
+    const [company, roleDoc, branches] = await Promise.all([
       this.gateway.getCompany(companyId),
+      claims.role ? this.gateway.getRole(companyId, claims.role) : Promise.resolve(null),
       branchScope === null
         ? Promise.resolve<readonly BranchSummary[]>([])
         : this.gateway.listAccessibleBranches(companyId, branchScope),
@@ -230,12 +263,13 @@ export class TenantContextService {
     this._resolvedBranchScope.set(branchScope);
     this._selectedCompanyId.set(companyId);
     this._activeCompany.set(company);
+    this._activeRole.set(roleDoc);
     this._branches.set(branches);
 
     if (branchScope !== null && branchScope.length === 0) {
       this._selectedBranchId.set(ALL_BRANCHES_VALUE);
     } else if (branches.length > 0) {
-      this._selectedBranchId.set(branches[0].id);
+      this._selectedBranchId.set(branches[0]!.id);
     } else {
       this._selectedBranchId.set('');
     }
@@ -255,15 +289,17 @@ export class TenantContextService {
     ) {
       return profile.defaultCompanyId;
     }
-    return memberships[0].companyId;
+    return memberships[0]!.companyId;
   }
 
   private reset(): void {
     this.activeLoadToken++;
+    this.activeLoadPromise = null;
     this._profile.set(null);
     this._memberships.set([]);
     this._selectedCompanyId.set(null);
     this._activeCompany.set(null);
+    this._activeRole.set(null);
     this._branches.set([]);
     this._resolvedBranchScope.set(null);
     this._selectedBranchId.set(ALL_BRANCHES_VALUE);

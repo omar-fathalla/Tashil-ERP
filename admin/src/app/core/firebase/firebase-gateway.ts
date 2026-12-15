@@ -18,18 +18,24 @@ import {
 } from '@angular/fire/firestore';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import {
+  ActivateDeviceRequest,
+  ActivateDeviceResult,
+  AddressData,
   AdminClaims,
   AdminUserSession,
   BranchSummary,
   CategorySummary,
   CompanyMembership,
   CompanySummary,
+  DeviceSummary,
   MemberSummary,
   parseAdminClaims,
   ProductBarcodeSummary,
   ProductBranchPriceSummary,
   ProductSummary,
   ProductUnitOption,
+  RevokeDeviceRequest,
+  RevokeDeviceResult,
   RoleSummary,
   UnitSummary,
   UpsertMasterRequest,
@@ -49,6 +55,7 @@ export interface FirebaseGateway {
   getUserProfile(uid: string): Promise<UserProfileDoc | null>;
   listUserMemberships(uid: string): Promise<readonly CompanyMembership[]>;
   getCompany(companyId: string): Promise<CompanySummary | null>;
+  getRole(companyId: string, roleId: string): Promise<RoleSummary | null>;
   getMemberBranchIds(companyId: string, memberId: string): Promise<readonly string[] | null>;
   listAccessibleBranches(
     companyId: string,
@@ -70,10 +77,16 @@ export interface FirebaseGateway {
     companyId: string,
     branchScope: readonly string[] | null,
   ): Promise<readonly ProductBranchPriceSummary[]>;
+  listDevices(
+    companyId: string,
+    branchScope: readonly string[] | null,
+  ): Promise<readonly DeviceSummary[]>;
 
   upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult>;
   upsertMember(request: UpsertMemberRequest): Promise<UpsertMemberResult>;
   upsertRole(request: UpsertRoleRequest): Promise<UpsertRoleResult>;
+  activateDevice(request: ActivateDeviceRequest): Promise<ActivateDeviceResult>;
+  revokeDevice(request: RevokeDeviceRequest): Promise<RevokeDeviceResult>;
 }
 
 async function toSession(user: User, forceRefresh = false): Promise<AdminUserSession> {
@@ -103,6 +116,31 @@ function asStringArray(value: unknown): readonly string[] {
     return [];
   }
   return value.filter((item): item is string => typeof item === 'string');
+}
+
+function mapAddressDoc(raw: unknown): AddressData | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const country = typeof obj['country'] === 'string' ? obj['country'] : undefined;
+  const governorate = typeof obj['governorate'] === 'string' ? obj['governorate'] : undefined;
+  const regionCity = typeof obj['regionCity'] === 'string' ? obj['regionCity'] : undefined;
+  const street = typeof obj['street'] === 'string' ? obj['street'] : undefined;
+  const buildingNumber =
+    typeof obj['buildingNumber'] === 'string' ? obj['buildingNumber'] : undefined;
+
+  if (!country && !governorate && !regionCity && !street && !buildingNumber) {
+    return null;
+  }
+
+  return {
+    ...(country !== undefined ? { country } : {}),
+    ...(governorate !== undefined ? { governorate } : {}),
+    ...(regionCity !== undefined ? { regionCity } : {}),
+    ...(street !== undefined ? { street } : {}),
+    ...(buildingNumber !== undefined ? { buildingNumber } : {}),
+  };
 }
 
 function mapCompanyDoc(id: string, data: Record<string, unknown>): CompanySummary {
@@ -139,6 +177,7 @@ function mapBranchDoc(
     code: asString(data['code']),
     kind: asString(data['kind'], 'store'),
     isActive: data['isActive'] !== false,
+    address: mapAddressDoc(data['address']),
     phone: asNullableString(data['phone']),
     etaBranchId: asNullableString(data['etaBranchId']),
     revision: asNumber(data['revision'], 1),
@@ -258,12 +297,35 @@ function mapProductDoc(
     sku: asNullableString(data['sku']),
     sellingPrice: asNumber(data['sellingPrice'], 0),
     vatRateBp: typeof data['vatRateBp'] === 'number' ? data['vatRateBp'] : null,
+    etaItemType: asNullableString(data['etaItemType']),
+    etaItemCode: asNullableString(data['etaItemCode']),
+    etaTaxType: asNullableString(data['etaTaxType']),
+    etaTaxSubtype: asNullableString(data['etaTaxSubtype']),
     minStockMilli: asNumber(data['minStockMilli'], 0),
     trackStock: data['trackStock'] !== false,
     allowNegativeStock: data['allowNegativeStock'] !== false,
     isWeighed: data['isWeighed'] === true,
     isActive: data['isActive'] !== false,
     units: mapProductUnits(data['units']),
+    revision: asNumber(data['revision'], 1),
+  };
+}
+
+function mapDeviceDoc(
+  id: string,
+  companyId: string,
+  data: Record<string, unknown>,
+): DeviceSummary {
+  return {
+    id,
+    companyId,
+    branchId: asString(data['branchId']),
+    label: asString(data['label'], id),
+    serialNo: asNullableString(data['serialNo']),
+    invoicePrefix: asString(data['invoicePrefix']),
+    status: asString(data['status'], 'active'),
+    revokeReason: asNullableString(data['revokeReason']),
+    immediateLockout: data['immediateLockout'] === true,
     revision: asNumber(data['revision'], 1),
   };
 }
@@ -344,6 +406,14 @@ function createAngularFireGateway(): FirebaseGateway {
         return null;
       }
       return mapCompanyDoc(snap.id, snap.data());
+    },
+
+    async getRole(companyId, roleId) {
+      const snap = await getDoc(doc(firestore, 'companies', companyId, 'roles', roleId));
+      if (!snap.exists()) {
+        return null;
+      }
+      return mapRoleDoc(snap.id, companyId, snap.data());
     },
 
     async getMemberBranchIds(companyId, memberId) {
@@ -491,6 +561,23 @@ function createAngularFireGateway(): FirebaseGateway {
       return Array.from(byId.values());
     },
 
+    async listDevices(companyId, branchScope) {
+      const colRef = collection(firestore, 'companies', companyId, 'devices');
+      if (!branchScope || branchScope.length === 0) {
+        const snapshot = await getDocs(colRef);
+        return snapshot.docs.map((snap) => mapDeviceDoc(snap.id, companyId, snap.data()));
+      }
+
+      const byId = new Map<string, DeviceSummary>();
+      for (const chunk of chunkArray(branchScope, 10)) {
+        const snapshot = await getDocs(query(colRef, where('branchId', 'in', chunk)));
+        for (const snap of snapshot.docs) {
+          byId.set(snap.id, mapDeviceDoc(snap.id, companyId, snap.data()));
+        }
+      }
+      return Array.from(byId.values());
+    },
+
     async upsertMaster(request) {
       const callable = httpsCallable<UpsertMasterRequest, UpsertMasterResult>(
         functions,
@@ -513,6 +600,24 @@ function createAngularFireGateway(): FirebaseGateway {
       const callable = httpsCallable<UpsertRoleRequest, UpsertRoleResult>(
         functions,
         'upsertRole',
+      );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async activateDevice(request) {
+      const callable = httpsCallable<ActivateDeviceRequest, ActivateDeviceResult>(
+        functions,
+        'activateDevice',
+      );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async revokeDevice(request) {
+      const callable = httpsCallable<RevokeDeviceRequest, RevokeDeviceResult>(
+        functions,
+        'revokeDevice',
       );
       const response = await callable(request);
       return response.data;
