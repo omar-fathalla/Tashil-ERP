@@ -7,6 +7,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { getEnabledCompanyModules } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { HASH_VERSION, SERVER_ONLY_FIELDS } from "../core/canonicalJson";
+import { validateOfflineCustomerCreate } from "../core/parties";
 import {
   classifyFirestoreTransactionError,
   computeDocumentFlags,
@@ -206,20 +207,57 @@ export const syncPush = onCall(
             }
 
             const cleanPayload = sanitizeClientPayload(item.payload);
-            const docToWrite: Record<string, unknown> = {
-              ...cleanPayload,
-              id: item.docId,
-              companyId: claims.companyId,
-              deviceId: claims.deviceId,
-              deviceSeq: item.seq,
-              deviceTime: Timestamp.fromMillis(item.deviceTime),
-              deviceTimeMs: item.deviceTime,
-              payloadHash: item.hash,
-              prevHash: item.prevHash,
-              hashVersion: HASH_VERSION,
-              serverReceivedAt: nowTs,
-              flags,
-            };
+            let docToWrite: Record<string, unknown>;
+            if (item.collection === "customers") {
+              // Offline `customer_create` exception (`core-schema §4.1`,
+              // `Step 08 Task 3`): convert to a canonical reference document
+              // with `revision = 1` so Admin and PullWorker see it immediately.
+              const checked = validateOfflineCustomerCreate(
+                cleanPayload,
+                item.docId
+              );
+              if (!checked.ok) {
+                return {
+                  seq: item.seq,
+                  status: "failed" as const,
+                  reason: checked.reason,
+                };
+              }
+              docToWrite = {
+                ...checked.referenceFields,
+                id: item.docId,
+                companyId: claims.companyId,
+                revision: 1,
+                createdAt: nowTs,
+                updatedAt: nowTs,
+                deletedAt: null,
+                updatedBy: checked.referenceFields.createdBy ?? claims.deviceId,
+                deviceId: claims.deviceId,
+                deviceSeq: item.seq,
+                deviceTime: Timestamp.fromMillis(item.deviceTime),
+                deviceTimeMs: item.deviceTime,
+                payloadHash: item.hash,
+                prevHash: item.prevHash,
+                hashVersion: HASH_VERSION,
+                serverReceivedAt: nowTs,
+                flags,
+              };
+            } else {
+              docToWrite = {
+                ...cleanPayload,
+                id: item.docId,
+                companyId: claims.companyId,
+                deviceId: claims.deviceId,
+                deviceSeq: item.seq,
+                deviceTime: Timestamp.fromMillis(item.deviceTime),
+                deviceTimeMs: item.deviceTime,
+                payloadHash: item.hash,
+                prevHash: item.prevHash,
+                hashVersion: HASH_VERSION,
+                serverReceivedAt: nowTs,
+                flags,
+              };
+            }
             if (item.resolvedBranchId !== null) {
               docToWrite.branchId = item.resolvedBranchId;
             }

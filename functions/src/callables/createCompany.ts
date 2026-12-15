@@ -8,6 +8,7 @@ import {
   DEFAULT_STARTER_MODULES,
   validateModules,
 } from "../core/modules";
+import { buildCashCustomerDoc, CASH_CUSTOMER_ID } from "../core/parties";
 import { SYSTEM_ROLES } from "../core/permissions";
 import { hashPin, PIN_REGEX } from "../core/pin";
 import { nextUlid } from "../core/ulid";
@@ -197,6 +198,12 @@ export const createCompany = onCall(
         updatedAt: now,
       });
 
+      // Default Cash Customer (`عميل نقدي`) exists for every company (`Step 08`).
+      tx.create(
+        db.doc(`companies/${companyId}/customers/${CASH_CUSTOMER_ID}`),
+        buildCashCustomerDoc({ companyId, actorId: memberId, now })
+      );
+
       const existingDefaultCompanyId = userSnap.exists
         ? (userSnap.data()?.defaultCompanyId as string | undefined)
         : undefined;
@@ -243,6 +250,7 @@ export const createCompany = onCall(
       companyId,
       branchId,
       memberId,
+      cashCustomerId: CASH_CUSTOMER_ID,
       code: input.code,
       modules: moduleCheck.modules,
       claims,
