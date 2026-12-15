@@ -218,7 +218,12 @@ void main() {
         final env = TestEnv();
         addTearDown(env.dispose);
         final spy = _SpyTelemetryService();
-        final sales = SalesService(env.db, env.clock, telemetry: spy);
+        final sales = SalesService(
+          env.db,
+          env.clock,
+          telemetry: spy,
+          currentMemberId: () => env.activeMemberId,
+        );
 
         final product = await env.productWithStock(stock: 10);
         await sales.createSale(
@@ -252,7 +257,12 @@ void main() {
         final env = TestEnv();
         addTearDown(env.dispose);
         final spy = _SpyTelemetryService();
-        final sales = SalesService(env.db, env.clock, telemetry: spy);
+        final sales = SalesService(
+          env.db,
+          env.clock,
+          telemetry: spy,
+          currentMemberId: () => env.activeMemberId,
+        );
 
         final product = await env.productWithStock(stock: 1);
         await expectLater(
@@ -283,6 +293,7 @@ void main() {
         env.db,
         env.clock,
         telemetry: failingTelemetry,
+        currentMemberId: () => env.activeMemberId,
       );
 
       final product = await env.productWithStock(price: 2000, stock: 5);
