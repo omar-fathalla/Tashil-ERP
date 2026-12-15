@@ -14,6 +14,7 @@ import 'package:tashil_erp/features/auth/presentation/device_activation_screen.d
 import 'package:tashil_erp/features/auth/presentation/manager_pin_override_dialog.dart';
 import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
+import 'package:tashil_erp/features/catalog/presentation/categories_units_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_screen.dart';
@@ -218,6 +219,23 @@ class HomeScreen extends ConsumerWidget {
                   data: (n) => '$n',
                   loading: () => '…',
                   error: (_, _) => '!',
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: TashilSpacing.md),
+          Card(
+            child: ListTile(
+              key: const Key('home_categories_units_tile'),
+              leading: const Icon(Icons.category_outlined),
+              title: const Text('التصنيفات والوحدات'),
+              subtitle: const Text(
+                'إدارة تصنيفات الأصناف ووحدات البيع والقياس',
+              ),
+              trailing: const MirroredIcon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const CategoriesUnitsScreen(),
                 ),
               ),
             ),
