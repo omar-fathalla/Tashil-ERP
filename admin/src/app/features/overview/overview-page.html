@@ -1,0 +1,107 @@
+<section class="overview-page" dir="rtl">
+  <header class="overview-header">
+    <div>
+      <h1 class="page-title">نظرة عامة على الحساب</h1>
+      <p class="page-subtitle">
+        عرض للقراءة فقط لبيانات الشركة النشطة والفروع المصرح بها.
+      </p>
+    </div>
+
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="tenant.loading() || tenant.switching()"
+      (click)="reloadTenant()"
+    >
+      تحديث البيانات
+    </button>
+  </header>
+
+  @if (!tenant.loading() && tenant.memberships().length === 0) {
+    <mat-card appearance="outlined" class="empty-card">
+      <h2>لا توجد شركات مرتبطة بهذا الحساب</h2>
+      <p>
+        يرجى التأكد من إضافة عضوية نشطة للمستخدم أو إنشاء شركة أولى من التطبيق.
+      </p>
+    </mat-card>
+  } @else if (tenant.activeCompany(); as company) {
+    <div class="summary-grid">
+      <mat-card appearance="outlined" class="summary-card">
+        <div class="card-label">الشركة النشطة</div>
+        <div class="card-value">{{ company.tradeName }}</div>
+        <div class="card-meta">
+          <span>الكود: {{ company.code || '—' }}</span>
+          <span class="tashil-status-badge tashil-status-badge--success">
+            {{ company.status === 'active' ? 'نشطة' : company.status }}
+          </span>
+        </div>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="summary-card">
+        <div class="card-label">الدور والصلاحية</div>
+        <div class="card-value">{{ activeRoleLabel() }}</div>
+        <div class="card-meta">
+          <span>نطاق الفروع: {{ tenant.canViewAllBranches() ? 'جميع الفروع' : 'فروع محددة' }}</span>
+        </div>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="summary-card">
+        <div class="card-label">إعدادات الضريبة والأوفلاين</div>
+        <div class="card-value">{{ vatPercentLabel() }}</div>
+        <div class="card-meta">
+          <span>حد العمل دون اتصال: {{ company.maxOfflineHours }} ساعة</span>
+        </div>
+      </mat-card>
+    </div>
+
+    @if (claims()?.mods?.length) {
+      <mat-card appearance="outlined" class="section-card">
+        <h2 class="section-title">الوحدات المفعلة للشركة</h2>
+        <mat-chip-set aria-label="الوحدات المفعلة">
+          @for (moduleId of claims()!.mods; track moduleId) {
+            <mat-chip>{{ moduleId }}</mat-chip>
+          }
+        </mat-chip-set>
+      </mat-card>
+    }
+
+    <mat-card appearance="outlined" class="section-card">
+      <h2 class="section-title">الفروع المتاحة ({{ tenant.filteredBranches().length }})</h2>
+
+      @if (tenant.filteredBranches().length === 0) {
+        <p class="empty-branches">لا توجد فروع مطابقة للنطاق المحدد.</p>
+      } @else {
+        <div class="branches-table-wrap">
+          <table class="branches-table">
+            <thead>
+              <tr>
+                <th>اسم الفرع</th>
+                <th>الكود</th>
+                <th>النوع</th>
+                <th>الحالة</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (branch of tenant.filteredBranches(); track branch.id) {
+                <tr>
+                  <td>{{ branch.name }}</td>
+                  <td dir="ltr">{{ branch.code || branch.id }}</td>
+                  <td>{{ branch.kind }}</td>
+                  <td>
+                    <span
+                      class="tashil-status-badge"
+                      [class.tashil-status-badge--success]="branch.isActive"
+                      [class.tashil-status-badge--warning]="!branch.isActive"
+                    >
+                      {{ branch.isActive ? 'مفعل' : 'متوقف' }}
+                    </span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </mat-card>
+  }
+</section>

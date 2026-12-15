@@ -1,0 +1,141 @@
+import { TestBed } from '@angular/core/testing';
+import { DEFAULT_ADMIN_CLAIMS, FakeFirebaseGateway } from '../../../testing/fake-firebase-gateway';
+import { AuthService } from '../auth/auth.service';
+import { FIREBASE_GATEWAY } from '../firebase/firebase-gateway';
+import { ALL_BRANCHES_VALUE, TenantContextService } from './tenant-context.service';
+
+describe('TenantContextService', () => {
+  function setup(seed: ConstructorParameters<typeof FakeFirebaseGateway>[0]) {
+    const gateway = new FakeFirebaseGateway(seed);
+    TestBed.configureTestingModule({
+      providers: [{ provide: FIREBASE_GATEWAY, useValue: gateway }],
+    });
+    const authService = TestBed.inject(AuthService);
+    const tenant = TestBed.inject(TenantContextService);
+    return { gateway, authService, tenant };
+  }
+
+  async function flushAsync() {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  it('loads active memberships, uses defaultCompanyId when cid claim is missing, and syncs claims', async () => {
+    const { gateway, authService, tenant } = setup({
+      initialSession: {
+        uid: 'u1',
+        email: 'owner@tashil.eg',
+        displayName: 'عمر',
+        claims: { ...DEFAULT_ADMIN_CLAIMS, cid: undefined },
+      },
+      profile: {
+        displayName: 'عمر فتح الله',
+        defaultCompanyId: 'comp-2',
+      },
+      memberships: [
+        {
+          companyId: 'comp-inactive',
+          memberId: 'm0',
+          companyName: 'شركة موقوفة',
+          roleId: 'owner',
+          status: 'inactive',
+        },
+        {
+          companyId: 'comp-1',
+          memberId: 'm1',
+          companyName: 'الشركة الأولى',
+          roleId: 'owner',
+          status: 'active',
+        },
+        {
+          companyId: 'comp-2',
+          memberId: 'm2',
+          companyName: 'الشركة الثانية',
+          roleId: 'manager',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'COMP1',
+          legalName: 'الشركة الأولى ش.م.م',
+          tradeName: 'الشركة الأولى',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+        'comp-2': {
+          id: 'comp-2',
+          code: 'COMP2',
+          legalName: 'الشركة الثانية ش.م.م',
+          tradeName: 'الشركة الثانية',
+          status: 'active',
+          pricesIncludeVat: false,
+          defaultVatRateBp: 0,
+          maxOfflineHours: 12,
+          permissionsVersion: 2,
+        },
+      },
+      branchesByCompany: {
+        'comp-1': [
+          {
+            id: 'b1',
+            companyId: 'comp-1',
+            name: 'الفرع الرئيسي',
+            code: 'MAIN',
+            kind: 'store',
+            isActive: true,
+          },
+        ],
+        'comp-2': [
+          {
+            id: 'b2',
+            companyId: 'comp-2',
+            name: 'فرع المعادي',
+            code: 'MAADI',
+            kind: 'store',
+            isActive: true,
+          },
+          {
+            id: 'b3',
+            companyId: 'comp-2',
+            name: 'فرع مدينة نصر',
+            code: 'NASR',
+            kind: 'warehouse',
+            isActive: true,
+          },
+        ],
+      },
+      claimsByCompany: {
+        'comp-2': {
+          ...DEFAULT_ADMIN_CLAIMS,
+          cid: 'comp-2',
+          role: 'manager',
+          bids: ['b2'],
+        },
+      },
+    });
+
+    await authService.waitUntilReady();
+    TestBed.tick();
+    await flushAsync();
+
+    expect(gateway.callRefreshClaimsSpy).toHaveBeenCalledWith('comp-2');
+    expect(tenant.memberships().map((m) => m.companyId)).toEqual(['comp-1', 'comp-2']);
+    expect(tenant.selectedCompanyId()).toBe('comp-2');
+    expect(tenant.activeCompany()?.tradeName).toBe('الشركة الثانية');
+    expect(tenant.canViewAllBranches()).toBe(false);
+    expect(tenant.branches().map((b) => b.id)).toEqual(['b2']);
+    expect(tenant.selectedBranchId()).toBe('b2');
+
+    // Switch to comp-1 (company-wide bids: [])
+    await tenant.selectCompany('comp-1');
+    expect(gateway.callRefreshClaimsSpy).toHaveBeenCalledWith('comp-1');
+    expect(tenant.selectedCompanyId()).toBe('comp-1');
+    expect(tenant.canViewAllBranches()).toBe(true);
+    expect(tenant.selectedBranchId()).toBe(ALL_BRANCHES_VALUE);
+    expect(tenant.branches().map((b) => b.id)).toEqual(['b1']);
+  });
+});
