@@ -35,6 +35,7 @@ export class TenantContextService {
   readonly selectedCompanyId = this._selectedCompanyId.asReadonly();
   readonly activeCompany = this._activeCompany.asReadonly();
   readonly branches = this._branches.asReadonly();
+  readonly resolvedBranchScope = this._resolvedBranchScope.asReadonly();
   readonly selectedBranchId = this._selectedBranchId.asReadonly();
   readonly loading = this._loading.asReadonly();
   readonly switching = this._switching.asReadonly();

@@ -24,9 +24,9 @@ interface AdminNavItem {
 
 const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   { path: '/overview', label: 'نظرة عامة' },
-  { path: '/companies', label: 'الشركات والإعدادات', badge: 'قريباً' },
-  { path: '/members', label: 'المستخدمون والأدوار', badge: 'قريباً' },
-  { path: '/products', label: 'المنتجات والأصناف', badge: 'قريباً' },
+  { path: '/companies', label: 'الشركات والفروع' },
+  { path: '/members', label: 'المستخدمون والأدوار' },
+  { path: '/products', label: 'المنتجات والأسعار' },
 ];
 
 @Component({

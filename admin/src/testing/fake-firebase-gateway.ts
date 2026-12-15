@@ -4,8 +4,21 @@ import type {
   AdminClaims,
   AdminUserSession,
   BranchSummary,
+  CategorySummary,
   CompanyMembership,
   CompanySummary,
+  MemberSummary,
+  ProductBarcodeSummary,
+  ProductBranchPriceSummary,
+  ProductSummary,
+  RoleSummary,
+  UnitSummary,
+  UpsertMasterRequest,
+  UpsertMasterResult,
+  UpsertMemberRequest,
+  UpsertMemberResult,
+  UpsertRoleRequest,
+  UpsertRoleResult,
   UserProfileDoc,
 } from '../app/core/models/admin.models';
 
@@ -14,7 +27,7 @@ export const DEFAULT_ADMIN_CLAIMS: AdminClaims = {
   mid: 'mem-1',
   role: 'owner',
   bids: [],
-  mods: ['core', 'pos', 'inventory'],
+  mods: ['core', 'pos', 'inventory', 'products'],
   pv: 1,
   sa: false,
   isDevice: false,
@@ -28,6 +41,13 @@ export interface FakeGatewaySeed {
   memberBranchIds?: Readonly<Record<string, readonly string[] | null>>;
   branchesByCompany?: Readonly<Record<string, readonly BranchSummary[]>>;
   claimsByCompany?: Readonly<Record<string, AdminClaims>>;
+  membersByCompany?: Readonly<Record<string, readonly MemberSummary[]>>;
+  rolesByCompany?: Readonly<Record<string, readonly RoleSummary[]>>;
+  categoriesByCompany?: Readonly<Record<string, readonly CategorySummary[]>>;
+  unitsByCompany?: Readonly<Record<string, readonly UnitSummary[]>>;
+  productsByCompany?: Readonly<Record<string, readonly ProductSummary[]>>;
+  barcodesByCompany?: Readonly<Record<string, readonly ProductBarcodeSummary[]>>;
+  branchPricesByCompany?: Readonly<Record<string, readonly ProductBranchPriceSummary[]>>;
 }
 
 export class FakeFirebaseGateway implements FirebaseGateway {
@@ -40,13 +60,24 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   memberBranchIds: Record<string, readonly string[] | null>;
   branchesByCompany: Record<string, readonly BranchSummary[]>;
   claimsByCompany: Record<string, AdminClaims>;
+  membersByCompany: Record<string, readonly MemberSummary[]>;
+  rolesByCompany: Record<string, readonly RoleSummary[]>;
+  categoriesByCompany: Record<string, readonly CategorySummary[]>;
+  unitsByCompany: Record<string, readonly UnitSummary[]>;
+  productsByCompany: Record<string, readonly ProductSummary[]>;
+  barcodesByCompany: Record<string, readonly ProductBarcodeSummary[]>;
+  branchPricesByCompany: Record<string, readonly ProductBranchPriceSummary[]>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
+  readonly refreshSessionClaimsSpy = vi.fn<FirebaseGateway['refreshSessionClaims']>();
   readonly callRefreshClaimsSpy = vi.fn<FirebaseGateway['callRefreshClaims']>();
   readonly getMemberBranchIdsSpy = vi.fn<FirebaseGateway['getMemberBranchIds']>();
   readonly listAccessibleBranchesSpy =
     vi.fn<FirebaseGateway['listAccessibleBranches']>();
+  readonly upsertMasterSpy = vi.fn<FirebaseGateway['upsertMaster']>();
+  readonly upsertMemberSpy = vi.fn<FirebaseGateway['upsertMember']>();
+  readonly upsertRoleSpy = vi.fn<FirebaseGateway['upsertRole']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
     this.currentSession = seed.initialSession ?? null;
@@ -56,6 +87,13 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.memberBranchIds = { ...(seed.memberBranchIds ?? {}) };
     this.branchesByCompany = { ...(seed.branchesByCompany ?? {}) };
     this.claimsByCompany = { ...(seed.claimsByCompany ?? {}) };
+    this.membersByCompany = { ...(seed.membersByCompany ?? {}) };
+    this.rolesByCompany = { ...(seed.rolesByCompany ?? {}) };
+    this.categoriesByCompany = { ...(seed.categoriesByCompany ?? {}) };
+    this.unitsByCompany = { ...(seed.unitsByCompany ?? {}) };
+    this.productsByCompany = { ...(seed.productsByCompany ?? {}) };
+    this.barcodesByCompany = { ...(seed.barcodesByCompany ?? {}) };
+    this.branchPricesByCompany = { ...(seed.branchPricesByCompany ?? {}) };
   }
 
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void {
@@ -90,7 +128,8 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.currentSession = null;
   }
 
-  async refreshSessionClaims(): Promise<AdminClaims | null> {
+  async refreshSessionClaims(forceRefresh: boolean): Promise<AdminClaims | null> {
+    this.refreshSessionClaimsSpy(forceRefresh);
     return this.currentSession?.claims ?? null;
   }
 
@@ -144,5 +183,70 @@ export class FakeFirebaseGateway implements FirebaseGateway {
       };
     }
     return nextClaims;
+  }
+
+  async listMembers(companyId: string): Promise<readonly MemberSummary[]> {
+    return this.membersByCompany[companyId] ?? [];
+  }
+
+  async listRoles(companyId: string): Promise<readonly RoleSummary[]> {
+    return this.rolesByCompany[companyId] ?? [];
+  }
+
+  async listCategories(companyId: string): Promise<readonly CategorySummary[]> {
+    return this.categoriesByCompany[companyId] ?? [];
+  }
+
+  async listUnits(companyId: string): Promise<readonly UnitSummary[]> {
+    return this.unitsByCompany[companyId] ?? [];
+  }
+
+  async listProducts(companyId: string): Promise<readonly ProductSummary[]> {
+    return this.productsByCompany[companyId] ?? [];
+  }
+
+  async listProductBarcodes(companyId: string): Promise<readonly ProductBarcodeSummary[]> {
+    return this.barcodesByCompany[companyId] ?? [];
+  }
+
+  async listBranchProductPrices(
+    companyId: string,
+  ): Promise<readonly ProductBranchPriceSummary[]> {
+    return this.branchPricesByCompany[companyId] ?? [];
+  }
+
+  async upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult> {
+    this.upsertMasterSpy(request);
+    return {
+      collection: request.collection,
+      id: request.id,
+      revision: (request.expectedRevision ?? 0) + 1,
+      deleted: request.delete === true,
+    };
+  }
+
+  async upsertMember(request: UpsertMemberRequest): Promise<UpsertMemberResult> {
+    this.upsertMemberSpy(request);
+    return {
+      memberId: request.memberId ?? '01JMEMNEW00000000000000001',
+      companyId: this.currentSession?.claims.cid ?? 'comp-1',
+      roleId: request.roleId,
+      status: request.status,
+      permissionsVersion: 2,
+      claimsApplied: Boolean(request.uid),
+    };
+  }
+
+  async upsertRole(request: UpsertRoleRequest): Promise<UpsertRoleResult> {
+    this.upsertRoleSpy(request);
+    return {
+      roleId: request.roleId ?? '01JROLENEW0000000000000001',
+      name: request.name,
+      isSystem: false,
+      permissions: [...(request.permissions ?? [])],
+      maxDiscountBp: request.maxDiscountBp ?? 0,
+      revision: 1,
+      permissionsVersion: 2,
+    };
   }
 }

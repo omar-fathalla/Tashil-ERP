@@ -25,41 +25,20 @@ export const routes: Routes = [
       {
         path: 'companies',
         loadComponent: () =>
-          import('./features/placeholder/module-placeholder-page').then(
-            (m) => m.ModulePlaceholderPageComponent,
-          ),
-        title: 'الشركات والإعدادات — لوحة إدارة تسهيل',
-        data: {
-          title: 'إدارة الشركات والإعدادات',
-          description:
-            'عرض وإدارة إعدادات الشركة والفروع والوحدات ستتوفر ضمن المرحلة التالية (TAS2-79).',
-        },
+          import('./features/companies/companies-page').then((m) => m.CompaniesPageComponent),
+        title: 'الشركات والفروع — لوحة إدارة تسهيل',
       },
       {
         path: 'members',
         loadComponent: () =>
-          import('./features/placeholder/module-placeholder-page').then(
-            (m) => m.ModulePlaceholderPageComponent,
-          ),
+          import('./features/members/members-page').then((m) => m.MembersPageComponent),
         title: 'المستخدمون والأدوار — لوحة إدارة تسهيل',
-        data: {
-          title: 'إدارة المستخدمين والأدوار',
-          description:
-            'شاشة إدارة الأعضاء وتعيين الصلاحيات ستتوفر ضمن المرحلة التالية (TAS2-79).',
-        },
       },
       {
         path: 'products',
         loadComponent: () =>
-          import('./features/placeholder/module-placeholder-page').then(
-            (m) => m.ModulePlaceholderPageComponent,
-          ),
-        title: 'المنتجات والأصناف — لوحة إدارة تسهيل',
-        data: {
-          title: 'إدارة المنتجات والأصناف',
-          description:
-            'شاشة المنتجات والأصناف واستيراد CSV ستتوفر ضمن المرحلة التالية (TAS2-79).',
-        },
+          import('./features/products/products-page').then((m) => m.ProductsPageComponent),
+        title: 'المنتجات والأسعار — لوحة إدارة تسهيل',
       },
     ],
   },

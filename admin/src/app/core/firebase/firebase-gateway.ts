@@ -13,15 +13,31 @@ import {
   Firestore,
   getDoc,
   getDocs,
+  query,
+  where,
 } from '@angular/fire/firestore';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import {
   AdminClaims,
   AdminUserSession,
   BranchSummary,
+  CategorySummary,
   CompanyMembership,
   CompanySummary,
+  MemberSummary,
   parseAdminClaims,
+  ProductBarcodeSummary,
+  ProductBranchPriceSummary,
+  ProductSummary,
+  ProductUnitOption,
+  RoleSummary,
+  UnitSummary,
+  UpsertMasterRequest,
+  UpsertMasterResult,
+  UpsertMemberRequest,
+  UpsertMemberResult,
+  UpsertRoleRequest,
+  UpsertRoleResult,
   UserProfileDoc,
 } from '../models/admin.models';
 
@@ -39,6 +55,25 @@ export interface FirebaseGateway {
     branchScope: readonly string[],
   ): Promise<readonly BranchSummary[]>;
   callRefreshClaims(companyId?: string): Promise<AdminClaims>;
+
+  listMembers(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    isPrivilegedCompanyWide: boolean,
+  ): Promise<readonly MemberSummary[]>;
+  listRoles(companyId: string): Promise<readonly RoleSummary[]>;
+  listCategories(companyId: string): Promise<readonly CategorySummary[]>;
+  listUnits(companyId: string): Promise<readonly UnitSummary[]>;
+  listProducts(companyId: string): Promise<readonly ProductSummary[]>;
+  listProductBarcodes(companyId: string): Promise<readonly ProductBarcodeSummary[]>;
+  listBranchProductPrices(
+    companyId: string,
+    branchScope: readonly string[] | null,
+  ): Promise<readonly ProductBranchPriceSummary[]>;
+
+  upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult>;
+  upsertMember(request: UpsertMemberRequest): Promise<UpsertMemberResult>;
+  upsertRole(request: UpsertRoleRequest): Promise<UpsertRoleResult>;
 }
 
 async function toSession(user: User, forceRefresh = false): Promise<AdminUserSession> {
@@ -55,6 +90,21 @@ function asString(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
 }
 
+function asNullableString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function asStringArray(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
 function mapCompanyDoc(id: string, data: Record<string, unknown>): CompanySummary {
   return {
     id,
@@ -63,12 +113,14 @@ function mapCompanyDoc(id: string, data: Record<string, unknown>): CompanySummar
     tradeName: asString(data['tradeName'], asString(data['legalName'], id)),
     status: asString(data['status'], 'active'),
     pricesIncludeVat: data['pricesIncludeVat'] !== false,
-    defaultVatRateBp:
-      typeof data['defaultVatRateBp'] === 'number' ? data['defaultVatRateBp'] : 1400,
-    maxOfflineHours:
-      typeof data['maxOfflineHours'] === 'number' ? data['maxOfflineHours'] : 24,
-    permissionsVersion:
-      typeof data['permissionsVersion'] === 'number' ? data['permissionsVersion'] : 1,
+    defaultVatRateBp: asNumber(data['defaultVatRateBp'], 1400),
+    maxOfflineHours: asNumber(data['maxOfflineHours'], 24),
+    permissionsVersion: asNumber(data['permissionsVersion'], 1),
+    taxRegistrationNo: asNullableString(data['taxRegistrationNo']),
+    commercialRegisterNo: asNullableString(data['commercialRegisterNo']),
+    receiptHeader: asNullableString(data['receiptHeader']),
+    receiptFooter: asNullableString(data['receiptFooter']),
+    revision: asNumber(data['revision'], 1),
   };
 }
 
@@ -87,7 +139,141 @@ function mapBranchDoc(
     code: asString(data['code']),
     kind: asString(data['kind'], 'store'),
     isActive: data['isActive'] !== false,
+    phone: asNullableString(data['phone']),
+    etaBranchId: asNullableString(data['etaBranchId']),
+    revision: asNumber(data['revision'], 1),
   };
+}
+
+function mapMemberDoc(
+  id: string,
+  companyId: string,
+  data: Record<string, unknown>,
+): MemberSummary | null {
+  if (data['deletedAt'] != null) {
+    return null;
+  }
+  return {
+    id,
+    companyId,
+    uid: asNullableString(data['uid']),
+    displayName: asString(data['displayName'], id),
+    phone: asNullableString(data['phone']),
+    roleId: asString(data['roleId'], 'cashier'),
+    branchIds: asStringArray(data['branchIds']),
+    status: asString(data['status'], 'active'),
+    hasPin: typeof data['pinHash'] === 'string' && data['pinHash'].length > 0,
+    revision: asNumber(data['revision'], 1),
+  };
+}
+
+function mapRoleDoc(
+  id: string,
+  companyId: string,
+  data: Record<string, unknown>,
+): RoleSummary | null {
+  if (data['deletedAt'] != null) {
+    return null;
+  }
+  return {
+    id,
+    companyId,
+    name: asString(data['name'], id),
+    nameEn: asNullableString(data['nameEn']),
+    isSystem: data['isSystem'] === true,
+    permissions: asStringArray(data['permissions']),
+    maxDiscountBp: asNumber(data['maxDiscountBp'], 0),
+    revision: asNumber(data['revision'], 1),
+  };
+}
+
+function mapCategoryDoc(
+  id: string,
+  companyId: string,
+  data: Record<string, unknown>,
+): CategorySummary | null {
+  if (data['deletedAt'] != null) {
+    return null;
+  }
+  return {
+    id,
+    companyId,
+    name: asString(data['name'], id),
+    parentId: asNullableString(data['parentId']),
+    sortOrder: asNumber(data['sortOrder'], 0),
+    isActive: data['isActive'] !== false,
+    revision: asNumber(data['revision'], 1),
+  };
+}
+
+function mapUnitDoc(
+  id: string,
+  companyId: string,
+  data: Record<string, unknown>,
+): UnitSummary | null {
+  if (data['deletedAt'] != null) {
+    return null;
+  }
+  return {
+    id,
+    companyId,
+    name: asString(data['name'], id),
+    etaUnitCode: asNullableString(data['etaUnitCode']),
+    decimals: asNumber(data['decimals'], 0),
+    revision: asNumber(data['revision'], 1),
+  };
+}
+
+function mapProductUnits(raw: unknown): readonly ProductUnitOption[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+    .map((item) => ({
+      id: asString(item['id']),
+      name: asString(item['name']),
+      factorMilli: asNumber(item['factorMilli'], 1000),
+      sellingPrice: typeof item['sellingPrice'] === 'number' ? item['sellingPrice'] : null,
+      isDefaultSale: item['isDefaultSale'] === true,
+      isDefaultPurchase: item['isDefaultPurchase'] === true,
+    }));
+}
+
+function mapProductDoc(
+  id: string,
+  companyId: string,
+  data: Record<string, unknown>,
+): ProductSummary | null {
+  if (data['deletedAt'] != null) {
+    return null;
+  }
+  return {
+    id,
+    companyId,
+    name: asString(data['name'], id),
+    nameEn: asNullableString(data['nameEn']),
+    categoryId: asNullableString(data['categoryId']),
+    baseUnitId: asString(data['baseUnitId']),
+    sku: asNullableString(data['sku']),
+    sellingPrice: asNumber(data['sellingPrice'], 0),
+    vatRateBp: typeof data['vatRateBp'] === 'number' ? data['vatRateBp'] : null,
+    minStockMilli: asNumber(data['minStockMilli'], 0),
+    trackStock: data['trackStock'] !== false,
+    allowNegativeStock: data['allowNegativeStock'] !== false,
+    isWeighed: data['isWeighed'] === true,
+    isActive: data['isActive'] !== false,
+    units: mapProductUnits(data['units']),
+    revision: asNumber(data['revision'], 1),
+  };
+}
+
+function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
 }
 
 function createAngularFireGateway(): FirebaseGateway {
@@ -165,16 +351,10 @@ function createAngularFireGateway(): FirebaseGateway {
       if (!snap.exists()) {
         return null;
       }
-      const rawBranchIds = snap.data()['branchIds'];
-      if (!Array.isArray(rawBranchIds)) {
-        return [];
-      }
-      return rawBranchIds.filter((item): item is string => typeof item === 'string');
+      return asStringArray(snap.data()['branchIds']);
     },
 
     async listAccessibleBranches(companyId, branchScope) {
-      // Branch-scoped staff must read explicit branch documents so reads obey
-      // `inBranch(cid, branchId)` in `firestore.rules`.
       if (branchScope.length > 0) {
         const snaps = await Promise.all(
           branchScope.map((branchId) =>
@@ -200,6 +380,142 @@ function createAngularFireGateway(): FirebaseGateway {
       >(functions, 'refreshClaims');
       const response = await callable(companyId ? { companyId } : {});
       return parseAdminClaims(response.data.claims);
+    },
+
+    async listMembers(companyId, branchScope, isPrivilegedCompanyWide) {
+      const membersRef = collection(firestore, 'companies', companyId, 'members');
+      if (isPrivilegedCompanyWide || !branchScope || branchScope.length === 0) {
+        const snapshot = await getDocs(membersRef);
+        return snapshot.docs
+          .map((snap) => mapMemberDoc(snap.id, companyId, snap.data()))
+          .filter((m): m is MemberSummary => m !== null);
+      }
+
+      const byId = new Map<string, MemberSummary>();
+      for (const chunk of chunkArray(branchScope, 10)) {
+        const snapshot = await getDocs(
+          query(membersRef, where('branchIds', 'array-contains-any', chunk)),
+        );
+        for (const snap of snapshot.docs) {
+          const mapped = mapMemberDoc(snap.id, companyId, snap.data());
+          if (mapped) {
+            byId.set(mapped.id, mapped);
+          }
+        }
+      }
+      return Array.from(byId.values());
+    },
+
+    async listRoles(companyId) {
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'roles'));
+      return snapshot.docs
+        .map((snap) => mapRoleDoc(snap.id, companyId, snap.data()))
+        .filter((role): role is RoleSummary => role !== null);
+    },
+
+    async listCategories(companyId) {
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'categories'));
+      return snapshot.docs
+        .map((snap) => mapCategoryDoc(snap.id, companyId, snap.data()))
+        .filter((cat): cat is CategorySummary => cat !== null)
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+    },
+
+    async listUnits(companyId) {
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'units'));
+      return snapshot.docs
+        .map((snap) => mapUnitDoc(snap.id, companyId, snap.data()))
+        .filter((unit): unit is UnitSummary => unit !== null);
+    },
+
+    async listProducts(companyId) {
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'products'));
+      return snapshot.docs
+        .map((snap) => mapProductDoc(snap.id, companyId, snap.data()))
+        .filter((product): product is ProductSummary => product !== null);
+    },
+
+    async listProductBarcodes(companyId) {
+      const snapshot = await getDocs(
+        collection(firestore, 'companies', companyId, 'productBarcodes'),
+      );
+      return snapshot.docs
+        .filter((snap) => snap.data()['deletedAt'] == null)
+        .map((snap) => {
+          const data = snap.data();
+          return {
+            barcode: snap.id,
+            productId: asString(data['productId']),
+            productUnitId: asNullableString(data['productUnitId']),
+            revision: asNumber(data['revision'], 1),
+          };
+        });
+    },
+
+    async listBranchProductPrices(companyId, branchScope) {
+      const colRef = collection(firestore, 'companies', companyId, 'productBranchPrices');
+      const mapSnap = (
+        snap: { id: string; data: () => Record<string, unknown> },
+      ): ProductBranchPriceSummary | null => {
+        const data = snap.data();
+        if (data['deletedAt'] != null) {
+          return null;
+        }
+        return {
+          id: snap.id,
+          branchId: asString(data['branchId']),
+          productId: asString(data['productId']),
+          productUnitId: asNullableString(data['productUnitId']),
+          sellingPrice: asNumber(data['sellingPrice'], 0),
+          revision: asNumber(data['revision'], 1),
+        };
+      };
+
+      if (!branchScope || branchScope.length === 0) {
+        const snapshot = await getDocs(colRef);
+        return snapshot.docs
+          .map(mapSnap)
+          .filter((item): item is ProductBranchPriceSummary => item !== null);
+      }
+
+      const byId = new Map<string, ProductBranchPriceSummary>();
+      for (const chunk of chunkArray(branchScope, 10)) {
+        const snapshot = await getDocs(query(colRef, where('branchId', 'in', chunk)));
+        for (const snap of snapshot.docs) {
+          const mapped = mapSnap(snap);
+          if (mapped) {
+            byId.set(mapped.id, mapped);
+          }
+        }
+      }
+      return Array.from(byId.values());
+    },
+
+    async upsertMaster(request) {
+      const callable = httpsCallable<UpsertMasterRequest, UpsertMasterResult>(
+        functions,
+        'upsertMaster',
+      );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async upsertMember(request) {
+      const callable = httpsCallable<UpsertMemberRequest, UpsertMemberResult>(
+        functions,
+        'upsertMember',
+      );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async upsertRole(request) {
+      const callable = httpsCallable<UpsertRoleRequest, UpsertRoleResult>(
+        functions,
+        'upsertRole',
+      );
+      const response = await callable(request);
+      return response.data;
     },
   };
 }

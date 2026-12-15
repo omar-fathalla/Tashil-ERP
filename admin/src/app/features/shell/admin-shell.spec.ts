@@ -91,7 +91,7 @@ describe('AdminShellComponent & OverviewPageComponent', () => {
     const shellEl = shellFixture.nativeElement as HTMLElement;
 
     expect(shellEl.querySelector('mat-sidenav-container')?.getAttribute('dir')).toBe('rtl');
-    expect(shellEl.textContent).toContain('وضع القراءة فقط مفعل في هذه المرحلة');
+    expect(shellEl.textContent).toContain('متصل بخدمات Cloud Functions');
     expect(shellEl.textContent).toContain('عمر فتح الله');
     expect(shellEl.textContent).toContain('مالك الشركة');
 

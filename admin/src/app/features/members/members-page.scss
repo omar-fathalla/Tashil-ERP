@@ -1,0 +1,133 @@
+.members-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tashil-space-4);
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tashil-space-3);
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.page-subtitle,
+.panel-caption {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.tab-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tashil-space-4);
+  padding-top: var(--tashil-space-4);
+}
+
+.panel-card {
+  padding: var(--tashil-space-4);
+  border-radius: var(--tashil-radius-md);
+  background-color: var(--mat-sys-surface-container-lowest);
+}
+
+.panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--tashil-space-3);
+  margin-bottom: var(--tashil-space-4);
+
+  h2 {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 700;
+  }
+}
+
+.table-heading {
+  margin: 0 0 var(--tashil-space-3);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--tashil-space-3);
+}
+
+.full-span {
+  grid-column: 1 / -1;
+}
+
+.actions-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.permissions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--tashil-space-3);
+}
+
+.permission-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--tashil-space-3);
+  border-radius: var(--tashil-radius-sm);
+  background-color: var(--mat-sys-surface-container-low);
+}
+
+.permission-group-title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  margin-bottom: var(--tashil-space-1);
+}
+
+.feedback-banner {
+  padding: var(--tashil-space-3);
+  border-radius: var(--tashil-radius-sm);
+  font-size: 0.875rem;
+
+  &--success {
+    background-color: var(--tashil-success-container);
+    color: var(--tashil-success);
+  }
+
+  &--error {
+    background-color: var(--mat-sys-error-container);
+    color: var(--mat-sys-on-error-container);
+  }
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: var(--tashil-space-3) var(--tashil-space-2);
+    text-align: start;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    font-size: 0.875rem;
+  }
+
+  th {
+    color: var(--mat-sys-on-surface-variant);
+    font-weight: 600;
+  }
+}
