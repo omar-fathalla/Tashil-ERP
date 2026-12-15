@@ -45,14 +45,25 @@ class SyncPushItem {
 
 /// Ordered batch payload sent to `syncPush`.
 class SyncPushRequest {
-  const new({required this.items, required this.deviceNowMs});
+  const new({
+    required this.items,
+    required this.deviceNowMs,
+    this.remainingPendingCount,
+  });
 
   final List<SyncPushItem> items;
   final int deviceNowMs;
 
+  /// Number of other `pending` outbox rows still queued on the device after
+  /// this batch (`0` signals an empty queue so a soft-revoked device's Auth
+  /// account can be disabled cleanly per `sync-strategy §3.2`, `TAS2-82`).
+  final int? remainingPendingCount;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'docs': items.map((item) => item.toJson()).toList(growable: false),
     'deviceNowMs': deviceNowMs,
+    if (remainingPendingCount != null)
+      'remainingPendingCount': remainingPendingCount,
   };
 }
 

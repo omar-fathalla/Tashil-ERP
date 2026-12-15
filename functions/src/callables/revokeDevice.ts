@@ -78,6 +78,12 @@ export const revokeDevice = onCall(
         revokedAt: data.revokedAt ?? now,
         revokeReason: input.reason,
         immediateLockout: input.immediateLockout,
+        authDisabledAt: input.immediateLockout
+          ? now
+          : (data.authDisabledAt ?? null),
+        ...(input.immediateLockout
+          ? { authDisabledReason: "immediate_lockout" }
+          : {}),
         revision: prevRevision + 1,
         updatedAt: now,
         updatedBy: caller.memberId,

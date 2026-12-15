@@ -267,7 +267,7 @@ invoice.total    = Σ lineTotal
 
 ### 2.6 الأجهزة — `devices/{deviceId}` · Drift: صف الجهاز نفسه بس في `sync_state`
 
-الحقول زي الـ DBML (`branchId`, `label`, `serialNo`, `invoicePrefix`, `status`, `revokedAt`, `lastAckedSeq`, `lastChainHash`, `clockOffsetMs`, `syncCursors`, `appVersion`, …) من غير تغيير.
+الحقول زي الـ DBML (`branchId`, `label`, `serialNo`, `invoicePrefix`, `status`, `revokedAt`, `immediateLockout`, `outboxPendingCount`, `outboxDrainedAt`, `authDisabledAt`, `authDisabledReason`, `lastAckedSeq`, `lastChainHash`, `clockOffsetMs`, `syncCursors`, `appVersion`, …) من غير تغيير. عند الإلغاء الناعم (`immediateLockout = false`) يُضبط `authDisabledAt = null` حتى يتتبّعه مجدول `disableRevokedDevicesAuth` ويعطّل حساب Auth بعد تفريغ الطابور أو 72 ساعة (`TAS2-82`).
 
 - **استهلاك كود التفعيل لمرة واحدة:** `companies/{cid}/deviceActivations/{codeHash}` (معرّف المستند = `SHA-256` لكود التفعيل، مفيش كود خام في Firestore). بيتم إنشاؤه أو استهلاكه ذرّياً في نفس transaction دالة `activateDevice` بحقول `deviceId`، `branchId`، `status: "used" | "pending" | "revoked" | "failed"`، `usedAt`، `usedByMemberId`، `expiresAt?`. أي إعادة استخدام لنفس الكود تترفض فوراً بـ `already-exists` (`TAS2-111`). القراءة لـ `owner` / `admin.devices` فقط والكتابة للـ Functions فقط.
 

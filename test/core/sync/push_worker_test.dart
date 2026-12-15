@@ -1122,6 +1122,36 @@ void main() {
         1,
       ]);
     });
+
+    test('PushWorker reports accurate remainingPendingCount across multi-batch '
+        'drains for soft-revoked Auth cleanup (TAS2-82)', () async {
+      await enqueueSale();
+      await enqueueSale(totalPiastres: 2000);
+      await enqueueSale(totalPiastres: 3000);
+
+      final worker = PushWorker(
+        db,
+        transport: transport,
+        now: () => now,
+        batchSize: 2,
+        backoffPolicy: const PushBackoffPolicy(nextRandomUnit: _zero),
+      );
+
+      final summary = await worker.drain();
+      expect(summary.batchesSent, 2);
+      expect(summary.syncedCount, 3);
+      expect(transport.receivedRequests.length, 2);
+      expect(transport.receivedRequests[0].remainingPendingCount, 1);
+      expect(
+        transport.receivedRequests[0].toJson()['remainingPendingCount'],
+        1,
+      );
+      expect(transport.receivedRequests[1].remainingPendingCount, 0);
+      expect(
+        transport.receivedRequests[1].toJson()['remainingPendingCount'],
+        0,
+      );
+    });
   });
 }
 
