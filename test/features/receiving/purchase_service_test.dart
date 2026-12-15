@@ -1,0 +1,664 @@
+import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tashil_erp/core/auth/member.dart';
+import 'package:tashil_erp/core/auth/member_repository.dart';
+import 'package:tashil_erp/core/auth/member_session_provider.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/role.dart';
+import 'package:tashil_erp/core/auth/role_repository.dart';
+import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/database/outbox_writer.dart';
+import 'package:tashil_erp/core/database/stock_reader.dart';
+import 'package:tashil_erp/core/sync/push_worker.dart';
+import 'package:tashil_erp/core/sync/sync_models.dart';
+import 'package:tashil_erp/features/receiving/data/purchase_service.dart';
+import 'package:tashil_erp/features/receiving/domain/purchase_models.dart';
+import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
+
+const _nowMs = 1765792800000;
+const _branchId = '01J0000000BRANCH0000000001';
+const _deviceId = '01J0000000DEV1CE0000000001';
+const _memberId = '01J0000000MEMBER0000000001';
+const _cashierId = '01J0000000MEMBER0000000002';
+const _supplierId = '01J0000000SVPP11ER00000001';
+const _unitPiece = '01J0000000VN1T000000000001';
+const _prodMilk = '01J0000000PR0DVCT000000001';
+const _prodService = '01J0000000PR0DVCT000000002';
+const _cartonUnitId = '01J0000000PR0DVN1T00000001';
+
+Future<void> _seedCatalog(AppDatabase db) async {
+  await db
+      .into(db.units)
+      .insert(
+        UnitsCompanion.insert(
+          id: _unitPiece,
+          name: 'قطعة',
+          revision: 1,
+          createdAt: _nowMs,
+          updatedAt: _nowMs,
+        ),
+      );
+  await db
+      .into(db.suppliers)
+      .insert(
+        SuppliersCompanion.insert(
+          id: _supplierId,
+          name: 'شركة الألبان المتحدة',
+          phone: '01001234567',
+          revision: 1,
+          createdAt: _nowMs,
+          updatedAt: _nowMs,
+        ),
+      );
+  await db
+      .into(db.products)
+      .insert(
+        ProductsCompanion.insert(
+          id: _prodMilk,
+          name: 'لبن جهينة 1 لتر',
+          baseUnitId: _unitPiece,
+          sellingPrice: 4500,
+          costPrice: const Value(1000),
+          revision: 1,
+          createdAt: _nowMs,
+          updatedAt: _nowMs,
+        ),
+      );
+  await db
+      .into(db.productUnits)
+      .insert(
+        ProductUnitsCompanion.insert(
+          id: _cartonUnitId,
+          productId: _prodMilk,
+          name: 'كرتونة 12',
+          factorMilli: 12000,
+          isDefaultPurchase: const Value(true),
+        ),
+      );
+  await db
+      .into(db.products)
+      .insert(
+        ProductsCompanion.insert(
+          id: _prodService,
+          name: 'خدمة توصيل',
+          baseUnitId: _unitPiece,
+          sellingPrice: 2000,
+          trackStock: const Value(false),
+          revision: 1,
+          createdAt: _nowMs,
+          updatedAt: _nowMs,
+        ),
+      );
+}
+
+class _FakePushTransport implements SyncPushTransport {
+  new(this._handler);
+
+  final SyncPushResponse Function(SyncPushRequest req) _handler;
+
+  @override
+  Future<SyncPushResponse> pushBatch(SyncPushRequest request) async {
+    return _handler(request);
+  }
+}
+
+class _SessionNotifier extends MemberSessionNotifier {
+  new(this._member);
+
+  final Member _member;
+
+  @override
+  MemberSessionState build() => MemberSessionState(activeMember: _member);
+}
+
+void main() {
+  group('Purchase math & weighted average cost vectors (TAS2-18)', () {
+    test(
+      'carton conversion & weighted average cost match hand calculations',
+      () {
+        // Carton of 12 (`factorMilli = 12000`):
+        expect(
+          computeBaseQuantityMilli(quantityMilli: 1000, unitFactorMilli: 12000),
+          12000,
+        );
+        expect(
+          computeBaseQuantityMilli(quantityMilli: 2500, unitFactorMilli: 12000),
+          30000,
+        );
+        // 120.00 EGP/carton -> 10.00 EGP/piece
+        expect(
+          computeBaseUnitCost(purchaseUnitCost: 12000, unitFactorMilli: 12000),
+          1000,
+        );
+        // 100.02 EGP/carton -> 833.5 -> 834 piastres (half away from zero)
+        expect(
+          computeBaseUnitCost(purchaseUnitCost: 10002, unitFactorMilli: 12000),
+          834,
+        );
+
+        // Weighted average cost (`core-schema §5.3`):
+        // oldQty == 0 -> inCost
+        expect(
+          computeWeightedAverageCost(
+            oldQtyMilli: 0,
+            oldCostPiastres: 1000,
+            inQtyMilli: 12000,
+            inCostPiastres: 1500,
+          ),
+          1500,
+        );
+        // oldQty < 0 (negative/oversold) -> inCost
+        expect(
+          computeWeightedAverageCost(
+            oldQtyMilli: -4000,
+            oldCostPiastres: 900,
+            inQtyMilli: 12000,
+            inCostPiastres: 1500,
+          ),
+          1500,
+        );
+        // 10 @ 10.00 + 20 @ 13.00 = 12.00
+        expect(
+          computeWeightedAverageCost(
+            oldQtyMilli: 10000,
+            oldCostPiastres: 1000,
+            inQtyMilli: 20000,
+            inCostPiastres: 1300,
+          ),
+          1200,
+        );
+        // Half away from zero tie: 1 @ 100 + 1 @ 101 -> 101
+        expect(
+          computeWeightedAverageCost(
+            oldQtyMilli: 1000,
+            oldCostPiastres: 100,
+            inQtyMilli: 1000,
+            inCostPiastres: 101,
+          ),
+          101,
+        );
+        // Bonus/0-cost purchase lowers average: 10 @ 1000 + 10 @ 0 -> 500
+        expect(
+          computeWeightedAverageCost(
+            oldQtyMilli: 10000,
+            oldCostPiastres: 1000,
+            inQtyMilli: 10000,
+            inCostPiastres: 0,
+          ),
+          500,
+        );
+      },
+    );
+  });
+
+  group('PurchaseService atomic commit, carton 12x & drafts (TAS2-18)', () {
+    test(
+      'commits carton purchase atomically (+12x base units), writes outbox, '
+      'previews weighted average cost, and mirrors sync_status on ACK',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedCatalog(db);
+
+        final service = PurchaseService(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+        final stockReader = StockReader(db);
+
+        // Existing branch snapshot: 12 base units @ 1000 piastres.
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: _branchId,
+                productId: _prodMilk,
+                quantityMilli: const Value(12000),
+                appliedSeq: const Value(0),
+                revision: const Value(1),
+                updatedAt: _nowMs,
+              ),
+            );
+
+        // Preview weighted average cost for buying 1 carton (12 units) @ 192.00
+        // EGP/carton (1600/unit): (12*1000 + 12*1600) / 24 = 1300!
+        final previewCost = await service.previewWeightedAverageCost(
+          branchId: _branchId,
+          productId: _prodMilk,
+          inQuantityMilli: 1000,
+          purchaseUnitCost: 19200,
+          unitFactorMilli: 12000,
+        );
+        expect(previewCost, 1300);
+
+        // Commit purchase: 2 cartons of milk (24 base units!) + 1 non-tracked
+        // service line (must NOT produce stock movement).
+        final committed = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierId: _supplierId,
+          supplierInvoiceNo: 'SUP-2026-88',
+          paymentMethod: PurchasePaymentMethod.credit,
+          invoicePrefix: 'PUR-D1',
+          notes: 'تسليم الصباح',
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: _prodMilk,
+              productUnitId: _cartonUnitId,
+              quantityMilli: 2000,
+              purchaseUnitCost: 19200,
+            ),
+            PurchaseLineInput(
+              productId: _prodService,
+              quantityMilli: 1000,
+              purchaseUnitCost: 2000,
+            ),
+          ],
+        );
+
+        expect(committed.purchaseNo, 'PUR-D1-00001');
+        expect(committed.supplierId, _supplierId);
+        expect(committed.supplierName, 'شركة الألبان المتحدة');
+        expect(committed.paymentMethod, PurchasePaymentMethod.credit);
+        expect(committed.subTotal, 40400);
+        expect(committed.total, 40400);
+        expect(committed.lines, hasLength(2));
+        expect(committed.lines[0].unitFactorMilli, 12000);
+        expect(committed.lines[0].quantityMilli, 2000);
+        expect(committed.lines[0].baseQuantityMilli, 24000);
+        expect(committed.lines[0].purchaseUnitCost, 19200);
+        expect(committed.lines[0].unitCost, 1600);
+
+        // StockReader reflects snapshot (12) + 2 cartons (24) = 36 base units!
+        expect(
+          await stockReader.available(
+            branchId: _branchId,
+            productId: _prodMilk,
+          ),
+          36000,
+        );
+
+        // Non-tracked service produced ZERO local_stock_movements!
+        final movements = await db.select(db.localStockMovements).get();
+        expect(movements, hasLength(1));
+        expect(movements.single.productId, _prodMilk);
+        expect(movements.single.quantityMilli, 24000);
+        expect(movements.single.sourceType, 'PURCHASE');
+        expect(movements.single.sourceId, committed.id);
+        expect(movements.single.createdBy, _memberId);
+
+        // Single outbox row with valid hash chain!
+        final chain = await OutboxWriter(db).verifyHashChain();
+        expect(chain.isValid, isTrue, reason: chain.failureReason);
+        final outbox = await db.select(db.syncOutbox).getSingle();
+        expect(outbox.collection, 'purchases');
+        expect(outbox.docType, 'purchase');
+        expect(outbox.docId, committed.id);
+
+        // PushWorker ACK mirrors `sync_status = 'synced'` onto `purchases`!
+        final worker = PushWorker(
+          db,
+          transport: _FakePushTransport(
+            (req) => SyncPushResponse(
+              serverTimeMs: _nowMs + 5000,
+              clockOffsetMs: 0,
+              clockSkew: false,
+              deviceStatus: 'active',
+              lastAckedSeq: req.items.last.seq,
+              results: [
+                SyncPushItemResult(
+                  seq: req.items.single.seq,
+                  status: SyncPushItemStatus.created,
+                ),
+              ],
+            ),
+          ),
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 5000),
+        );
+        final pushRes = await worker.pushOnce();
+        expect(pushRes.syncedCount, 1);
+
+        final loaded = await service.getPurchaseById(committed.id);
+        expect(loaded, isNotNull);
+        expect(loaded!.syncStatus, 'synced');
+      },
+    );
+
+    test(
+      'drafts stay local (never touch outbox or stock) and are deleted on post',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedCatalog(db);
+
+        final service = PurchaseService(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+
+        final draft = await service.saveDraft(
+          branchId: _branchId,
+          createdBy: _memberId,
+          supplierName: 'مورد محلي حر',
+          lines: const <PurchaseDraftLine>[
+            PurchaseDraftLine(
+              productId: _prodMilk,
+              productName: 'لبن جهينة 1 لتر',
+              unitName: 'قطعة',
+              unitFactorMilli: 1000,
+              quantityMilli: 5000,
+              purchaseUnitCost: 1100,
+            ),
+          ],
+        );
+
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+        expect(await db.select(db.localStockMovements).get(), isEmpty);
+        expect(await service.listDrafts(branchId: _branchId), hasLength(1));
+
+        final loaded = await service.loadDraft(draft.id);
+        expect(loaded?.supplierName, 'مورد محلي حر');
+
+        // Post draft -> creates purchase + deletes draft atomically!
+        final posted = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierName: draft.supplierName,
+          draftIdToDelete: draft.id,
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: _prodMilk,
+              quantityMilli: 5000,
+              purchaseUnitCost: 1100,
+            ),
+          ],
+        );
+        expect(posted.purchaseNo, 'PUR-00001');
+        expect(posted.total, 5500);
+        expect(await service.loadDraft(draft.id), isNull);
+
+        // Standalone deleteDraft works too.
+        final draft2 = await service.saveDraft(
+          branchId: _branchId,
+          createdBy: _memberId,
+          supplierName: 'مسودة مؤقتة',
+          lines: const <PurchaseDraftLine>[],
+        );
+        await service.deleteDraft(draft2.id);
+        expect(await service.loadDraft(draft2.id), isNull);
+      },
+    );
+
+    test(
+      'enforces validation errors & VAT/discount rounding per core-schema §1.4',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedCatalog(db);
+
+        final service = PurchaseService(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+
+        // Empty lines rejected
+        await expectLater(
+          service.commitPurchase(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _memberId,
+            supplierName: 'مورد',
+            lines: const <PurchaseLineInput>[],
+          ),
+          throwsA(isA<PurchaseException>()),
+        );
+
+        // Missing supplier name rejected
+        await expectLater(
+          service.commitPurchase(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _memberId,
+            lines: const <PurchaseLineInput>[
+              PurchaseLineInput(
+                productId: _prodMilk,
+                quantityMilli: 1000,
+                purchaseUnitCost: 1000,
+              ),
+            ],
+          ),
+          throwsA(isA<PurchaseException>()),
+        );
+
+        // Exclusive 14% VAT + invoice discount allocates cleanly, total ==
+        // sum(lines), and net base unitCost reflects the discount (967, not
+        // gross 1000) while leaving out recoverable exclusive VAT.
+        final previewDiscounted = await service.previewWeightedAverageCost(
+          branchId: _branchId,
+          productId: _prodMilk,
+          inQuantityMilli: 3000,
+          purchaseUnitCost: 1000,
+          allocatedInvoiceDiscount: 100,
+        );
+        expect(previewDiscounted, 967);
+
+        final taxed = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierName: 'مورد ضريبي',
+          pricesIncludeVat: false,
+          defaultVatRateBp: 1400,
+          invoiceDiscount: 100,
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: _prodMilk,
+              quantityMilli: 3000,
+              purchaseUnitCost: 1000,
+            ),
+          ],
+        );
+        // Gross = 3000, discount = 100, net = 2900 -> unitCost = 967,
+        // tax = round(2900 * 1400 / 10000) = 406, total = 3306.
+        expect(taxed.purchaseNo, 'PUR-00001');
+        expect(taxed.subTotal, 3000);
+        expect(taxed.discount, 100);
+        expect(taxed.tax, 406);
+        expect(taxed.total, 3306);
+        expect(taxed.lines.single.lineGross, 3000);
+        expect(taxed.lines.single.lineDiscount, 100);
+        expect(taxed.lines.single.lineNet, 2900);
+        expect(taxed.lines.single.lineTax, 406);
+        expect(taxed.lines.single.lineTotal, 3306);
+        expect(taxed.lines.single.unitCost, 967);
+
+        // Carton + line discount: 2 cartons (24 base units) @ 192.00 EGP -
+        // 24.00 EGP discount = 360.00 EGP net -> 15.00 EGP/base unit (1500).
+        final discountedCarton = await service.commitPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          supplierName: 'مورد كرتونة بخصم',
+          pricesIncludeVat: false,
+          lines: const <PurchaseLineInput>[
+            PurchaseLineInput(
+              productId: _prodMilk,
+              productUnitId: _cartonUnitId,
+              quantityMilli: 2000,
+              purchaseUnitCost: 19200,
+              lineDiscount: 2400,
+            ),
+          ],
+        );
+        expect(discountedCarton.lines.single.lineNet, 36000);
+        expect(discountedCarton.lines.single.baseQuantityMilli, 24000);
+        expect(discountedCarton.lines.single.unitCost, 1500);
+      },
+    );
+
+    test('resolves VAT rate fallback: line override -> product override -> '
+        'company default -> 0', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedCatalog(db);
+
+      // Seed company default VAT = 14% (1400 bp), exclusive prices.
+      await db
+          .into(db.company)
+          .insert(
+            CompanyCompanion.insert(
+              id: '01J0000000C0MPANY000000001',
+              code: 'COMP1',
+              legalName: 'شركة تسهيل للتجارة',
+              tradeName: 'تسهيل',
+              pricesIncludeVat: const Value(false),
+              defaultVatRateBp: const Value(1400),
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+
+      // Seed a product with its own 5% VAT override (500 bp).
+      const prodScheduleVat = '01J0000000PR0DVCT000000003';
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: prodScheduleVat,
+              name: 'زيت طعام جدول 5%',
+              baseUnitId: _unitPiece,
+              sellingPrice: 5000,
+              vatRateBp: const Value(500),
+              revision: 1,
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+
+      final service = PurchaseService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+
+      final purchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierName: 'مورد الضرائب',
+        lines: const <PurchaseLineInput>[
+          // 1) Product has null vatRateBp -> uses company default 1400 bp.
+          PurchaseLineInput(
+            productId: _prodMilk,
+            quantityMilli: 1000,
+            purchaseUnitCost: 1000,
+          ),
+          // 2) Product has 500 bp override -> beats company default 1400 bp.
+          PurchaseLineInput(
+            productId: prodScheduleVat,
+            quantityMilli: 1000,
+            purchaseUnitCost: 1000,
+          ),
+          // 3) Explicit line vatRateBp (0 bp) -> beats product & company.
+          PurchaseLineInput(
+            productId: prodScheduleVat,
+            quantityMilli: 1000,
+            purchaseUnitCost: 1000,
+            vatRateBp: 0,
+          ),
+        ],
+      );
+
+      expect(purchase.lines[0].vatRateBp, 1400);
+      expect(purchase.lines[0].lineTax, 140);
+      expect(purchase.lines[1].vatRateBp, 500);
+      expect(purchase.lines[1].lineTax, 50);
+      expect(purchase.lines[2].vatRateBp, 0);
+      expect(purchase.lines[2].lineTax, 0);
+      expect(purchase.subTotal, 3000);
+      expect(purchase.tax, 190);
+      expect(purchase.total, 3190);
+    });
+
+    test(
+      'receiving permission providers allow storekeeper and block cashier',
+      () async {
+        final roleRepo = InMemoryRoleRepository(<Role>[
+          const Role(
+            id: SystemRoleId.cashier,
+            name: 'كاشير',
+            permissions: <String>[AppPermission.posSell],
+            maxDiscountBp: 500,
+            isSystem: true,
+            createdAtMs: _nowMs,
+            updatedAtMs: _nowMs,
+          ),
+          const Role(
+            id: SystemRoleId.storekeeper,
+            name: 'أمين مخزن',
+            permissions: <String>[
+              AppPermission.receivingView,
+              AppPermission.receivingCreate,
+            ],
+            maxDiscountBp: 0,
+            isSystem: true,
+            createdAtMs: _nowMs,
+            updatedAtMs: _nowMs,
+          ),
+        ]);
+        const cashier = Member(
+          id: _cashierId,
+          displayName: 'كاشير',
+          roleId: SystemRoleId.cashier,
+          branchIds: <String>[_branchId],
+          status: MemberStatus.active,
+          createdAtMs: _nowMs,
+          updatedAtMs: _nowMs,
+        );
+        const storekeeper = Member(
+          id: _memberId,
+          displayName: 'أمين مخزن',
+          roleId: SystemRoleId.storekeeper,
+          branchIds: <String>[_branchId],
+          status: MemberStatus.active,
+          createdAtMs: _nowMs,
+          updatedAtMs: _nowMs,
+        );
+        final memberRepo = InMemoryMemberRepository(<Member>[
+          cashier,
+          storekeeper,
+        ]);
+
+        final cCashier = ProviderContainer(
+          overrides: [
+            roleRepositoryProvider.overrideWithValue(roleRepo),
+            memberRepositoryProvider.overrideWithValue(memberRepo),
+            memberSessionProvider.overrideWith(() => _SessionNotifier(cashier)),
+          ],
+        );
+        addTearDown(cCashier.dispose);
+        await cCashier.read(activeMemberRoleProvider.future);
+        expect(cCashier.read(canCreateReceivingProvider), isFalse);
+        expect(cCashier.read(canViewReceivingProvider), isFalse);
+
+        final cStorekeeper = ProviderContainer(
+          overrides: [
+            roleRepositoryProvider.overrideWithValue(roleRepo),
+            memberRepositoryProvider.overrideWithValue(memberRepo),
+            memberSessionProvider.overrideWith(
+              () => _SessionNotifier(storekeeper),
+            ),
+          ],
+        );
+        addTearDown(cStorekeeper.dispose);
+        await cStorekeeper.read(activeMemberRoleProvider.future);
+        expect(cStorekeeper.read(canCreateReceivingProvider), isTrue);
+        expect(cStorekeeper.read(canViewReceivingProvider), isTrue);
+      },
+    );
+  });
+}

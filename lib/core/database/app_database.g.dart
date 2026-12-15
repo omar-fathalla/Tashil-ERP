@@ -15436,6 +15436,1982 @@ class StockAlertsCompanion extends UpdateCompanion<StockAlertRow> {
   }
 }
 
+class $PurchasesTable extends Purchases
+    with TableInfo<$PurchasesTable, PurchaseRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PurchasesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _purchaseNoMeta = const VerificationMeta(
+    'purchaseNo',
+  );
+  @override
+  late final GeneratedColumn<String> purchaseNo = GeneratedColumn<String>(
+    'purchase_no',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _supplierIdMeta = const VerificationMeta(
+    'supplierId',
+  );
+  @override
+  late final GeneratedColumn<String> supplierId = GeneratedColumn<String>(
+    'supplier_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _supplierNameMeta = const VerificationMeta(
+    'supplierName',
+  );
+  @override
+  late final GeneratedColumn<String> supplierName = GeneratedColumn<String>(
+    'supplier_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _supplierInvoiceNoMeta = const VerificationMeta(
+    'supplierInvoiceNo',
+  );
+  @override
+  late final GeneratedColumn<String> supplierInvoiceNo =
+      GeneratedColumn<String>(
+        'supplier_invoice_no',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _paymentMethodMeta = const VerificationMeta(
+    'paymentMethod',
+  );
+  @override
+  late final GeneratedColumn<String> paymentMethod = GeneratedColumn<String>(
+    'payment_method',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('cash'),
+  );
+  static const VerificationMeta _subTotalMeta = const VerificationMeta(
+    'subTotal',
+  );
+  @override
+  late final GeneratedColumn<int> subTotal = GeneratedColumn<int>(
+    'sub_total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _discountMeta = const VerificationMeta(
+    'discount',
+  );
+  @override
+  late final GeneratedColumn<int> discount = GeneratedColumn<int>(
+    'discount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _taxMeta = const VerificationMeta('tax');
+  @override
+  late final GeneratedColumn<int> tax = GeneratedColumn<int>(
+    'tax',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalMeta = const VerificationMeta('total');
+  @override
+  late final GeneratedColumn<int> total = GeneratedColumn<int>(
+    'total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _linesJsonMeta = const VerificationMeta(
+    'linesJson',
+  );
+  @override
+  late final GeneratedColumn<String> linesJson = GeneratedColumn<String>(
+    'lines_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lineCountMeta = const VerificationMeta(
+    'lineCount',
+  );
+  @override
+  late final GeneratedColumn<int> lineCount = GeneratedColumn<int>(
+    'line_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    purchaseNo,
+    supplierId,
+    supplierName,
+    supplierInvoiceNo,
+    paymentMethod,
+    subTotal,
+    discount,
+    tax,
+    total,
+    notes,
+    linesJson,
+    lineCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'purchases';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PurchaseRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('purchase_no')) {
+      context.handle(
+        _purchaseNoMeta,
+        purchaseNo.isAcceptableOrUnknown(data['purchase_no']!, _purchaseNoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_purchaseNoMeta);
+    }
+    if (data.containsKey('supplier_id')) {
+      context.handle(
+        _supplierIdMeta,
+        supplierId.isAcceptableOrUnknown(data['supplier_id']!, _supplierIdMeta),
+      );
+    }
+    if (data.containsKey('supplier_name')) {
+      context.handle(
+        _supplierNameMeta,
+        supplierName.isAcceptableOrUnknown(
+          data['supplier_name']!,
+          _supplierNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_supplierNameMeta);
+    }
+    if (data.containsKey('supplier_invoice_no')) {
+      context.handle(
+        _supplierInvoiceNoMeta,
+        supplierInvoiceNo.isAcceptableOrUnknown(
+          data['supplier_invoice_no']!,
+          _supplierInvoiceNoMeta,
+        ),
+      );
+    }
+    if (data.containsKey('payment_method')) {
+      context.handle(
+        _paymentMethodMeta,
+        paymentMethod.isAcceptableOrUnknown(
+          data['payment_method']!,
+          _paymentMethodMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sub_total')) {
+      context.handle(
+        _subTotalMeta,
+        subTotal.isAcceptableOrUnknown(data['sub_total']!, _subTotalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_subTotalMeta);
+    }
+    if (data.containsKey('discount')) {
+      context.handle(
+        _discountMeta,
+        discount.isAcceptableOrUnknown(data['discount']!, _discountMeta),
+      );
+    }
+    if (data.containsKey('tax')) {
+      context.handle(
+        _taxMeta,
+        tax.isAcceptableOrUnknown(data['tax']!, _taxMeta),
+      );
+    }
+    if (data.containsKey('total')) {
+      context.handle(
+        _totalMeta,
+        total.isAcceptableOrUnknown(data['total']!, _totalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_totalMeta);
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('lines_json')) {
+      context.handle(
+        _linesJsonMeta,
+        linesJson.isAcceptableOrUnknown(data['lines_json']!, _linesJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_linesJsonMeta);
+    }
+    if (data.containsKey('line_count')) {
+      context.handle(
+        _lineCountMeta,
+        lineCount.isAcceptableOrUnknown(data['line_count']!, _lineCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lineCountMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PurchaseRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PurchaseRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      purchaseNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}purchase_no'],
+      )!,
+      supplierId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_id'],
+      ),
+      supplierName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_name'],
+      )!,
+      supplierInvoiceNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_invoice_no'],
+      ),
+      paymentMethod: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payment_method'],
+      )!,
+      subTotal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sub_total'],
+      )!,
+      discount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}discount'],
+      )!,
+      tax: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tax'],
+      )!,
+      total: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total'],
+      )!,
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      linesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lines_json'],
+      )!,
+      lineCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}line_count'],
+      )!,
+    );
+  }
+
+  @override
+  $PurchasesTable createAlias(String alias) {
+    return $PurchasesTable(attachedDatabase, alias);
+  }
+}
+
+class PurchaseRow extends DataClass implements Insertable<PurchaseRow> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`= sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` business day in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+
+  /// Printed sequential receiving number (e.g. `PUR-D1-00001`).
+  final String purchaseNo;
+
+  /// Optional supplier ULID from `suppliers` (`null` for free-text supplier).
+  final String? supplierId;
+
+  /// Snapshot of the supplier's display name printed on the document.
+  final String supplierName;
+
+  /// Optional paper invoice number issued by the supplier.
+  final String? supplierInvoiceNo;
+
+  /// `'cash'` or `'credit'`.
+  final String paymentMethod;
+
+  /// Gross subtotal in integer piastres (`core-schema §1.2`).
+  final int subTotal;
+
+  /// Total discounts (line + invoice) in integer piastres.
+  final int discount;
+
+  /// Total VAT in integer piastres.
+  final int tax;
+
+  /// Grand total in integer piastres (`totals = sum of lines`, `§1.4`).
+  final int total;
+  final String? notes;
+
+  /// Canonical JSON array of purchase line snapshots including
+  /// `unitFactorMilli`, `quantityMilli`, `baseQuantityMilli`,
+  /// `purchaseUnitCost`, and base `unitCost`.
+  final String linesJson;
+  final int lineCount;
+  const PurchaseRow({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    required this.purchaseNo,
+    this.supplierId,
+    required this.supplierName,
+    this.supplierInvoiceNo,
+    required this.paymentMethod,
+    required this.subTotal,
+    required this.discount,
+    required this.tax,
+    required this.total,
+    this.notes,
+    required this.linesJson,
+    required this.lineCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    map['purchase_no'] = Variable<String>(purchaseNo);
+    if (!nullToAbsent || supplierId != null) {
+      map['supplier_id'] = Variable<String>(supplierId);
+    }
+    map['supplier_name'] = Variable<String>(supplierName);
+    if (!nullToAbsent || supplierInvoiceNo != null) {
+      map['supplier_invoice_no'] = Variable<String>(supplierInvoiceNo);
+    }
+    map['payment_method'] = Variable<String>(paymentMethod);
+    map['sub_total'] = Variable<int>(subTotal);
+    map['discount'] = Variable<int>(discount);
+    map['tax'] = Variable<int>(tax);
+    map['total'] = Variable<int>(total);
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['lines_json'] = Variable<String>(linesJson);
+    map['line_count'] = Variable<int>(lineCount);
+    return map;
+  }
+
+  PurchasesCompanion toCompanion(bool nullToAbsent) {
+    return PurchasesCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      purchaseNo: Value(purchaseNo),
+      supplierId: supplierId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supplierId),
+      supplierName: Value(supplierName),
+      supplierInvoiceNo: supplierInvoiceNo == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supplierInvoiceNo),
+      paymentMethod: Value(paymentMethod),
+      subTotal: Value(subTotal),
+      discount: Value(discount),
+      tax: Value(tax),
+      total: Value(total),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      linesJson: Value(linesJson),
+      lineCount: Value(lineCount),
+    );
+  }
+
+  factory PurchaseRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PurchaseRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      purchaseNo: serializer.fromJson<String>(json['purchaseNo']),
+      supplierId: serializer.fromJson<String?>(json['supplierId']),
+      supplierName: serializer.fromJson<String>(json['supplierName']),
+      supplierInvoiceNo: serializer.fromJson<String?>(
+        json['supplierInvoiceNo'],
+      ),
+      paymentMethod: serializer.fromJson<String>(json['paymentMethod']),
+      subTotal: serializer.fromJson<int>(json['subTotal']),
+      discount: serializer.fromJson<int>(json['discount']),
+      tax: serializer.fromJson<int>(json['tax']),
+      total: serializer.fromJson<int>(json['total']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      linesJson: serializer.fromJson<String>(json['linesJson']),
+      lineCount: serializer.fromJson<int>(json['lineCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'purchaseNo': serializer.toJson<String>(purchaseNo),
+      'supplierId': serializer.toJson<String?>(supplierId),
+      'supplierName': serializer.toJson<String>(supplierName),
+      'supplierInvoiceNo': serializer.toJson<String?>(supplierInvoiceNo),
+      'paymentMethod': serializer.toJson<String>(paymentMethod),
+      'subTotal': serializer.toJson<int>(subTotal),
+      'discount': serializer.toJson<int>(discount),
+      'tax': serializer.toJson<int>(tax),
+      'total': serializer.toJson<int>(total),
+      'notes': serializer.toJson<String?>(notes),
+      'linesJson': serializer.toJson<String>(linesJson),
+      'lineCount': serializer.toJson<int>(lineCount),
+    };
+  }
+
+  PurchaseRow copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    String? purchaseNo,
+    Value<String?> supplierId = const Value.absent(),
+    String? supplierName,
+    Value<String?> supplierInvoiceNo = const Value.absent(),
+    String? paymentMethod,
+    int? subTotal,
+    int? discount,
+    int? tax,
+    int? total,
+    Value<String?> notes = const Value.absent(),
+    String? linesJson,
+    int? lineCount,
+  }) => PurchaseRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    purchaseNo: purchaseNo ?? this.purchaseNo,
+    supplierId: supplierId.present ? supplierId.value : this.supplierId,
+    supplierName: supplierName ?? this.supplierName,
+    supplierInvoiceNo: supplierInvoiceNo.present
+        ? supplierInvoiceNo.value
+        : this.supplierInvoiceNo,
+    paymentMethod: paymentMethod ?? this.paymentMethod,
+    subTotal: subTotal ?? this.subTotal,
+    discount: discount ?? this.discount,
+    tax: tax ?? this.tax,
+    total: total ?? this.total,
+    notes: notes.present ? notes.value : this.notes,
+    linesJson: linesJson ?? this.linesJson,
+    lineCount: lineCount ?? this.lineCount,
+  );
+  PurchaseRow copyWithCompanion(PurchasesCompanion data) {
+    return PurchaseRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      purchaseNo: data.purchaseNo.present
+          ? data.purchaseNo.value
+          : this.purchaseNo,
+      supplierId: data.supplierId.present
+          ? data.supplierId.value
+          : this.supplierId,
+      supplierName: data.supplierName.present
+          ? data.supplierName.value
+          : this.supplierName,
+      supplierInvoiceNo: data.supplierInvoiceNo.present
+          ? data.supplierInvoiceNo.value
+          : this.supplierInvoiceNo,
+      paymentMethod: data.paymentMethod.present
+          ? data.paymentMethod.value
+          : this.paymentMethod,
+      subTotal: data.subTotal.present ? data.subTotal.value : this.subTotal,
+      discount: data.discount.present ? data.discount.value : this.discount,
+      tax: data.tax.present ? data.tax.value : this.tax,
+      total: data.total.present ? data.total.value : this.total,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      linesJson: data.linesJson.present ? data.linesJson.value : this.linesJson,
+      lineCount: data.lineCount.present ? data.lineCount.value : this.lineCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PurchaseRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('purchaseNo: $purchaseNo, ')
+          ..write('supplierId: $supplierId, ')
+          ..write('supplierName: $supplierName, ')
+          ..write('supplierInvoiceNo: $supplierInvoiceNo, ')
+          ..write('paymentMethod: $paymentMethod, ')
+          ..write('subTotal: $subTotal, ')
+          ..write('discount: $discount, ')
+          ..write('tax: $tax, ')
+          ..write('total: $total, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('lineCount: $lineCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    purchaseNo,
+    supplierId,
+    supplierName,
+    supplierInvoiceNo,
+    paymentMethod,
+    subTotal,
+    discount,
+    tax,
+    total,
+    notes,
+    linesJson,
+    lineCount,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PurchaseRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.purchaseNo == this.purchaseNo &&
+          other.supplierId == this.supplierId &&
+          other.supplierName == this.supplierName &&
+          other.supplierInvoiceNo == this.supplierInvoiceNo &&
+          other.paymentMethod == this.paymentMethod &&
+          other.subTotal == this.subTotal &&
+          other.discount == this.discount &&
+          other.tax == this.tax &&
+          other.total == this.total &&
+          other.notes == this.notes &&
+          other.linesJson == this.linesJson &&
+          other.lineCount == this.lineCount);
+}
+
+class PurchasesCompanion extends UpdateCompanion<PurchaseRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String> purchaseNo;
+  final Value<String?> supplierId;
+  final Value<String> supplierName;
+  final Value<String?> supplierInvoiceNo;
+  final Value<String> paymentMethod;
+  final Value<int> subTotal;
+  final Value<int> discount;
+  final Value<int> tax;
+  final Value<int> total;
+  final Value<String?> notes;
+  final Value<String> linesJson;
+  final Value<int> lineCount;
+  final Value<int> rowid;
+  const PurchasesCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.purchaseNo = const Value.absent(),
+    this.supplierId = const Value.absent(),
+    this.supplierName = const Value.absent(),
+    this.supplierInvoiceNo = const Value.absent(),
+    this.paymentMethod = const Value.absent(),
+    this.subTotal = const Value.absent(),
+    this.discount = const Value.absent(),
+    this.tax = const Value.absent(),
+    this.total = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.linesJson = const Value.absent(),
+    this.lineCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PurchasesCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    required String purchaseNo,
+    this.supplierId = const Value.absent(),
+    required String supplierName,
+    this.supplierInvoiceNo = const Value.absent(),
+    this.paymentMethod = const Value.absent(),
+    required int subTotal,
+    this.discount = const Value.absent(),
+    this.tax = const Value.absent(),
+    required int total,
+    this.notes = const Value.absent(),
+    required String linesJson,
+    required int lineCount,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       purchaseNo = Value(purchaseNo),
+       supplierName = Value(supplierName),
+       subTotal = Value(subTotal),
+       total = Value(total),
+       linesJson = Value(linesJson),
+       lineCount = Value(lineCount);
+  static Insertable<PurchaseRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? purchaseNo,
+    Expression<String>? supplierId,
+    Expression<String>? supplierName,
+    Expression<String>? supplierInvoiceNo,
+    Expression<String>? paymentMethod,
+    Expression<int>? subTotal,
+    Expression<int>? discount,
+    Expression<int>? tax,
+    Expression<int>? total,
+    Expression<String>? notes,
+    Expression<String>? linesJson,
+    Expression<int>? lineCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (purchaseNo != null) 'purchase_no': purchaseNo,
+      if (supplierId != null) 'supplier_id': supplierId,
+      if (supplierName != null) 'supplier_name': supplierName,
+      if (supplierInvoiceNo != null) 'supplier_invoice_no': supplierInvoiceNo,
+      if (paymentMethod != null) 'payment_method': paymentMethod,
+      if (subTotal != null) 'sub_total': subTotal,
+      if (discount != null) 'discount': discount,
+      if (tax != null) 'tax': tax,
+      if (total != null) 'total': total,
+      if (notes != null) 'notes': notes,
+      if (linesJson != null) 'lines_json': linesJson,
+      if (lineCount != null) 'line_count': lineCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PurchasesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String>? purchaseNo,
+    Value<String?>? supplierId,
+    Value<String>? supplierName,
+    Value<String?>? supplierInvoiceNo,
+    Value<String>? paymentMethod,
+    Value<int>? subTotal,
+    Value<int>? discount,
+    Value<int>? tax,
+    Value<int>? total,
+    Value<String?>? notes,
+    Value<String>? linesJson,
+    Value<int>? lineCount,
+    Value<int>? rowid,
+  }) {
+    return PurchasesCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      purchaseNo: purchaseNo ?? this.purchaseNo,
+      supplierId: supplierId ?? this.supplierId,
+      supplierName: supplierName ?? this.supplierName,
+      supplierInvoiceNo: supplierInvoiceNo ?? this.supplierInvoiceNo,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      subTotal: subTotal ?? this.subTotal,
+      discount: discount ?? this.discount,
+      tax: tax ?? this.tax,
+      total: total ?? this.total,
+      notes: notes ?? this.notes,
+      linesJson: linesJson ?? this.linesJson,
+      lineCount: lineCount ?? this.lineCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (purchaseNo.present) {
+      map['purchase_no'] = Variable<String>(purchaseNo.value);
+    }
+    if (supplierId.present) {
+      map['supplier_id'] = Variable<String>(supplierId.value);
+    }
+    if (supplierName.present) {
+      map['supplier_name'] = Variable<String>(supplierName.value);
+    }
+    if (supplierInvoiceNo.present) {
+      map['supplier_invoice_no'] = Variable<String>(supplierInvoiceNo.value);
+    }
+    if (paymentMethod.present) {
+      map['payment_method'] = Variable<String>(paymentMethod.value);
+    }
+    if (subTotal.present) {
+      map['sub_total'] = Variable<int>(subTotal.value);
+    }
+    if (discount.present) {
+      map['discount'] = Variable<int>(discount.value);
+    }
+    if (tax.present) {
+      map['tax'] = Variable<int>(tax.value);
+    }
+    if (total.present) {
+      map['total'] = Variable<int>(total.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (linesJson.present) {
+      map['lines_json'] = Variable<String>(linesJson.value);
+    }
+    if (lineCount.present) {
+      map['line_count'] = Variable<int>(lineCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PurchasesCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('purchaseNo: $purchaseNo, ')
+          ..write('supplierId: $supplierId, ')
+          ..write('supplierName: $supplierName, ')
+          ..write('supplierInvoiceNo: $supplierInvoiceNo, ')
+          ..write('paymentMethod: $paymentMethod, ')
+          ..write('subTotal: $subTotal, ')
+          ..write('discount: $discount, ')
+          ..write('tax: $tax, ')
+          ..write('total: $total, ')
+          ..write('notes: $notes, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('lineCount: $lineCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $PurchaseDraftsTable extends PurchaseDrafts
+    with TableInfo<$PurchaseDraftsTable, PurchaseDraftRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PurchaseDraftsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _supplierIdMeta = const VerificationMeta(
+    'supplierId',
+  );
+  @override
+  late final GeneratedColumn<String> supplierId = GeneratedColumn<String>(
+    'supplier_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _supplierNameMeta = const VerificationMeta(
+    'supplierName',
+  );
+  @override
+  late final GeneratedColumn<String> supplierName = GeneratedColumn<String>(
+    'supplier_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _supplierInvoiceNoMeta = const VerificationMeta(
+    'supplierInvoiceNo',
+  );
+  @override
+  late final GeneratedColumn<String> supplierInvoiceNo =
+      GeneratedColumn<String>(
+        'supplier_invoice_no',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _paymentMethodMeta = const VerificationMeta(
+    'paymentMethod',
+  );
+  @override
+  late final GeneratedColumn<String> paymentMethod = GeneratedColumn<String>(
+    'payment_method',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('cash'),
+  );
+  static const VerificationMeta _invoiceDiscountMeta = const VerificationMeta(
+    'invoiceDiscount',
+  );
+  @override
+  late final GeneratedColumn<int> invoiceDiscount = GeneratedColumn<int>(
+    'invoice_discount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _linesJsonMeta = const VerificationMeta(
+    'linesJson',
+  );
+  @override
+  late final GeneratedColumn<String> linesJson = GeneratedColumn<String>(
+    'lines_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    supplierId,
+    supplierName,
+    supplierInvoiceNo,
+    paymentMethod,
+    invoiceDiscount,
+    notes,
+    createdBy,
+    createdAt,
+    updatedAt,
+    linesJson,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'purchase_drafts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PurchaseDraftRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('supplier_id')) {
+      context.handle(
+        _supplierIdMeta,
+        supplierId.isAcceptableOrUnknown(data['supplier_id']!, _supplierIdMeta),
+      );
+    }
+    if (data.containsKey('supplier_name')) {
+      context.handle(
+        _supplierNameMeta,
+        supplierName.isAcceptableOrUnknown(
+          data['supplier_name']!,
+          _supplierNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('supplier_invoice_no')) {
+      context.handle(
+        _supplierInvoiceNoMeta,
+        supplierInvoiceNo.isAcceptableOrUnknown(
+          data['supplier_invoice_no']!,
+          _supplierInvoiceNoMeta,
+        ),
+      );
+    }
+    if (data.containsKey('payment_method')) {
+      context.handle(
+        _paymentMethodMeta,
+        paymentMethod.isAcceptableOrUnknown(
+          data['payment_method']!,
+          _paymentMethodMeta,
+        ),
+      );
+    }
+    if (data.containsKey('invoice_discount')) {
+      context.handle(
+        _invoiceDiscountMeta,
+        invoiceDiscount.isAcceptableOrUnknown(
+          data['invoice_discount']!,
+          _invoiceDiscountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('lines_json')) {
+      context.handle(
+        _linesJsonMeta,
+        linesJson.isAcceptableOrUnknown(data['lines_json']!, _linesJsonMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PurchaseDraftRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PurchaseDraftRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      supplierId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_id'],
+      ),
+      supplierName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_name'],
+      )!,
+      supplierInvoiceNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_invoice_no'],
+      ),
+      paymentMethod: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payment_method'],
+      )!,
+      invoiceDiscount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}invoice_discount'],
+      )!,
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      linesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lines_json'],
+      )!,
+    );
+  }
+
+  @override
+  $PurchaseDraftsTable createAlias(String alias) {
+    return $PurchaseDraftsTable(attachedDatabase, alias);
+  }
+}
+
+class PurchaseDraftRow extends DataClass
+    implements Insertable<PurchaseDraftRow> {
+  final String id;
+  final String branchId;
+  final String? supplierId;
+  final String supplierName;
+  final String? supplierInvoiceNo;
+  final String paymentMethod;
+  final int invoiceDiscount;
+  final String? notes;
+  final String createdBy;
+  final int createdAt;
+  final int updatedAt;
+
+  /// JSON array of in-progress receiving lines.
+  final String linesJson;
+  const PurchaseDraftRow({
+    required this.id,
+    required this.branchId,
+    this.supplierId,
+    required this.supplierName,
+    this.supplierInvoiceNo,
+    required this.paymentMethod,
+    required this.invoiceDiscount,
+    this.notes,
+    required this.createdBy,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.linesJson,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    if (!nullToAbsent || supplierId != null) {
+      map['supplier_id'] = Variable<String>(supplierId);
+    }
+    map['supplier_name'] = Variable<String>(supplierName);
+    if (!nullToAbsent || supplierInvoiceNo != null) {
+      map['supplier_invoice_no'] = Variable<String>(supplierInvoiceNo);
+    }
+    map['payment_method'] = Variable<String>(paymentMethod);
+    map['invoice_discount'] = Variable<int>(invoiceDiscount);
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['created_by'] = Variable<String>(createdBy);
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['lines_json'] = Variable<String>(linesJson);
+    return map;
+  }
+
+  PurchaseDraftsCompanion toCompanion(bool nullToAbsent) {
+    return PurchaseDraftsCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      supplierId: supplierId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supplierId),
+      supplierName: Value(supplierName),
+      supplierInvoiceNo: supplierInvoiceNo == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supplierInvoiceNo),
+      paymentMethod: Value(paymentMethod),
+      invoiceDiscount: Value(invoiceDiscount),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      createdBy: Value(createdBy),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      linesJson: Value(linesJson),
+    );
+  }
+
+  factory PurchaseDraftRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PurchaseDraftRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      supplierId: serializer.fromJson<String?>(json['supplierId']),
+      supplierName: serializer.fromJson<String>(json['supplierName']),
+      supplierInvoiceNo: serializer.fromJson<String?>(
+        json['supplierInvoiceNo'],
+      ),
+      paymentMethod: serializer.fromJson<String>(json['paymentMethod']),
+      invoiceDiscount: serializer.fromJson<int>(json['invoiceDiscount']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      linesJson: serializer.fromJson<String>(json['linesJson']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'supplierId': serializer.toJson<String?>(supplierId),
+      'supplierName': serializer.toJson<String>(supplierName),
+      'supplierInvoiceNo': serializer.toJson<String?>(supplierInvoiceNo),
+      'paymentMethod': serializer.toJson<String>(paymentMethod),
+      'invoiceDiscount': serializer.toJson<int>(invoiceDiscount),
+      'notes': serializer.toJson<String?>(notes),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'linesJson': serializer.toJson<String>(linesJson),
+    };
+  }
+
+  PurchaseDraftRow copyWith({
+    String? id,
+    String? branchId,
+    Value<String?> supplierId = const Value.absent(),
+    String? supplierName,
+    Value<String?> supplierInvoiceNo = const Value.absent(),
+    String? paymentMethod,
+    int? invoiceDiscount,
+    Value<String?> notes = const Value.absent(),
+    String? createdBy,
+    int? createdAt,
+    int? updatedAt,
+    String? linesJson,
+  }) => PurchaseDraftRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    supplierId: supplierId.present ? supplierId.value : this.supplierId,
+    supplierName: supplierName ?? this.supplierName,
+    supplierInvoiceNo: supplierInvoiceNo.present
+        ? supplierInvoiceNo.value
+        : this.supplierInvoiceNo,
+    paymentMethod: paymentMethod ?? this.paymentMethod,
+    invoiceDiscount: invoiceDiscount ?? this.invoiceDiscount,
+    notes: notes.present ? notes.value : this.notes,
+    createdBy: createdBy ?? this.createdBy,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    linesJson: linesJson ?? this.linesJson,
+  );
+  PurchaseDraftRow copyWithCompanion(PurchaseDraftsCompanion data) {
+    return PurchaseDraftRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      supplierId: data.supplierId.present
+          ? data.supplierId.value
+          : this.supplierId,
+      supplierName: data.supplierName.present
+          ? data.supplierName.value
+          : this.supplierName,
+      supplierInvoiceNo: data.supplierInvoiceNo.present
+          ? data.supplierInvoiceNo.value
+          : this.supplierInvoiceNo,
+      paymentMethod: data.paymentMethod.present
+          ? data.paymentMethod.value
+          : this.paymentMethod,
+      invoiceDiscount: data.invoiceDiscount.present
+          ? data.invoiceDiscount.value
+          : this.invoiceDiscount,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      linesJson: data.linesJson.present ? data.linesJson.value : this.linesJson,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PurchaseDraftRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('supplierId: $supplierId, ')
+          ..write('supplierName: $supplierName, ')
+          ..write('supplierInvoiceNo: $supplierInvoiceNo, ')
+          ..write('paymentMethod: $paymentMethod, ')
+          ..write('invoiceDiscount: $invoiceDiscount, ')
+          ..write('notes: $notes, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('linesJson: $linesJson')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    branchId,
+    supplierId,
+    supplierName,
+    supplierInvoiceNo,
+    paymentMethod,
+    invoiceDiscount,
+    notes,
+    createdBy,
+    createdAt,
+    updatedAt,
+    linesJson,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PurchaseDraftRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.supplierId == this.supplierId &&
+          other.supplierName == this.supplierName &&
+          other.supplierInvoiceNo == this.supplierInvoiceNo &&
+          other.paymentMethod == this.paymentMethod &&
+          other.invoiceDiscount == this.invoiceDiscount &&
+          other.notes == this.notes &&
+          other.createdBy == this.createdBy &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.linesJson == this.linesJson);
+}
+
+class PurchaseDraftsCompanion extends UpdateCompanion<PurchaseDraftRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String?> supplierId;
+  final Value<String> supplierName;
+  final Value<String?> supplierInvoiceNo;
+  final Value<String> paymentMethod;
+  final Value<int> invoiceDiscount;
+  final Value<String?> notes;
+  final Value<String> createdBy;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<String> linesJson;
+  final Value<int> rowid;
+  const PurchaseDraftsCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.supplierId = const Value.absent(),
+    this.supplierName = const Value.absent(),
+    this.supplierInvoiceNo = const Value.absent(),
+    this.paymentMethod = const Value.absent(),
+    this.invoiceDiscount = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.linesJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PurchaseDraftsCompanion.insert({
+    required String id,
+    required String branchId,
+    this.supplierId = const Value.absent(),
+    this.supplierName = const Value.absent(),
+    this.supplierInvoiceNo = const Value.absent(),
+    this.paymentMethod = const Value.absent(),
+    this.invoiceDiscount = const Value.absent(),
+    this.notes = const Value.absent(),
+    required String createdBy,
+    required int createdAt,
+    required int updatedAt,
+    this.linesJson = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       createdBy = Value(createdBy),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<PurchaseDraftRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? supplierId,
+    Expression<String>? supplierName,
+    Expression<String>? supplierInvoiceNo,
+    Expression<String>? paymentMethod,
+    Expression<int>? invoiceDiscount,
+    Expression<String>? notes,
+    Expression<String>? createdBy,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<String>? linesJson,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (supplierId != null) 'supplier_id': supplierId,
+      if (supplierName != null) 'supplier_name': supplierName,
+      if (supplierInvoiceNo != null) 'supplier_invoice_no': supplierInvoiceNo,
+      if (paymentMethod != null) 'payment_method': paymentMethod,
+      if (invoiceDiscount != null) 'invoice_discount': invoiceDiscount,
+      if (notes != null) 'notes': notes,
+      if (createdBy != null) 'created_by': createdBy,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (linesJson != null) 'lines_json': linesJson,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PurchaseDraftsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String?>? supplierId,
+    Value<String>? supplierName,
+    Value<String?>? supplierInvoiceNo,
+    Value<String>? paymentMethod,
+    Value<int>? invoiceDiscount,
+    Value<String?>? notes,
+    Value<String>? createdBy,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<String>? linesJson,
+    Value<int>? rowid,
+  }) {
+    return PurchaseDraftsCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      supplierId: supplierId ?? this.supplierId,
+      supplierName: supplierName ?? this.supplierName,
+      supplierInvoiceNo: supplierInvoiceNo ?? this.supplierInvoiceNo,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      invoiceDiscount: invoiceDiscount ?? this.invoiceDiscount,
+      notes: notes ?? this.notes,
+      createdBy: createdBy ?? this.createdBy,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      linesJson: linesJson ?? this.linesJson,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (supplierId.present) {
+      map['supplier_id'] = Variable<String>(supplierId.value);
+    }
+    if (supplierName.present) {
+      map['supplier_name'] = Variable<String>(supplierName.value);
+    }
+    if (supplierInvoiceNo.present) {
+      map['supplier_invoice_no'] = Variable<String>(supplierInvoiceNo.value);
+    }
+    if (paymentMethod.present) {
+      map['payment_method'] = Variable<String>(paymentMethod.value);
+    }
+    if (invoiceDiscount.present) {
+      map['invoice_discount'] = Variable<int>(invoiceDiscount.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (linesJson.present) {
+      map['lines_json'] = Variable<String>(linesJson.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PurchaseDraftsCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('supplierId: $supplierId, ')
+          ..write('supplierName: $supplierName, ')
+          ..write('supplierInvoiceNo: $supplierInvoiceNo, ')
+          ..write('paymentMethod: $paymentMethod, ')
+          ..write('invoiceDiscount: $invoiceDiscount, ')
+          ..write('notes: $notes, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('linesJson: $linesJson, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SyncOutboxTable extends SyncOutbox
     with TableInfo<$SyncOutboxTable, OutboxRow> {
   @override
@@ -17032,6 +19008,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $StockAlertsTable stockAlerts = $StockAlertsTable(this);
+  late final $PurchasesTable purchases = $PurchasesTable(this);
+  late final $PurchaseDraftsTable purchaseDrafts = $PurchaseDraftsTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
   late final $SyncCursorsTable syncCursors = $SyncCursorsTable(this);
   late final $SyncStateTable syncState = $SyncStateTable(this);
@@ -17084,6 +19062,18 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_stock_alerts_branch_resolved',
     'CREATE INDEX idx_stock_alerts_branch_resolved ON stock_alerts (branch_id, resolved)',
   );
+  late final Index idxPurchasesBranchTime = Index(
+    'idx_purchases_branch_time',
+    'CREATE INDEX idx_purchases_branch_time ON purchases (branch_id, device_time)',
+  );
+  late final Index idxPurchasesSupplierTime = Index(
+    'idx_purchases_supplier_time',
+    'CREATE INDEX idx_purchases_supplier_time ON purchases (supplier_id, device_time)',
+  );
+  late final Index idxPurchaseDraftsBranchUpdated = Index(
+    'idx_purchase_drafts_branch_updated',
+    'CREATE INDEX idx_purchase_drafts_branch_updated ON purchase_drafts (branch_id, updated_at)',
+  );
   late final Index idxOutboxStatusSeq = Index(
     'idx_outbox_status_seq',
     'CREATE INDEX idx_outbox_status_seq ON sync_outbox (status, seq)',
@@ -17116,6 +19106,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     stockWaste,
     stockCountDrafts,
     stockAlerts,
+    purchases,
+    purchaseDrafts,
     syncOutbox,
     syncCursors,
     syncState,
@@ -17132,6 +19124,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxStockWasteBranchTime,
     idxStockCountDraftsBranchUpdated,
     idxStockAlertsBranchResolved,
+    idxPurchasesBranchTime,
+    idxPurchasesSupplierTime,
+    idxPurchaseDraftsBranchUpdated,
     idxOutboxStatusSeq,
   ];
 }
@@ -24659,6 +26654,912 @@ typedef $$StockAlertsTableProcessedTableManager =
       StockAlertRow,
       PrefetchHooks Function()
     >;
+typedef $$PurchasesTableCreateCompanionBuilder = PurchasesCompanion Function({
+  required String id,
+  required String branchId,
+  required String deviceId,
+  required int deviceSeq,
+  required int deviceTime,
+  required String businessDay,
+  required String createdBy,
+  required String payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  required String purchaseNo,
+  Value<String?> supplierId,
+  required String supplierName,
+  Value<String?> supplierInvoiceNo,
+  Value<String> paymentMethod,
+  required int subTotal,
+  Value<int> discount,
+  Value<int> tax,
+  required int total,
+  Value<String?> notes,
+  required String linesJson,
+  required int lineCount,
+  Value<int> rowid,
+});
+typedef $$PurchasesTableUpdateCompanionBuilder = PurchasesCompanion Function({
+  Value<String> id,
+  Value<String> branchId,
+  Value<String> deviceId,
+  Value<int> deviceSeq,
+  Value<int> deviceTime,
+  Value<String> businessDay,
+  Value<String> createdBy,
+  Value<String> payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  Value<String> purchaseNo,
+  Value<String?> supplierId,
+  Value<String> supplierName,
+  Value<String?> supplierInvoiceNo,
+  Value<String> paymentMethod,
+  Value<int> subTotal,
+  Value<int> discount,
+  Value<int> tax,
+  Value<int> total,
+  Value<String?> notes,
+  Value<String> linesJson,
+  Value<int> lineCount,
+  Value<int> rowid,
+});
+
+class $$PurchasesTableFilterComposer
+    extends Composer<_$AppDatabase, $PurchasesTable> {
+  $$PurchasesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get purchaseNo => $composableBuilder(
+    column: $table.purchaseNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplierName => $composableBuilder(
+    column: $table.supplierName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplierInvoiceNo => $composableBuilder(
+    column: $table.supplierInvoiceNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get paymentMethod => $composableBuilder(
+    column: $table.paymentMethod,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get subTotal => $composableBuilder(
+    column: $table.subTotal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get discount => $composableBuilder(
+    column: $table.discount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tax => $composableBuilder(
+    column: $table.tax,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PurchasesTableOrderingComposer
+    extends Composer<_$AppDatabase, $PurchasesTable> {
+  $$PurchasesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get purchaseNo => $composableBuilder(
+    column: $table.purchaseNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supplierName => $composableBuilder(
+    column: $table.supplierName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supplierInvoiceNo => $composableBuilder(
+    column: $table.supplierInvoiceNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get paymentMethod => $composableBuilder(
+    column: $table.paymentMethod,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get subTotal => $composableBuilder(
+    column: $table.subTotal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get discount => $composableBuilder(
+    column: $table.discount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tax => $composableBuilder(
+    column: $table.tax,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PurchasesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PurchasesTable> {
+  $$PurchasesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get purchaseNo => $composableBuilder(
+    column: $table.purchaseNo,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get supplierName => $composableBuilder(
+    column: $table.supplierName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get supplierInvoiceNo => $composableBuilder(
+    column: $table.supplierInvoiceNo,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get paymentMethod => $composableBuilder(
+    column: $table.paymentMethod,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get subTotal =>
+      $composableBuilder(column: $table.subTotal, builder: (column) => column);
+
+  GeneratedColumn<int> get discount =>
+      $composableBuilder(column: $table.discount, builder: (column) => column);
+
+  GeneratedColumn<int> get tax =>
+      $composableBuilder(column: $table.tax, builder: (column) => column);
+
+  GeneratedColumn<int> get total =>
+      $composableBuilder(column: $table.total, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get linesJson =>
+      $composableBuilder(column: $table.linesJson, builder: (column) => column);
+
+  GeneratedColumn<int> get lineCount =>
+      $composableBuilder(column: $table.lineCount, builder: (column) => column);
+}
+
+class $$PurchasesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PurchasesTable,
+          PurchaseRow,
+          $$PurchasesTableFilterComposer,
+          $$PurchasesTableOrderingComposer,
+          $$PurchasesTableAnnotationComposer,
+          $$PurchasesTableCreateCompanionBuilder,
+          $$PurchasesTableUpdateCompanionBuilder,
+          (
+            PurchaseRow,
+            BaseReferences<_$AppDatabase, $PurchasesTable, PurchaseRow>,
+          ),
+          PurchaseRow,
+          PrefetchHooks Function()
+        > {
+  $$PurchasesTableTableManager(_$AppDatabase db, $PurchasesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PurchasesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PurchasesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PurchasesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String> purchaseNo = const Value.absent(),
+                Value<String?> supplierId = const Value.absent(),
+                Value<String> supplierName = const Value.absent(),
+                Value<String?> supplierInvoiceNo = const Value.absent(),
+                Value<String> paymentMethod = const Value.absent(),
+                Value<int> subTotal = const Value.absent(),
+                Value<int> discount = const Value.absent(),
+                Value<int> tax = const Value.absent(),
+                Value<int> total = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> linesJson = const Value.absent(),
+                Value<int> lineCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PurchasesCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                purchaseNo: purchaseNo,
+                supplierId: supplierId,
+                supplierName: supplierName,
+                supplierInvoiceNo: supplierInvoiceNo,
+                paymentMethod: paymentMethod,
+                subTotal: subTotal,
+                discount: discount,
+                tax: tax,
+                total: total,
+                notes: notes,
+                linesJson: linesJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                required String purchaseNo,
+                Value<String?> supplierId = const Value.absent(),
+                required String supplierName,
+                Value<String?> supplierInvoiceNo = const Value.absent(),
+                Value<String> paymentMethod = const Value.absent(),
+                required int subTotal,
+                Value<int> discount = const Value.absent(),
+                Value<int> tax = const Value.absent(),
+                required int total,
+                Value<String?> notes = const Value.absent(),
+                required String linesJson,
+                required int lineCount,
+                Value<int> rowid = const Value.absent(),
+              }) => PurchasesCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                purchaseNo: purchaseNo,
+                supplierId: supplierId,
+                supplierName: supplierName,
+                supplierInvoiceNo: supplierInvoiceNo,
+                paymentMethod: paymentMethod,
+                subTotal: subTotal,
+                discount: discount,
+                tax: tax,
+                total: total,
+                notes: notes,
+                linesJson: linesJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PurchasesTable, PurchaseRow>(table),
+                  BaseReferences<_$AppDatabase, $PurchasesTable, PurchaseRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PurchasesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PurchasesTable,
+      PurchaseRow,
+      $$PurchasesTableFilterComposer,
+      $$PurchasesTableOrderingComposer,
+      $$PurchasesTableAnnotationComposer,
+      $$PurchasesTableCreateCompanionBuilder,
+      $$PurchasesTableUpdateCompanionBuilder,
+      (
+        PurchaseRow,
+        BaseReferences<_$AppDatabase, $PurchasesTable, PurchaseRow>,
+      ),
+      PurchaseRow,
+      PrefetchHooks Function()
+    >;
+typedef $$PurchaseDraftsTableCreateCompanionBuilder =
+    PurchaseDraftsCompanion Function({
+      required String id,
+      required String branchId,
+      Value<String?> supplierId,
+      Value<String> supplierName,
+      Value<String?> supplierInvoiceNo,
+      Value<String> paymentMethod,
+      Value<int> invoiceDiscount,
+      Value<String?> notes,
+      required String createdBy,
+      required int createdAt,
+      required int updatedAt,
+      Value<String> linesJson,
+      Value<int> rowid,
+    });
+typedef $$PurchaseDraftsTableUpdateCompanionBuilder =
+    PurchaseDraftsCompanion Function({
+      Value<String> id,
+      Value<String> branchId,
+      Value<String?> supplierId,
+      Value<String> supplierName,
+      Value<String?> supplierInvoiceNo,
+      Value<String> paymentMethod,
+      Value<int> invoiceDiscount,
+      Value<String?> notes,
+      Value<String> createdBy,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<String> linesJson,
+      Value<int> rowid,
+    });
+
+class $$PurchaseDraftsTableFilterComposer
+    extends Composer<_$AppDatabase, $PurchaseDraftsTable> {
+  $$PurchaseDraftsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplierName => $composableBuilder(
+    column: $table.supplierName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplierInvoiceNo => $composableBuilder(
+    column: $table.supplierInvoiceNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get paymentMethod => $composableBuilder(
+    column: $table.paymentMethod,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get invoiceDiscount => $composableBuilder(
+    column: $table.invoiceDiscount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PurchaseDraftsTableOrderingComposer
+    extends Composer<_$AppDatabase, $PurchaseDraftsTable> {
+  $$PurchaseDraftsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supplierName => $composableBuilder(
+    column: $table.supplierName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supplierInvoiceNo => $composableBuilder(
+    column: $table.supplierInvoiceNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get paymentMethod => $composableBuilder(
+    column: $table.paymentMethod,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get invoiceDiscount => $composableBuilder(
+    column: $table.invoiceDiscount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get linesJson => $composableBuilder(
+    column: $table.linesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PurchaseDraftsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PurchaseDraftsTable> {
+  $$PurchaseDraftsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get supplierName => $composableBuilder(
+    column: $table.supplierName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get supplierInvoiceNo => $composableBuilder(
+    column: $table.supplierInvoiceNo,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get paymentMethod => $composableBuilder(
+    column: $table.paymentMethod,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get invoiceDiscount => $composableBuilder(
+    column: $table.invoiceDiscount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get linesJson =>
+      $composableBuilder(column: $table.linesJson, builder: (column) => column);
+}
+
+class $$PurchaseDraftsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PurchaseDraftsTable,
+          PurchaseDraftRow,
+          $$PurchaseDraftsTableFilterComposer,
+          $$PurchaseDraftsTableOrderingComposer,
+          $$PurchaseDraftsTableAnnotationComposer,
+          $$PurchaseDraftsTableCreateCompanionBuilder,
+          $$PurchaseDraftsTableUpdateCompanionBuilder,
+          (
+            PurchaseDraftRow,
+            BaseReferences<
+              _$AppDatabase,
+              $PurchaseDraftsTable,
+              PurchaseDraftRow
+            >,
+          ),
+          PurchaseDraftRow,
+          PrefetchHooks Function()
+        > {
+  $$PurchaseDraftsTableTableManager(
+    _$AppDatabase db,
+    $PurchaseDraftsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PurchaseDraftsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PurchaseDraftsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PurchaseDraftsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String?> supplierId = const Value.absent(),
+                Value<String> supplierName = const Value.absent(),
+                Value<String?> supplierInvoiceNo = const Value.absent(),
+                Value<String> paymentMethod = const Value.absent(),
+                Value<int> invoiceDiscount = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<String> linesJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PurchaseDraftsCompanion(
+                id: id,
+                branchId: branchId,
+                supplierId: supplierId,
+                supplierName: supplierName,
+                supplierInvoiceNo: supplierInvoiceNo,
+                paymentMethod: paymentMethod,
+                invoiceDiscount: invoiceDiscount,
+                notes: notes,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                linesJson: linesJson,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                Value<String?> supplierId = const Value.absent(),
+                Value<String> supplierName = const Value.absent(),
+                Value<String?> supplierInvoiceNo = const Value.absent(),
+                Value<String> paymentMethod = const Value.absent(),
+                Value<int> invoiceDiscount = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                required String createdBy,
+                required int createdAt,
+                required int updatedAt,
+                Value<String> linesJson = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PurchaseDraftsCompanion.insert(
+                id: id,
+                branchId: branchId,
+                supplierId: supplierId,
+                supplierName: supplierName,
+                supplierInvoiceNo: supplierInvoiceNo,
+                paymentMethod: paymentMethod,
+                invoiceDiscount: invoiceDiscount,
+                notes: notes,
+                createdBy: createdBy,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                linesJson: linesJson,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PurchaseDraftsTable, PurchaseDraftRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PurchaseDraftsTable,
+                    PurchaseDraftRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PurchaseDraftsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PurchaseDraftsTable,
+      PurchaseDraftRow,
+      $$PurchaseDraftsTableFilterComposer,
+      $$PurchaseDraftsTableOrderingComposer,
+      $$PurchaseDraftsTableAnnotationComposer,
+      $$PurchaseDraftsTableCreateCompanionBuilder,
+      $$PurchaseDraftsTableUpdateCompanionBuilder,
+      (
+        PurchaseDraftRow,
+        BaseReferences<_$AppDatabase, $PurchaseDraftsTable, PurchaseDraftRow>,
+      ),
+      PurchaseDraftRow,
+      PrefetchHooks Function()
+    >;
 typedef $$SyncOutboxTableCreateCompanionBuilder = SyncOutboxCompanion Function({
   Value<int> seq,
   required String docType,
@@ -25580,6 +28481,10 @@ class $AppDatabaseManager {
       $$StockCountDraftsTableTableManager(_db, _db.stockCountDrafts);
   $$StockAlertsTableTableManager get stockAlerts =>
       $$StockAlertsTableTableManager(_db, _db.stockAlerts);
+  $$PurchasesTableTableManager get purchases =>
+      $$PurchasesTableTableManager(_db, _db.purchases);
+  $$PurchaseDraftsTableTableManager get purchaseDrafts =>
+      $$PurchaseDraftsTableTableManager(_db, _db.purchaseDrafts);
   $$SyncOutboxTableTableManager get syncOutbox =>
       $$SyncOutboxTableTableManager(_db, _db.syncOutbox);
   $$SyncCursorsTableTableManager get syncCursors =>

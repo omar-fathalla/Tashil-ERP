@@ -1051,15 +1051,24 @@ async function runSingleOrderedPass(
       const levelKey = buildStockLevelId(m.branchId, m.productId);
       const acc = accumulators.get(levelKey)!;
 
-      // Resolve unitCost: SALE/WASTE/etc. fall back to product's current costPrice
-      // when caller omitted unitCost (0).
-      const resolvedUnitCost = m.unitCost > 0 ? m.unitCost : pInfo.costPrice;
+      // Resolve unitCost: PURCHASE lines with an explicit `unitCost` (including
+      // 0 for bonus/free lines validated by `syncPush`) keep that exact value,
+      // while omitted-cost legacy/imported PURCHASE lines and SALE/WASTE/OPENING
+      // lines with unitCost 0 fall back to `pInfo.costPrice` so omitted costs
+      // never drag weighted average cost toward 0.
+      const hasExplicitPurchaseCost =
+        m.sourceType === "PURCHASE" && m.hasExplicitUnitCost === true;
+      const resolvedUnitCost = hasExplicitPurchaseCost
+        ? m.unitCost
+        : m.unitCost > 0
+          ? m.unitCost
+          : pInfo.costPrice;
 
       if (
         m.updatesWeightedCost &&
         pInfo.exists &&
         m.quantityMilli > 0 &&
-        (m.sourceType === "PURCHASE" || resolvedUnitCost > 0)
+        (hasExplicitPurchaseCost || resolvedUnitCost > 0)
       ) {
         let companyOldQty = otherBranchesQtyByProduct.get(m.productId) ?? 0;
         for (const candidateAcc of accumulators.values()) {

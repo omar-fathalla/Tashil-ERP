@@ -27,6 +27,11 @@ import {
   validateOfflineProductCreate,
 } from "../core/productsOffline";
 import {
+  authorizeReceivingActor,
+  isReceivingDocumentCollection,
+  validatePurchasePayload,
+} from "../core/receiving";
+import {
   classifyFirestoreTransactionError,
   computeDocumentFlags,
   evaluateDeviceSyncProgress,
@@ -477,6 +482,56 @@ export const syncPush = onCall(
                       )
                     : null;
                 const authz = authorizeInventoryDocumentActor({
+                  collection: item.collection,
+                  memberExists: memberSnap.exists,
+                  memberData,
+                  roleExists: roleSnap?.exists ?? false,
+                  roleData: roleSnap?.exists
+                    ? (roleSnap.data() as Record<string, unknown>)
+                    : undefined,
+                  enabledModules: enabledModulesList,
+                });
+                if (!authz.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: authz.reason,
+                  };
+                }
+              } else if (isReceivingDocumentCollection(item.collection)) {
+                // Step 10 receiving documents (`purchases`): validate integer
+                // factor/cost/total invariants and authorize `createdBy` actor
+                // (`receiving.create`) before any write (`TAS2-18`).
+                const checked = validatePurchasePayload(cleanPayload);
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
+                const actorMemberId = checked.createdBy;
+                const memberSnap = await tx.get(
+                  db.doc(
+                    `companies/${claims.companyId}/members/${actorMemberId}`
+                  )
+                );
+                const memberData = memberSnap.exists
+                  ? (memberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const memberRoleId =
+                  typeof memberData?.roleId === "string"
+                    ? memberData.roleId.trim()
+                    : "";
+                const roleSnap =
+                  memberSnap.exists && memberRoleId && memberRoleId !== "owner"
+                    ? await tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${memberRoleId}`
+                        )
+                      )
+                    : null;
+                const authz = authorizeReceivingActor({
                   collection: item.collection,
                   memberExists: memberSnap.exists,
                   memberData,

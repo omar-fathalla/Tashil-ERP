@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/database/tables/core_tables.dart';
 import 'package:tashil_erp/core/database/tables/inventory_tables.dart';
 import 'package:tashil_erp/core/database/tables/parties_tables.dart';
 import 'package:tashil_erp/core/database/tables/products_tables.dart';
+import 'package:tashil_erp/core/database/tables/receiving_tables.dart';
 import 'package:tashil_erp/core/database/tables/stock_sync_tables.dart';
 
 export 'tables/core_tables.dart';
@@ -14,6 +15,7 @@ export 'tables/inventory_tables.dart';
 export 'tables/mixins.dart';
 export 'tables/parties_tables.dart';
 export 'tables/products_tables.dart';
+export 'tables/receiving_tables.dart';
 export 'tables/stock_sync_tables.dart';
 
 part 'app_database.g.dart';
@@ -49,6 +51,8 @@ part 'app_database.g.dart';
     StockWaste,
     StockCountDrafts,
     StockAlerts,
+    Purchases,
+    PurchaseDrafts,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -84,8 +88,9 @@ class AppDatabase extends _$AppDatabase {
   /// `stock_waste`, `stock_count_drafts`, and `stock_alerts`.
   /// Version `3` (`TAS2-16`, Step 09): adds nullable `created_by` to
   /// `local_stock_movements` (`docs/decisions.md` #22).
+  /// Version `4` (`TAS2-18`, Step 10): adds `purchases` and `purchase_drafts`.
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -107,6 +112,13 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await m.addColumn(localStockMovements, localStockMovements.createdBy);
+      }
+      if (from < 4) {
+        await m.createTable(purchases);
+        await m.createIndex(idxPurchasesBranchTime);
+        await m.createIndex(idxPurchasesSupplierTime);
+        await m.createTable(purchaseDrafts);
+        await m.createIndex(idxPurchaseDraftsBranchUpdated);
       }
     },
     beforeOpen: (details) async {

@@ -28,6 +28,12 @@ export interface DerivedStockMovement {
   readonly quantityMilli: number;
   /** Unit cost in integer piastres per base unit. */
   readonly unitCost: number;
+  /**
+   * `true` when the source line explicitly supplied `unitCost` or `costPrice`
+   * (including explicit `0` for bonus/free PURCHASE lines); `false` when
+   * omitted so legacy/imported lines fall back to the product's `costPrice`.
+   */
+  readonly hasExplicitUnitCost?: boolean;
   readonly sourceType: StockMovementSourceType;
   readonly sourceId: string;
   readonly lineNo: number;
@@ -285,6 +291,8 @@ function mapLineMovements(
       signedQty = options.sign === 1 ? baseQty : -baseQty;
     }
 
+    const hasExplicitUnitCost =
+      line.unitCost !== undefined || line.costPrice !== undefined;
     const unitCost =
       line.unitCost !== undefined
         ? readSafeInt(line, "unitCost")
@@ -303,6 +311,7 @@ function mapLineMovements(
       productId,
       quantityMilli: signedQty,
       unitCost,
+      hasExplicitUnitCost,
       sourceType: options.sourceType,
       sourceId: ctx.docId,
       lineNo,

@@ -15,26 +15,35 @@ void main() {
     });
 
     test(
-      'drift_schema_v3.json matches live AppDatabase at version 3',
+      'drift_schema_v4.json matches live AppDatabase at version 4',
       () async {
-        final connection = await verifier.startAt(3);
+        final connection = await verifier.startAt(4);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 3);
+        await verifier.migrateAndValidate(db, 4);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v3 preserving existing data (TAS2-16)',
+      'migrates cleanly from v1 to v4 preserving existing data (TAS2-18)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 3);
+        await verifier.migrateAndValidate(db, 4);
       },
     );
+
+    test('migrates cleanly from v3 to v4 adding purchases & purchase_drafts '
+        '(TAS2-18)', () async {
+      final connection = await verifier.startAt(3);
+      final db = AppDatabase(connection);
+      addTearDown(db.close);
+
+      await verifier.migrateAndValidate(db, 4);
+    });
 
     test(
       'migrates cleanly from v2 to v3 preserving legacy local_stock_movements '
@@ -62,7 +71,7 @@ void main() {
         ''');
         addTearDown(legacyDb.close);
 
-        await verifier.migrateAndValidate(legacyDb, 3);
+        await verifier.migrateAndValidate(legacyDb, 4);
 
         final rows = await legacyDb.select(legacyDb.localStockMovements).get();
         expect(rows, hasLength(1));
@@ -104,6 +113,9 @@ void main() {
             'idx_stock_waste_branch_time',
             'idx_stock_count_drafts_branch_updated',
             'idx_stock_alerts_branch_resolved',
+            'idx_purchases_branch_time',
+            'idx_purchases_supplier_time',
+            'idx_purchase_drafts_branch_updated',
           }),
         );
       },
