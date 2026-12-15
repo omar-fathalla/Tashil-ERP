@@ -15,6 +15,7 @@ import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
+import 'package:tashil_erp/features/scanning/barcode_scanner_listener.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
 
 /// Fast offline-first product search screen by Arabic/English name (FTS5) and
@@ -54,15 +55,18 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     ref.read(productSearchQueryProvider.notifier).updateQuery(value);
   }
 
+  void _applyScannedCode(String code) {
+    _searchController.text = code;
+    _onQueryChanged(code);
+  }
+
   Future<void> _scanToSearch() async {
     final event = await CameraBarcodeScannerScreen.scanOnce(
       context,
       title: 'مسح للبحث عن صنف',
     );
     if (!mounted || event == null) return;
-    final query = event.lookupBarcode;
-    _searchController.text = query;
-    _onQueryChanged(query);
+    _applyScannedCode(event.lookupBarcode);
   }
 
   Future<void> _openProductForm({String? productId}) async {
@@ -110,189 +114,195 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('الأصناف والبحث'),
-        actions: [
-          if (canEdit && widget.onProductSelected == null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: TashilSpacing.sm),
-              child: FilledButton.tonalIcon(
-                key: const Key('product_search_add_button'),
-                onPressed: isOnline ? _openProductForm : null,
-                icon: const Icon(Icons.add),
-                label: const Text('إضافة صنف'),
+    return BarcodeScannerListener(
+      onScan: (event) => _applyScannedCode(event.lookupBarcode),
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('الأصناف والبحث'),
+          actions: [
+            if (canEdit && widget.onProductSelected == null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  end: TashilSpacing.sm,
+                ),
+                child: FilledButton.tonalIcon(
+                  key: const Key('product_search_add_button'),
+                  onPressed: isOnline ? _openProductForm : null,
+                  icon: const Icon(Icons.add),
+                  label: const Text('إضافة صنف'),
+                ),
               ),
-            ),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (canEdit && widget.onProductSelected == null && !isOnline)
+          ],
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (canEdit && widget.onProductSelected == null && !isOnline)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  TashilSpacing.page,
+                  TashilSpacing.sm,
+                  TashilSpacing.page,
+                  0,
+                ),
+                child: Card(
+                  key: const Key('product_search_offline_add_banner'),
+                  color: scheme.secondaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(TashilSpacing.sm),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.cloud_off_outlined,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: TashilSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            'إضافة وتعديل الأصناف متاحة عند الاتصال بالإنترنت '
+                            'فقط — البحث يعمل بدون إنترنت.',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 TashilSpacing.page,
-                TashilSpacing.sm,
+                TashilSpacing.md,
                 TashilSpacing.page,
-                0,
+                TashilSpacing.sm,
               ),
-              child: Card(
-                key: const Key('product_search_offline_add_banner'),
-                color: scheme.secondaryContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(TashilSpacing.sm),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.cloud_off_outlined,
-                        color: scheme.onSecondaryContainer,
-                      ),
-                      const SizedBox(width: TashilSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          'إضافة وتعديل الأصناف متاحة عند الاتصال بالإنترنت '
-                          'فقط — البحث يعمل بدون إنترنت.',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: scheme.onSecondaryContainer,
-                          ),
-                        ),
-                      ),
-                    ],
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TashilTextField(
+                      key: const Key('product_search_field'),
+                      controller: _searchController,
+                      label: 'ابحث بالاسم أو الباركود أو الكود',
+                      leadingIcon: Icons.search,
+                      clearable: true,
+                      onChanged: _onQueryChanged,
+                    ),
+                  ),
+                  const SizedBox(width: TashilSpacing.xs),
+                  IconButton.filledTonal(
+                    key: const Key('product_search_scan_button'),
+                    tooltip: 'مسح الباركود بالكاميرا',
+                    onPressed: _scanToSearch,
+                    icon: const Icon(Icons.qr_code_scanner),
+                  ),
+                ],
+              ),
+            ),
+            CategoryFilterBar(
+              selectedCategoryId: selectedCategoryId,
+              onSelected: (catId) => ref
+                  .read(productSearchCategoryProvider.notifier)
+                  .select(catId),
+            ),
+            const SizedBox(height: TashilSpacing.xs),
+            Expanded(
+              child: resultsAsync.when(
+                loading: () => const Center(child: DelayedLoadingIndicator()),
+                error: (error, _) => Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(TashilSpacing.page),
+                    child: Text('تعذّر البحث في الأصناف: $error'),
                   ),
                 ),
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              TashilSpacing.page,
-              TashilSpacing.md,
-              TashilSpacing.page,
-              TashilSpacing.sm,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TashilTextField(
-                    key: const Key('product_search_field'),
-                    controller: _searchController,
-                    label: 'ابحث بالاسم أو الباركود أو الكود',
-                    leadingIcon: Icons.search,
-                    clearable: true,
-                    onChanged: _onQueryChanged,
-                  ),
-                ),
-                const SizedBox(width: TashilSpacing.xs),
-                IconButton.filledTonal(
-                  key: const Key('product_search_scan_button'),
-                  tooltip: 'مسح الباركود بالكاميرا',
-                  onPressed: _scanToSearch,
-                  icon: const Icon(Icons.qr_code_scanner),
-                ),
-              ],
-            ),
-          ),
-          CategoryFilterBar(
-            selectedCategoryId: selectedCategoryId,
-            onSelected: (catId) =>
-                ref.read(productSearchCategoryProvider.notifier).select(catId),
-          ),
-          const SizedBox(height: TashilSpacing.xs),
-          Expanded(
-            child: resultsAsync.when(
-              loading: () => const Center(child: DelayedLoadingIndicator()),
-              error: (error, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(TashilSpacing.page),
-                  child: Text('تعذّر البحث في الأصناف: $error'),
-                ),
-              ),
-              data: (hits) {
-                if (hits.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(TashilSpacing.xl),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            query.trim().isEmpty
-                                ? Icons.inventory_2_outlined
-                                : Icons.search_off_outlined,
-                            size: 40,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: TashilSpacing.md),
-                          Text(
-                            query.trim().isEmpty
-                                ? 'لا توجد أصناف مسجلة بعد'
-                                : 'لا توجد نتائج مطابقة للبحث',
-                            key: const Key('product_search_empty_state'),
-                            style: textTheme.titleMedium,
-                            textAlign: TextAlign.center,
-                          ),
-                          if (query.trim().isNotEmpty) ...[
-                            const SizedBox(height: TashilSpacing.xs),
+                data: (hits) {
+                  if (hits.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(TashilSpacing.xl),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              query.trim().isEmpty
+                                  ? Icons.inventory_2_outlined
+                                  : Icons.search_off_outlined,
+                              size: 40,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: TashilSpacing.md),
                             Text(
-                              'جرّب جزءاً آخر من الاسم أو امسح الباركود.',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                              query.trim().isEmpty
+                                  ? 'لا توجد أصناف مسجلة بعد'
+                                  : 'لا توجد نتائج مطابقة للبحث',
+                              key: const Key('product_search_empty_state'),
+                              style: textTheme.titleMedium,
                               textAlign: TextAlign.center,
                             ),
+                            if (query.trim().isNotEmpty) ...[
+                              const SizedBox(height: TashilSpacing.xs),
+                              Text(
+                                'جرّب جزءاً آخر من الاسم أو امسح الباركود.',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(
-                    TashilSpacing.page,
-                    TashilSpacing.xs,
-                    TashilSpacing.page,
-                    TashilSpacing.xl,
-                  ),
-                  itemCount: hits.length + 1,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: TashilSpacing.xs),
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: TashilSpacing.xs,
-                        ),
-                        child: Text(
-                          query.trim().isEmpty
-                              ? 'الأصناف (${hits.length})'
-                              : 'نتائج البحث (${hits.length})',
-                          key: const Key('product_search_result_count'),
-                          style: textTheme.labelLarge?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      );
-                    }
-                    final hit = hits[index - 1];
-                    return _ProductSearchCard(
-                      hit: hit,
-                      onTap: () {
-                        final callback = widget.onProductSelected;
-                        if (callback != null) {
-                          callback(hit);
-                        } else {
-                          unawaited(_openDetailsSheet(hit));
-                        }
-                      },
                     );
-                  },
-                );
-              },
+                  }
+
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(
+                      TashilSpacing.page,
+                      TashilSpacing.xs,
+                      TashilSpacing.page,
+                      TashilSpacing.xl,
+                    ),
+                    itemCount: hits.length + 1,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: TashilSpacing.xs),
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: TashilSpacing.xs,
+                          ),
+                          child: Text(
+                            query.trim().isEmpty
+                                ? 'الأصناف (${hits.length})'
+                                : 'نتائج البحث (${hits.length})',
+                            key: const Key('product_search_result_count'),
+                            style: textTheme.labelLarge?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      }
+                      final hit = hits[index - 1];
+                      return _ProductSearchCard(
+                        hit: hit,
+                        onTap: () {
+                          final callback = widget.onProductSelected;
+                          if (callback != null) {
+                            callback(hit);
+                          } else {
+                            unawaited(_openDetailsSheet(hit));
+                          }
+                        },
+                      );
+                    },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

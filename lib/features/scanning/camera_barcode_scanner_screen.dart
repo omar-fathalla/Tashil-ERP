@@ -138,12 +138,39 @@ class _CameraBarcodeScannerScreenState
         await controller.toggleTorch();
       } on Object {
         if (!mounted) return;
-        setState(() => _cameraError = 'الفلاش غير متاح على هذا الجهاز.');
-        return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('الفلاش غير متاح على هذا الجهاز.')),
+        );
       }
+      return;
     }
     if (!mounted) return;
     setState(() => _torchEnabled = !_torchEnabled);
+  }
+
+  Widget _buildTorchButton() {
+    final controller = _controller;
+    if (controller == null) {
+      return IconButton(
+        key: const Key('camera_scanner_torch_button'),
+        tooltip: _torchEnabled ? 'إيقاف الفلاش' : 'تشغيل الفلاش',
+        icon: Icon(_torchEnabled ? Icons.flash_on : Icons.flash_off_outlined),
+        onPressed: _toggleTorch,
+      );
+    }
+
+    return ValueListenableBuilder<MobileScannerState>(
+      valueListenable: controller,
+      builder: (context, state, _) {
+        final isOn = state.torchState == TorchState.on;
+        return IconButton(
+          key: const Key('camera_scanner_torch_button'),
+          tooltip: isOn ? 'إيقاف الفلاش' : 'تشغيل الفلاش',
+          icon: Icon(isOn ? Icons.flash_on : Icons.flash_off_outlined),
+          onPressed: _toggleTorch,
+        );
+      },
+    );
   }
 
   @override
@@ -155,19 +182,7 @@ class _CameraBarcodeScannerScreenState
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        actions: [
-          IconButton(
-            key: const Key('camera_scanner_torch_button'),
-            tooltip: _torchEnabled ? 'إيقاف الفلاش' : 'تشغيل الفلاش',
-            icon: Icon(
-              _torchEnabled ? Icons.flash_on : Icons.flash_off_outlined,
-            ),
-            onPressed: _toggleTorch,
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(widget.title), actions: [_buildTorchButton()]),
       body: Stack(
         fit: StackFit.expand,
         children: [
