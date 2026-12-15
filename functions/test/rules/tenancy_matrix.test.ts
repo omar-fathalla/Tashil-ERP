@@ -183,6 +183,8 @@ const TENANCY_MATRIX: readonly MatrixRow[] = [
   { label: "purchases/items (branch Y)", docPath: `companies/${CO_A}/purchases/po-y/items/1`, allowRead: BRANCH_Y_ACTIVE },
   { label: "purchaseVoids (branch X)", docPath: `companies/${CO_A}/purchaseVoids/pv-x`, allowRead: BRANCH_X_ACTIVE },
   { label: "purchaseVoids (branch Y)", docPath: `companies/${CO_A}/purchaseVoids/pv-y`, allowRead: BRANCH_Y_ACTIVE },
+  { label: "purchaseReturns (branch X)", docPath: `companies/${CO_A}/purchaseReturns/pr-x`, allowRead: BRANCH_X_ACTIVE },
+  { label: "purchaseReturns (branch Y)", docPath: `companies/${CO_A}/purchaseReturns/pr-y`, allowRead: BRANCH_Y_ACTIVE },
 
   // POS
   { label: "sales (branch X)", docPath: `companies/${CO_A}/sales/s-x`, allowRead: BRANCH_X_ACTIVE },
@@ -256,6 +258,7 @@ const MODULE_GATING_MATRIX: readonly ModuleGateRow[] = [
   { moduleId: "receiving", docPath: `companies/${CO_A}/purchases/po-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "receiving", docPath: `companies/${CO_A}/purchases/po-x/items/1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "receiving", docPath: `companies/${CO_A}/purchaseVoids/pv-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "receiving", docPath: `companies/${CO_A}/purchaseReturns/pr-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "pos", docPath: `companies/${CO_A}/sales/s-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "pos", docPath: `companies/${CO_A}/saleReturns/sr-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "cash_shifts", docPath: `companies/${CO_A}/shifts/sh-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
@@ -310,6 +313,7 @@ const NEW_DOC_CREATE_PATHS: readonly string[] = [
   `companies/${CO_A}/purchases/new-po`,
   `companies/${CO_A}/purchases/po-x/items/99`,
   `companies/${CO_A}/purchaseVoids/new-pv`,
+  `companies/${CO_A}/purchaseReturns/new-pr`,
   `companies/${CO_A}/sales/new-sale`,
   `companies/${CO_A}/saleReturns/new-sr`,
   `companies/${CO_A}/shifts/new-sh`,
@@ -469,11 +473,18 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
     });
     await seedTenancyMatrixFixture(testEnv);
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), `companies/${CO_A}/partyBalances/customer_c1`), {
+      const db = ctx.firestore();
+      await setDoc(doc(db, `companies/${CO_A}/partyBalances/customer_c1`), {
         partyType: "customer",
         partyId: "c1",
         balancePiastres: 12500,
         revision: 1,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/purchaseReturns/pr-x`), {
+        branchId: BRANCH_X,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/purchaseReturns/pr-y`), {
+        branchId: BRANCH_Y,
       });
     });
 
