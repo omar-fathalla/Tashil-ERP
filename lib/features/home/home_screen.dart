@@ -16,6 +16,7 @@ import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/categories_units_screen.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_balance_screen.dart';
 import 'package:tashil_erp/features/parties/presentation/parties_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
@@ -62,6 +63,7 @@ class HomeScreen extends ConsumerWidget {
     final enabledModules = ref.watch(enabledModulesProvider);
     final canEditCatalog = ref.watch(canEditCatalogProvider);
     final hasProductsModule = enabledModules.contains(AppModule.products);
+    final hasInventoryModule = enabledModules.contains(AppModule.inventory);
     final hasPartiesModule = enabledModules.contains(AppModule.parties);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
 
@@ -257,6 +259,25 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const ProductSearchScreen(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (hasInventoryModule) ...[
+            const SizedBox(height: TashilSpacing.md),
+            Card(
+              child: ListTile(
+                key: const Key('home_inventory_stock_tile'),
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: const Text('أرصدة المخزون وحركاته'),
+                subtitle: const Text(
+                  'رصيد كل صنف وقيمته بالتكلفة وسجل الحركات',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const StockBalanceScreen(),
                   ),
                 ),
               ),

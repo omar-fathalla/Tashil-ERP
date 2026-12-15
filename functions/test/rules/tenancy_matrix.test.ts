@@ -5,12 +5,19 @@ import {
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  Timestamp,
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
   setDoc,
   setLogLevel,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -773,6 +780,49 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
       await assertFails(
         setDoc(doc(ownerDb, `users/u-owner-a/companies/${CO_B}`), {
           roleId: "owner",
+        })
+      );
+    });
+  });
+
+  describe("stockMovements filtered ledger queries (TAS2-16)", () => {
+    it("allows branch-scoped date/type ledger queries for active inventory callers and denies cross-branch or client writes", async () => {
+      const deviceXDb = dbForActor("deviceX");
+      const deviceYDb = dbForActor("deviceY");
+      const prodId = "01J000000000000000000000P1";
+      const fromTs = Timestamp.fromMillis(Date.parse("2026-12-15T00:00:00.000Z"));
+      const toTs = Timestamp.fromMillis(Date.parse("2026-12-15T23:59:59.999Z"));
+
+      // Exact query shape used by FirestoreStockMovementsRemoteSource (date + type + limit).
+      const allowedQuery = query(
+        collection(deviceXDb, `companies/${CO_A}/stockMovements`),
+        where("branchId", "==", BRANCH_X),
+        where("productId", "==", prodId),
+        where("sourceType", "==", "SALE"),
+        where("occurredAt", ">=", fromTs),
+        where("occurredAt", "<=", toTs),
+        orderBy("occurredAt", "desc"),
+        limit(51)
+      );
+      await assertSucceeds(getDocs(allowedQuery));
+
+      // Cross-branch query by deviceY targeting BRANCH_X must be denied.
+      const crossBranchQuery = query(
+        collection(deviceYDb, `companies/${CO_A}/stockMovements`),
+        where("branchId", "==", BRANCH_X),
+        where("productId", "==", prodId),
+        orderBy("occurredAt", "desc"),
+        limit(51)
+      );
+      await assertFails(getDocs(crossBranchQuery));
+
+      // Client write with forged createdBy must always be denied.
+      await assertFails(
+        setDoc(doc(deviceXDb, `companies/${CO_A}/stockMovements/forged-1`), {
+          branchId: BRANCH_X,
+          productId: prodId,
+          createdBy: MEM_OWNER,
+          quantityMilli: 1000,
         })
       );
     });

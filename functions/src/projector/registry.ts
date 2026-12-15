@@ -33,6 +33,7 @@ export interface DerivedStockMovement {
   readonly lineNo: number;
   readonly deviceId: string;
   readonly deviceSeq: number;
+  readonly createdBy: string | null;
   readonly occurredAtMs: number;
   readonly businessDay: string;
   /** `true` for PURCHASE movements that update company weighted average cost. */
@@ -219,6 +220,10 @@ function mapLineMovements(
     );
   }
 
+  const rawCreatedBy =
+    typeof ctx.data.createdBy === "string" ? ctx.data.createdBy.trim() : "";
+  const createdBy = rawCreatedBy.length > 0 ? rawCreatedBy : null;
+
   const seenLineNos = new Set<number>();
   const movements: DerivedStockMovement[] = [];
 
@@ -303,6 +308,7 @@ function mapLineMovements(
       lineNo,
       deviceId: ctx.deviceId,
       deviceSeq: ctx.deviceSeq,
+      createdBy,
       occurredAtMs: ctx.occurredAtMs,
       businessDay: ctx.businessDay,
       updatesWeightedCost: options.updatesWeightedCost === true,

@@ -1080,6 +1080,7 @@ async function runSingleOrderedPass(
         lineNo: m.lineNo,
         deviceId: m.deviceId,
         deviceSeq: m.deviceSeq,
+        createdBy: m.createdBy,
         occurredAt: Timestamp.fromMillis(m.occurredAtMs),
         businessDay: m.businessDay,
         createdAt: FieldValue.serverTimestamp(),

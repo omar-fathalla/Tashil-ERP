@@ -114,6 +114,7 @@ void main() {
         expect(moves, hasLength(2));
         expect(moves.every((m) => m.sourceId == result.meta.id), isTrue);
         expect(moves.every((m) => m.deviceSeq == 1), isTrue);
+        expect(moves.every((m) => m.createdBy == _memberId), isTrue);
         expect(moves.every((m) => isValidUlid(m.id)), isTrue);
         expect(moves[0].id.compareTo(moves[1].id), lessThan(0));
 

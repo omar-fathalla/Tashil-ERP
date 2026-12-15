@@ -1016,12 +1016,16 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
       const movesSnap = await db
         .collection(`companies/${companyId}/stockMovements`)
         .get();
-      const movements: Record<string, { quantityMilli: unknown; unitCost: unknown }> = {};
+      const movements: Record<
+        string,
+        { quantityMilli: unknown; unitCost: unknown; createdBy: unknown }
+      > = {};
       for (const doc of movesSnap.docs) {
         const d = doc.data();
         movements[doc.id] = {
           quantityMilli: d.quantityMilli,
           unitCost: d.unitCost,
+          createdBy: d.createdBy ?? null,
         };
       }
 

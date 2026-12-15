@@ -11084,6 +11084,17 @@ class $LocalStockMovementsTable extends LocalStockMovements
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -11095,6 +11106,7 @@ class $LocalStockMovementsTable extends LocalStockMovements
     lineNo,
     deviceSeq,
     deviceTime,
+    createdBy,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -11180,6 +11192,12 @@ class $LocalStockMovementsTable extends LocalStockMovements
     } else if (isInserting) {
       context.missing(_deviceTimeMeta);
     }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    }
     return context;
   }
 
@@ -11225,6 +11243,10 @@ class $LocalStockMovementsTable extends LocalStockMovements
         DriftSqlType.int,
         data['${effectivePrefix}device_time'],
       )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      ),
     );
   }
 
@@ -11250,6 +11272,10 @@ class LocalStockMovementRow extends DataClass
   final int lineNo;
   final int deviceSeq;
   final int deviceTime;
+
+  /// Actor `memberId` from the originating document (`core-schema §5.4`,
+  /// `docs/decisions.md` #22). Nullable for rows migrated from schema v2.
+  final String? createdBy;
   const LocalStockMovementRow({
     required this.id,
     required this.branchId,
@@ -11260,6 +11286,7 @@ class LocalStockMovementRow extends DataClass
     required this.lineNo,
     required this.deviceSeq,
     required this.deviceTime,
+    this.createdBy,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -11273,6 +11300,9 @@ class LocalStockMovementRow extends DataClass
     map['line_no'] = Variable<int>(lineNo);
     map['device_seq'] = Variable<int>(deviceSeq);
     map['device_time'] = Variable<int>(deviceTime);
+    if (!nullToAbsent || createdBy != null) {
+      map['created_by'] = Variable<String>(createdBy);
+    }
     return map;
   }
 
@@ -11287,6 +11317,9 @@ class LocalStockMovementRow extends DataClass
       lineNo: Value(lineNo),
       deviceSeq: Value(deviceSeq),
       deviceTime: Value(deviceTime),
+      createdBy: createdBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdBy),
     );
   }
 
@@ -11305,6 +11338,7 @@ class LocalStockMovementRow extends DataClass
       lineNo: serializer.fromJson<int>(json['lineNo']),
       deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
       deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      createdBy: serializer.fromJson<String?>(json['createdBy']),
     );
   }
   @override
@@ -11320,6 +11354,7 @@ class LocalStockMovementRow extends DataClass
       'lineNo': serializer.toJson<int>(lineNo),
       'deviceSeq': serializer.toJson<int>(deviceSeq),
       'deviceTime': serializer.toJson<int>(deviceTime),
+      'createdBy': serializer.toJson<String?>(createdBy),
     };
   }
 
@@ -11333,6 +11368,7 @@ class LocalStockMovementRow extends DataClass
     int? lineNo,
     int? deviceSeq,
     int? deviceTime,
+    Value<String?> createdBy = const Value.absent(),
   }) => LocalStockMovementRow(
     id: id ?? this.id,
     branchId: branchId ?? this.branchId,
@@ -11343,6 +11379,7 @@ class LocalStockMovementRow extends DataClass
     lineNo: lineNo ?? this.lineNo,
     deviceSeq: deviceSeq ?? this.deviceSeq,
     deviceTime: deviceTime ?? this.deviceTime,
+    createdBy: createdBy.present ? createdBy.value : this.createdBy,
   );
   LocalStockMovementRow copyWithCompanion(LocalStockMovementsCompanion data) {
     return LocalStockMovementRow(
@@ -11361,6 +11398,7 @@ class LocalStockMovementRow extends DataClass
       deviceTime: data.deviceTime.present
           ? data.deviceTime.value
           : this.deviceTime,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
     );
   }
 
@@ -11375,7 +11413,8 @@ class LocalStockMovementRow extends DataClass
           ..write('sourceId: $sourceId, ')
           ..write('lineNo: $lineNo, ')
           ..write('deviceSeq: $deviceSeq, ')
-          ..write('deviceTime: $deviceTime')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('createdBy: $createdBy')
           ..write(')'))
         .toString();
   }
@@ -11391,6 +11430,7 @@ class LocalStockMovementRow extends DataClass
     lineNo,
     deviceSeq,
     deviceTime,
+    createdBy,
   );
   @override
   bool operator ==(Object other) =>
@@ -11404,7 +11444,8 @@ class LocalStockMovementRow extends DataClass
           other.sourceId == this.sourceId &&
           other.lineNo == this.lineNo &&
           other.deviceSeq == this.deviceSeq &&
-          other.deviceTime == this.deviceTime);
+          other.deviceTime == this.deviceTime &&
+          other.createdBy == this.createdBy);
 }
 
 class LocalStockMovementsCompanion
@@ -11418,6 +11459,7 @@ class LocalStockMovementsCompanion
   final Value<int> lineNo;
   final Value<int> deviceSeq;
   final Value<int> deviceTime;
+  final Value<String?> createdBy;
   final Value<int> rowid;
   const LocalStockMovementsCompanion({
     this.id = const Value.absent(),
@@ -11429,6 +11471,7 @@ class LocalStockMovementsCompanion
     this.lineNo = const Value.absent(),
     this.deviceSeq = const Value.absent(),
     this.deviceTime = const Value.absent(),
+    this.createdBy = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocalStockMovementsCompanion.insert({
@@ -11441,6 +11484,7 @@ class LocalStockMovementsCompanion
     required int lineNo,
     required int deviceSeq,
     required int deviceTime,
+    this.createdBy = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        branchId = Value(branchId),
@@ -11461,6 +11505,7 @@ class LocalStockMovementsCompanion
     Expression<int>? lineNo,
     Expression<int>? deviceSeq,
     Expression<int>? deviceTime,
+    Expression<String>? createdBy,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -11473,6 +11518,7 @@ class LocalStockMovementsCompanion
       if (lineNo != null) 'line_no': lineNo,
       if (deviceSeq != null) 'device_seq': deviceSeq,
       if (deviceTime != null) 'device_time': deviceTime,
+      if (createdBy != null) 'created_by': createdBy,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -11487,6 +11533,7 @@ class LocalStockMovementsCompanion
     Value<int>? lineNo,
     Value<int>? deviceSeq,
     Value<int>? deviceTime,
+    Value<String?>? createdBy,
     Value<int>? rowid,
   }) {
     return LocalStockMovementsCompanion(
@@ -11499,6 +11546,7 @@ class LocalStockMovementsCompanion
       lineNo: lineNo ?? this.lineNo,
       deviceSeq: deviceSeq ?? this.deviceSeq,
       deviceTime: deviceTime ?? this.deviceTime,
+      createdBy: createdBy ?? this.createdBy,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -11533,6 +11581,9 @@ class LocalStockMovementsCompanion
     if (deviceTime.present) {
       map['device_time'] = Variable<int>(deviceTime.value);
     }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -11551,6 +11602,7 @@ class LocalStockMovementsCompanion
           ..write('lineNo: $lineNo, ')
           ..write('deviceSeq: $deviceSeq, ')
           ..write('deviceTime: $deviceTime, ')
+          ..write('createdBy: $createdBy, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -22463,6 +22515,7 @@ typedef $$LocalStockMovementsTableCreateCompanionBuilder =
       required int lineNo,
       required int deviceSeq,
       required int deviceTime,
+      Value<String?> createdBy,
       Value<int> rowid,
     });
 typedef $$LocalStockMovementsTableUpdateCompanionBuilder =
@@ -22476,6 +22529,7 @@ typedef $$LocalStockMovementsTableUpdateCompanionBuilder =
       Value<int> lineNo,
       Value<int> deviceSeq,
       Value<int> deviceTime,
+      Value<String?> createdBy,
       Value<int> rowid,
     });
 
@@ -22530,6 +22584,11 @@ class $$LocalStockMovementsTableFilterComposer
 
   ColumnFilters<int> get deviceTime => $composableBuilder(
     column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -22587,6 +22646,11 @@ class $$LocalStockMovementsTableOrderingComposer
     column: $table.deviceTime,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LocalStockMovementsTableAnnotationComposer
@@ -22630,6 +22694,9 @@ class $$LocalStockMovementsTableAnnotationComposer
     column: $table.deviceTime,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
 }
 
 class $$LocalStockMovementsTableTableManager
@@ -22684,6 +22751,7 @@ class $$LocalStockMovementsTableTableManager
                 Value<int> lineNo = const Value.absent(),
                 Value<int> deviceSeq = const Value.absent(),
                 Value<int> deviceTime = const Value.absent(),
+                Value<String?> createdBy = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalStockMovementsCompanion(
                 id: id,
@@ -22695,6 +22763,7 @@ class $$LocalStockMovementsTableTableManager
                 lineNo: lineNo,
                 deviceSeq: deviceSeq,
                 deviceTime: deviceTime,
+                createdBy: createdBy,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -22708,6 +22777,7 @@ class $$LocalStockMovementsTableTableManager
                 required int lineNo,
                 required int deviceSeq,
                 required int deviceTime,
+                Value<String?> createdBy = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalStockMovementsCompanion.insert(
                 id: id,
@@ -22719,6 +22789,7 @@ class $$LocalStockMovementsTableTableManager
                 lineNo: lineNo,
                 deviceSeq: deviceSeq,
                 deviceTime: deviceTime,
+                createdBy: createdBy,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

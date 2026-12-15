@@ -78,10 +78,12 @@ describe("Projector registry & stock movement derivation (TAS2-109)", () => {
     );
   });
 
-  it("derives SALE movements with negative quantityMilli and deterministic IDs", () => {
+  it("derives SALE movements with negative quantityMilli, createdBy, and deterministic IDs", () => {
+    const memberId = "01J000000000000000000000M1";
     const moves = deriveMovementsForDocument(
       makeCtx("sales", {
         branchId: BRANCH_A,
+        createdBy: memberId,
         lines: [
           { lineNo: 1, productId: PROD_A, quantityMilli: 2500, unitCost: 1200 },
           {
@@ -104,6 +106,7 @@ describe("Projector registry & stock movement derivation (TAS2-109)", () => {
       quantityMilli: -2500,
       unitCost: 1200,
       sourceType: "SALE",
+      createdBy: memberId,
       updatesWeightedCost: false,
     });
     expect(moves[1]).toMatchObject({
@@ -111,7 +114,18 @@ describe("Projector registry & stock movement derivation (TAS2-109)", () => {
       productId: PROD_B,
       quantityMilli: -12000,
       unitCost: 800,
+      createdBy: memberId,
     });
+
+    // Legacy documents without `createdBy` produce `createdBy: null` (no backfill).
+    const legacyMoves = deriveMovementsForDocument(
+      makeCtx("sales", {
+        branchId: BRANCH_A,
+        lines: [{ lineNo: 1, productId: PROD_A, quantityMilli: 1000, unitCost: 500 }],
+      })
+    );
+    expect(legacyMoves).toHaveLength(1);
+    expect(legacyMoves[0]?.createdBy).toBeNull();
   });
 
   it("derives SALE_RETURN only when restock is not false (doc and line level)", () => {
@@ -260,6 +274,7 @@ describe("Projector registry & stock movement derivation (TAS2-109)", () => {
         lineNo: 1,
         deviceId: ctx.deviceId,
         deviceSeq: ctx.deviceSeq,
+        createdBy: null,
         occurredAtMs: ctx.occurredAtMs,
         businessDay: ctx.businessDay,
         updatesWeightedCost: false,

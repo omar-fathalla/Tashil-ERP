@@ -288,11 +288,25 @@ export async function seedTenancyMatrixFixture(
     // Inventory module
     await put(`companies/${CO_A}/stockMovements/sm-x`, {
       branchId: BRANCH_X,
-      deltaMilli: -1000,
+      productId: "01J000000000000000000000P1",
+      sourceType: "SALE",
+      sourceId: "01J000000000000000000000S1",
+      lineNo: 1,
+      quantityMilli: -1000,
+      unitCost: 2000,
+      createdBy: MEM_CASHIER_X,
+      occurredAt: new Date("2026-12-15T10:00:00.000Z"),
     });
     await put(`companies/${CO_A}/stockMovements/sm-y`, {
       branchId: BRANCH_Y,
-      deltaMilli: -1000,
+      productId: "01J000000000000000000000P1",
+      sourceType: "SALE",
+      sourceId: "01J000000000000000000000S2",
+      lineNo: 1,
+      quantityMilli: -1000,
+      unitCost: 2000,
+      createdBy: MEM_CASHIER_Y,
+      occurredAt: new Date("2026-12-15T10:00:00.000Z"),
     });
     await put(`companies/${CO_A}/stockLevels/sl-x`, {
       branchId: BRANCH_X,

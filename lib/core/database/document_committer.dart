@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:tashil_erp/core/auth/role.dart' show cairoBusinessDay;
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/outbox_writer.dart';
@@ -194,6 +195,7 @@ class DocumentCommitter {
         ),
       );
 
+      final trimmedCreatedBy = createdBy.trim();
       for (final movement in movements) {
         await _db
             .into(_db.localStockMovements)
@@ -208,6 +210,9 @@ class DocumentCommitter {
                 lineNo: movement.lineNo,
                 deviceSeq: outboxResult.seq,
                 deviceTime: deviceTimeMs,
+                createdBy: Value(
+                  trimmedCreatedBy.isEmpty ? null : trimmedCreatedBy,
+                ),
               ),
             );
       }
