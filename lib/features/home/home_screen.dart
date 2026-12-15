@@ -24,6 +24,8 @@ import 'package:tashil_erp/features/parties/presentation/parties_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_screen.dart';
+import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_screen.dart';
+import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_screen.dart';
 import 'package:tashil_erp/features/sync/presentation/sync_inspector_screen.dart';
 
@@ -68,6 +70,7 @@ class HomeScreen extends ConsumerWidget {
     final hasProductsModule = enabledModules.contains(AppModule.products);
     final hasInventoryModule = enabledModules.contains(AppModule.inventory);
     final hasPartiesModule = enabledModules.contains(AppModule.parties);
+    final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
 
     return Scaffold(
@@ -321,6 +324,25 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const InventoryOperationsScreen(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (canCreateReceiving) ...[
+            const SizedBox(height: TashilSpacing.md),
+            Card(
+              child: ListTile(
+                key: const Key('home_receiving_tile'),
+                leading: const Icon(Icons.local_shipping_outlined),
+                title: const Text('استلام البضاعة'),
+                subtitle: const Text(
+                  'فاتورة استلام من المورد بالباركود أو البحث مع متوسط التكلفة',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ReceivingInvoiceScreen(),
                   ),
                 ),
               ),
