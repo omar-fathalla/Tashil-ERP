@@ -237,6 +237,9 @@ class RecentPurchasesScreen extends ConsumerWidget {
                             .value ??
                         const <CommittedPurchaseReturn>[];
                     final hasReturns = returns.isNotEmpty;
+                    final hasActiveReturns = returns.any(
+                      (r) => !r.hasSyncError,
+                    );
 
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -292,6 +295,7 @@ class RecentPurchasesScreen extends ConsumerWidget {
                                   formatPurchaseReturnSyncErrorAr(
                                     ret.syncErrorReason,
                                   ),
+                                  textAlign: TextAlign.start,
                                   style: textTheme.bodySmall?.copyWith(
                                     color: scheme.onErrorContainer,
                                   ),
@@ -327,7 +331,7 @@ class RecentPurchasesScreen extends ConsumerWidget {
                                   ),
                                 ),
                               ),
-                              if (!hasReturns) ...[
+                              if (!hasActiveReturns) ...[
                                 const SizedBox(width: TashilSpacing.sm),
                                 Expanded(
                                   child: FilledButton(

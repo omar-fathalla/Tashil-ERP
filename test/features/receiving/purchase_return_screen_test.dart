@@ -642,6 +642,8 @@ void main() {
           await tester.pumpAndSettle();
 
           // Fixed Arabic guidance shown; raw server reason is NEVER displayed.
+          // Because the only return on this invoice was rejected by the server,
+          // voiding remains available alongside creating a new return.
           expect(
             find.byKey(Key('purchase_return_sync_error_${ret.id}')),
             findsOneWidget,
@@ -650,6 +652,10 @@ void main() {
           expect(
             find.textContaining('purchase_return_line_net_mismatch'),
             findsNothing,
+          );
+          expect(
+            find.byKey(const Key('purchase_details_void_button')),
+            findsOneWidget,
           );
 
           // Unmount the first ProviderScope cleanly before mounting

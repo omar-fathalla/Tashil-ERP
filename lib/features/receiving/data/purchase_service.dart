@@ -464,7 +464,11 @@ class PurchaseService {
 
     final existingReturn =
         await (_db.select(_db.purchaseReturns)
-              ..where((t) => t.purchaseId.equals(purchaseId))
+              ..where(
+                (t) =>
+                    t.purchaseId.equals(purchaseId) &
+                    t.syncStatus.isNotIn(_rejectedSyncStatuses),
+              )
               ..limit(1))
             .getSingleOrNull();
     if (existingReturn != null) {
@@ -587,7 +591,11 @@ class PurchaseService {
       }
       final existingReturn =
           await (_db.select(_db.purchaseReturns)
-                ..where((t) => t.purchaseId.equals(purchaseId))
+                ..where(
+                  (t) =>
+                      t.purchaseId.equals(purchaseId) &
+                      t.syncStatus.isNotIn(_rejectedSyncStatuses),
+                )
                 ..limit(1))
               .getSingleOrNull();
       if (existingReturn != null) {
@@ -769,15 +777,27 @@ class PurchaseService {
   // Supplier purchase returns (`purchaseReturns/{id}`, TAS2-43)
   // ---------------------------------------------------------------------------
 
+  static const List<String> _rejectedSyncStatuses = <String>[
+    'failed',
+    'poison',
+  ];
+
+  Future<List<PurchaseReturnRow>> _activeReturnsForPurchase(String purchaseId) {
+    return (_db.select(_db.purchaseReturns)..where(
+          (t) =>
+              t.purchaseId.equals(purchaseId) &
+              t.syncStatus.isNotIn(_rejectedSyncStatuses),
+        ))
+        .get();
+  }
+
   /// Returns cumulative already-returned quantities and net/tax amounts keyed
-  /// by original `lineNo` across all committed `purchase_returns` for
-  /// [purchaseId].
+  /// by original `lineNo` across active (non-`failed`, non-`poison`)
+  /// `purchase_returns` for [purchaseId].
   Future<Map<int, PurchaseLineReturnProgress>> getReturnedProgressByLine(
     String purchaseId,
   ) async {
-    final rows = await (_db.select(
-      _db.purchaseReturns,
-    )..where((t) => t.purchaseId.equals(purchaseId))).get();
+    final rows = await _activeReturnsForPurchase(purchaseId);
     return _sumReturnedProgressByLine(rows);
   }
 
@@ -996,9 +1016,7 @@ class PurchaseService {
       final origByLineNo = <int, PurchaseLineSnapshot>{
         for (final l in purchase.lines) l.lineNo: l,
       };
-      final priorReturns = await (_db.select(
-        _db.purchaseReturns,
-      )..where((t) => t.purchaseId.equals(purchaseId))).get();
+      final priorReturns = await _activeReturnsForPurchase(purchaseId);
       final priorProgressByLine = _sumReturnedProgressByLine(priorReturns);
 
       final seenLineNos = <int>{};
