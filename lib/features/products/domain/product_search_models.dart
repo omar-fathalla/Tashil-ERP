@@ -107,6 +107,10 @@ class ProductSearchHit {
       availableStockMilli != null &&
       availableStockMilli! <= minStockMilli;
 
+  /// Display-only out-of-stock / negative balance indicator (`TAS2-17`).
+  bool get isOutOfStock =>
+      trackStock && availableStockMilli != null && availableStockMilli! <= 0;
+
   bool get allowsFractionalQuantity => baseUnitDecimals > 0 || isWeighed;
 }
 

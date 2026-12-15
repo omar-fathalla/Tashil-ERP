@@ -355,10 +355,12 @@ class _ProductSearchCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final sem = TashilSemanticColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final stockQty = hit.availableStockMilli == null
         ? null
         : formatQuantityMilli(hit.availableStockMilli!);
+    final showAlertBadge = hit.isOutOfStock || hit.isLowStock;
     final subtitleParts = <String>[
       if (hit.matchKind == ProductMatchKind.exactBarcode &&
           hit.matchedBarcode != null)
@@ -368,7 +370,6 @@ class _ProductSearchCard extends StatelessWidget {
       if (hit.sku != null && hit.sku!.isNotEmpty) 'كود: ${Bidi.ltr(hit.sku!)}',
       if (hit.trackStock && stockQty != null)
         'المتاح: $stockQty ${hit.baseUnitName}',
-      if (hit.isLowStock) 'مخزون منخفض',
       if (hit.isWeighed) 'موزون',
     ];
 
@@ -381,16 +382,70 @@ class _ProductSearchCard extends StatelessWidget {
               : hit.isWeighed
               ? Icons.scale_outlined
               : Icons.inventory_2_outlined,
-          color: hit.isLowStock ? scheme.error : scheme.primary,
+          color: hit.isOutOfStock
+              ? scheme.error
+              : hit.isLowStock
+              ? sem.warning
+              : scheme.primary,
         ),
         title: Text(hit.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          subtitleParts.join(' · '),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: textTheme.bodySmall?.copyWith(
-            color: hit.isLowStock ? scheme.error : scheme.onSurfaceVariant,
-          ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (subtitleParts.isNotEmpty)
+              Text(
+                subtitleParts.join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            if (showAlertBadge) ...[
+              const SizedBox(height: TashilSpacing.xs),
+              Container(
+                key: Key('product_low_stock_badge_${hit.productId}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TashilSpacing.sm,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: hit.isOutOfStock
+                      ? scheme.errorContainer
+                      : sem.warningContainer,
+                  borderRadius: BorderRadius.circular(TashilRadius.small),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      hit.isOutOfStock
+                          ? Icons.error_outline
+                          : Icons.warning_amber_rounded,
+                      size: 14,
+                      color: hit.isOutOfStock
+                          ? scheme.onErrorContainer
+                          : sem.onWarningContainer,
+                    ),
+                    const SizedBox(width: TashilSpacing.xs),
+                    Flexible(
+                      child: Text(
+                        hit.isOutOfStock ? 'نفد المخزون' : 'مخزون منخفض',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: hit.isOutOfStock
+                              ? scheme.onErrorContainer
+                              : sem.onWarningContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
         ),
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,

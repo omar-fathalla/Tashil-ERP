@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
+import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/printing/printing_provider.dart';
 
 import 'package:tashil_erp/core/providers.dart';
@@ -16,6 +17,7 @@ import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/categories_units_screen.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_balance_screen.dart';
 import 'package:tashil_erp/features/parties/presentation/parties_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
@@ -282,6 +284,29 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
+            const SizedBox(height: TashilSpacing.sm),
+            Card(
+              child: ListTile(
+                key: const Key('home_inventory_alerts_tile'),
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: const Text('تنبيهات المخزون والحد الأدنى'),
+                subtitle: Text(
+                  lowStock.when(
+                    data: (items) => items.isEmpty
+                        ? 'كل الأصناف فوق الحد الأدنى · متابعة المخزون السالب'
+                        : '${items.length} أصناف تحت الحد الأدنى · عرض واستلام',
+                    loading: () => 'جارٍ فحص حدود المخزون...',
+                    error: (_, _) => 'عرض الأصناف المنخفضة وتنبيهات السحابة',
+                  ),
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const StockAlertsScreen(),
+                  ),
+                ),
+              ),
+            ),
           ],
           if (hasPartiesModule) ...[
             const SizedBox(height: TashilSpacing.md),
@@ -332,13 +357,23 @@ class HomeScreen extends ConsumerWidget {
                 : [
                     for (final p in items)
                       ListTile(
+                        key: Key('home_low_stock_item_${p.productId}'),
                         title: Text(p.name),
                         subtitle: Text(
                           'الحد الأدنى: ${_formatQtyMilli(p.minStockMilli)}',
                         ),
-                        trailing: Text(
-                          '${_formatQtyMilli(p.availableMilli)} ${p.unitName}',
+                        trailing: StockBadge(
+                          quantityMilli: p.availableMilli,
+                          minStockMilli: p.minStockMilli,
+                          unit: p.unitName,
                         ),
+                        onTap: hasInventoryModule
+                            ? () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const StockAlertsScreen(),
+                                ),
+                              )
+                            : null,
                       ),
                   ],
             loading: () => [

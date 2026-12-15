@@ -8,6 +8,8 @@ import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/features/inventory/domain/stock_ledger_models.dart';
 import 'package:tashil_erp/features/inventory/presentation/inventory_provider.dart';
 import 'package:tashil_erp/features/inventory/presentation/product_movements_screen.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_alerts_provider.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_ledger_provider.dart';
 
 /// Branch stock balance directory screen (`09-inventory.md Task 4`, `TAS2-16`).
@@ -81,6 +83,7 @@ class _StockBalanceScreenState extends ConsumerState<StockBalanceScreen> {
       );
     }
 
+    final alertsSummary = ref.watch(stockAlertsSummaryProvider(branchId));
     final snapshotAsync = ref.watch(
       branchProductStockStreamProvider((
         branchId: branchId,
@@ -90,7 +93,25 @@ class _StockBalanceScreenState extends ConsumerState<StockBalanceScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('أرصدة المخزون وحركاته')),
+      appBar: AppBar(
+        title: const Text('أرصدة المخزون وحركاته'),
+        actions: [
+          IconButton(
+            key: const Key('stock_balance_alerts_button'),
+            tooltip: 'تنبيهات المخزون',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => StockAlertsScreen(branchId: branchId),
+              ),
+            ),
+            icon: Badge.count(
+              count: alertsSummary.totalAttentionCount,
+              isLabelVisible: alertsSummary.totalAttentionCount > 0,
+              child: const Icon(Icons.notifications_active_outlined),
+            ),
+          ),
+        ],
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
