@@ -201,6 +201,39 @@ void main() {
             ),
           );
         }
+
+        // Barcode uniqueness conflict (`already-exists`).
+        final dupClient = FirebaseMasterDataClient(
+          invokeCallable: (_) async => throw FirebaseFunctionsException(
+            code: 'already-exists',
+            message: 'Barcode already exists',
+            details: const <String, Object?>{
+              'reason': 'barcode_already_exists',
+            },
+          ),
+        );
+        await expectLater(
+          dupClient.upsert(
+            collection: 'productBarcodes',
+            id: '6221000000001',
+            data: const <String, Object?>{
+              'productId': '01J0000000PR0DVCT000000001',
+            },
+          ),
+          throwsA(
+            isA<UpsertMasterException>()
+                .having(
+                  (e) => e.kind,
+                  'kind',
+                  UpsertMasterErrorKind.alreadyExists,
+                )
+                .having(
+                  (e) => e.messageAr,
+                  'messageAr',
+                  contains('الباركود مسجل بالفعل'),
+                ),
+          ),
+        );
       },
     );
 

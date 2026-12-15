@@ -521,4 +521,238 @@ describe("upsertMaster callable (Auth + Firestore + Functions Emulators, TAS2-78
     expect(companyUpdate.status).toBe(200);
     expect(companyUpdate.result?.revision).toBeGreaterThanOrEqual(2);
   });
+
+  it("enforces barcode uniqueness and writes priceChangeLogs audit docs on price edits (TAS2-8)", async () => {
+    const db = getFirestore();
+    const unitId = nextUlid();
+    const prodA = nextUlid();
+    const prodB = nextUlid();
+    const packId = nextUlid();
+    const barcode = "6221000888777";
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "units",
+            id: unitId,
+            data: { name: "زجاجة", decimals: 0 },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "products",
+            id: prodA,
+            data: {
+              name: "زيت عباد شمس",
+              baseUnitId: unitId,
+              sellingPrice: 6000,
+              units: [
+                {
+                  id: packId,
+                  name: "كرتونة 12",
+                  factorMilli: 12000,
+                  sellingPrice: 70000,
+                },
+              ],
+            },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "products",
+            id: prodB,
+            data: {
+              name: "زيت ذرة",
+              baseUnitId: unitId,
+              sellingPrice: 7500,
+            },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    // 1. Assign barcode to prodA -> succeeds (rev 1).
+    const bcCreate = await callFunction<UpsertMasterResult>(
+      "upsertMaster",
+      {
+        collection: "productBarcodes",
+        id: barcode,
+        data: { productId: prodA, productUnitId: null },
+      },
+      ownerToken
+    );
+    expect(bcCreate.status).toBe(200);
+    expect(bcCreate.result?.revision).toBe(1);
+
+    // 2. Assigning same active barcode to prodB -> ALREADY_EXISTS.
+    const bcDup = await callFunction(
+      "upsertMaster",
+      {
+        collection: "productBarcodes",
+        id: barcode,
+        data: { productId: prodB, productUnitId: null },
+      },
+      ownerToken
+    );
+    expect(bcDup.error?.status).toBe("ALREADY_EXISTS");
+
+    // 3. Tombstone barcode on prodA (rev 2), then reclaim for prodB (rev 3).
+    const bcDel = await callFunction<UpsertMasterResult>(
+      "upsertMaster",
+      {
+        collection: "productBarcodes",
+        id: barcode,
+        expectedRevision: 1,
+        delete: true,
+      },
+      ownerToken
+    );
+    expect(bcDel.status).toBe(200);
+    expect(bcDel.result?.revision).toBe(2);
+
+    const bcReclaim = await callFunction<UpsertMasterResult>(
+      "upsertMaster",
+      {
+        collection: "productBarcodes",
+        id: barcode,
+        data: { productId: prodB, productUnitId: null },
+      },
+      ownerToken
+    );
+    expect(bcReclaim.status).toBe(200);
+    expect(bcReclaim.result?.revision).toBe(3);
+
+    // 4. Update prodA base price (6000 -> 6500) and unit price (70000 -> 75000)
+    //    and set + tombstone a branch price -> verify priceChangeLogs written.
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "products",
+            id: prodA,
+            expectedRevision: 1,
+            data: {
+              name: "زيت عباد شمس",
+              baseUnitId: unitId,
+              sellingPrice: 6500,
+              units: [
+                {
+                  id: packId,
+                  name: "كرتونة 12",
+                  factorMilli: 12000,
+                  sellingPrice: 75000,
+                },
+              ],
+            },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    const bpId = `${branchId}_${prodA}_base`;
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "productBranchPrices",
+            id: bpId,
+            data: {
+              branchId,
+              productId: prodA,
+              productUnitId: null,
+              sellingPrice: 6800,
+            },
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await callFunction(
+          "upsertMaster",
+          {
+            collection: "productBranchPrices",
+            id: bpId,
+            expectedRevision: 1,
+            delete: true,
+          },
+          ownerToken
+        )
+      ).status
+    ).toBe(200);
+
+    const logsSnap = await db
+      .collection(`companies/${companyId}/priceChangeLogs`)
+      .where("productId", "==", prodA)
+      .get();
+
+    const logs = logsSnap.docs.map((d) => d.data());
+    expect(logs).toHaveLength(4);
+    expect(logs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          productId: prodA,
+          branchId: null,
+          productUnitId: null,
+          scope: "company_base",
+          oldPrice: 6000,
+          newPrice: 6500,
+          sourceCollection: "products",
+          sourceRevision: 2,
+        }),
+        expect.objectContaining({
+          productId: prodA,
+          branchId: null,
+          productUnitId: packId,
+          scope: "product_unit",
+          oldPrice: 70000,
+          newPrice: 75000,
+          sourceCollection: "products",
+          sourceRevision: 2,
+        }),
+        expect.objectContaining({
+          productId: prodA,
+          branchId,
+          productUnitId: null,
+          scope: "branch_base",
+          oldPrice: null,
+          newPrice: 6800,
+          sourceCollection: "productBranchPrices",
+          sourceRevision: 1,
+        }),
+        expect.objectContaining({
+          productId: prodA,
+          branchId,
+          productUnitId: null,
+          scope: "branch_base",
+          oldPrice: 6800,
+          newPrice: null,
+          sourceCollection: "productBranchPrices",
+          sourceRevision: 2,
+        }),
+      ])
+    );
+  });
 });

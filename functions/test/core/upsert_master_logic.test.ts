@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { PERMISSIONS } from "../../src/core/permissions";
 import {
+  buildPriceChangeLogEntries,
+  enforceBarcodeUniquenessGuard,
   enforceCatalogIntegrityGuards,
   enforceSecondaryMasterGuards,
   parseUpsertMasterRequest,
@@ -389,6 +391,237 @@ describe("upsertMasterLogic pure unit tests (TAS2-78)", () => {
           dependants: { referencedProductCount: 0, childCategoryCount: 0 },
         })
       ).not.toThrow();
+    });
+  });
+
+  describe("Step 07 product units, barcode uniqueness & priceChangeLogs (TAS2-8)", () => {
+    const UNIT_A = "01J0000000PVN1T0000000000A";
+    const UNIT_B = "01J0000000PVN1T0000000000B";
+
+    it("rejects duplicate packaging unit IDs or names inside products.units[]", () => {
+      expect(() =>
+        parseUpsertMasterRequest(
+          {
+            collection: "products",
+            id: PROD_ID,
+            data: {
+              name: "عصير",
+              baseUnitId: UNIT_ID,
+              sellingPrice: 1000,
+              units: [
+                { id: UNIT_A, name: "باكت 6", factorMilli: 6000 },
+                { id: UNIT_A, name: "كرتونة 12", factorMilli: 12000 },
+              ],
+            },
+          },
+          COMPANY_ID
+        )
+      ).toThrow(/Duplicate packaging unit id/);
+
+      expect(() =>
+        parseUpsertMasterRequest(
+          {
+            collection: "products",
+            id: PROD_ID,
+            data: {
+              name: "عصير",
+              baseUnitId: UNIT_ID,
+              sellingPrice: 1000,
+              units: [
+                { id: UNIT_A, name: "كرتونة 12", factorMilli: 12000 },
+                { id: UNIT_B, name: " كرتونة 12 ", factorMilli: 24000 },
+              ],
+            },
+          },
+          COMPANY_ID
+        )
+      ).toThrow(/Duplicate packaging unit name/);
+    });
+
+    it("requires products.price_change when packaging unit sellingPrice changes", () => {
+      expect(() =>
+        enforceSecondaryMasterGuards({
+          collection: "products",
+          docId: PROD_ID,
+          existingData: {
+            sellingPrice: 1000,
+            units: [{ id: UNIT_A, sellingPrice: 11000 }],
+          },
+          incomingData: {
+            sellingPrice: 1000,
+            units: [{ id: UNIT_A, sellingPrice: 11500 }],
+          },
+          isDelete: false,
+          caller: {
+            roleId: "storekeeper",
+            rolePermissions: [PERMISSIONS.productsEdit],
+            enabledModules: ["core", "products"],
+            branchIds: [],
+          },
+        })
+      ).toThrow(/products\.price_change/);
+    });
+
+    it("enforceBarcodeUniquenessGuard blocks duplicate active barcodes and allows tombstoned reclaim", () => {
+      const OTHER_PROD = "01J0000000PR0D000000000002";
+
+      expect(() =>
+        enforceBarcodeUniquenessGuard({
+          barcode: "6221000000001",
+          exists: true,
+          existingData: { productId: OTHER_PROD, deletedAt: null },
+          incomingProductId: PROD_ID,
+        })
+      ).toThrow(/already assigned to another active product/);
+
+      expect(() =>
+        enforceBarcodeUniquenessGuard({
+          barcode: "6221000000001",
+          exists: true,
+          existingData: { productId: PROD_ID, deletedAt: null },
+          incomingProductId: PROD_ID,
+        })
+      ).toThrow(/already exists on this product/);
+
+      expect(() =>
+        enforceBarcodeUniquenessGuard({
+          barcode: "6221000000001",
+          exists: true,
+          existingData: { productId: PROD_ID, deletedAt: null },
+          incomingProductId: PROD_ID,
+          expectedRevision: 1,
+        })
+      ).not.toThrow();
+
+      expect(() =>
+        enforceBarcodeUniquenessGuard({
+          barcode: "6221000000001",
+          exists: true,
+          existingData: { productId: OTHER_PROD, deletedAt: 1700000000000 },
+          incomingProductId: PROD_ID,
+        })
+      ).not.toThrow();
+    });
+
+    it("buildPriceChangeLogEntries records company, unit, and branch price diffs", () => {
+      const productLogs = buildPriceChangeLogEntries({
+        collection: "products",
+        docId: PROD_ID,
+        exists: true,
+        existingData: {
+          sellingPrice: 3500,
+          units: [
+            { id: UNIT_A, sellingPrice: 40000 },
+            { id: UNIT_B, sellingPrice: 20000 },
+          ],
+        },
+        incomingData: {
+          sellingPrice: 3800,
+          units: [
+            { id: UNIT_A, sellingPrice: 42000 },
+            { id: UNIT_B, sellingPrice: null },
+          ],
+        },
+        isDelete: false,
+        revision: 2,
+      });
+      expect(productLogs).toEqual([
+        {
+          productId: PROD_ID,
+          branchId: null,
+          productUnitId: null,
+          scope: "company_base",
+          oldPrice: 3500,
+          newPrice: 3800,
+          sourceCollection: "products",
+          sourceRevision: 2,
+        },
+        {
+          productId: PROD_ID,
+          branchId: null,
+          productUnitId: UNIT_A,
+          scope: "product_unit",
+          oldPrice: 40000,
+          newPrice: 42000,
+          sourceCollection: "products",
+          sourceRevision: 2,
+        },
+        {
+          productId: PROD_ID,
+          branchId: null,
+          productUnitId: UNIT_B,
+          scope: "product_unit",
+          oldPrice: 20000,
+          newPrice: null,
+          sourceCollection: "products",
+          sourceRevision: 2,
+        },
+      ]);
+
+      expect(
+        buildPriceChangeLogEntries({
+          collection: "products",
+          docId: PROD_ID,
+          exists: true,
+          existingData: { sellingPrice: 3500, units: [] },
+          incomingData: { sellingPrice: 3500, units: [] },
+          isDelete: false,
+          revision: 3,
+        })
+      ).toEqual([]);
+
+      const bpCreate = buildPriceChangeLogEntries({
+        collection: "productBranchPrices",
+        docId: `${BRANCH_A}_${PROD_ID}_base`,
+        exists: false,
+        incomingData: {
+          branchId: BRANCH_A,
+          productId: PROD_ID,
+          productUnitId: null,
+          sellingPrice: 3900,
+        },
+        isDelete: false,
+        revision: 1,
+      });
+      expect(bpCreate).toEqual([
+        {
+          productId: PROD_ID,
+          branchId: BRANCH_A,
+          productUnitId: null,
+          scope: "branch_base",
+          oldPrice: null,
+          newPrice: 3900,
+          sourceCollection: "productBranchPrices",
+          sourceRevision: 1,
+        },
+      ]);
+
+      const bpDelete = buildPriceChangeLogEntries({
+        collection: "productBranchPrices",
+        docId: `${BRANCH_A}_${PROD_ID}_${UNIT_A}`,
+        exists: true,
+        existingData: {
+          branchId: BRANCH_A,
+          productId: PROD_ID,
+          productUnitId: UNIT_A,
+          sellingPrice: 41500,
+          deletedAt: null,
+        },
+        isDelete: true,
+        revision: 2,
+      });
+      expect(bpDelete).toEqual([
+        {
+          productId: PROD_ID,
+          branchId: BRANCH_A,
+          productUnitId: UNIT_A,
+          scope: "branch_unit",
+          oldPrice: 41500,
+          newPrice: null,
+          sourceCollection: "productBranchPrices",
+          sourceRevision: 2,
+        },
+      ]);
     });
   });
 });

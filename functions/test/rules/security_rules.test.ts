@@ -43,6 +43,8 @@ const MEM_MGR_B1 = "01JMEMBER00000000000000008";
 const MEM_CUSTOM_HR = "01JMEMBER00000000000000009";
 const MEM_CUSTOM_HR_DISABLED = "01JMEMBER00000000000000010";
 const MEM_CUSTOM_SETTINGS = "01JMEMBER00000000000000011";
+const MEM_CUSTOM_PRICER = "01JMEMBER00000000000000012";
+const MEM_CUSTOM_PRICER_DISABLED = "01JMEMBER00000000000000013";
 
 const POS_MODS = [
   "core",
@@ -131,6 +133,11 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       await setDoc(doc(db, `companies/${CO_A}/roles/settings_admin`), {
         id: "settings_admin",
         permissions: ["admin.settings"],
+        deletedAt: null,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/roles/pricer`), {
+        id: "pricer",
+        permissions: ["products.price_change"],
         deletedAt: null,
       });
 
@@ -230,10 +237,76 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
         deletedAt: null,
         branchIds: [B1],
       });
+      await setDoc(doc(db, `companies/${CO_A}/members/${MEM_CUSTOM_PRICER}`), {
+        id: MEM_CUSTOM_PRICER,
+        roleId: "pricer",
+        status: "active",
+        deletedAt: null,
+        branchIds: [B1],
+      });
+      await setDoc(doc(db, `companies/${CO_A}/members/${MEM_CUSTOM_PRICER_DISABLED}`), {
+        id: MEM_CUSTOM_PRICER_DISABLED,
+        roleId: "pricer",
+        status: "disabled",
+        deletedAt: null,
+        branchIds: [B1],
+      });
 
       // Module collections (Company A & B)
       await setDoc(doc(db, `companies/${CO_A}/products/p1`), { name: "Sugar" });
       await setDoc(doc(db, `companies/${CO_B}/products/p1`), { name: "Tea" });
+      await setDoc(doc(db, `companies/${CO_A}/priceChangeLogs/pcl-global`), {
+        id: "pcl-global",
+        companyId: CO_A,
+        productId: "p1",
+        branchId: null,
+        productUnitId: null,
+        scope: "company_base",
+        oldPrice: 4000,
+        newPrice: 4200,
+        changedBy: MEM_ALL,
+        sourceCollection: "products",
+        sourceRevision: 2,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/priceChangeLogs/pcl-b1`), {
+        id: "pcl-b1",
+        companyId: CO_A,
+        productId: "p1",
+        branchId: B1,
+        productUnitId: null,
+        scope: "branch_base",
+        oldPrice: 4100,
+        newPrice: 4200,
+        changedBy: MEM_MGR_B1,
+        sourceCollection: "productBranchPrices",
+        sourceRevision: 2,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/priceChangeLogs/pcl-b2`), {
+        id: "pcl-b2",
+        companyId: CO_A,
+        productId: "p1",
+        branchId: B2,
+        productUnitId: null,
+        scope: "branch_base",
+        oldPrice: 4200,
+        newPrice: 4300,
+        changedBy: MEM_ALL,
+        sourceCollection: "productBranchPrices",
+        sourceRevision: 2,
+      });
+      await setDoc(doc(db, `companies/${CO_B}/priceChangeLogs/pcl-co-b`), {
+        id: "pcl-co-b",
+        companyId: CO_B,
+        productId: "p1",
+        branchId: null,
+        productUnitId: null,
+        scope: "company_base",
+        oldPrice: 1000,
+        newPrice: 1200,
+        changedBy: MEM_ALL,
+        sourceCollection: "products",
+        sourceRevision: 2,
+      });
       await setDoc(doc(db, `companies/${CO_A}/sales/s1`), { branchId: B1, total: 1500 });
       await setDoc(doc(db, `companies/${CO_A}/sales/s2`), { branchId: B2, total: 2500 });
       await setDoc(doc(db, `companies/${CO_B}/sales/sb1`), { branchId: B1, total: 9900 });
@@ -945,6 +1018,191 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       );
       await assertFails(updateDoc(doc(db, custBalPath), { balancePiastres: 0 }));
       await assertFails(deleteDoc(doc(db, custBalPath)));
+    }
+  });
+
+  it("enforces products module, role/permission, branch scope, pv, and read-only rules on priceChangeLogs (TAS2-8)", async () => {
+    const globalLogPath = `companies/${CO_A}/priceChangeLogs/pcl-global`;
+    const b1LogPath = `companies/${CO_A}/priceChangeLogs/pcl-b1`;
+    const b2LogPath = `companies/${CO_A}/priceChangeLogs/pcl-b2`;
+    const coBLogPath = `companies/${CO_B}/priceChangeLogs/pcl-co-b`;
+
+    const ownerDb = testEnv
+      .authenticatedContext("u-owner-pcl", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const ownerNoProductsDb = testEnv
+      .authenticatedContext("u-owner-no-prod", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: ["core", "sync_admin"],
+        pv: 1,
+      })
+      .firestore();
+    const ownerStalePvDb = testEnv
+      .authenticatedContext("u-owner-stale-pcl", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: POS_MODS,
+        pv: 99,
+      })
+      .firestore();
+    const mgrB1Db = testEnv
+      .authenticatedContext("u-mgr-b1-pcl", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const pricerActiveDb = testEnv
+      .authenticatedContext("u-pricer-pcl", {
+        cid: CO_A,
+        mid: MEM_CUSTOM_PRICER,
+        role: "pricer",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const pricerDisabledDb = testEnv
+      .authenticatedContext("u-pricer-dis-pcl", {
+        cid: CO_A,
+        mid: MEM_CUSTOM_PRICER_DISABLED,
+        role: "pricer",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const settingsAdminDb = testEnv
+      .authenticatedContext("u-settings-pcl", {
+        cid: CO_A,
+        mid: MEM_CUSTOM_SETTINGS,
+        role: "settings_admin",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const cashierB1Db = testEnv
+      .authenticatedContext("u-cashier-pcl", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const activeDeviceDb = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const otherCoOwnerDb = testEnv
+      .authenticatedContext("u-other-pcl", {
+        cid: CO_B,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const saDb = testEnv.authenticatedContext("sa-pcl", { sa: true }).firestore();
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+    // SuperAdmin & owner: read all logs in Company A (including unfiltered list query).
+    await assertSucceeds(getDoc(doc(saDb, globalLogPath)));
+    await assertSucceeds(getDoc(doc(saDb, b2LogPath)));
+    await assertSucceeds(getDoc(doc(ownerDb, globalLogPath)));
+    await assertSucceeds(getDoc(doc(ownerDb, b1LogPath)));
+    await assertSucceeds(getDoc(doc(ownerDb, b2LogPath)));
+    const allLogsSnap = await assertSucceeds(
+      getDocs(collection(ownerDb, `companies/${CO_A}/priceChangeLogs`))
+    );
+    expect(allLogsSnap.size).toBe(3);
+
+    // Branch-scoped manager, custom `products.price_change` role, and `admin.settings` role:
+    // read company-wide (`branchId == null`) and own branch (`B1`) logs; denied other branch (`B2`).
+    for (const db of [mgrB1Db, pricerActiveDb, settingsAdminDb]) {
+      await assertSucceeds(getDoc(doc(db, globalLogPath)));
+      await assertSucceeds(getDoc(doc(db, b1LogPath)));
+      await assertFails(getDoc(doc(db, b2LogPath)));
+    }
+    // Branch-scoped list queries succeed for `branchId == null` and `branchId == B1`, fail for `B2`/unfiltered.
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(mgrB1Db, `companies/${CO_A}/priceChangeLogs`),
+          where("branchId", "==", null)
+        )
+      )
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(mgrB1Db, `companies/${CO_A}/priceChangeLogs`),
+          where("branchId", "==", B1)
+        )
+      )
+    );
+    await assertFails(
+      getDocs(
+        query(
+          collection(mgrB1Db, `companies/${CO_A}/priceChangeLogs`),
+          where("branchId", "==", B2)
+        )
+      )
+    );
+    await assertFails(
+      getDocs(collection(mgrB1Db, `companies/${CO_A}/priceChangeLogs`))
+    );
+
+    // Denied reads: cashier, disabled custom pricer, POS device, missing `products` module,
+    // stale `pv`, cross-tenant (`CO_B`), and unauthenticated.
+    for (const db of [
+      cashierB1Db,
+      pricerDisabledDb,
+      activeDeviceDb,
+      ownerNoProductsDb,
+      ownerStalePvDb,
+      otherCoOwnerDb,
+      unauthDb,
+    ]) {
+      await assertFails(getDoc(doc(db, globalLogPath)));
+      await assertFails(getDoc(doc(db, b1LogPath)));
+    }
+    await assertFails(getDoc(doc(ownerDb, coBLogPath)));
+
+    // Denied direct client writes (create, update, delete) for owner, pricer, device, and superAdmin.
+    for (const db of [ownerDb, pricerActiveDb, activeDeviceDb, saDb]) {
+      await assertFails(
+        setDoc(doc(db, `companies/${CO_A}/priceChangeLogs/pcl-new`), {
+          branchId: null,
+          newPrice: 1,
+        })
+      );
+      await assertFails(updateDoc(doc(db, globalLogPath), { newPrice: 1 }));
+      await assertFails(deleteDoc(doc(db, globalLogPath)));
     }
   });
 });

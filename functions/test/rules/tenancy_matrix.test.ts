@@ -141,6 +141,9 @@ const TENANCY_MATRIX: readonly MatrixRow[] = [
   { label: "productBarcodes", docPath: `companies/${CO_A}/productBarcodes/6221000482910`, allowRead: ALL_ACTIVE_TENANT },
   { label: "productBranchPrices (branch X)", docPath: `companies/${CO_A}/productBranchPrices/pbp-x`, allowRead: BRANCH_X_ACTIVE },
   { label: "productBranchPrices (branch Y)", docPath: `companies/${CO_A}/productBranchPrices/pbp-y`, allowRead: BRANCH_Y_ACTIVE },
+  { label: "priceChangeLogs (company-wide)", docPath: `companies/${CO_A}/priceChangeLogs/pcl-global`, allowRead: ["owner", "managerX"] },
+  { label: "priceChangeLogs (branch X)", docPath: `companies/${CO_A}/priceChangeLogs/pcl-x`, allowRead: ["owner", "managerX"] },
+  { label: "priceChangeLogs (branch Y)", docPath: `companies/${CO_A}/priceChangeLogs/pcl-y`, allowRead: ["owner"] },
 
   // Inventory
   { label: "stockMovements (branch X)", docPath: `companies/${CO_A}/stockMovements/sm-x`, allowRead: BRANCH_X_ACTIVE },
@@ -226,6 +229,7 @@ const MODULE_GATING_MATRIX: readonly ModuleGateRow[] = [
   { moduleId: "products", docPath: `companies/${CO_A}/products/p1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "products", docPath: `companies/${CO_A}/productBarcodes/6221000482910`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "products", docPath: `companies/${CO_A}/productBranchPrices/pbp-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "products", docPath: `companies/${CO_A}/priceChangeLogs/pcl-x`, managerReadable: true, cashierReadable: false, deviceReadable: false },
   { moduleId: "inventory", docPath: `companies/${CO_A}/stockAlerts/sa-x`, managerReadable: true, cashierReadable: true, deviceReadable: false },
   { moduleId: "inventory", docPath: `companies/${CO_A}/stockMovements/sm-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "inventory", docPath: `companies/${CO_A}/stockLevels/sl-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
@@ -278,6 +282,7 @@ const NEW_DOC_CREATE_PATHS: readonly string[] = [
   `companies/${CO_A}/products/new-prod`,
   `companies/${CO_A}/productBarcodes/9999999999999`,
   `companies/${CO_A}/productBranchPrices/new-pbp`,
+  `companies/${CO_A}/priceChangeLogs/new-pcl`,
   `companies/${CO_A}/stockMovements/new-sm`,
   `companies/${CO_A}/stockLevels/new-sl`,
   `companies/${CO_A}/stockCounts/new-sc`,

@@ -3,6 +3,8 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { requireCallerPermission } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import {
+  buildPriceChangeLogEntries,
+  enforceBarcodeUniquenessGuard,
   enforceCatalogIntegrityGuards,
   enforceSecondaryMasterGuards,
   MASTER_COLLECTION_SPECS,
@@ -10,6 +12,7 @@ import {
   parseUpsertMasterRequest,
   resolveNextRevision,
 } from "../core/upsertMasterLogic";
+import { nextUlid } from "../core/ulid";
 
 function extractRequestedCollection(rawData: unknown): MasterCollection {
   if (typeof rawData !== "object" || rawData === null || Array.isArray(rawData)) {
@@ -84,6 +87,17 @@ export const upsertMaster = onCall(
         caller,
       });
 
+      // Enforce company-wide barcode uniqueness inside the transaction (`TAS2-8`).
+      if (parsed.collection === "productBarcodes" && !parsed.delete) {
+        enforceBarcodeUniquenessGuard({
+          barcode: parsed.id,
+          exists,
+          existingData,
+          incomingProductId: String(parsed.data?.productId ?? ""),
+          expectedRevision: parsed.expectedRevision,
+        });
+      }
+
       const revision = resolveNextRevision({
         exists,
         existingRevision,
@@ -150,6 +164,38 @@ export const upsertMaster = onCall(
       }
 
       const now = FieldValue.serverTimestamp();
+      const priceLogs = buildPriceChangeLogEntries({
+        collection: parsed.collection,
+        docId: parsed.id,
+        exists,
+        existingData,
+        incomingData: parsed.data,
+        isDelete: parsed.delete,
+        revision,
+      });
+
+      const writePriceLogs = () => {
+        for (const entry of priceLogs) {
+          const logId = nextUlid();
+          const logRef = db.doc(
+            `companies/${caller.companyId}/priceChangeLogs/${logId}`
+          );
+          tx.create(logRef, {
+            id: logId,
+            companyId: caller.companyId,
+            productId: entry.productId,
+            branchId: entry.branchId,
+            productUnitId: entry.productUnitId,
+            scope: entry.scope,
+            oldPrice: entry.oldPrice,
+            newPrice: entry.newPrice,
+            sourceCollection: entry.sourceCollection,
+            sourceRevision: entry.sourceRevision,
+            changedBy: caller.memberId,
+            changedAt: now,
+          });
+        }
+      };
 
       if (parsed.delete) {
         tx.update(docRef, {
@@ -158,6 +204,7 @@ export const upsertMaster = onCall(
           updatedAt: now,
           updatedBy: caller.memberId,
         });
+        writePriceLogs();
         return revision;
       }
 
@@ -201,6 +248,7 @@ export const upsertMaster = onCall(
         tx.create(docRef, payloadToWrite);
       }
 
+      writePriceLogs();
       return revision;
     });
 

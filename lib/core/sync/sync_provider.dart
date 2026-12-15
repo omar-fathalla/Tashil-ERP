@@ -27,6 +27,19 @@ final connectivityMonitorProvider = Provider<ConnectivityMonitor>(
   (ref) => ConnectivityPlusMonitor(),
 );
 
+/// Streams live network reachability (`true` = online, `false` = offline)
+/// backed by [connectivityMonitorProvider] (`TAS2-8`).
+final connectivityStatusProvider = StreamProvider<bool>((ref) {
+  return ref.watch(connectivityMonitorProvider).onOnlineChanged;
+});
+
+/// Current online/offline boolean for UI gating of online-only master-data
+/// forms (`Step 07 AC #5`, `TAS2-8`). Defaults to `true` before the first
+/// connectivity event arrives; override directly in tests.
+final isOnlineProvider = Provider<bool>((ref) {
+  return ref.watch(connectivityStatusProvider).value ?? true;
+});
+
 /// Injectable [SyncPullSource] (defaults to read-only Cloud Firestore).
 final syncPullSourceProvider = Provider<SyncPullSource>(
   (ref) => FirestoreSyncPullSource(),

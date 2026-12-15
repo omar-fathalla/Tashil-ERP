@@ -245,6 +245,45 @@ export async function seedTenancyMatrixFixture(
       branchId: BRANCH_Y,
       pricePiastres: 4300,
     });
+    await put(`companies/${CO_A}/priceChangeLogs/pcl-global`, {
+      id: "pcl-global",
+      companyId: CO_A,
+      productId: "p1",
+      branchId: null,
+      productUnitId: null,
+      scope: "company_base",
+      oldPrice: 4000,
+      newPrice: 4200,
+      changedBy: MEM_OWNER,
+      sourceCollection: "products",
+      sourceRevision: 2,
+    });
+    await put(`companies/${CO_A}/priceChangeLogs/pcl-x`, {
+      id: "pcl-x",
+      companyId: CO_A,
+      productId: "p1",
+      branchId: BRANCH_X,
+      productUnitId: null,
+      scope: "branch_base",
+      oldPrice: 4100,
+      newPrice: 4200,
+      changedBy: MEM_MANAGER_X,
+      sourceCollection: "productBranchPrices",
+      sourceRevision: 2,
+    });
+    await put(`companies/${CO_A}/priceChangeLogs/pcl-y`, {
+      id: "pcl-y",
+      companyId: CO_A,
+      productId: "p1",
+      branchId: BRANCH_Y,
+      productUnitId: null,
+      scope: "branch_base",
+      oldPrice: 4200,
+      newPrice: 4300,
+      changedBy: MEM_OWNER,
+      sourceCollection: "productBranchPrices",
+      sourceRevision: 2,
+    });
 
     // Inventory module
     await put(`companies/${CO_A}/stockMovements/sm-x`, {
