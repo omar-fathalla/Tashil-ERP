@@ -720,9 +720,7 @@ class PurchaseService {
       return committed.value;
     });
 
-    if (_committer.onAfterCommit != null) {
-      await _committer.onAfterCommit!();
-    }
+    await _committer.runAfterCommit();
     return voidDoc;
   }
 
