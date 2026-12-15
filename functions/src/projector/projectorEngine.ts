@@ -471,7 +471,16 @@ export async function projectDeviceDocumentCore(
   input: ProjectDocumentInput
 ): Promise<ProjectDocumentResult> {
   const { companyId, collection, docId, data } = input;
-  if (!isProjectedCollection(collection)) {
+  // Online-created hybrid reference docs (`customers`, `products` via
+  // `upsertMaster`) have no device outbox sequence (`deviceId`/`deviceSeq`)
+  // and must be ignored without creating spurious projection failures;
+  // offline-created ones pushed via `syncPush` carry `deviceId` + `deviceSeq`
+  // and run the no-op mapper so per-device `appliedSeq` never stalls.
+  const isOnlineHybridReference =
+    (collection === "customers" || collection === "products") &&
+    data.deviceId === undefined &&
+    data.deviceSeq === undefined;
+  if (!isProjectedCollection(collection) || isOnlineHybridReference) {
     return {
       outcome: "ignored_collection",
       appliedSeq: 0,

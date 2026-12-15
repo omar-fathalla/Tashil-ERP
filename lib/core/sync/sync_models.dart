@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:tashil_erp/core/hash/canonical_json.dart' as canonical;
 
 /// Maximum number of outbox rows sent per `syncPush` batch
@@ -85,6 +87,90 @@ enum SyncPushItemStatus {
   }
 }
 
+/// Typed conflict payload returned by `syncPush`, `upsertMaster`, or local
+/// Drift uniqueness checks when a barcode already belongs to another active
+/// product (`TAS2-116`).
+@immutable
+class BarcodeConflictInfo {
+  const new({
+    required this.barcode,
+    required this.existingProductId,
+    required this.existingProductName,
+    required this.existingSellingPrice,
+  });
+
+  static const String outboxReasonPrefix = 'barcode_already_exists:';
+
+  final String barcode;
+  final String existingProductId;
+  final String existingProductName;
+
+  /// Existing product's company selling price in integer piastres.
+  final int existingSellingPrice;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'barcode': barcode,
+    'existingProductId': existingProductId,
+    'existingProductName': existingProductName,
+    'existingSellingPrice': existingSellingPrice,
+  };
+
+  /// Encodes this conflict into a structured `sync_outbox.last_error` value
+  /// that stays human-readable and carries the existing product metadata.
+  String encodeOutboxReason() => '$outboxReasonPrefix${jsonEncode(toJson())}';
+
+  /// Parses a structured conflict map from `syncPush` (`conflict`) or
+  /// `upsertMaster` (`details`). Returns `null` if required fields are absent.
+  static BarcodeConflictInfo? tryParse(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final barcode = raw['barcode'];
+    final existingProductId = raw['existingProductId'];
+    if (barcode is! String ||
+        barcode.trim().isEmpty ||
+        existingProductId is! String ||
+        existingProductId.trim().isEmpty) {
+      return null;
+    }
+    final nameRaw = raw['existingProductName'];
+    final priceRaw = raw['existingSellingPrice'];
+    return BarcodeConflictInfo(
+      barcode: barcode.trim(),
+      existingProductId: existingProductId.trim(),
+      existingProductName: nameRaw is String ? nameRaw : '',
+      existingSellingPrice: priceRaw is num ? priceRaw.toInt() : 0,
+    );
+  }
+
+  /// Decodes a `sync_outbox.last_error` string previously written by
+  /// [encodeOutboxReason], or returns `null` for non-barcode errors.
+  static BarcodeConflictInfo? tryDecodeOutboxReason(String? raw) {
+    if (raw == null || !raw.startsWith(outboxReasonPrefix)) return null;
+    final jsonPart = raw.substring(outboxReasonPrefix.length);
+    try {
+      return tryParse(jsonDecode(jsonPart));
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BarcodeConflictInfo &&
+          barcode == other.barcode &&
+          existingProductId == other.existingProductId &&
+          existingProductName == other.existingProductName &&
+          existingSellingPrice == other.existingSellingPrice;
+
+  @override
+  int get hashCode => Object.hash(
+    barcode,
+    existingProductId,
+    existingProductName,
+    existingSellingPrice,
+  );
+}
+
 /// Per-document result inside [SyncPushResponse].
 class SyncPushItemResult {
   const new({
@@ -92,6 +178,7 @@ class SyncPushItemResult {
     required this.status,
     this.reason,
     this.flags = const <String>[],
+    this.conflict,
   });
 
   factory fromJson(Map<Object?, Object?> json) {
@@ -113,6 +200,7 @@ class SyncPushItemResult {
       status: SyncPushItemStatus.parse(statusRaw),
       reason: reasonRaw is String ? reasonRaw : null,
       flags: flags,
+      conflict: BarcodeConflictInfo.tryParse(json['conflict']),
     );
   }
 
@@ -120,6 +208,7 @@ class SyncPushItemResult {
   final SyncPushItemStatus status;
   final String? reason;
   final List<String> flags;
+  final BarcodeConflictInfo? conflict;
 }
 
 /// Typed response returned by the `syncPush` callable.

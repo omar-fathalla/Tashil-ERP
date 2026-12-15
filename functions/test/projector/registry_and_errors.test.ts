@@ -61,13 +61,19 @@ describe("Projector registry & stock movement derivation (TAS2-109)", () => {
     expect(isProjectedCollection("stockWaste")).toBe(true);
     expect(isProjectedCollection("shifts")).toBe(true);
     expect(isProjectedCollection("auditLogs")).toBe(true);
+    // Offline-creatable hybrid reference collections (`customers`, `products`
+    // via syncPush) register no-op mappers so device `appliedSeq` never stalls.
+    expect(isProjectedCollection("customers")).toBe(true);
+    expect(isProjectedCollection("products")).toBe(true);
 
-    // Reference & projection collections must NEVER trigger the projector.
-    expect(isProjectedCollection("products")).toBe(false);
+    // Online-only reference & projection collections must NEVER trigger the projector.
+    expect(isProjectedCollection("categories")).toBe(false);
+    expect(isProjectedCollection("units")).toBe(false);
+    expect(isProjectedCollection("productBarcodes")).toBe(false);
     expect(isProjectedCollection("stockLevels")).toBe(false);
     expect(isProjectedCollection("stockMovements")).toBe(false);
     expect(isProjectedCollection("projectionFailures")).toBe(false);
-    expect(listProjectedCollections().length).toBeGreaterThanOrEqual(17);
+    expect(listProjectedCollections().length).toBeGreaterThanOrEqual(18);
   });
 
   it("builds deterministic IDs for stockMovements, stockLevels, and stockAlerts", () => {

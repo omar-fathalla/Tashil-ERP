@@ -18,19 +18,25 @@ enum ProductIntegrityErrorKind {
   priceChangeDenied,
 }
 
-/// Typed domain exception thrown before invoking `upsertMaster` when local
-/// validation or barcode-uniqueness checks fail (`TAS2-8`).
+/// Typed domain exception thrown before invoking `upsertMaster` or saving
+/// offline when local validation or barcode-uniqueness checks fail (`TAS2-8`,
+/// `TAS2-116`).
 @immutable
 class ProductIntegrityException implements Exception {
   const new({
     required this.kind,
     required this.messageAr,
     this.conflictingBarcode,
+    this.barcodeConflict,
   });
 
   final ProductIntegrityErrorKind kind;
   final String messageAr;
   final String? conflictingBarcode;
+
+  /// Populated when [kind] is [ProductIntegrityErrorKind.duplicateBarcode] and
+  /// the barcode belongs to another product in local Drift (`TAS2-116`).
+  final BarcodeConflictInfo? barcodeConflict;
 
   @override
   String toString() => 'ProductIntegrityException($kind): $messageAr';
@@ -213,7 +219,8 @@ class ProductEditRecord {
   final List<ProductBarcodeDraft> barcodes;
 }
 
-/// Result returned after `ProductRepository.saveProduct` succeeds online.
+/// Result returned after `ProductRepository.saveProduct` or
+/// `ProductRepository.createProductOffline` succeeds (`TAS2-8`, `TAS2-116`).
 @immutable
 class SavedProductResult {
   const new({
@@ -221,12 +228,36 @@ class SavedProductResult {
     required this.revision,
     required this.unitIds,
     required this.barcodes,
+    this.queuedOffline = false,
   });
 
   final String productId;
   final int revision;
   final List<String> unitIds;
   final List<String> barcodes;
+
+  /// `true` when the product was saved locally as pending (`revision == 0`)
+  /// and queued in `sync_outbox` for sync on reconnect (`TAS2-116`).
+  final bool queuedOffline;
+}
+
+/// Unresolved offline product barcode conflict tracked in `sync_outbox`
+/// (`TAS2-116`).
+@immutable
+class PendingProductConflict {
+  const new({
+    required this.outboxSeq,
+    required this.pendingProductId,
+    required this.pendingProductName,
+    required this.conflict,
+    required this.createdAtMs,
+  });
+
+  final int outboxSeq;
+  final String pendingProductId;
+  final String pendingProductName;
+  final BarcodeConflictInfo conflict;
+  final int createdAtMs;
 }
 
 /// Normalizes Arabic-Indic digits (`٠-٩`, `۰-۹`) and the Arabic decimal

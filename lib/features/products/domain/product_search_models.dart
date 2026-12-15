@@ -65,6 +65,7 @@ class ProductSearchHit {
     this.matchedUnitId,
     this.matchedUnitName,
     this.matchedFactorMilli = 1000,
+    this.isPendingSync = false,
   });
 
   final String productId;
@@ -95,6 +96,10 @@ class ProductSearchHit {
   final bool trackStock;
   final bool isWeighed;
   final ProductMatchKind matchKind;
+
+  /// `true` when this product was created offline (`revision == 0`) and has
+  /// not yet been confirmed by the server (`TAS2-116`, Decision #23).
+  final bool isPendingSync;
 
   /// Label for the unit priced in [resolvedPrice] (packaging unit if matched
   /// via packaging-unit barcode, otherwise base unit).

@@ -370,7 +370,7 @@ invoice.total    = Σ lineTotal
 
 **الرصيد** (`balance`) مش هنا. هو projection في `partyBalances/{customer_<id>}` بتكتبه الـ Function (موديول Credit)، عشان تعديل بيانات العميل ميتعارضش مع تحديث الرصيد في نفس المستند. الجهاز بينزله كـ cache عشان يتحقق من حد الآجل offline.
 
-**عميل جديد من الكاشير offline:** `customers` بيتعمل على الجهاز بـ ULID، ويترفع كمستند في الـ outbox بنوع `customer_create` (المرة الأولى بس)، والـ Function بتحوّله لمرجعي `revision = 1`. أي تعديل بعد كده online. ده الاستثناء الوحيد من "المرجعي online بس"، لأن البيع الآجل لعميل جديد حاجة يومية.
+**عميل جديد أو صنف جديد offline:** `customers` (من الكاشير أو الموظف المخوّل، `customer_create`) و`products` (من صاحب صلاحية `products.edit` فقط — ممنوع على `cashier` — `product_create` وفق قرار #23 / `TAS2-116`) بيتعملوا على الجهاز بـ ULID (`revision = 0` محلياً)، ويترفعوا في الـ outbox (المرة الأولى بس)، و`syncPush` بيحوّلهم لمرجعي `revision = 1` (مع فحص تفرد الباركود للصنف ورفضه بتعارض مُهيكل عند التكرار بدون استبدال صامت). أي تعديل بعد كده online عبر `upsertMaster`. دول الاستثناءان الوحيدان من "المرجعي online بس".
 
 ### 4.2 `suppliers/{id}` · Drift: `suppliers`
 
@@ -468,7 +468,8 @@ available(product) = snapshot.quantity_milli
 
 ```dart
 /// Reference data pulled from Firestore. Never edited locally (except the
-/// customer_create exception, which is pushed as a document).
+/// customer_create and product_create offline creation exceptions, which are
+/// pushed once via sync_outbox; Decision #23).
 mixin ReferenceColumns on Table {
   TextColumn get id => text()();                       // ULID or natural key
   IntColumn get revision => integer()();

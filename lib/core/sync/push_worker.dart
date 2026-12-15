@@ -34,6 +34,32 @@ Map<String, DocumentStatusMirrorCallback> defaultDocumentStatusMirrors() {
         ),
       );
     },
+    'products': (db, {required docId, required syncStatus, syncedAtMs}) async {
+      if (syncStatus != 'synced') return;
+      // Clear pending flag (`revision == 0 -> 1`) on the confirmed product and
+      // its pending barcodes without downgrading any higher pulled revision
+      // (`TAS2-116`, Decision #23).
+      await (db.update(
+        db.products,
+      )..where((t) => t.id.equals(docId) & t.revision.equals(0))).write(
+        ProductsCompanion(
+          revision: const Value(1),
+          updatedAt: syncedAtMs != null
+              ? Value(syncedAtMs)
+              : const Value.absent(),
+        ),
+      );
+      await (db.update(
+        db.productBarcodes,
+      )..where((t) => t.productId.equals(docId) & t.revision.equals(0))).write(
+        ProductBarcodesCompanion(
+          revision: const Value(1),
+          updatedAt: syncedAtMs != null
+              ? Value(syncedAtMs)
+              : const Value.absent(),
+        ),
+      );
+    },
   };
 }
 
@@ -185,7 +211,49 @@ class PushWorker {
             return (rows: const <OutboxRow>[], remainingPending: 0);
           }
 
-          final seqs = eligible.map((r) => r.seq).toList(growable: false);
+          // Hold back any outbox document referencing a pending/unresolved
+          // offline product (`revision == 0` or `products` outbox row still
+          // pending/in_flight/poison) until its `product_create` is acked or
+          // resolved (`TAS2-116`, Decision #23). Stopping at the first held
+          // row preserves the `prev_hash` chain so unsent rows can be cleanly
+          // re-pointed and rehashed on duplicate-barcode conflict resolution.
+          final pendingProdRows =
+              await (_db.selectOnly(_db.products)
+                    ..addColumns([_db.products.id])
+                    ..where(_db.products.revision.equals(0)))
+                  .get();
+          final unresolvedProdOutbox =
+              await (_db.selectOnly(_db.syncOutbox)
+                    ..addColumns([_db.syncOutbox.docId])
+                    ..where(
+                      _db.syncOutbox.collection.equals('products') &
+                          _db.syncOutbox.status.isIn(const <String>[
+                            'pending',
+                            'in_flight',
+                            'poison',
+                          ]),
+                    ))
+                  .get();
+          final blockedProductIds = <String>{
+            for (final r in pendingProdRows) r.read(_db.products.id)!,
+            for (final r in unresolvedProdOutbox) r.read(_db.syncOutbox.docId)!,
+          };
+
+          final dispatchable = <OutboxRow>[];
+          for (final row in eligible) {
+            if (blockedProductIds.isNotEmpty &&
+                row.collection != 'products' &&
+                blockedProductIds.any(row.payloadJson.contains)) {
+              break;
+            }
+            dispatchable.add(row);
+          }
+
+          if (dispatchable.isEmpty) {
+            return (rows: const <OutboxRow>[], remainingPending: 0);
+          }
+
+          final seqs = dispatchable.map((r) => r.seq).toList(growable: false);
           await (_db.update(
             _db.syncOutbox,
           )..where((t) => t.seq.isIn(seqs))).write(
@@ -203,7 +271,7 @@ class PushWorker {
                   .getSingle();
           final remainingPending = remainingRow.read(countExp) ?? 0;
 
-          return (rows: eligible, remainingPending: remainingPending);
+          return (rows: dispatchable, remainingPending: remainingPending);
         });
 
     final batchRows = batchSelection.rows;
@@ -333,10 +401,13 @@ class PushWorker {
             syncedCount++;
             duplicateCount++;
           case SyncPushItemStatus.conflict:
+            final conflictReason = itemResult.conflict != null
+                ? itemResult.conflict!.encodeOutboxReason()
+                : (itemResult.reason ?? 'hash_conflict');
             await _markRowPermanentFailure(
               row,
               status: 'poison',
-              reason: itemResult.reason ?? 'hash_conflict',
+              reason: conflictReason,
             );
             poisonCount++;
           case SyncPushItemStatus.failed:

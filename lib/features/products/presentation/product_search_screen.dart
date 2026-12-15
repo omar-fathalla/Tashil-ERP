@@ -13,6 +13,7 @@ import 'package:tashil_erp/features/catalog/presentation/category_filter_bar.dar
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/barcode_label_sheet.dart';
+import 'package:tashil_erp/features/products/presentation/duplicate_barcode_conflict_dialog.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
@@ -70,14 +71,37 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     _applyScannedCode(event.lookupBarcode);
   }
 
-  Future<void> _openProductForm({String? productId}) async {
+  Future<void> _openProductForm({
+    String? productId,
+    String? resolvingPendingProductId,
+  }) async {
     final saved = await Navigator.of(context).push<SavedProductResult>(
       MaterialPageRoute<SavedProductResult>(
-        builder: (_) => ProductFormScreen(productId: productId),
+        builder: (_) => ProductFormScreen(
+          productId: productId,
+          resolvingPendingProductId: resolvingPendingProductId,
+        ),
       ),
     );
     if (!mounted || saved == null) return;
     ref.invalidate(productSearchResultsProvider);
+  }
+
+  Future<void> _openPendingConflictDialog(
+    PendingProductConflict pending,
+  ) async {
+    final action = await showDuplicateBarcodeConflictDialog(
+      context,
+      conflict: pending.conflict,
+      pendingProductName: pending.pendingProductName,
+    );
+    if (!mounted || action != DuplicateBarcodeConflictAction.editExisting) {
+      return;
+    }
+    await _openProductForm(
+      productId: pending.conflict.existingProductId,
+      resolvingPendingProductId: pending.pendingProductId,
+    );
   }
 
   Future<void> _openBarcodeLabelSheet(
@@ -149,6 +173,9 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     final resultsAsync = ref.watch(productSearchResultsProvider);
     final canEdit = ref.watch(canEditProductsProvider);
     final isOnline = ref.watch(isOnlineProvider);
+    final pendingConflicts =
+        ref.watch(pendingProductConflictsProvider).value ??
+        const <PendingProductConflict>[];
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -165,7 +192,7 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
                 ),
                 child: FilledButton.tonalIcon(
                   key: const Key('product_search_add_button'),
-                  onPressed: isOnline ? _openProductForm : null,
+                  onPressed: _openProductForm,
                   icon: const Icon(Icons.add),
                   label: const Text('إضافة صنف'),
                 ),
@@ -197,11 +224,63 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
                         const SizedBox(width: TashilSpacing.sm),
                         Expanded(
                           child: Text(
-                            'إضافة وتعديل الأصناف متاحة عند الاتصال بالإنترنت '
-                            'فقط — البحث يعمل بدون إنترنت.',
+                            'أنت غير متصل — يمكنك إضافة أصناف جديدة وستُزامن '
+                            'تلقائياً عند عودة الاتصال، '
+                            'والبحث يعمل بدون إنترنت.',
                             style: textTheme.bodySmall?.copyWith(
                               color: scheme.onSecondaryContainer,
                             ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (canEdit &&
+                widget.onProductSelected == null &&
+                pendingConflicts.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  TashilSpacing.page,
+                  TashilSpacing.sm,
+                  TashilSpacing.page,
+                  0,
+                ),
+                child: Card(
+                  key: const Key('product_search_conflict_banner'),
+                  color: scheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(TashilSpacing.sm),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          color: scheme.onErrorContainer,
+                        ),
+                        const SizedBox(width: TashilSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            pendingConflicts.length == 1
+                                ? 'يوجد تعارض باركود لصنف مضاف بدون إنترنت.'
+                                : 'يوجد ${pendingConflicts.length} تعارضات '
+                                      'باركود لأصناف مضافة بدون إنترنت.',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: TashilSpacing.xs),
+                        FilledButton.tonal(
+                          key: const Key('product_search_resolve_conflict_btn'),
+                          onPressed: () => unawaited(
+                            _openPendingConflictDialog(pendingConflicts.first),
+                          ),
+                          child: const Text(
+                            'حل التعارض',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
@@ -402,6 +481,41 @@ class _ProductSearchCard extends StatelessWidget {
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+            if (hit.isPendingSync) ...[
+              const SizedBox(height: TashilSpacing.xs),
+              Container(
+                key: Key('product_pending_sync_badge_${hit.productId}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TashilSpacing.sm,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(TashilRadius.small),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.sync_outlined,
+                      size: 14,
+                      color: scheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: TashilSpacing.xs),
+                    Flexible(
+                      child: Text(
+                        'بانتظار المزامنة',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: scheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (showAlertBadge) ...[
               const SizedBox(height: TashilSpacing.xs),
               Container(

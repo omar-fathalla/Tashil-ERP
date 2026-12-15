@@ -497,8 +497,8 @@ void main() {
 
   group('ProductFormScreen & offline gating (SUNMI V3 360dp RTL)', () {
     testWidgets(
-      'Step 07 AC #5: offline disables add product with explanation while '
-      'search continues to work',
+      'Decision #23 (TAS2-116): offline enables add product with explanation '
+      'while search continues to work',
       (tester) async {
         tester.view.physicalSize = const Size(360, 780);
         tester.view.devicePixelRatio = 1;
@@ -543,7 +543,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Add button is disabled and offline explanation banner is visible.
+        // Add button remains enabled offline (Decision #23) and offline
+        // explanation banner is visible.
         expect(
           find.byKey(const Key('product_search_offline_add_banner')),
           findsOneWidget,
@@ -551,7 +552,7 @@ void main() {
         final addButton = tester.widget<ButtonStyleButton>(
           find.byKey(const Key('product_search_add_button')),
         );
-        expect(addButton.onPressed, isNull);
+        expect(addButton.onPressed, isNotNull);
 
         // Search still works offline!
         await tester.enterText(
@@ -817,12 +818,21 @@ void main() {
             );
 
         final cloud = _InMemoryProductCloud();
+        final identity = DeviceIdentity(
+          companyId: _companyId,
+          deviceId: '01J0000000DEV1CE0000000002',
+          branchId: _branchA,
+          invoicePrefix: 'D2',
+          label: 'SUNMI V3',
+          activatedAtMs: _nowMs,
+        );
         await tester.pumpWidget(
           ProviderScope(
             key: const Key('product_form_validation_scope'),
             overrides: [
               appDatabaseProvider.overrideWithValue(db),
               masterDataClientProvider.overrideWithValue(cloud),
+              initialDeviceIdentityProvider.overrideWithValue(identity),
               isOnlineProvider.overrideWithValue(true),
               canEditProductsProvider.overrideWithValue(true),
               canChangeProductPriceProvider.overrideWithValue(true),
@@ -844,6 +854,10 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_save_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('product_form_save_button')));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
@@ -870,6 +884,10 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_save_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('product_form_save_button')));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
@@ -944,6 +962,15 @@ void main() {
         );
         await tester.tap(
           find.byKey(const Key('product_form_add_barcode_button')),
+        );
+        await tester.pumpAndSettle();
+        // Local duplicate opens the Arabic conflict dialog; cancel to continue.
+        expect(
+          find.byKey(const Key('duplicate_barcode_conflict_dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('duplicate_barcode_cancel_button')),
         );
         await tester.pumpAndSettle();
         expect(
@@ -1110,12 +1137,21 @@ void main() {
             productId: '01J0000000PR0DVCT00000009X',
           );
 
+        final identity = DeviceIdentity(
+          companyId: _companyId,
+          deviceId: '01J0000000DEV1CE0000000003',
+          branchId: _branchA,
+          invoicePrefix: 'D3',
+          label: 'SUNMI V3',
+          activatedAtMs: _nowMs,
+        );
         await tester.pumpWidget(
           ProviderScope(
             key: const Key('product_form_partial_retry_scope'),
             overrides: [
               appDatabaseProvider.overrideWithValue(db),
               masterDataClientProvider.overrideWithValue(cloud),
+              initialDeviceIdentityProvider.overrideWithValue(identity),
               isOnlineProvider.overrideWithValue(true),
               canEditProductsProvider.overrideWithValue(true),
               canChangeProductPriceProvider.overrideWithValue(true),
@@ -1165,6 +1201,10 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_save_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('product_form_save_button')));
         await tester.pumpAndSettle();
 
@@ -1173,6 +1213,16 @@ void main() {
         expect((await db.select(db.products).get()).single.revision, 1);
 
         // Fix the barcode (remove conflicting, add valid one) and retry Save.
+        await tester.scrollUntilVisible(
+          find.byTooltip('إزالة الباركود'),
+          150,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await tester.ensureVisible(find.byTooltip('إزالة الباركود'));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('إزالة الباركود'));
@@ -1204,6 +1254,10 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_save_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('product_form_save_button')));
         await tester.pumpAndSettle();
 

@@ -10,6 +10,12 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/snackbars.dart';
 import 'package:tashil_erp/core/printing/printing_provider.dart'
     show isDevFlavorProvider;
+import 'package:tashil_erp/core/sync/sync_models.dart';
+import 'package:tashil_erp/core/sync/sync_provider.dart';
+import 'package:tashil_erp/features/products/domain/product_form_models.dart';
+import 'package:tashil_erp/features/products/presentation/duplicate_barcode_conflict_dialog.dart';
+import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
+import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
 import 'package:tashil_erp/features/sync/domain/sync_inspector_models.dart';
 import 'package:tashil_erp/features/sync/presentation/sync_inspector_provider.dart';
 
@@ -127,6 +133,52 @@ class _SyncInspectorScreenState extends ConsumerState<SyncInspectorScreen> {
     }
   }
 
+  Future<void> _handleResolveBarcodeConflict(
+    SyncInspectorOutboxItem item,
+    BarcodeConflictInfo conflict,
+  ) async {
+    final pendingConflicts =
+        ref.read(pendingProductConflictsProvider).value ??
+        const <PendingProductConflict>[];
+    String? pendingName;
+    for (final c in pendingConflicts) {
+      if (c.pendingProductId == item.docId) {
+        pendingName = c.pendingProductName;
+        break;
+      }
+    }
+
+    final action = await showDuplicateBarcodeConflictDialog(
+      context,
+      conflict: conflict,
+      pendingProductName: pendingName,
+    );
+    if (!mounted || action != DuplicateBarcodeConflictAction.editExisting) {
+      return;
+    }
+
+    if (!ref.read(canEditProductsProvider)) {
+      showTashilSnackBar(context, 'ليس لديك صلاحية تعديل الأصناف.');
+      return;
+    }
+
+    if (!ref.read(isOnlineProvider)) {
+      showTashilSnackBar(context, 'أعد الاتصال بالإنترنت لتعديل الصنف المسجل.');
+      return;
+    }
+
+    final saved = await Navigator.of(context).push<SavedProductResult>(
+      MaterialPageRoute<SavedProductResult>(
+        builder: (_) => ProductFormScreen(
+          productId: conflict.existingProductId,
+          resolvingPendingProductId: item.docId,
+        ),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    showTashilSnackBar(context, 'تم تحديث الصنف المسجل وحل تعارض الباركود.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDevFlavor = ref.watch(isDevFlavorProvider);
@@ -193,6 +245,7 @@ class _SyncInspectorScreenState extends ConsumerState<SyncInspectorScreen> {
                 rows: filteredRows,
                 filter: _filter,
                 onFilterChanged: (next) => setState(() => _filter = next),
+                onResolveBarcodeConflict: _handleResolveBarcodeConflict,
               ),
               const SizedBox(height: TashilSpacing.lg),
               _CursorsSection(cursors: snapshot.cursors),
@@ -349,12 +402,18 @@ class _OutboxSection extends StatelessWidget {
     required this.rows,
     required this.filter,
     required this.onFilterChanged,
+    required this.onResolveBarcodeConflict,
   });
 
   final SyncOutboxStatusCounts counts;
   final List<SyncInspectorOutboxItem> rows;
   final _OutboxFilter filter;
   final ValueChanged<_OutboxFilter> onFilterChanged;
+  final Future<void> Function(
+    SyncInspectorOutboxItem item,
+    BarcodeConflictInfo conflict,
+  )
+  onResolveBarcodeConflict;
 
   @override
   Widget build(BuildContext context) {
@@ -454,29 +513,82 @@ class _OutboxSection extends StatelessWidget {
           )
         else
           for (final item in rows) ...[
-            Card(
-              key: Key('sync_outbox_row_${item.seq}'),
-              child: ListTile(
-                title: Text(
-                  '#${item.seq} · '
-                  '${Bidi.ltr('${item.collection}/${item.docId}')}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  [
-                    'الحالة: ${statusLabelAr(item.status)}',
-                    'المحاولات: ${item.attempts}',
-                    if (item.lastError != null && item.lastError!.isNotEmpty)
-                      'خطأ: ${item.lastError}',
-                  ].join(' · '),
-                  style: textTheme.bodySmall?.copyWith(
-                    color: item.status == 'poison' || item.status == 'failed'
-                        ? scheme.error
-                        : scheme.onSurfaceVariant,
+            Builder(
+              builder: (context) {
+                final barcodeConflict =
+                    item.collection == 'products' && item.status == 'poison'
+                    ? BarcodeConflictInfo.tryDecodeOutboxReason(item.lastError)
+                    : null;
+                final errorSummary = barcodeConflict != null
+                    ? 'تعارض باركود ${Bidi.ltr(barcodeConflict.barcode)} مع '
+                          '"${barcodeConflict.existingProductName}"'
+                    : (item.lastError != null && item.lastError!.isNotEmpty
+                          ? 'خطأ: ${item.lastError}'
+                          : null);
+                return Card(
+                  key: Key('sync_outbox_row_${item.seq}'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: TashilSpacing.xs,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ListTile(
+                          title: Text(
+                            '#${item.seq} · '
+                            '${Bidi.ltr('${item.collection}/${item.docId}')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            [
+                              'الحالة: ${statusLabelAr(item.status)}',
+                              'المحاولات: ${item.attempts}',
+                              ?errorSummary,
+                            ].join(' · '),
+                            style: textTheme.bodySmall?.copyWith(
+                              color:
+                                  item.status == 'poison' ||
+                                      item.status == 'failed'
+                                  ? scheme.error
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        if (barcodeConflict != null)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              TashilSpacing.md,
+                              0,
+                              TashilSpacing.md,
+                              TashilSpacing.sm,
+                            ),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: FilledButton.tonalIcon(
+                                key: Key('sync_outbox_resolve_${item.seq}'),
+                                onPressed: () => unawaited(
+                                  onResolveBarcodeConflict(
+                                    item,
+                                    barcodeConflict,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.edit_outlined),
+                                label: const Text(
+                                  'حل التعارض',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
             const SizedBox(height: TashilSpacing.xs),
           ],

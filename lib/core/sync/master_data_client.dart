@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart' show immutable;
+import 'package:tashil_erp/core/sync/sync_models.dart';
+
+export 'package:tashil_erp/core/sync/sync_models.dart' show BarcodeConflictInfo;
 
 /// Server acknowledgment returned by the `upsertMaster` Cloud Function
 /// (`functions/src/callables/upsertMaster.ts`, `core-schema §1.6`).
@@ -84,12 +87,17 @@ class UpsertMasterException implements Exception {
     required this.code,
     required this.message,
     required this.messageAr,
+    this.barcodeConflict,
   });
 
   final UpsertMasterErrorKind kind;
   final String code;
   final String message;
   final String messageAr;
+
+  /// Populated when `kind == UpsertMasterErrorKind.alreadyExists` and the
+  /// server reported `reason == 'barcode_already_exists'` (`TAS2-116`).
+  final BarcodeConflictInfo? barcodeConflict;
 
   @override
   String toString() => 'UpsertMasterException($kind, $code): $message';
@@ -198,11 +206,17 @@ class FirebaseMasterDataClient implements MasterDataClient {
     } on FirebaseFunctionsException catch (error) {
       final reason = extractErrorReason(error.details);
       final kind = classifyErrorCode(error.code, reason: reason);
+      final barcodeConflict =
+          kind == UpsertMasterErrorKind.alreadyExists &&
+              reason == 'barcode_already_exists'
+          ? BarcodeConflictInfo.tryParse(error.details)
+          : null;
       throw UpsertMasterException(
         kind: kind,
         code: error.code,
         message: error.message ?? error.code,
         messageAr: arabicMessageForError(kind, reason: reason),
+        barcodeConflict: barcodeConflict,
       );
     } on TimeoutException catch (error) {
       throw UpsertMasterException(

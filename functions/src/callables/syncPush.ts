@@ -17,6 +17,16 @@ import {
   validateOfflineCustomerCreate,
 } from "../core/parties";
 import {
+  authorizeOfflineProductActor,
+  buildBarcodeConflictDeadLetterDoc,
+  buildBarcodeConflictDetails,
+  buildProductBarcodeDocPayload,
+  findConflictingBarcodeOwnerId,
+  isActiveConflictOwnerProduct,
+  type OfflineProductBarcode,
+  validateOfflineProductCreate,
+} from "../core/productsOffline";
+import {
   classifyFirestoreTransactionError,
   computeDocumentFlags,
   evaluateDeviceSyncProgress,
@@ -203,6 +213,13 @@ export const syncPush = onCall(
             const nowTs = FieldValue.serverTimestamp();
             const cleanPayload = sanitizeClientPayload(item.payload);
             let docToWrite: Record<string, unknown>;
+            const productBarcodesToWrite: Array<{
+              entry: OfflineProductBarcode;
+              ref: FirebaseFirestore.DocumentReference;
+              exists: boolean;
+              data?: Record<string, unknown>;
+              actorMemberId: string;
+            }> = [];
 
             // Perform ALL actor-authorization reads BEFORE any `tx.create` write
             // (Firestore transactions require all reads before all writes).
@@ -257,6 +274,150 @@ export const syncPush = onCall(
                   status: "failed" as const,
                   reason: authz.reason,
                 };
+              }
+
+              docToWrite = {
+                ...checked.referenceFields,
+                id: item.docId,
+                companyId: claims.companyId,
+                revision: 1,
+                createdAt: nowTs,
+                updatedAt: nowTs,
+                deletedAt: null,
+                updatedBy: actorMemberId,
+                deviceId: claims.deviceId,
+                deviceSeq: item.seq,
+                deviceTime: Timestamp.fromMillis(item.deviceTime),
+                deviceTimeMs: item.deviceTime,
+                payloadHash: item.hash,
+                prevHash: item.prevHash,
+                hashVersion: HASH_VERSION,
+                serverReceivedAt: nowTs,
+                flags,
+              };
+            } else if (item.collection === "products") {
+              // Offline `product_create` exception (Decision #23, `TAS2-116`):
+              // authorize `createdBy` against `products.edit` (blocking
+              // `cashier`) and verify every barcode atomically before writing.
+              const checked = validateOfflineProductCreate(
+                cleanPayload,
+                item.docId
+              );
+              if (!checked.ok) {
+                return {
+                  seq: item.seq,
+                  status: "failed" as const,
+                  reason: checked.reason,
+                };
+              }
+
+              const actorMemberId = checked.referenceFields.createdBy;
+              const memberSnap = await tx.get(
+                db.doc(`companies/${claims.companyId}/members/${actorMemberId}`)
+              );
+              const memberData = memberSnap.exists
+                ? (memberSnap.data() as Record<string, unknown>)
+                : undefined;
+              const memberRoleId =
+                typeof memberData?.roleId === "string"
+                  ? memberData.roleId.trim()
+                  : "";
+              const roleSnap =
+                memberSnap.exists && memberRoleId && memberRoleId !== "owner"
+                  ? await tx.get(
+                      db.doc(
+                        `companies/${claims.companyId}/roles/${memberRoleId}`
+                      )
+                    )
+                  : null;
+              const authz = authorizeOfflineProductActor({
+                memberExists: memberSnap.exists,
+                memberData,
+                roleExists: roleSnap?.exists ?? false,
+                roleData: roleSnap?.exists
+                  ? (roleSnap.data() as Record<string, unknown>)
+                  : undefined,
+                enabledModules: enabledModulesList,
+              });
+              if (!authz.ok) {
+                return {
+                  seq: item.seq,
+                  status: "failed" as const,
+                  reason: authz.reason,
+                };
+              }
+
+              // Read every barcode doc BEFORE any write; if any active barcode
+              // belongs to another product, reject with typed conflict details
+              // and do NOT silently overwrite or create an orphan product.
+              for (const entry of checked.barcodes) {
+                const bcRef = db.doc(
+                  `companies/${claims.companyId}/productBarcodes/${entry.barcode}`
+                );
+                const bcSnap = await tx.get(bcRef);
+                const bcData = bcSnap.exists
+                  ? (bcSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const ownerProductId = findConflictingBarcodeOwnerId({
+                  exists: bcSnap.exists,
+                  data: bcData,
+                  targetProductId: item.docId,
+                });
+                if (ownerProductId !== null) {
+                  const ownerProdSnap =
+                    ownerProductId.length > 0
+                      ? await tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/products/${ownerProductId}`
+                          )
+                        )
+                      : null;
+                  const ownerData = ownerProdSnap?.exists
+                    ? (ownerProdSnap.data() as Record<string, unknown>)
+                    : undefined;
+                  if (
+                    isActiveConflictOwnerProduct(
+                      ownerProdSnap?.exists ?? false,
+                      ownerData
+                    )
+                  ) {
+                    const conflict = buildBarcodeConflictDetails({
+                      barcode: entry.barcode,
+                      existingProductId: ownerProductId,
+                      existingProductData: ownerData,
+                    });
+                    tx.set(
+                      deadLetterRef,
+                      buildBarcodeConflictDeadLetterDoc({
+                        companyId: claims.companyId,
+                        deviceId: claims.deviceId,
+                        branchId: claims.branchId,
+                        seq: item.seq,
+                        collection: item.collection,
+                        docId: item.docId,
+                        conflict,
+                        incomingHash: item.hash,
+                        incomingPayload: cleanPayload,
+                        deviceTime: Timestamp.fromMillis(item.deviceTime),
+                        deviceTimeMs: item.deviceTime,
+                        createdAt: nowTs,
+                      })
+                    );
+                    return {
+                      seq: item.seq,
+                      status: "conflict" as const,
+                      reason: "barcode_already_exists",
+                      conflict,
+                    };
+                  }
+                }
+                productBarcodesToWrite.push({
+                  entry,
+                  ref: bcRef,
+                  exists: bcSnap.exists,
+                  data: bcData,
+                  actorMemberId,
+                });
               }
 
               docToWrite = {
@@ -361,10 +522,12 @@ export const syncPush = onCall(
                 createdAt: nowTs,
               });
             }
-            // Customers are company-level reference docs, not branch-scoped.
+            // Customers and products are company-level reference docs, not
+            // branch-scoped.
             if (
               item.resolvedBranchId !== null &&
-              item.collection !== "customers"
+              item.collection !== "customers" &&
+              item.collection !== "products"
             ) {
               docToWrite.branchId = item.resolvedBranchId;
             }
@@ -373,6 +536,23 @@ export const syncPush = onCall(
             }
 
             tx.create(docRef, docToWrite);
+
+            for (const bc of productBarcodesToWrite) {
+              const bcDoc = buildProductBarcodeDocPayload({
+                companyId: claims.companyId,
+                productId: item.docId,
+                entry: bc.entry,
+                exists: bc.exists,
+                existingData: bc.data,
+                actorMemberId: bc.actorMemberId,
+                now: nowTs,
+              });
+              if (bc.exists) {
+                tx.set(bc.ref, bcDoc);
+              } else {
+                tx.create(bc.ref, bcDoc);
+              }
+            }
 
             return {
               seq: item.seq,
