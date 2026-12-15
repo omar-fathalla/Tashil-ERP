@@ -100,7 +100,7 @@ class CoverageReport {
         '${stat.linesFound} | ${stat.formattedPercent} |';
 
     final lines = <String>[
-      '## Flutter Coverage Summary (Report Only)',
+      '## Flutter Coverage Summary',
       '',
       filesLine,
       totalLine,
@@ -258,8 +258,13 @@ CoverageReport buildCoverageReport(
 
 String? _matchFolder(String sourceFile, List<String> folders) {
   final normalized = _normalizePath(sourceFile);
-  final libIdx = normalized.indexOf('lib/');
-  final relPath = libIdx >= 0 ? normalized.substring(libIdx) : normalized;
+  final String relPath;
+  if (normalized.startsWith('lib/')) {
+    relPath = normalized;
+  } else {
+    final libIdx = normalized.lastIndexOf('/lib/');
+    relPath = libIdx >= 0 ? normalized.substring(libIdx + 1) : normalized;
+  }
 
   for (final folder in folders) {
     final prefix = folder.endsWith('/') ? folder : '$folder/';

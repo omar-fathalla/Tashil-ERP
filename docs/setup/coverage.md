@@ -1,7 +1,78 @@
-# Code Coverage Reports (Flutter & Functions) — Tashil ERP
+# Code Coverage Reports & Blocking Diff Gate — Tashil ERP
 
-> Reference: `TAS2-96` (Test Phase 2).  
-> Collects line/statement coverage reports for both the Flutter app and Cloud Functions in GitHub Actions and uploads them as workflow artifacts. **Report-only** for now (no blocking coverage gate yet; diff-gate enforcement is tracked in `TAS2-97`).
+> References: `TAS2-96` (reporting & artifacts), `TAS2-97` (blocking `0.5` percentage-point diff gate).  
+> GitHub Actions collects line coverage for both the Flutter app and Cloud Functions, uploads the reports as artifacts, and enforces a **blocking diff gate** (`coverage-gate`, required by `ci-ok`) so no PR may lower total Flutter or Functions line coverage by more than **0.5 percentage points**.
+
+---
+
+## Blocking Diff Gate (`coverage-gate` → `ci-ok`)
+
+- **Rule:** On every `pull_request` that runs `flutter` and/or `functions`, `coverage-gate` compares the PR's total line coverage (`lcov.info`) against the latest successful `push` artifact from the base branch (`main`) using [`tool/coverage_gate.dart`](../../tool/coverage_gate.dart).
+- **Threshold:** Fails CI (exit code `1`, blocking `ci-ok`) whenever `base_percent - pr_percent > 0.5` percentage points (evaluated independently for **Flutter** and **Functions**).
+- **Fallback baseline:** If no unexpired `main` CI coverage artifact exists (for example, after >14 days without a push to `main`), `coverage-gate` logs a warning and compares against the committed fallback totals in [`tool/coverage_baseline.json`](../../tool/coverage_baseline.json).
+- **Push to `main`:** Reports the new totals without self-blocking and refreshes the `flutter-coverage` / `functions-coverage` base artifacts for future PRs.
+
+### Running the Diff Gate Locally on the Mac
+
+```bash
+# Compare local Flutter coverage against a base LCOV (or explicit percentage)
+dart tool/coverage_gate.dart \
+  --label Flutter \
+  --current coverage/lcov.info \
+  --base-percent 86.92 \
+  --max-drop 0.5 \
+  --filter-generated
+
+# Compare local Functions coverage against a base LCOV (or explicit percentage)
+dart tool/coverage_gate.dart \
+  --label Functions \
+  --current functions/coverage/functions/lcov.info \
+  --base-percent 36.88 \
+  --max-drop 0.5
+```
+
+---
+
+## Recorded Baselines (`main` @ `c811367`, 2026-12-15)
+
+Measured on GitHub Actions Linux CI (run `49424196904`):
+
+### Flutter Baseline (`flutter-coverage`, filtered)
+
+| Folder | Files | Lines Hit | Lines Found | Baseline |
+|---|---:|---:|---:|---:|
+| `lib/core/money` | 1 | 68 | 71 | **95.8%** |
+| `lib/core/sync` | 0 | 0 | 0 | n/a |
+| `lib/core/database` | 9 | 31 | 115 | **27.0%** |
+| `lib/features` | 33 | 2323 | 2749 | **84.5%** |
+| `lib/core/design` | 32 | 2875 | 2998 | **95.9%** |
+| `other (lib/)` | 22 | 693 | 958 | **72.3%** |
+| **Total** | **97** | **5990** | **6891** | **86.92%** |
+
+### Cloud Functions Baseline (`functions-coverage`)
+
+| Metric | Covered | Total | Baseline |
+|---|---:|---:|---:|
+| **Lines (`lcov.info`, gated)** | **239** | **648** | **36.88%** |
+| Statements | 256 | 678 | 37.75% |
+| Functions | 40 | 70 | 57.14% |
+| Branches | 110 | 512 | 21.48% |
+
+---
+
+## Coverage Targets (Documented — Not Gated Yet)
+
+Per-layer steady-state targets as roadmap features mature (currently enforced only via the `<= 0.5` pp total diff gate above; per-folder enforcement will be evaluated in a future phase):
+
+| Area | Target Line Coverage |
+|---|---:|
+| `lib/core/money`, `lib/core/sync`, `lib/core/database` | **95%** |
+| `lib/features/*/data` & `domain` | **85%** |
+| `lib/core/design` | **80%** |
+| Presentation (`lib/features/*/presentation`, screens & widgets) | **60%** |
+| Cloud Functions (`functions/src/**`) | **90%** |
+
+---
 
 ## CI Artifacts (14-Day Retention)
 
@@ -41,7 +112,7 @@
 
 ## Cloud Functions Coverage (Mac Local Run)
 
-`functions/vitest.config.ts` uses `@vitest/coverage-v8` and writes `text`, `lcov`, `html`, and `json-summary` reports to `functions/coverage/functions/` (git-ignored by `functions/.gitignore` and excluded from Firebase deploy by `firebase.json`).
+`functions/vitest.config.ts` uses `@vitest/coverage-v8` and writes `text`, `lcovonly`, `html`, and `json-summary` reports to `functions/coverage/functions/` (git-ignored by `functions/.gitignore` and excluded from Firebase deploy by `firebase.json`).
 
 ### Pure unit tests (fast, no emulators required)
 ```bash

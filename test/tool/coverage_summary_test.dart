@@ -133,5 +133,24 @@ end_of_record
       expect(syncStat.linesHit, 2);
       expect(syncStat.formattedPercent, '66.7%');
     });
+
+    test('matches last /lib/ segment when checkout path contains /lib/', () {
+      const sampleLcov = '''
+SF:/home/lib/workspace/Tashil-ERP/lib/core/money/money_math.dart
+DA:1,1
+LF:1
+LH:1
+end_of_record
+''';
+
+      final report = buildCoverageReport(sampleLcov);
+      final moneyStat = report.folderStats.firstWhere(
+        (s) => s.folder == 'lib/core/money',
+      );
+      expect(moneyStat.files, 1);
+      expect(moneyStat.linesHit, 1);
+      expect(moneyStat.linesFound, 1);
+      expect(report.otherStat.files, 0);
+    });
   });
 }
