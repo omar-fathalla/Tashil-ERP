@@ -1,7 +1,12 @@
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { z } from "zod";
+import {
+  ActivateDeviceSchema,
+  hashActivationCode,
+  mintActivationCode,
+  validateActivationForConsume,
+} from "../core/activationLogic";
 import {
   applyCustomClaims,
   buildDeviceClaims,
@@ -9,13 +14,7 @@ import {
 } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { PERMISSIONS } from "../core/permissions";
-import { isValidUlid, nextUlid } from "../core/ulid";
-
-const ActivateDeviceSchema = z.object({
-  branchId: z.string().refine(isValidUlid, "branchId must be a valid ULID."),
-  label: z.string().trim().min(1).max(80),
-  serialNo: z.string().trim().min(1).max(80).optional(),
-});
+import { nextUlid } from "../core/ulid";
 
 export const activateDevice = onCall(
   {
@@ -58,6 +57,11 @@ export const activateDevice = onCall(
 
     const deviceId = nextUlid();
     const deviceUid = `device_${deviceId}`;
+    const activationCode = input.activationCode ?? mintActivationCode();
+    const activationDocId = hashActivationCode(activationCode);
+    const activationRef = db.doc(
+      `companies/${caller.companyId}/deviceActivations/${activationDocId}`
+    );
 
     const { invoicePrefix } = await db.runTransaction(async (tx) => {
       const branchRef = db.doc(
@@ -66,9 +70,10 @@ export const activateDevice = onCall(
       const counterRef = db.doc(
         `companies/${caller.companyId}/counters/devicePrefix`
       );
-      const [branchSnap, counterSnap] = await Promise.all([
+      const [branchSnap, counterSnap, activationSnap] = await Promise.all([
         tx.get(branchRef),
         tx.get(counterRef),
+        tx.get(activationRef),
       ]);
 
       if (!branchSnap.exists || branchSnap.data()?.deletedAt != null) {
@@ -85,12 +90,40 @@ export const activateDevice = onCall(
         );
       }
 
+      const mode = validateActivationForConsume({
+        existing: activationSnap.exists ? activationSnap.data() : undefined,
+        branchId: input.branchId,
+        nowMs: Date.now(),
+      });
+
       const nextValue =
         counterSnap.exists && typeof counterSnap.data()?.nextValue === "number"
           ? (counterSnap.data()!.nextValue as number)
           : 1;
       const prefix = `D${nextValue}`;
       const now = FieldValue.serverTimestamp();
+
+      if (mode === "consume_existing") {
+        tx.update(activationRef, {
+          status: "used",
+          usedAt: now,
+          deviceId,
+          usedByMemberId: caller.memberId,
+          updatedAt: now,
+        });
+      } else {
+        tx.create(activationRef, {
+          id: activationDocId,
+          companyId: caller.companyId,
+          branchId: input.branchId,
+          deviceId,
+          status: "used",
+          usedAt: now,
+          usedByMemberId: caller.memberId,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
 
       tx.set(
         counterRef,
@@ -108,6 +141,7 @@ export const activateDevice = onCall(
         label: input.label,
         serialNo: input.serialNo ?? null,
         invoicePrefix: prefix,
+        activationDocId,
         status: "active",
         revokedAt: null,
         lastAckedSeq: 0,
@@ -143,7 +177,8 @@ export const activateDevice = onCall(
       customToken = await auth.createCustomToken(deviceUid, claims);
     } catch (error) {
       // Compensate for partial failure so an orphan "active" device doc never
-      // lingers without a working Auth user.
+      // lingers without a working Auth user. The activation doc remains locked
+      // (`status: "failed"`) so the same code can never be replayed.
       if (authUserCreated) {
         await auth.deleteUser(deviceUid).catch(() => undefined);
       }
@@ -156,6 +191,12 @@ export const activateDevice = onCall(
           updatedAt: FieldValue.serverTimestamp(),
         })
         .catch(() => undefined);
+      await activationRef
+        .update({
+          status: "failed",
+          updatedAt: FieldValue.serverTimestamp(),
+        })
+        .catch(() => undefined);
       throw error;
     }
 
@@ -165,6 +206,8 @@ export const activateDevice = onCall(
       companyId: caller.companyId,
       branchId: input.branchId,
       invoicePrefix,
+      activationCode,
+      activationDocId,
       customToken,
       claims,
     };

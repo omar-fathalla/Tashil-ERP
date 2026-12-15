@@ -582,11 +582,110 @@ describe("Callables contract tests — validation, auth, permissions, tenancy & 
     });
   });
 
-  // AC gap note (docs/plan/steps/03-core-tenancy.md): production `activateDevice`
-  // mints a 1-hour Firebase Auth `customToken` directly rather than an
-  // intermediate server-side one-time activation code, so "second use rejected"
-  // is only enforced after `immediateLockout: true` (production APIs unchanged).
-  describe("6. Device activation token expiry, claims shape, and revocation lockout", () => {
+  describe("6. Device activation single-use codes, expiry, claims shape, and revocation lockout (TAS2-111)", () => {
+    it("atomically consumes activation codes on first use, stores usedAt+deviceId, and rejects replay & expired codes", async () => {
+      const ownerAToken = await freshIdTokenForUid(ownerAUid);
+      const db = getFirestore();
+
+      // (a) Caller-supplied single-use activation code: first use succeeds, second fails with ALREADY_EXISTS.
+      const oneTimeCode = `ONE-TIME-CODE-${suffix}-ALPHA`;
+      const firstCall = await callFunction<{
+        deviceId: string;
+        activationCode: string;
+        activationDocId: string;
+        customToken: string;
+      }>(
+        "activateDevice",
+        {
+          branchId: branchA1Id,
+          label: "Single-Use POS 1",
+          activationCode: oneTimeCode,
+        },
+        ownerAToken
+      );
+      expect(firstCall.status).toBe(200);
+      expect(firstCall.result!.activationCode).toBe(oneTimeCode);
+      expect(firstCall.result!.activationDocId).toMatch(/^[0-9a-f]{64}$/);
+
+      // Activation doc records usedAt + deviceId atomically.
+      const actSnap = await db
+        .doc(
+          `companies/${companyAId}/deviceActivations/${firstCall.result!.activationDocId}`
+        )
+        .get();
+      expect(actSnap.exists).toBe(true);
+      expect(actSnap.data()?.status).toBe("used");
+      expect(actSnap.data()?.deviceId).toBe(firstCall.result!.deviceId);
+      expect(actSnap.data()?.usedAt).toBeDefined();
+
+      // Replay while first customToken is still within its 1-hour validity -> 409 ALREADY_EXISTS.
+      const replayCall = await callFunction(
+        "activateDevice",
+        {
+          branchId: branchA1Id,
+          label: "Replay POS",
+          activationCode: oneTimeCode,
+        },
+        ownerAToken
+      );
+      expect(replayCall.status).toBe(409);
+      expect(replayCall.error?.status).toBe("ALREADY_EXISTS");
+
+      // (b) Auto-minted code returned by activateDevice cannot be replayed either.
+      const autoCall = await callFunction<{
+        deviceId: string;
+        activationCode: string;
+        activationDocId: string;
+      }>(
+        "activateDevice",
+        {
+          branchId: branchA1Id,
+          label: "Auto-Code POS",
+        },
+        ownerAToken
+      );
+      expect(autoCall.status).toBe(200);
+      expect(autoCall.result!.activationCode.length).toBeGreaterThanOrEqual(32);
+
+      const autoReplay = await callFunction(
+        "activateDevice",
+        {
+          branchId: branchA1Id,
+          label: "Auto Replay",
+          activationCode: autoCall.result!.activationCode,
+        },
+        ownerAToken
+      );
+      expect(autoReplay.status).toBe(409);
+      expect(autoReplay.error?.status).toBe("ALREADY_EXISTS");
+
+      // (c) Pre-issued expired activation doc is rejected with FAILED_PRECONDITION.
+      const expiredCode = `EXPIRED-CODE-${suffix}-BETA`;
+      const { hashActivationCode } = await import("../../src/core/activationLogic");
+      const expiredDocId = hashActivationCode(expiredCode);
+      await db
+        .doc(`companies/${companyAId}/deviceActivations/${expiredDocId}`)
+        .set({
+          id: expiredDocId,
+          companyId: companyAId,
+          branchId: branchA1Id,
+          status: "pending",
+          usedAt: null,
+          expiresAt: Date.now() - 60_000,
+        });
+      const expiredCall = await callFunction(
+        "activateDevice",
+        {
+          branchId: branchA1Id,
+          label: "Expired POS",
+          activationCode: expiredCode,
+        },
+        ownerAToken
+      );
+      expect(expiredCall.status).toBe(400);
+      expect(expiredCall.error?.status).toBe("FAILED_PRECONDITION");
+    });
+
     it("mints device claims (role=device, did, bid), 1h customToken exp window, rejects malformed tokens, and blocks reuse after immediateLockout", async () => {
       // Inspect JWT minted by activateDevice in beforeAll
       const customTokenPayload = decodeJwtPayload(deviceA1Token);

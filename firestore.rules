@@ -21,11 +21,12 @@ rules_version = '2';
 //       * Super Admin: { sa: true }
 //   - Top-level collections:
 //       * /platform/{doc=**}              - platform catalog (super admin only)
-//       * /platformAdmins/{uid}           - platform admin records
+//       * /platformAdmins/{uid}           - platform admin records (non-device self/SA)
 //       * /companyCodes/{code}            - unique company code registry
-//       * /users/{uid}                    - user profile (PII: owner/SA only)
+//       * /users/{uid}                    - user profile (PII: non-device self/SA)
 //       * /users/{uid}/companies/{cid}    - user company memberships mirror
 //       * /companies/{cid}/...            - tenant-isolated data scoped by cid,
+//                                           current permissionsVersion (`pv`),
 //                                           enabled module (`mods`), branch
 //                                           scope, and active device status.
 //   - Default deny: any unmatched path is explicitly denied at the root.
@@ -52,6 +53,29 @@ service cloud.firestore {
       return signedIn()
         && 'cid' in request.auth.token
         && request.auth.token.cid == cid;
+    }
+
+    function companyPvMatches(companyData) {
+      return 'permissionsVersion' in companyData
+        && companyData.permissionsVersion is int
+        && request.auth.token.pv == companyData.permissionsVersion;
+    }
+
+    // Immediately reject tokens with a stale or missing `pv` after
+    // `permissionsVersion` is bumped (without waiting for the 1-hour expiry).
+    function pvValid(cid) {
+      return 'pv' in request.auth.token
+        && request.auth.token.pv is int
+        && exists(/databases/$(database)/documents/companies/$(cid))
+        && companyPvMatches(
+             get(/databases/$(database)/documents/companies/$(cid)).data
+           );
+    }
+
+    // Single outer tenant gate evaluated ONCE per match block so `pvValid(cid)`
+    // is never repeated across nested role/permission helpers.
+    function tenantOk(cid) {
+      return inCompany(cid) && pvValid(cid);
     }
 
     function isDevice() {
@@ -239,7 +263,8 @@ service cloud.firestore {
     }
 
     match /platformAdmins/{uid} {
-      allow read: if superAdmin() || (signedIn() && request.auth.uid == uid);
+      allow read: if superAdmin()
+        || (signedIn() && !isDevice() && request.auth.uid == uid);
       allow write: if false;
     }
 
@@ -249,11 +274,13 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if superAdmin() || (signedIn() && request.auth.uid == uid);
+      allow read: if superAdmin()
+        || (signedIn() && !isDevice() && request.auth.uid == uid);
       allow write: if false;
 
       match /companies/{cid} {
-        allow read: if superAdmin() || (signedIn() && request.auth.uid == uid);
+        allow read: if superAdmin()
+          || (signedIn() && !isDevice() && request.auth.uid == uid);
         allow write: if false;
       }
     }
@@ -263,29 +290,30 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
 
     match /companies/{cid} {
-      allow read: if superAdmin() || (inCompany(cid) && callerActive(cid));
+      allow read: if superAdmin() || (tenantOk(cid) && callerActive(cid));
       allow write: if false;
 
       // ---- Core & Sync Admin ----
 
       match /subscription/{docId} {
-        allow read: if superAdmin() || isOwner(cid) || can(cid, 'admin.settings');
+        allow read: if superAdmin()
+          || (tenantOk(cid) && (isOwner(cid) || can(cid, 'admin.settings')));
         allow write: if false;
       }
 
       match /modules/{modId} {
-        allow read: if superAdmin() || (inCompany(cid) && callerActive(cid));
+        allow read: if superAdmin() || (tenantOk(cid) && callerActive(cid));
         allow write: if false;
       }
 
       match /branches/{branchId} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && inBranch(cid, branchId));
+          || (tenantOk(cid) && callerActive(cid) && inBranch(cid, branchId));
         allow write: if false;
       }
 
       match /roles/{roleId} {
-        allow read: if superAdmin() || (inCompany(cid) && callerActive(cid));
+        allow read: if superAdmin() || (tenantOk(cid) && callerActive(cid));
         allow write: if false;
       }
 
@@ -298,78 +326,91 @@ service cloud.firestore {
       // to satisfy the OR rule.
       match /members/{memberId} {
         allow read: if superAdmin()
-          || isOwner(cid)
-          || (isStaff(cid)
-              && 'mid' in request.auth.token
-              && request.auth.token.mid == memberId)
-          || (isStaff(cid)
-              && (isOwnerOrManager(cid) || can(cid, 'admin.members'))
-              && (staffHasAllBranches(cid)
-                  || staffOverlapsMemberBranches(cid, resource.data.branchIds)))
-          || (isDevice()
-              && inCompany(cid)
-              && deviceActive(cid)
-              && 'bid' in request.auth.token
-              && (resource.data.branchIds == []
-                  || request.auth.token.bid in resource.data.branchIds));
+          || (tenantOk(cid)
+              && (isOwner(cid)
+                  || (isStaff(cid)
+                      && 'mid' in request.auth.token
+                      && request.auth.token.mid == memberId)
+                  || (isStaff(cid)
+                      && (isOwnerOrManager(cid) || can(cid, 'admin.members'))
+                      && (staffHasAllBranches(cid)
+                          || staffOverlapsMemberBranches(cid, resource.data.branchIds)))
+                  || (isDevice()
+                      && deviceActive(cid)
+                      && 'bid' in request.auth.token
+                      && (resource.data.branchIds == []
+                          || request.auth.token.bid in resource.data.branchIds))));
         allow write: if false;
       }
 
-      // Devices can always read their own status doc (even if revoked) so the
-      // app can observe revocation and lock down cleanly.
+      // Devices can always read their own status doc (even if revoked) as long
+      // as their `pv` is current, so the app can observe revocation and lock
+      // down cleanly.
       match /devices/{deviceId} {
         allow read: if superAdmin()
-          || (isStaff(cid) && inBranch(cid, resource.data.branchId))
-          || (isDevice()
-              && inCompany(cid)
-              && 'did' in request.auth.token
-              && request.auth.token.did == deviceId);
+          || (tenantOk(cid)
+              && ((isStaff(cid) && inBranch(cid, resource.data.branchId))
+                  || (isDevice()
+                      && 'did' in request.auth.token
+                      && request.auth.token.did == deviceId)));
+        allow write: if false;
+      }
+
+      match /deviceActivations/{codeHash} {
+        allow read: if superAdmin()
+          || (tenantOk(cid) && (isOwner(cid) || can(cid, 'admin.devices')));
         allow write: if false;
       }
 
       match /counters/{key} {
         allow read: if superAdmin()
-          || isOwner(cid)
-          || can(cid, 'admin.settings')
-          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+          || (tenantOk(cid)
+              && (isOwner(cid)
+                  || can(cid, 'admin.settings')
+                  || (isOwnerOrManager(cid) && staffHasAllBranches(cid))));
         allow write: if false;
       }
 
       match /auditLogs/{id} {
         allow read: if superAdmin()
-          || isOwner(cid)
-          || can(cid, 'admin.settings')
-          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+          || (tenantOk(cid)
+              && (isOwner(cid)
+                  || can(cid, 'admin.settings')
+                  || (isOwnerOrManager(cid) && staffHasAllBranches(cid))));
         allow write: if false;
       }
 
       match /syncDeadLetters/{id} {
         allow read: if superAdmin()
-          || isOwner(cid)
-          || can(cid, 'admin.settings')
-          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+          || (tenantOk(cid)
+              && (isOwner(cid)
+                  || can(cid, 'admin.settings')
+                  || (isOwnerOrManager(cid) && staffHasAllBranches(cid))));
         allow write: if false;
       }
 
       match /projectionFailures/{id} {
         allow read: if superAdmin()
-          || isOwner(cid)
-          || can(cid, 'admin.settings')
-          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+          || (tenantOk(cid)
+              && (isOwner(cid)
+                  || can(cid, 'admin.settings')
+                  || (isOwnerOrManager(cid) && staffHasAllBranches(cid))));
         allow write: if false;
       }
 
       match /documentNumbers/{id} {
         allow read: if superAdmin()
-          || isOwner(cid)
-          || can(cid, 'admin.settings')
-          || (isOwnerOrManager(cid) && staffHasAllBranches(cid));
+          || (tenantOk(cid)
+              && (isOwner(cid)
+                  || can(cid, 'admin.settings')
+                  || (isOwnerOrManager(cid) && staffHasAllBranches(cid))));
         allow write: if false;
       }
 
       match /stockAlerts/{id} {
         allow read: if superAdmin()
-          || (isStaff(cid)
+          || (tenantOk(cid)
+              && isStaff(cid)
               && hasModule('inventory')
               && inBranch(cid, resource.data.branchId));
         allow write: if false;
@@ -379,31 +420,31 @@ service cloud.firestore {
 
       match /categories/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+          || (tenantOk(cid) && callerActive(cid) && hasModule('products'));
         allow write: if false;
       }
 
       match /units/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+          || (tenantOk(cid) && callerActive(cid) && hasModule('products'));
         allow write: if false;
       }
 
       match /products/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+          || (tenantOk(cid) && callerActive(cid) && hasModule('products'));
         allow write: if false;
       }
 
       match /productBarcodes/{barcode} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && hasModule('products'));
+          || (tenantOk(cid) && callerActive(cid) && hasModule('products'));
         allow write: if false;
       }
 
       match /productBranchPrices/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('products')
               && inBranch(cid, resource.data.branchId));
@@ -414,7 +455,7 @@ service cloud.firestore {
 
       match /stockMovements/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('inventory')
               && inBranch(cid, resource.data.branchId));
@@ -423,7 +464,7 @@ service cloud.firestore {
 
       match /stockLevels/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('inventory')
               && inBranch(cid, resource.data.branchId));
@@ -432,7 +473,7 @@ service cloud.firestore {
 
       match /stockCounts/{countId} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('inventory')
               && inBranch(cid, resource.data.branchId));
@@ -440,7 +481,7 @@ service cloud.firestore {
 
         match /items/{itemId} {
           allow read: if superAdmin()
-            || (inCompany(cid)
+            || (tenantOk(cid)
                 && callerActive(cid)
                 && hasModule('inventory')
                 && stockCountInBranch(cid, countId));
@@ -450,7 +491,7 @@ service cloud.firestore {
 
       match /stockTransfers/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('inventory')
               && (inBranch(cid, resource.data.fromBranchId)
@@ -460,7 +501,7 @@ service cloud.firestore {
 
       match /transferReceipts/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('inventory')
               && (inBranch(cid, resource.data.fromBranchId)
@@ -472,13 +513,13 @@ service cloud.firestore {
 
       match /customers/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && hasModule('parties'));
+          || (tenantOk(cid) && callerActive(cid) && hasModule('parties'));
         allow write: if false;
       }
 
       match /suppliers/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && hasModule('parties'));
+          || (tenantOk(cid) && callerActive(cid) && hasModule('parties'));
         allow write: if false;
       }
 
@@ -486,7 +527,7 @@ service cloud.firestore {
 
       match /purchases/{purchaseId} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('receiving')
               && inBranch(cid, resource.data.branchId));
@@ -494,7 +535,7 @@ service cloud.firestore {
 
         match /items/{lineNo} {
           allow read: if superAdmin()
-            || (inCompany(cid)
+            || (tenantOk(cid)
                 && callerActive(cid)
                 && hasModule('receiving')
                 && purchaseInBranch(cid, purchaseId));
@@ -504,7 +545,7 @@ service cloud.firestore {
 
       match /purchaseVoids/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('receiving')
               && inBranch(cid, resource.data.branchId));
@@ -515,7 +556,7 @@ service cloud.firestore {
 
       match /sales/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('pos')
               && inBranch(cid, resource.data.branchId));
@@ -524,7 +565,7 @@ service cloud.firestore {
 
       match /saleReturns/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('pos')
               && inBranch(cid, resource.data.branchId));
@@ -535,7 +576,7 @@ service cloud.firestore {
 
       match /shifts/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('cash_shifts')
               && inBranch(cid, resource.data.branchId));
@@ -544,7 +585,7 @@ service cloud.firestore {
 
       match /shiftCloses/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('cash_shifts')
               && inBranch(cid, resource.data.branchId));
@@ -553,7 +594,7 @@ service cloud.firestore {
 
       match /cashMovements/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('cash_shifts')
               && inBranch(cid, resource.data.branchId));
@@ -564,7 +605,7 @@ service cloud.firestore {
 
       match /vouchers/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('credit')
               && (!('branchId' in resource.data)
@@ -575,7 +616,7 @@ service cloud.firestore {
 
       match /accountEntries/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('credit')
               && (!('branchId' in resource.data)
@@ -588,13 +629,13 @@ service cloud.firestore {
 
       match /expenseCategories/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid) && callerActive(cid) && hasModule('expenses'));
+          || (tenantOk(cid) && callerActive(cid) && hasModule('expenses'));
         allow write: if false;
       }
 
       match /expenses/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('expenses')
               && inBranch(cid, resource.data.branchId));
@@ -605,16 +646,17 @@ service cloud.firestore {
 
       match /eta/{docId} {
         allow read: if superAdmin()
-          || ((isOwnerOrManager(cid)
-               || can(cid, 'eta.view')
-               || can(cid, 'admin.settings'))
-              && hasModule('eta'));
+          || (tenantOk(cid)
+              && hasModule('eta')
+              && (isOwnerOrManager(cid)
+                  || can(cid, 'eta.view')
+                  || can(cid, 'admin.settings')));
         allow write: if false;
       }
 
       match /etaDocuments/{id} {
         allow read: if superAdmin()
-          || (inCompany(cid)
+          || (tenantOk(cid)
               && callerActive(cid)
               && hasModule('eta')
               && inBranch(cid, resource.data.branchId));
@@ -625,7 +667,8 @@ service cloud.firestore {
 
       match /dailySummaries/{id} {
         allow read: if superAdmin()
-          || (isStaff(cid)
+          || (tenantOk(cid)
+              && isStaff(cid)
               && hasModule('reports')
               && inBranch(cid, resource.data.branchId));
         allow write: if false;
