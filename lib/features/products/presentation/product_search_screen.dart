@@ -8,8 +8,12 @@ import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
+import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/category_filter_bar.dart';
+import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
+import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
+import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
 
 /// Fast offline-first product search screen by Arabic/English name (FTS5) and
@@ -49,18 +53,38 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     ref.read(productSearchQueryProvider.notifier).updateQuery(value);
   }
 
+  Future<void> _openProductForm({String? productId}) async {
+    final saved = await Navigator.of(context).push<SavedProductResult>(
+      MaterialPageRoute<SavedProductResult>(
+        builder: (_) => ProductFormScreen(productId: productId),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    ref.invalidate(productSearchResultsProvider);
+  }
+
   Future<void> _openDetailsSheet(ProductSearchHit hit) async {
     final branchId = ref.read(deviceActivationProvider).identity?.branchId;
     final details = await ref
         .read(productSearchRepositoryProvider)
         .getProductDetails(hit.productId, branchId: branchId);
     if (!mounted || details == null) return;
+    final canEdit = ref.read(canEditProductsProvider);
+    final isOnline = ref.read(isOnlineProvider);
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) => _ProductDetailsSheet(details: details),
+      builder: (sheetContext) => _ProductDetailsSheet(
+        details: details,
+        canEdit: canEdit,
+        isOnline: isOnline,
+        onEdit: () {
+          Navigator.of(sheetContext).pop();
+          unawaited(_openProductForm(productId: hit.productId));
+        },
+      ),
     );
   }
 
@@ -69,14 +93,64 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     final query = ref.watch(productSearchQueryProvider);
     final selectedCategoryId = ref.watch(productSearchCategoryProvider);
     final resultsAsync = ref.watch(productSearchResultsProvider);
+    final canEdit = ref.watch(canEditProductsProvider);
+    final isOnline = ref.watch(isOnlineProvider);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('الأصناف والبحث')),
+      appBar: AppBar(
+        title: const Text('الأصناف والبحث'),
+        actions: [
+          if (canEdit && widget.onProductSelected == null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: TashilSpacing.sm),
+              child: FilledButton.tonalIcon(
+                key: const Key('product_search_add_button'),
+                onPressed: isOnline ? _openProductForm : null,
+                icon: const Icon(Icons.add),
+                label: const Text('إضافة صنف'),
+              ),
+            ),
+        ],
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (canEdit && widget.onProductSelected == null && !isOnline)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                TashilSpacing.page,
+                TashilSpacing.sm,
+                TashilSpacing.page,
+                0,
+              ),
+              child: Card(
+                key: const Key('product_search_offline_add_banner'),
+                color: scheme.secondaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(TashilSpacing.sm),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_off_outlined,
+                        color: scheme.onSecondaryContainer,
+                      ),
+                      const SizedBox(width: TashilSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'إضافة وتعديل الأصناف متاحة عند الاتصال بالإنترنت '
+                          'فقط — البحث يعمل بدون إنترنت.',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               TashilSpacing.page,
@@ -266,9 +340,17 @@ class _ProductSearchCard extends StatelessWidget {
 }
 
 class _ProductDetailsSheet extends StatelessWidget {
-  const new({required this.details});
+  const new({
+    required this.details,
+    required this.canEdit,
+    required this.isOnline,
+    required this.onEdit,
+  });
 
   final ProductDetailsView details;
+  final bool canEdit;
+  final bool isOnline;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -386,6 +468,25 @@ class _ProductDetailsSheet extends StatelessWidget {
                       barcode.productUnitName ?? summary.baseUnitName,
                     ),
                   ),
+              ],
+              if (canEdit) ...[
+                const SizedBox(height: TashilSpacing.md),
+                FilledButton.tonalIcon(
+                  key: const Key('product_details_edit_button'),
+                  onPressed: isOnline ? onEdit : null,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('تعديل الصنف'),
+                ),
+                if (!isOnline) ...[
+                  const SizedBox(height: TashilSpacing.xs),
+                  Text(
+                    'تعديل الأصناف يتطلب اتصالاً بالإنترنت.',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ],
             ],
           ),

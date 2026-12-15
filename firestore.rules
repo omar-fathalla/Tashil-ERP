@@ -451,6 +451,25 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Server-written price audit trail (upsertMaster via Admin SDK only).
+      // NOTE: Never use `!('branchId' in resource.data)` in a `read` rule —
+      // Firestore's static query analyzer treats missing keys as absent on an
+      // unfiltered `list` query and would leak other branches' logs. All
+      // server-written `priceChangeLogs` docs explicitly set `branchId: null`
+      // for company-wide changes.
+      match /priceChangeLogs/{id} {
+        allow read: if superAdmin()
+          || (tenantOk(cid)
+              && isStaff(cid)
+              && hasModule('products')
+              && (isOwnerOrManager(cid)
+                  || can(cid, 'products.price_change')
+                  || can(cid, 'admin.settings'))
+              && (resource.data.branchId == null
+                  || inBranch(cid, resource.data.branchId)));
+        allow write: if false;
+      }
+
       // ---- Inventory (`hasModule('inventory')`) ----
 
       match /stockMovements/{id} {

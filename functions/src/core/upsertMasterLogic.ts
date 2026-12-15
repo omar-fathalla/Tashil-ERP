@@ -382,6 +382,31 @@ function validateCollectionPayload(
     }
   }
 
+  if (collection === "products") {
+    const units = Array.isArray(normalized.units)
+      ? (normalized.units as Array<{ id: string; name: string }>)
+      : [];
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+    for (const unit of units) {
+      if (seenIds.has(unit.id)) {
+        throw new HttpsError(
+          "invalid-argument",
+          `Duplicate packaging unit id '${unit.id}' in products.units.`
+        );
+      }
+      seenIds.add(unit.id);
+      const normalizedName = unit.name.trim().toLowerCase();
+      if (seenNames.has(normalizedName)) {
+        throw new HttpsError(
+          "invalid-argument",
+          `Duplicate packaging unit name '${unit.name}' in products.units.`
+        );
+      }
+      seenNames.add(normalizedName);
+    }
+  }
+
   if (collection === "productBarcodes") {
     return {
       ...normalized,
@@ -479,15 +504,14 @@ export function enforceSecondaryMasterGuards(options: {
     }
   }
 
-  // Changing sellingPrice on an existing product requires `products.price_change`.
+  // Changing base sellingPrice or any packaging unit sellingPrice on an
+  // existing product requires `products.price_change`.
   if (
     collection === "products" &&
     !isDelete &&
     existingData !== undefined &&
     incomingData !== undefined &&
-    typeof existingData.sellingPrice === "number" &&
-    typeof incomingData.sellingPrice === "number" &&
-    existingData.sellingPrice !== incomingData.sellingPrice
+    hasProductPriceChanged(existingData, incomingData)
   ) {
     const canChangePrice = hasPermission({
       roleId: caller.roleId,
@@ -502,6 +526,251 @@ export function enforceSecondaryMasterGuards(options: {
       );
     }
   }
+}
+
+interface StoredProductUnit {
+  readonly id: string;
+  readonly sellingPrice?: number | null;
+}
+
+function readUnitPriceMap(
+  data: Record<string, unknown> | undefined
+): Map<string, number | null> {
+  const map = new Map<string, number | null>();
+  if (!data || !Array.isArray(data.units)) return map;
+  for (const entry of data.units) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const u = entry as StoredProductUnit;
+    if (typeof u.id !== "string" || u.id.length === 0) continue;
+    const price =
+      typeof u.sellingPrice === "number" ? u.sellingPrice : null;
+    map.set(u.id, price);
+  }
+  return map;
+}
+
+function hasProductPriceChanged(
+  existingData: Record<string, unknown>,
+  incomingData: Record<string, unknown>
+): boolean {
+  if (
+    typeof existingData.sellingPrice === "number" &&
+    typeof incomingData.sellingPrice === "number" &&
+    existingData.sellingPrice !== incomingData.sellingPrice
+  ) {
+    return true;
+  }
+
+  const oldUnitPrices = readUnitPriceMap(existingData);
+  const newUnitPrices = readUnitPriceMap(incomingData);
+  const allUnitIds = new Set<string>([
+    ...oldUnitPrices.keys(),
+    ...newUnitPrices.keys(),
+  ]);
+  for (const unitId of allUnitIds) {
+    const oldPrice = oldUnitPrices.get(unitId) ?? null;
+    const newPrice = newUnitPrices.get(unitId) ?? null;
+    if (oldPrice !== newPrice) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Enforces company-wide barcode uniqueness inside the `upsertMaster`
+ * transaction (`docs/plan/steps/07-products.md` Task 1, `TAS2-8`):
+ * - An active (`deletedAt == null`) barcode cannot be silently overwritten by
+ *   a different product (`already-exists`, `reason: "barcode_already_exists"`).
+ * - Re-creating an active barcode without `expectedRevision` is rejected even
+ *   for the same product so duplicate adds fail explicitly.
+ * - Previously tombstoned barcodes (`deletedAt != null`) may be reclaimed.
+ */
+export function enforceBarcodeUniquenessGuard(options: {
+  barcode: string;
+  exists: boolean;
+  existingData?: Record<string, unknown>;
+  incomingProductId: string;
+  expectedRevision?: number;
+}): void {
+  const { barcode, exists, existingData, incomingProductId, expectedRevision } =
+    options;
+  if (!exists || !existingData) return;
+
+  const isActive =
+    existingData.deletedAt === null || existingData.deletedAt === undefined;
+  if (!isActive) return;
+
+  const existingProductId =
+    typeof existingData.productId === "string" ? existingData.productId : "";
+
+  if (existingProductId !== incomingProductId) {
+    throw new HttpsError(
+      "already-exists",
+      `Barcode '${barcode}' is already assigned to another active product.`,
+      {
+        reason: "barcode_already_exists",
+        barcode,
+        existingProductId,
+      }
+    );
+  }
+
+  if (expectedRevision === undefined) {
+    throw new HttpsError(
+      "already-exists",
+      `Barcode '${barcode}' already exists on this product.`,
+      {
+        reason: "barcode_already_exists",
+        barcode,
+        existingProductId,
+      }
+    );
+  }
+}
+
+export type PriceChangeScope =
+  | "company_base"
+  | "product_unit"
+  | "branch_base"
+  | "branch_unit";
+
+export interface PriceChangeLogDraft {
+  readonly productId: string;
+  readonly branchId: string | null;
+  readonly productUnitId: string | null;
+  readonly scope: PriceChangeScope;
+  readonly oldPrice: number | null;
+  readonly newPrice: number | null;
+  readonly sourceCollection: "products" | "productBranchPrices";
+  readonly sourceRevision: number;
+}
+
+/**
+ * Computes immutable `priceChangeLogs` audit records for price mutations in
+ * `products` (base or packaging unit prices) and `productBranchPrices`
+ * (`docs/plan/steps/07-products.md` Task 1, `core-schema §3`).
+ */
+export function buildPriceChangeLogEntries(options: {
+  collection: MasterCollection;
+  docId: string;
+  exists: boolean;
+  existingData?: Record<string, unknown>;
+  incomingData?: Record<string, unknown>;
+  isDelete: boolean;
+  revision: number;
+}): PriceChangeLogDraft[] {
+  const {
+    collection,
+    docId,
+    exists,
+    existingData,
+    incomingData,
+    isDelete,
+    revision,
+  } = options;
+  const entries: PriceChangeLogDraft[] = [];
+
+  if (
+    collection === "products" &&
+    !isDelete &&
+    exists &&
+    existingData !== undefined &&
+    incomingData !== undefined
+  ) {
+    const oldBase =
+      typeof existingData.sellingPrice === "number"
+        ? existingData.sellingPrice
+        : null;
+    const newBase =
+      typeof incomingData.sellingPrice === "number"
+        ? incomingData.sellingPrice
+        : null;
+    if (oldBase !== newBase) {
+      entries.push({
+        productId: docId,
+        branchId: null,
+        productUnitId: null,
+        scope: "company_base",
+        oldPrice: oldBase,
+        newPrice: newBase,
+        sourceCollection: "products",
+        sourceRevision: revision,
+      });
+    }
+
+    const oldUnits = readUnitPriceMap(existingData);
+    const newUnits = readUnitPriceMap(incomingData);
+    const allUnitIds = new Set<string>([...oldUnits.keys(), ...newUnits.keys()]);
+    for (const unitId of allUnitIds) {
+      const oldUnitPrice = oldUnits.get(unitId) ?? null;
+      const newUnitPrice = newUnits.get(unitId) ?? null;
+      if (oldUnitPrice !== newUnitPrice) {
+        entries.push({
+          productId: docId,
+          branchId: null,
+          productUnitId: unitId,
+          scope: "product_unit",
+          oldPrice: oldUnitPrice,
+          newPrice: newUnitPrice,
+          sourceCollection: "products",
+          sourceRevision: revision,
+        });
+      }
+    }
+    return entries;
+  }
+
+  if (collection === "productBranchPrices") {
+    const wasActive =
+      exists &&
+      existingData !== undefined &&
+      (existingData.deletedAt === null || existingData.deletedAt === undefined);
+    const oldPrice =
+      wasActive && typeof existingData?.sellingPrice === "number"
+        ? existingData.sellingPrice
+        : null;
+    const newPrice =
+      !isDelete && typeof incomingData?.sellingPrice === "number"
+        ? incomingData.sellingPrice
+        : null;
+
+    if (oldPrice === newPrice) return entries;
+
+    const branchId =
+      typeof incomingData?.branchId === "string"
+        ? incomingData.branchId
+        : typeof existingData?.branchId === "string"
+          ? existingData.branchId
+          : null;
+    const productId =
+      typeof incomingData?.productId === "string"
+        ? incomingData.productId
+        : typeof existingData?.productId === "string"
+          ? existingData.productId
+          : "";
+    const rawUnitId =
+      incomingData !== undefined && "productUnitId" in incomingData
+        ? incomingData.productUnitId
+        : existingData?.productUnitId;
+    const productUnitId =
+      typeof rawUnitId === "string" && rawUnitId.length > 0 ? rawUnitId : null;
+
+    if (productId.length > 0) {
+      entries.push({
+        productId,
+        branchId,
+        productUnitId,
+        scope: productUnitId === null ? "branch_base" : "branch_unit",
+        oldPrice,
+        newPrice,
+        sourceCollection: "productBranchPrices",
+        sourceRevision: revision,
+      });
+    }
+  }
+
+  return entries;
 }
 
 export interface CatalogDependantCounts {

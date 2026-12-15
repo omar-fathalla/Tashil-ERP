@@ -67,6 +67,7 @@ class UpsertMasterResult {
 enum UpsertMasterErrorKind {
   revisionConflict,
   integrityViolation,
+  alreadyExists,
   permissionDenied,
   unauthenticated,
   invalidArgument,
@@ -252,6 +253,7 @@ class FirebaseMasterDataClient implements MasterDataClient {
       return UpsertMasterErrorKind.integrityViolation;
     }
     return switch (normalized) {
+      'already-exists' => UpsertMasterErrorKind.alreadyExists,
       'failed-precondition' ||
       'aborted' => UpsertMasterErrorKind.revisionConflict,
       'permission-denied' => UpsertMasterErrorKind.permissionDenied,
@@ -287,6 +289,12 @@ class FirebaseMasterDataClient implements MasterDataClient {
         _ => arabicMessageForKind(kind),
       };
     }
+    if (kind == UpsertMasterErrorKind.alreadyExists) {
+      return switch (reason) {
+        'barcode_already_exists' => 'هذا الباركود مسجل بالفعل لصنف آخر.',
+        _ => arabicMessageForKind(kind),
+      };
+    }
     return arabicMessageForKind(kind);
   }
 
@@ -297,8 +305,9 @@ class FirebaseMasterDataClient implements MasterDataClient {
         'تم تعديل السجل من جهاز آخر. جاري تحديث البيانات — حاول مرة أخرى.',
       UpsertMasterErrorKind.integrityViolation =>
         'لا يمكن إتمام العملية لوجود بيانات مرتبطة بهذا السجل.',
+      UpsertMasterErrorKind.alreadyExists => 'هذا السجل مسجل بالفعل.',
       UpsertMasterErrorKind.permissionDenied =>
-        'ليس لديك صلاحية تعديل التصنيفات أو الوحدات.',
+        'ليس لديك صلاحية تعديل البيانات الأساسية.',
       UpsertMasterErrorKind.unauthenticated =>
         'يجب تسجيل الدخول بحساب مخوّل لتعديل البيانات الأساسية.',
       UpsertMasterErrorKind.invalidArgument =>
