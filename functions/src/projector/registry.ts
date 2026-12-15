@@ -369,6 +369,12 @@ function createDefaultRegistry(): Map<string, CollectionProjectorMapper> {
       updatesWeightedCost: true,
     })
   );
+  // `purchaseVoids` and `purchaseReturns` emit outbound `PURCHASE_RETURN`
+  // movements at the original purchase `unitCost` and intentionally do NOT
+  // recompute `products.costPrice`: per `core-schema §5.3` moving weighted
+  // average, only inbound `PURCHASE`/`OPENING` receipts update `costPrice` so
+  // COGS booked on intervening sales remains consistent and backing out stock
+  // after partial sales can never yield unstable/negative average costs.
   map.set("purchaseVoids", (ctx) =>
     mapLineMovements(ctx, {
       sourceType: "PURCHASE_RETURN",

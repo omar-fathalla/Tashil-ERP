@@ -212,6 +212,26 @@ void main() {
           find.byKey(const Key('purchase_void_confirm_dialog')),
           findsOneWidget,
         );
+        // Dismiss button is explicitly labeled "رجوع" (not ambiguous "إلغاء")
+        // and closes the dialog without voiding.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('purchase_void_cancel_button')),
+            matching: find.text('رجوع'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('purchase_void_cancel_button')));
+        await tester.pumpAndSettle();
+        expect(await db.select(db.purchaseVoids).get(), isEmpty);
+
+        // Re-open details -> void confirm -> enter reason -> confirm!
+        await tester.tap(
+          find.byKey(Key('recent_purchase_card_${purchase.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('purchase_details_void_button')));
+        await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const Key('purchase_void_reason_field')),
           'خطأ إدخال كمية',
