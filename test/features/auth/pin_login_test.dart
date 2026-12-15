@@ -1,10 +1,7 @@
-import 'dart:convert';
-
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/device_identity.dart';
 import 'package:tashil_erp/core/auth/drift_member_store.dart';
@@ -17,15 +14,10 @@ import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
-import 'package:tashil_erp/core/errors.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/home/home_screen.dart';
-import 'package:tashil_erp/features/inventory/data/inventory_service.dart';
-import 'package:tashil_erp/features/sales/data/sales_service.dart';
-
-import '../../helpers/test_env.dart';
 
 const String _ownerId = '01J00000000000000000000001';
 const String _cashierId = '01J00000000000000000000002';
@@ -356,7 +348,7 @@ void main() {
             pinLockoutStoreProvider.overrideWithValue(lockout),
             pinHashIterationsProvider.overrideWithValue(kMinPinIterations),
             lowStockProvider.overrideWith(
-              (ref) => Stream.value(const <Product>[]),
+              (ref) => Stream.value(const <LowStockItem>[]),
             ),
             pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
           ],
@@ -379,128 +371,17 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test(
-      'sales and stock movements persist member ULID, reject unsigned calls, '
-      'and cancelSale preserves original cashier while recording cancelledBy',
-      () async {
-        final env = TestEnv();
-        addTearDown(env.dispose);
-
-        String? activeId;
-        final sales = SalesService(
-          env.db,
-          env.clock,
-          currentMemberId: () => activeId,
-        );
-        final inventory = InventoryService(
-          env.db,
-          env.clock,
-          currentMemberId: () => activeId,
-        );
-
-        final p = await env.productWithStock(
-          name: 'Milk',
-          price: 4200,
-          cost: 3000,
-        );
-
-        // Unsigned calls must be rejected (Finding 2).
-        expect(
-          () => sales.createSale(
-            SaleDraft(lines: [SaleLine(productId: p.id, quantity: 1)]),
-          ),
-          throwsA(
-            isA<InvalidOperationException>().having(
-              (e) => e.message,
-              'message',
-              contains('PIN'),
-            ),
-          ),
-        );
-        expect(
-          () => inventory.adjustStock(p.id, 9, note: 'جرد بدون مستخدم'),
-          throwsA(
-            isA<InvalidOperationException>().having(
-              (e) => e.message,
-              'message',
-              contains('PIN'),
-            ),
-          ),
-        );
-
-        // Cashier A creates the sale.
-        activeId = _cashierId;
-        final created = await sales.createSale(
-          SaleDraft(lines: [SaleLine(productId: p.id, quantity: 2)]),
-        );
-        expect(created.sale.createdByMemberId, _cashierId);
-
-        // Unsigned cancelSale is also rejected.
-        activeId = null;
-        expect(
-          () => sales.cancelSale(created.sale.id, reason: 'بدون تسجيل'),
-          throwsA(isA<InvalidOperationException>()),
-        );
-
-        // Owner B cancels Cashier A's sale (Finding 1).
-        activeId = _ownerId;
-        final cancelled = await sales.cancelSale(
-          created.sale.id,
-          reason: 'مرتجع عميل',
-        );
-        expect(cancelled.createdByMemberId, _cashierId);
-
-        // Owner B performs a manual stock adjustment.
-        final adjust = await inventory.adjustStock(p.id, 7, note: 'جرد يومي');
-        expect(adjust?.createdByMemberId, _ownerId);
-
-        final outboxRows = await env.db.select(env.db.syncOutbox).get();
-        final saleRows = outboxRows
-            .where((r) => r.entityType == EntityType.sale)
-            .toList();
-        expect(saleRows, hasLength(2));
-
-        final createPayload =
-            jsonDecode(saleRows.first.payloadJson) as Map<String, dynamic>;
-        expect(createPayload['cashierMemberId'], _cashierId);
-        expect(createPayload['createdBy'], _cashierId);
-        expect(createPayload.containsKey('cancelledBy'), isFalse);
-
-        final cancelPayload =
-            jsonDecode(saleRows.last.payloadJson) as Map<String, dynamic>;
-        expect(cancelPayload['cashierMemberId'], _cashierId);
-        expect(cancelPayload['createdBy'], _cashierId);
-        expect(cancelPayload['cancelledBy'], _ownerId);
-
-        final movementRows = outboxRows
-            .where((r) => r.entityType == EntityType.stockMovement)
-            .toList();
-        final saleOut = jsonDecode(
-          movementRows[movementRows.length - 3].payloadJson,
-        ) as Map<String, dynamic>;
-        final cancelReturn = jsonDecode(
-          movementRows[movementRows.length - 2].payloadJson,
-        ) as Map<String, dynamic>;
-        final adjustPayload =
-            jsonDecode(movementRows.last.payloadJson) as Map<String, dynamic>;
-
-        expect(saleOut['createdBy'], _cashierId);
-        expect(cancelReturn['createdBy'], _ownerId);
-        expect(adjustPayload['createdBy'], _ownerId);
-      },
-    );
-
     test('lockout and first-run manager persist across cold restart (fresh '
         'ProviderContainer over the same SQLite database)', () async {
-      final env = TestEnv();
-      addTearDown(env.dispose);
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
 
       final currentTime = DateTime.utc(2026, 12, 15, 10);
 
       // First app session: create initial manager and trigger 5-try lockout.
       final container1 = ProviderContainer(
         overrides: [
-          appDatabaseProvider.overrideWithValue(env.db),
+          appDatabaseProvider.overrideWithValue(db),
           clockProvider.overrideWithValue(() => currentTime),
           pinHashIterationsProvider.overrideWithValue(kMinPinIterations),
         ],
@@ -527,7 +408,7 @@ void main() {
       // Simulated cold restart: brand-new ProviderContainer over same DB.
       final container2 = ProviderContainer(
         overrides: [
-          appDatabaseProvider.overrideWithValue(env.db),
+          appDatabaseProvider.overrideWithValue(db),
           clockProvider.overrideWithValue(() => currentTime),
           pinHashIterationsProvider.overrideWithValue(kMinPinIterations),
         ],
@@ -704,10 +585,10 @@ void main() {
         expect(custom.roleLabelAr, 'custom_role');
 
         // Drift branch filtering & MemberSessionService validation paths.
-        final env = TestEnv();
-        addTearDown(env.dispose);
-        final driftRepo = DriftMemberRepository(env.db);
-        final driftLockout = DriftPinLockoutStore(env.db);
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final driftRepo = DriftMemberRepository(db);
+        final driftLockout = DriftPinLockoutStore(db);
         await driftRepo.saveMember(manager);
 
         expect(await driftRepo.listActiveMembers(branchId: 'B1'), hasLength(1));
@@ -736,59 +617,16 @@ void main() {
     );
 
     test(
-      'AppDatabase v1 -> v2 migration creates auth tables & columns',
+      'AppDatabase v1 stores members and pin_lockouts cleanly with clear()',
       () async {
-        // Simulate a v1 database created before TAS2-6.
-        final raw = sqlite.sqlite3.openInMemory()
-          ..execute('PRAGMA user_version = 1;')
-          ..execute('''
-        CREATE TABLE sales (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          local_uuid TEXT NOT NULL UNIQUE,
-          invoice_number TEXT NOT NULL UNIQUE,
-          date INTEGER NOT NULL,
-          sub_total INTEGER NOT NULL,
-          discount INTEGER NOT NULL DEFAULT 0,
-          tax INTEGER NOT NULL DEFAULT 0,
-          total INTEGER NOT NULL,
-          payment_method TEXT NOT NULL,
-          status TEXT NOT NULL DEFAULT 'completed',
-          customer_name TEXT,
-          notes TEXT,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          sync_status TEXT NOT NULL DEFAULT 'pending',
-          synced_at INTEGER
-        );
-      ''')
-          ..execute('''
-        CREATE TABLE stock_movements (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          local_uuid TEXT NOT NULL UNIQUE,
-          product_id INTEGER NOT NULL,
-          type TEXT NOT NULL,
-          quantity REAL NOT NULL,
-          unit_cost INTEGER NOT NULL DEFAULT 0,
-          reference_type TEXT NOT NULL,
-          reference_uuid TEXT,
-          note TEXT,
-          balance_after REAL NOT NULL,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          sync_status TEXT NOT NULL DEFAULT 'pending',
-          synced_at INTEGER
-        );
-      ''');
-
-        final db = AppDatabase(NativeDatabase.opened(raw));
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
 
-        // Opening triggers onUpgrade(1 -> 2): new tables and columns must work.
         final repo = DriftMemberRepository(db);
         await repo.saveMember(
           _buildMember(
             id: _ownerId,
-            name: 'مدير قديم',
+            name: 'مدير الفرع',
             roleId: SystemRoleId.owner,
             pin: '1234',
           ),

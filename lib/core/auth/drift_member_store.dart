@@ -5,11 +5,10 @@ import 'package:tashil_erp/core/auth/member.dart';
 import 'package:tashil_erp/core/auth/member_repository.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 
-/// Drift/SQLite-backed [MemberRepository] (`local_members` table).
+/// Drift/SQLite-backed [MemberRepository] (`members` table, `core-schema §2.5`).
 ///
-/// Persists local members across cold starts and force-stops so the temporary
-/// first-run local manager setup runs only once on unactivated devices (until
-/// Step 05 pull syncs `companies/{cid}/members` from Firestore).
+/// Persists synced members (from Step 05 pull) and the temporary first-run
+/// local manager on unactivated devices across cold starts.
 class DriftMemberRepository implements MemberRepository {
   new(this._db);
 
@@ -18,11 +17,11 @@ class DriftMemberRepository implements MemberRepository {
   @override
   Future<List<Member>> listActiveMembers({String? branchId}) async {
     final rows =
-        await (_db.select(_db.localMembers)
+        await (_db.select(_db.members)
               ..where(
                 (t) =>
                     t.status.equals(MemberStatus.active.code) &
-                    t.deletedAtMs.isNull(),
+                    t.deletedAt.isNull(),
               )
               ..orderBy([(t) => OrderingTerm.asc(t.displayName)]))
             .get();
@@ -37,7 +36,7 @@ class DriftMemberRepository implements MemberRepository {
   @override
   Future<Member?> findById(String memberId) async {
     final row = await (_db.select(
-      _db.localMembers,
+      _db.members,
     )..where((t) => t.id.equals(memberId))).getSingleOrNull();
     return row == null ? null : _fromRow(row);
   }
@@ -45,9 +44,9 @@ class DriftMemberRepository implements MemberRepository {
   @override
   Future<void> saveMember(Member member) async {
     await _db
-        .into(_db.localMembers)
+        .into(_db.members)
         .insertOnConflictUpdate(
-          LocalMembersCompanion.insert(
+          MembersCompanion.insert(
             id: member.id,
             uid: Value(member.uid),
             displayName: member.displayName,
@@ -57,14 +56,14 @@ class DriftMemberRepository implements MemberRepository {
             pinHash: Value(member.pinHash),
             status: Value(member.status.code),
             revision: Value(member.revision),
-            createdAtMs: member.createdAtMs,
-            updatedAtMs: member.updatedAtMs,
-            deletedAtMs: Value(member.deletedAtMs),
+            createdAt: member.createdAtMs,
+            updatedAt: member.updatedAtMs,
+            deletedAt: Value(member.deletedAtMs),
           ),
         );
   }
 
-  Member _fromRow(LocalMember row) {
+  Member _fromRow(MemberRow row) {
     final decoded = jsonDecode(row.branchIdsJson);
     final branchIds = decoded is List
         ? decoded.whereType<String>().toList(growable: false)
@@ -79,9 +78,9 @@ class DriftMemberRepository implements MemberRepository {
       pinHash: row.pinHash,
       status: MemberStatus.fromCode(row.status),
       revision: row.revision,
-      createdAtMs: row.createdAtMs,
-      updatedAtMs: row.updatedAtMs,
-      deletedAtMs: row.deletedAtMs,
+      createdAtMs: row.createdAt,
+      updatedAtMs: row.updatedAt,
+      deletedAtMs: row.deletedAt,
     );
   }
 }

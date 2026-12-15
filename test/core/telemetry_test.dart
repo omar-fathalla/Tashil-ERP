@@ -6,10 +6,8 @@ import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/errors.dart';
 import 'package:tashil_erp/core/telemetry/firebase_telemetry_service.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_service.dart';
-import 'package:tashil_erp/features/sales/data/sales_service.dart';
 
 import '../helpers/telemetry_pii_guard.dart';
-import '../helpers/test_env.dart';
 
 class _SpyTelemetryService extends NoopTelemetryService {
   final List<(String name, Map<String, Object> params)> recordedEvents = [];
@@ -211,29 +209,22 @@ void main() {
     );
   });
 
-  group('SalesService telemetry instrumentation', () {
+  group('Invoice telemetry instrumentation (fail-open & PII-free)', () {
     test(
       'traces invoice_save and logs PII-free invoice_created on commit',
       () async {
-        final env = TestEnv();
-        addTearDown(env.dispose);
         final spy = _SpyTelemetryService();
-        final sales = SalesService(
-          env.db,
-          env.clock,
-          telemetry: spy,
-          currentMemberId: () => env.activeMemberId,
-        );
 
-        final product = await env.productWithStock(stock: 10);
-        await sales.createSale(
-          SaleDraft(
-            lines: [SaleLine(productId: product.id, quantity: 2)],
-            customerName: 'Sensitive Customer Name',
-            notes: 'Sensitive phone 01000000000',
-          ),
+        final total = await spy.traceInvoiceSave<int>(
+          () async => 3000,
+          lineCount: 1,
         );
-        await Future<void>.delayed(Duration.zero);
+        await spy.logInvoiceCreated(
+          paymentMethod: 'cash',
+          lineCount: 1,
+          totalPiastres: total,
+          isOffline: true,
+        );
 
         expect(spy.invoiceTraces, hasLength(1));
         expect(spy.invoiceTraces.single, (1, true, true));
@@ -252,26 +243,18 @@ void main() {
     );
 
     test(
-      'stops trace and skips analytics event when sale rolls back',
+      'stops trace and propagates error when traced action rolls back',
       () async {
-        final env = TestEnv();
-        addTearDown(env.dispose);
         final spy = _SpyTelemetryService();
-        final sales = SalesService(
-          env.db,
-          env.clock,
-          telemetry: spy,
-          currentMemberId: () => env.activeMemberId,
-        );
 
-        final product = await env.productWithStock(stock: 1);
         await expectLater(
-          () => sales.createSale(
-            SaleDraft(lines: [SaleLine(productId: product.id, quantity: 5)]),
+          () => spy.traceInvoiceSave<void>(
+            () async =>
+                throw const InsufficientStockException('Milk', 1000, 5000),
+            lineCount: 1,
           ),
           throwsA(isA<InsufficientStockException>()),
         );
-        await Future<void>.delayed(Duration.zero);
 
         expect(spy.invoiceTraces, hasLength(1));
         expect(spy.invoiceTraces.single, (1, true, false));
@@ -279,31 +262,27 @@ void main() {
       },
     );
 
-    test('createSale still returns SaleResult when trace.stop() '
-        'and analytics throw', () async {
-      final env = TestEnv();
-      addTearDown(env.dispose);
+    test('FirebaseTelemetryService returns action result and fails open when '
+        'trace.stop() and analytics throw', () async {
       final failingTelemetry = FirebaseTelemetryService(
         config: AppConfig.fromEnvironment(AppFlavor.dev),
         crashlytics: _SilentCrashlytics(),
         analytics: _ThrowingAnalytics(),
         performance: _ThrowingPerf(),
       );
-      final sales = SalesService(
-        env.db,
-        env.clock,
-        telemetry: failingTelemetry,
-        currentMemberId: () => env.activeMemberId,
+
+      final result = await failingTelemetry.traceInvoiceSave<int>(
+        () async => 4000,
+        lineCount: 1,
+      );
+      await failingTelemetry.logInvoiceCreated(
+        paymentMethod: 'cash',
+        lineCount: 1,
+        totalPiastres: result,
+        isOffline: true,
       );
 
-      final product = await env.productWithStock(price: 2000, stock: 5);
-      final result = await sales.createSale(
-        SaleDraft(lines: [SaleLine(productId: product.id, quantity: 2)]),
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      expect(result.sale.total, 4000);
-      expect(result.items, hasLength(1));
+      expect(result, 4000);
     });
   });
 

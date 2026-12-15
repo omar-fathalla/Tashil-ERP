@@ -1,71 +1,62 @@
 import 'package:drift/drift.dart';
 
-import 'package:tashil_erp/core/database/converters/enums.dart';
-import 'package:tashil_erp/core/database/tables/auth_tables.dart';
-import 'package:tashil_erp/core/database/tables/catalog_tables.dart';
-import 'package:tashil_erp/core/database/tables/inventory_tables.dart';
-import 'package:tashil_erp/core/database/tables/purchase_tables.dart';
-import 'package:tashil_erp/core/database/tables/sales_tables.dart';
-import 'package:tashil_erp/core/database/tables/sync_outbox_table.dart';
+import 'package:tashil_erp/core/database/tables/core_tables.dart';
+import 'package:tashil_erp/core/database/tables/parties_tables.dart';
+import 'package:tashil_erp/core/database/tables/products_tables.dart';
+import 'package:tashil_erp/core/database/tables/stock_sync_tables.dart';
 
-export 'converters/enums.dart';
+export 'tables/core_tables.dart';
+export 'tables/mixins.dart';
+export 'tables/parties_tables.dart';
+export 'tables/products_tables.dart';
+export 'tables/stock_sync_tables.dart';
 
 part 'app_database.g.dart';
 
+/// Canonical device-side SQLite database (`core-schema §6`, `TAS2-107`).
+///
+/// One SQLite file per company (`tashil_{companyId}.sqlite`). All money values
+/// are integer piastres, all quantities are integer thousandths (`*Milli`),
+/// all rates are basis points, all timestamps are epoch ms UTC, and all entity
+/// identifiers are text ULIDs or natural keys (zero `REAL` columns, zero
+/// `AUTOINCREMENT`, zero UUID v4).
 @DriftDatabase(
   tables: [
-    LocalMembers,
+    Company,
+    Branches,
+    Roles,
+    Members,
     PinLockouts,
-    LocalRoles,
     SensitiveAuditLogs,
     Categories,
+    Units,
     Products,
-    StockMovements,
-    Sales,
-    SaleItems,
-    Purchases,
-    PurchaseItems,
+    ProductUnits,
+    ProductBarcodes,
+    ProductBranchPrices,
+    Customers,
+    Suppliers,
+    PartyBalances,
+    StockSnapshot,
+    LocalStockMovements,
     SyncOutbox,
+    SyncCursors,
+    SyncState,
+    LocalSettings,
   ],
+  include: {'tables/products_fts.drift'},
 )
 class AppDatabase extends _$AppDatabase {
   new(super.e);
 
+  /// Starts at `1` on the canonical `core-schema §6` layout (`§6.4`).
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 1;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
-      await customStatement(
-        'CREATE INDEX idx_movements_product '
-        'ON stock_movements (product_id, created_at)',
-      );
-      await customStatement('CREATE INDEX idx_sales_date ON sales (date)');
-      await customStatement(
-        'CREATE INDEX idx_outbox_status ON sync_outbox (status, id)',
-      );
-      await customStatement(
-        'CREATE INDEX idx_sensitive_audit_occurred '
-        'ON sensitive_audit_logs (device_time DESC, id DESC)',
-      );
-    },
-    onUpgrade: (m, from, to) async {
-      if (from < 2) {
-        await m.createTable(localMembers);
-        await m.createTable(pinLockouts);
-        await m.addColumn(sales, sales.createdByMemberId);
-        await m.addColumn(stockMovements, stockMovements.createdByMemberId);
-      }
-      if (from < 3) {
-        await m.createTable(localRoles);
-        await m.createTable(sensitiveAuditLogs);
-        await customStatement(
-          'CREATE INDEX IF NOT EXISTS idx_sensitive_audit_occurred '
-          'ON sensitive_audit_logs (device_time DESC, id DESC)',
-        );
-      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

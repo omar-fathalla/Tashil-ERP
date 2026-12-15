@@ -448,8 +448,8 @@ available(product) = snapshot.quantity_milli
 |---|---|---|
 | `company` | مرجعي (صف واحد) | `companies/{cid}` |
 | `branches` | مرجعي | `branches` |
-| `roles` | مرجعي | `roles` (`permissions` كـ JSON text + `max_discount_bp`) — حالياً `local_roles` لحين ترحيل schema v1 في Step 04 (`TAS2-107`) |
-| `members` | مرجعي | `members` (`branch_ids` كـ JSON text) — حالياً `local_members` لحين Step 04 (`TAS2-107`) |
+| `roles` | مرجعي | `roles` (`permissions_json` + `max_discount_bp`) |
+| `members` | مرجعي | `members` (`branch_ids_json`) |
 | `sensitive_audit_logs` | مستند (`DocumentColumns`) | يترفع عبر `sync_outbox` إلى `companies/{cid}/auditLogs` (ثابت لا يُعدّل، `TAS2-36` / `TAS2-112`) |
 | `categories`, `units`, `products`, `product_units`, `product_barcodes`, `product_branch_prices` | مرجعي | Products |
 | `customers`, `suppliers` | مرجعي | Customers & Suppliers |

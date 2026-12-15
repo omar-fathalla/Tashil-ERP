@@ -215,9 +215,13 @@ class HomeScreen extends ConsumerWidget {
                 : [
                     for (final p in items)
                       ListTile(
-                        title: Text(p.nameAr ?? p.name),
-                        subtitle: Text('الحد الأدنى: ${p.minStock}'),
-                        trailing: Text('${p.currentStock} ${p.unit}'),
+                        title: Text(p.name),
+                        subtitle: Text(
+                          'الحد الأدنى: ${_formatQtyMilli(p.minStockMilli)}',
+                        ),
+                        trailing: Text(
+                          '${_formatQtyMilli(p.availableMilli)} ${p.unitName}',
+                        ),
                       ),
                   ],
             loading: () => [
@@ -231,5 +235,20 @@ class HomeScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Formats an integer thousandths-of-unit quantity (`*Milli`) without floats.
+  static String _formatQtyMilli(int milli) {
+    final negative = milli < 0;
+    final abs = milli.abs();
+    final whole = abs ~/ 1000;
+    final frac = abs % 1000;
+    final prefix = negative ? '-' : '';
+    if (frac == 0) return '$prefix$whole';
+    final fracStr = frac
+        .toString()
+        .padLeft(3, '0')
+        .replaceFirst(RegExp(r'0+$'), '');
+    return '$prefix$whole.$fracStr';
   }
 }

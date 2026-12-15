@@ -10,7 +10,6 @@ import 'package:tashil_erp/core/auth/device_identity.dart';
 import 'package:tashil_erp/core/auth/device_storage.dart';
 import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/config/remote_config_service.dart';
-import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/firebase/app_check_service.dart';
@@ -951,7 +950,7 @@ void main() {
         bootstrapper: bootstrapper,
         overrides: [
           lowStockProvider.overrideWith(
-            (ref) => Stream.value(const <Product>[]),
+            (ref) => Stream.value(const <LowStockItem>[]),
           ),
           pendingSyncCountProvider.overrideWith((ref) => Stream.value(0)),
         ],
@@ -968,6 +967,115 @@ void main() {
       expect(telemetry.deviceContexts.single.deviceId, _deviceId);
       expect(telemetry.deviceContexts.single.companyId, _companyId);
       expect(telemetry.deviceContexts.single.branchId, _branchId);
+    });
+
+    test(
+      'DeviceIdentity validates fields, equality, hashCode, and toString',
+      () {
+        expect(
+          () => DeviceIdentity(
+            companyId: _companyId,
+            deviceId: 'bad-id',
+            branchId: _branchId,
+            invoicePrefix: 'D1',
+            label: 'POS',
+            activatedAtMs: 1000,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => DeviceIdentity(
+            companyId: _companyId,
+            deviceId: _deviceId,
+            branchId: 'bad-branch',
+            invoicePrefix: 'D1',
+            label: 'POS',
+            activatedAtMs: 1000,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => DeviceIdentity(
+            companyId: _companyId,
+            deviceId: _deviceId,
+            branchId: _branchId,
+            invoicePrefix: 'D1',
+            label: '   ',
+            activatedAtMs: 1000,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => DeviceIdentity(
+            companyId: _companyId,
+            deviceId: _deviceId,
+            branchId: _branchId,
+            invoicePrefix: 'D1',
+            label: 'POS',
+            activatedAtMs: -1,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => DeviceIdentity.fromJson(const <String, dynamic>{'v': 2}),
+          throwsFormatException,
+        );
+
+        final a = DeviceIdentity(
+          companyId: _companyId,
+          deviceId: _deviceId,
+          branchId: _branchId,
+          invoicePrefix: 'D1',
+          label: 'كاشير 1',
+          activatedAtMs: 1000,
+        );
+        final b = a.copyWith();
+        expect(a, equals(b));
+        expect(a.hashCode, equals(b.hashCode));
+        expect(a.toString(), contains(_deviceId));
+      },
+    );
+
+    test('DeviceActivationNotifier supports reload, syncStatus, and '
+        'markRevoked', () async {
+      final storage = InMemoryDeviceIdentityStorage();
+      final identity = DeviceIdentity(
+        companyId: _companyId,
+        deviceId: _deviceId,
+        branchId: _branchId,
+        invoicePrefix: 'D1',
+        label: 'كاشير 1',
+        activatedAtMs: 1700000000000,
+      );
+      await storage.write(identity);
+
+      final records = _FakeDeviceRecordClient(
+        record: _sampleRemoteRecord(status: 'revoked'),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          deviceIdentityStorageProvider.overrideWithValue(storage),
+          deviceAuthClientProvider.overrideWithValue(_FakeDeviceAuthClient()),
+          deviceRecordClientProvider.overrideWithValue(records),
+          telemetryServiceProvider.overrideWithValue(
+            const NoopTelemetryService(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(deviceActivationProvider.notifier).reload();
+      expect(container.read(deviceActivationProvider).isActivated, isTrue);
+
+      await container.read(deviceActivationProvider.notifier).syncStatus();
+      expect(container.read(deviceActivationProvider).isRevoked, isTrue);
+
+      // Re-write active identity and markRevoked explicitly.
+      await storage.write(identity);
+      await container.read(deviceActivationProvider.notifier).reload();
+      await container.read(deviceActivationProvider.notifier).markRevoked();
+      expect(container.read(deviceActivationProvider).isRevoked, isTrue);
     });
   });
 }
