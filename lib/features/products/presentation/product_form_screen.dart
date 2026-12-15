@@ -15,6 +15,7 @@ import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
+import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
 
 /// Optional callback invoked when the user taps the barcode scan icon inside a
 /// barcode field (wired to ML Kit camera / external scanner in `TAS2-10` and
@@ -236,9 +237,17 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   }
 
   Future<void> _scanIntoBarcodeField() async {
-    final scanner = widget.onScanBarcode;
-    if (scanner == null) return;
-    final scanned = await scanner(context);
+    final String? scanned;
+    final customScanner = widget.onScanBarcode;
+    if (customScanner != null) {
+      scanned = await customScanner(context);
+    } else {
+      final event = await CameraBarcodeScannerScreen.scanOnce(
+        context,
+        title: 'مسح باركود الصنف',
+      );
+      scanned = event?.lookupBarcode;
+    }
     if (!mounted || scanned == null || scanned.trim().isEmpty) return;
     _newBarcodeController.text = normalizeBarcodeInput(scanned);
     await _addBarcodeFromInput();
@@ -734,17 +743,15 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                         enabled: canEdit && !_saving,
                       ),
                     ),
-                    if (widget.onScanBarcode != null) ...[
-                      const SizedBox(width: TashilSpacing.xs),
-                      IconButton.filledTonal(
-                        key: const Key('product_form_scan_barcode_button'),
-                        tooltip: 'مسح الباركود',
-                        onPressed: canEdit && !_saving
-                            ? _scanIntoBarcodeField
-                            : null,
-                        icon: const Icon(Icons.qr_code_scanner),
-                      ),
-                    ],
+                    const SizedBox(width: TashilSpacing.xs),
+                    IconButton.filledTonal(
+                      key: const Key('product_form_scan_barcode_button'),
+                      tooltip: 'مسح الباركود',
+                      onPressed: canEdit && !_saving
+                          ? _scanIntoBarcodeField
+                          : null,
+                      icon: const Icon(Icons.qr_code_scanner),
+                    ),
                     const SizedBox(width: TashilSpacing.xs),
                     IconButton.filledTonal(
                       key: const Key('product_form_add_barcode_button'),
