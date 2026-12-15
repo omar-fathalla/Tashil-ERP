@@ -12,13 +12,6 @@ import 'package:zxing2/qrcode.dart';
 
 import '../../goldens/harness.dart';
 
-Future<void> _ensureCairoLoaded() async {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  final loader = FontLoader('Cairo')
-    ..addFont(rootBundle.load('assets/fonts/cairo/Cairo-Variable.ttf'));
-  await loader.load();
-}
-
 Future<String> _decodeQrFromPng(Uint8List pngBytes) async {
   final codec = await ui.instantiateImageCodec(pngBytes);
   final frame = await codec.getNextFrame();
@@ -48,7 +41,7 @@ Future<String> _decodeQrFromPng(Uint8List pngBytes) async {
 
 void main() {
   if (runPlatformGoldens) {
-    setUpAll(_ensureCairoLoaded);
+    setUpAll(loadCairoFont);
   }
 
   group('58mm receipt raster golden & ZXing QR verification (TAS2-101)', () {
@@ -76,11 +69,6 @@ void main() {
             fileName: 'receipt_raster_golden',
             builder: () => GoldenTestGroup(
               children: [
-                tashilScenario(
-                  name: 'Arabic 58mm receipt with tashkeel & QR (384 px)',
-                  width: TashilSizes.receiptDots + (TashilSpacing.md * 2),
-                  child: ReceiptDocument.shortSample().toWidget(),
-                ),
                 tashilScenario(
                   name: 'Tashkeel, ligatures & mixed SKU alignment (384 px)',
                   width: TashilSizes.receiptDots + (TashilSpacing.md * 2),
@@ -113,6 +101,38 @@ void main() {
                     qrData: 'tashil://inv/POS2-20261215-0314?total=31000',
                   ).toWidget(),
                 ),
+                tashilScenario(
+                  name: 'Fractional weights, discount & QR verify (384 px)',
+                  width: TashilSizes.receiptDots + (TashilSpacing.md * 2),
+                  child: const ReceiptDocument(
+                    storeName: 'سُوبَرْ مَارْكِتْ النُّورِ',
+                    storeSubtitle: 'الجيزة · شارع فيصل الرئيسي',
+                    invoiceNo: 'POS3-20261215-0719',
+                    dateTime: '2026-12-15  22:14',
+                    cashierName: 'ياسمين طارق',
+                    lines: [
+                      ReceiptLine(
+                        name: 'جُبْنٌ رُومِيٌّ قَدِيمٌ وَزْنٌ خَاصٌّ',
+                        quantityMilli: 750,
+                        unitPricePiastres: 28000,
+                        lineTotalPiastres: 21000,
+                      ),
+                      ReceiptLine(
+                        name: 'شَايٌ أَخْضَرُ نَاعِمٌ عُبْوَةٌ 250 جم',
+                        quantityMilli: 2000,
+                        unitPricePiastres: 4500,
+                        lineTotalPiastres: 9000,
+                      ),
+                    ],
+                    subtotalPiastres: 30000,
+                    discountPiastres: 1500,
+                    vatPiastres: 3500,
+                    totalPiastres: 28500,
+                    paidPiastres: 30000,
+                    changePiastres: 1500,
+                    qrData: 'tashil://inv/POS3-20261215-0719?total=28500',
+                  ).toWidget(),
+                ),
               ],
             ),
           ),
@@ -124,7 +144,7 @@ void main() {
       'decodes expected QR payload directly from rasterized 384 px PNG '
       'bitmap',
       (tester) async {
-        await tester.runAsync(_ensureCairoLoaded);
+        await tester.runAsync(loadCairoFont);
         const renderer = ReceiptRenderer();
         final shortDoc = ReceiptDocument.shortSample();
         final longDoc = ReceiptDocument.longSample();

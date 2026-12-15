@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
@@ -8,12 +7,7 @@ import 'package:tashil_erp/core/design/widgets/receipt_preview.dart';
 import 'package:tashil_erp/core/printing/receipt_document.dart';
 import 'package:tashil_erp/core/printing/receipt_renderer.dart';
 
-Future<void> _loadBundledCairo() async {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  final loader = FontLoader('Cairo')
-    ..addFont(rootBundle.load('assets/fonts/cairo/Cairo-Variable.ttf'));
-  await loader.load();
-}
+import '../../goldens/harness.dart';
 
 Widget _wrapReceipt(Widget child) {
   return MaterialApp(
@@ -28,7 +22,7 @@ Widget _wrapReceipt(Widget child) {
 }
 
 void main() {
-  setUpAll(_loadBundledCairo);
+  setUpAll(loadCairoFont);
 
   group('Receipt layout & 15-line performance (TAS2-101)', () {
     testWidgets(

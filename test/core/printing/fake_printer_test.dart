@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/design/widgets/receipt_preview.dart';
@@ -8,14 +7,8 @@ import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/core/printing/receipt_renderer.dart';
 import 'package:tashil_erp/features/sales/data/sales_service.dart';
 
+import '../../goldens/harness.dart';
 import '../../helpers/test_env.dart';
-
-Future<void> _loadBundledCairo() async {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  final loader = FontLoader('Cairo')
-    ..addFont(rootBundle.load('assets/fonts/cairo/Cairo-Variable.ttf'));
-  await loader.load();
-}
 
 ReceiptDocument _receiptForCommittedSale(SaleResult saleResult) {
   final sale = saleResult.sale;
@@ -47,6 +40,11 @@ ReceiptDocument _receiptForCommittedSale(SaleResult saleResult) {
 /// 2) Render and print receipt; any [PrinterException] lets the caller retry
 ///    printing using the already-committed [SaleResult] without re-running
 ///    [SalesService.createSale].
+///
+/// NOTE: Test-only harness helper while the Step 11 POS checkout coordinator is
+/// not yet built; replace with the production checkout flow once Step 11
+/// (`TAS2-67`) lands so this invariant is enforced directly against production
+/// checkout code.
 Future<SaleResult> _commitThenPrint({
   required TestEnv env,
   required SaleDraft draft,
@@ -64,7 +62,7 @@ Future<SaleResult> _commitThenPrint({
 void main() {
   late TestEnv env;
 
-  setUpAll(_loadBundledCairo);
+  setUpAll(loadCairoFont);
 
   setUp(() => env = TestEnv());
   tearDown(() => env.dispose());
