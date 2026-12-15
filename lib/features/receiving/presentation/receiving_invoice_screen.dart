@@ -414,11 +414,12 @@ class _ReceivingInvoiceScreenState
         hit.productId,
         preferredUnitId: hit.matchedUnitId,
       );
-    } on Object catch (e) {
+    } on Object catch (e, st) {
+      debugPrint('Receiving barcode lookup failed: $e\n$st');
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _errorBanner = 'تعذّر البحث عن الباركود: $e';
+        _errorBanner = 'تعذّر البحث عن الباركود. حاول مرة أخرى.';
       });
     }
   }
@@ -543,11 +544,12 @@ class _ReceivingInvoiceScreenState
         _draftCount = allDrafts.length;
         _infoBanner = 'تم حفظ المسودة محلياً على هذا الجهاز.';
       });
-    } on Object catch (e) {
+    } on Object catch (e, st) {
+      debugPrint('Receiving draft save failed: $e\n$st');
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _errorBanner = 'تعذّر حفظ المسودة: $e';
+        _errorBanner = 'تعذّر حفظ المسودة. حاول مرة أخرى.';
       });
     }
   }
@@ -711,39 +713,59 @@ class _ReceivingInvoiceScreenState
       _errorBanner = null;
       _infoBanner = null;
     });
-    final loadedLines = <_EditableReceivingLine>[];
-    for (final dl in draft.lines) {
-      final hydrated = await _hydrateProductForReceiving(
-        dl.productId,
-        preferredUnitId: dl.productUnitId,
-      );
-      if (hydrated == null) continue;
-      hydrated
-        ..productUnitId = dl.productUnitId
-        ..unitName = dl.unitName
-        ..unitFactorMilli = dl.unitFactorMilli
-        ..quantityMilli = dl.quantityMilli
-        ..purchaseUnitCost = dl.purchaseUnitCost
-        ..lineDiscount = dl.lineDiscount;
-      loadedLines.add(hydrated);
+    try {
+      final loadedLines = <_EditableReceivingLine>[];
+      final skippedProductNames = <String>[];
+      for (final dl in draft.lines) {
+        final hydrated = await _hydrateProductForReceiving(
+          dl.productId,
+          preferredUnitId: dl.productUnitId,
+        );
+        if (hydrated == null) {
+          skippedProductNames.add(dl.productName);
+          continue;
+        }
+        hydrated
+          ..productUnitId = dl.productUnitId
+          ..unitName = dl.unitName
+          ..unitFactorMilli = dl.unitFactorMilli
+          ..quantityMilli = dl.quantityMilli
+          ..purchaseUnitCost = dl.purchaseUnitCost
+          ..lineDiscount = dl.lineDiscount;
+        loadedLines.add(hydrated);
+      }
+      if (!mounted) return;
+      setState(() {
+        _activeDraftId = draft.id;
+        _supplierId = draft.supplierId;
+        _supplierNameController.text = draft.supplierName;
+        _supplierInvoiceNoController.text = draft.supplierInvoiceNo ?? '';
+        _paymentMethod = draft.paymentMethod;
+        _invoiceDiscountController.text = draft.invoiceDiscount > 0
+            ? formatPiastresForInput(draft.invoiceDiscount)
+            : '';
+        _notesController.text = draft.notes ?? '';
+        _lines
+          ..clear()
+          ..addAll(loadedLines);
+        if (skippedProductNames.isNotEmpty) {
+          _errorBanner =
+              'تم تجاهل أصناف غير موجودة أو محذوفة: '
+              '${skippedProductNames.join('، ')}';
+        }
+        _infoBanner = 'تم تحميل المسودة.';
+      });
+    } on Object catch (e, st) {
+      debugPrint('Receiving draft resume failed: $e\n$st');
+      if (!mounted) return;
+      setState(() {
+        _errorBanner = 'تعذّر تحميل المسودة. حاول مرة أخرى.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _activeDraftId = draft.id;
-      _supplierId = draft.supplierId;
-      _supplierNameController.text = draft.supplierName;
-      _supplierInvoiceNoController.text = draft.supplierInvoiceNo ?? '';
-      _paymentMethod = draft.paymentMethod;
-      _invoiceDiscountController.text = draft.invoiceDiscount > 0
-          ? formatPiastresForInput(draft.invoiceDiscount)
-          : '';
-      _notesController.text = draft.notes ?? '';
-      _lines
-        ..clear()
-        ..addAll(loadedLines);
-      _infoBanner = 'تم تحميل المسودة.';
-    });
   }
 
   Future<void> _reviewAndCommit() async {
@@ -885,11 +907,12 @@ class _ReceivingInvoiceScreenState
         _saving = false;
         _errorBanner = e.messageAr;
       });
-    } on Object catch (e) {
+    } on Object catch (e, st) {
+      debugPrint('Receiving commit failed: $e\n$st');
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _errorBanner = 'تعذّر حفظ فاتورة الاستلام: $e';
+        _errorBanner = 'تعذّر حفظ فاتورة الاستلام. حاول مرة أخرى.';
       });
     }
   }

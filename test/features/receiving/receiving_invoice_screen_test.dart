@@ -19,6 +19,8 @@ import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_screen.dart';
+import 'package:tashil_erp/features/receiving/data/purchase_service.dart';
+import 'package:tashil_erp/features/receiving/domain/purchase_models.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_screen.dart';
 
 const _nowMs = 1765792800000;
@@ -542,6 +544,74 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('مورد المسودة'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
+      },
+    );
+
+    testWidgets(
+      'warns user when resuming a draft that references missing products',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedDb(db);
+
+        // Seed a draft containing one valid product and one missing product.
+        final draft =
+            await PurchaseService(
+              db,
+              now: () =>
+                  DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+            ).saveDraft(
+              branchId: _branchId,
+              createdBy: _ownerId,
+              supplierName: 'مورد مسودة ناقصة',
+              lines: const <PurchaseDraftLine>[
+                PurchaseDraftLine(
+                  productId: _prodMilk,
+                  productName: 'لبن جهينة 1 لتر',
+                  unitName: 'قطعة',
+                  unitFactorMilli: 1000,
+                  quantityMilli: 2000,
+                  purchaseUnitCost: 1000,
+                ),
+                PurchaseDraftLine(
+                  productId: '01J0000000PR0DVCT999999999',
+                  productName: 'صنف محذوف تجريبي',
+                  unitName: 'قطعة',
+                  unitFactorMilli: 1000,
+                  quantityMilli: 1000,
+                  purchaseUnitCost: 500,
+                ),
+              ],
+            );
+
+        await tester.pumpWidget(
+          _buildHost(db: db, member: _ownerMember, roles: _defaultRoles),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('receiving_drafts_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('receiving_draft_resume_${draft.id}')));
+        await tester.pumpAndSettle();
+
+        // Missing line explicitly reported in error banner at top of screen,
+        // and valid line is loaded in the list below.
+        expect(find.byKey(const Key('receiving_error_banner')), findsOneWidget);
+        expect(find.textContaining('صنف محذوف تجريبي'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('receiving_line_card_0')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.byKey(const Key('receiving_line_card_0')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(Duration.zero);
