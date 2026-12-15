@@ -8,6 +8,7 @@ import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
 import 'package:tashil_erp/features/settings/domain/local_settings_model.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_provider.dart';
 
@@ -16,8 +17,9 @@ import 'package:tashil_erp/features/settings/presentation/settings_provider.dart
 /// - Shop info & VAT configuration: read-only from Drift `company`/`branches`
 ///   (edited online via Admin `upsertMaster` with `admin.settings`).
 /// - Device & invoice prefix: read-only from active `DeviceIdentity`.
-/// - Printer paper width (`58mm` / `80mm`), test print (Step 04b printer),
-///   scan sound, and auto-print receipt: persisted locally in `local_settings`.
+/// - Printer paper width (`58mm` active on SUNMI V3; `80mm` disabled / coming
+///   soon), test print (Step 04b printer), scan sound, and auto-print receipt:
+///   persisted locally in `local_settings`.
 class SettingsScreen extends ConsumerStatefulWidget {
   const new({super.key});
 
@@ -29,6 +31,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _printing = false;
   String? _printSuccessMessage;
   String? _printErrorMessage;
+
+  Future<void> _persistLocalSetting(Future<void> Function() action) async {
+    try {
+      await action();
+    } on Object catch (error, stackTrace) {
+      await ref
+          .read(telemetryServiceProvider)
+          .recordError(error, stackTrace, reason: 'local_settings_write');
+    }
+  }
 
   Future<void> _handleTestPrint(CompanyProfileView? company) async {
     if (_printing) return;
@@ -90,38 +102,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: EdgeInsets.all(TashilSpacing.lg),
                 child: Center(child: DelayedLoadingIndicator()),
               ),
-              error: (error, _) => Text(
-                'تعذّر تحميل بيانات المحل: $error',
+              error: (_, _) => Text(
+                'تعذّر تحميل بيانات المحل حالياً.',
                 style: textTheme.bodyMedium?.copyWith(color: scheme.error),
               ),
               data: (profile) {
                 if (profile == null) {
-                  return Container(
-                    key: const Key('settings_company_unsynced_banner'),
-                    padding: const EdgeInsets.all(TashilSpacing.md),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(TashilRadius.medium),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.cloud_off_outlined,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: TashilSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            'لم تتم مزامنة بيانات المحل بعد. ستظهر تلقائياً '
-                            'بعد تفعيل الجهاز وسحب البيانات.',
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  return const _UnsyncedInfoBanner(
+                    key: Key('settings_company_unsynced_banner'),
+                    message:
+                        'لم تتم مزامنة بيانات المحل بعد. ستظهر تلقائياً '
+                        'بعد تفعيل الجهاز وسحب البيانات.',
                   );
                 }
 
@@ -176,38 +167,57 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: Icons.percent_outlined,
             title: 'الضريبة والتسعير',
             subtitle: 'للقراءة فقط من إعدادات الشركة',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ReadOnlyInfoRow(
-                  label: 'ضريبة القيمة المضافة الافتراضية',
-                  value: Bidi.ltr(
-                    company?.formattedVatRate ?? formatRateBp(1400),
-                  ),
-                ),
-                _ReadOnlyInfoRow(
-                  label: 'طريقة التسعير',
-                  value: (company?.pricesIncludeVat ?? true)
-                      ? 'الأسعار شاملة الضريبة'
-                      : 'الأسعار غير شاملة الضريبة',
-                ),
-                _ReadOnlyInfoRow(
-                  label: 'العملة',
-                  value: Bidi.ltr(company?.currency ?? 'EGP'),
-                ),
-                _ReadOnlyInfoRow(
-                  label: 'المنطقة الزمنية',
-                  value: Bidi.ltr(company?.timezone ?? 'Africa/Cairo'),
-                ),
-                const SizedBox(height: TashilSpacing.xs),
-                Text(
-                  'نسبة الضريبة لكل صنف وخيار السماح بالرصيد السالب يُضبطان '
-                  'على مستوى الصنف من لوحة التحكم.',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            child: companyAsync.when(
+              loading: () => const Padding(
+                padding: EdgeInsets.all(TashilSpacing.lg),
+                child: Center(child: DelayedLoadingIndicator()),
+              ),
+              error: (_, _) => Text(
+                'تعذّر تحميل إعدادات الضريبة حالياً.',
+                style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+              ),
+              data: (profile) {
+                if (profile == null) {
+                  return const _UnsyncedInfoBanner(
+                    key: Key('settings_vat_unsynced_banner'),
+                    message:
+                        'لم تتم مزامنة إعدادات الضريبة بعد. ستظهر تلقائياً '
+                        'بعد تفعيل الجهاز وسحب البيانات.',
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ReadOnlyInfoRow(
+                      label: 'ضريبة القيمة المضافة الافتراضية',
+                      value: Bidi.ltr(profile.formattedVatRate),
+                    ),
+                    _ReadOnlyInfoRow(
+                      label: 'طريقة التسعير',
+                      value: profile.pricesIncludeVat
+                          ? 'الأسعار شاملة الضريبة'
+                          : 'الأسعار غير شاملة الضريبة',
+                    ),
+                    _ReadOnlyInfoRow(
+                      label: 'العملة',
+                      value: Bidi.ltr(profile.currency),
+                    ),
+                    _ReadOnlyInfoRow(
+                      label: 'المنطقة الزمنية',
+                      value: Bidi.ltr(profile.timezone),
+                    ),
+                    const SizedBox(height: TashilSpacing.xs),
+                    Text(
+                      'نسبة الضريبة لكل صنف وخيار السماح بالرصيد السالب '
+                      'يُضبطان على مستوى الصنف من لوحة التحكم.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: TashilSpacing.md),
@@ -251,6 +261,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('مقاس ورق الطابعة', style: textTheme.titleSmall),
+                const SizedBox(height: TashilSpacing.xs),
+                Text(
+                  'طابعة SUNMI V3 المدمجة تعمل بمقاس 58 مم.',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
                 const SizedBox(height: TashilSpacing.sm),
                 SegmentedButton<PrinterPaperWidth>(
                   key: const Key('settings_paper_width_selector'),
@@ -262,14 +279,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     ButtonSegment<PrinterPaperWidth>(
                       value: PrinterPaperWidth.mm80,
-                      label: Text('80 مم'),
+                      label: Text('80 مم (قريباً)'),
                       icon: Icon(Icons.receipt_outlined),
+                      enabled: false,
                     ),
                   ],
-                  selected: <PrinterPaperWidth>{settings.paperWidth},
+                  selected: const <PrinterPaperWidth>{PrinterPaperWidth.mm58},
                   onSelectionChanged: (selection) {
                     if (selection.isEmpty) return;
-                    unawaited(repo.setPaperWidth(selection.first));
+                    unawaited(
+                      _persistLocalSetting(
+                        () => repo.setPaperWidth(selection.first),
+                      ),
+                    );
                   },
                 ),
                 const SizedBox(height: TashilSpacing.md),
@@ -281,7 +303,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     'تشغيل تنبيه صوتي عند قراءة باركود الصنف',
                   ),
                   value: settings.soundOnScan,
-                  onChanged: (value) => repo.setSoundOnScan(enabled: value),
+                  onChanged: (value) => unawaited(
+                    _persistLocalSetting(
+                      () => repo.setSoundOnScan(enabled: value),
+                    ),
+                  ),
                 ),
                 SwitchListTile(
                   key: const Key('settings_auto_print_switch'),
@@ -289,8 +315,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: const Text('طباعة الإيصال تلقائياً'),
                   subtitle: const Text('طباعة الفاتورة فور إتمام البيع'),
                   value: settings.autoPrintReceipt,
-                  onChanged: (value) =>
-                      repo.setAutoPrintReceipt(enabled: value),
+                  onChanged: (value) => unawaited(
+                    _persistLocalSetting(
+                      () => repo.setAutoPrintReceipt(enabled: value),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: TashilSpacing.md),
                 SizedBox(
@@ -371,6 +400,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ],
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnsyncedInfoBanner extends StatelessWidget {
+  const new({required this.message, super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      padding: const EdgeInsets.all(TashilSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(TashilRadius.medium),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.cloud_off_outlined, color: scheme.onSurfaceVariant),
+          const SizedBox(width: TashilSpacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ),
         ],

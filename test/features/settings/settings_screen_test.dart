@@ -285,15 +285,19 @@ void main() {
       );
       expect(printBtnSize.height, greaterThanOrEqualTo(TashilSizes.minTouch));
 
-      // Change paper width to 80mm and toggle sound + auto-print switches.
-      await tester.tap(find.text('80 مم'));
+      // 80mm segment is disabled ("قريباً"); 58mm stays selected, while sound
+      // and auto-print switches toggle and persist cleanly.
+      expect(find.text('58 مم'), findsOneWidget);
+      expect(find.text('80 مم (قريباً)'), findsOneWidget);
+      await tester.tap(find.text('80 مم (قريباً)'));
       await tester.pumpAndSettle();
+      expect(memRepo.current.paperWidth, PrinterPaperWidth.mm58);
+
       await tester.tap(find.byKey(const Key('settings_sound_on_scan_switch')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('settings_auto_print_switch')));
       await tester.pumpAndSettle();
 
-      expect(memRepo.current.paperWidth, PrinterPaperWidth.mm80);
       expect(memRepo.current.soundOnScan, isFalse);
       expect(memRepo.current.autoPrintReceipt, isFalse);
 
@@ -386,6 +390,12 @@ void main() {
         find.byKey(const Key('settings_company_unsynced_banner')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const Key('settings_vat_unsynced_banner')),
+        findsOneWidget,
+      );
+      // Never shows fabricated 14% VAT defaults before company sync completes.
+      expect(find.textContaining('14%'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
