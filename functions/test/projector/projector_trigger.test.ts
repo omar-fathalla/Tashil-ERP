@@ -8,12 +8,16 @@ import {
   buildNegativeStockAlertId,
   buildStockLevelId,
   buildStockMovementId,
+  deriveMovementsForDocument,
   handleDocumentCreatedEvent,
   projectDeviceDocument,
   rebuildCompanyStockLevels,
+  registerCollectionProjector,
+  resetProjectorRegistry,
   sweepProjections,
   sweepStuckProjections,
 } from "../../src/projector";
+import { PermanentProjectionError } from "../../src/projector/errorClassification";
 import { PROJECT_ID } from "../helpers/callable_client";
 
 interface TriggerMeta {
@@ -41,6 +45,7 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
   });
 
   afterAll(() => {
+    resetProjectorRegistry();
     fft.cleanup();
   });
 
@@ -308,178 +313,439 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
     expect(productAfterPurchase.costPrice).toBe(3400);
   });
 
-  it("writes projectionFailures on permanent errors and after N transient retries, and scheduled sweeper recovers failures and stuck pending queues", async () => {
+  it("writes projectionFailures on permanent errors without stalling the till, recovers via sweeper after code fix without mutating source docs, and isolates per-device sweeper errors (Findings #1 & #2)", async () => {
     const companyId = ulids.next();
     const branchId = ulids.next();
-    const deviceId = ulids.next();
+    const devicePermanent = ulids.next();
+    const devicePoisonedSweep = ulids.next();
+    const deviceHealthySweep = ulids.next();
     const deviceDeadLetter = ulids.next();
     const prodId = ulids.next();
 
     await db.doc(`companies/${companyId}`).set({ status: "active" });
     const baseMs = Date.UTC(2026, 11, 15, 12, 0, 0);
 
-    // 1) Permanent error -> writes projectionFailures immediately without throwing.
-    const badSaleId = ulids.next(baseMs);
-    await fireCreatedTrigger(companyId, "sales", badSaleId, {
-      id: badSaleId,
-      branchId,
-      deviceId,
-      deviceSeq: 1,
-      deviceTimeMs: baseMs,
-      businessDay: "20261215",
-      lines: [{ lineNo: 1, productId: prodId, quantityMilli: 2.5 }],
+    // 1) Finding #2: Permanent failure on seq 1 does NOT stall seq 2 & seq 3!
+    //    Register a custom collection delegating to the real `sales` mapper
+    //    with a toggleable bug so the immutable source doc is never edited and
+    //    the background Functions Emulator does not race the test.
+    let simulateBuggyMapper = true;
+    registerCollectionProjector("testSalesPerm", (ctx) => {
+      if (simulateBuggyMapper && ctx.data.triggerBug === true) {
+        throw new PermanentProjectionError("Simulated mapper bug for seq 1");
+      }
+      return deriveMovementsForDocument({ ...ctx, collection: "sales" });
     });
-
-    const permFailureRef = db.doc(
-      `companies/${companyId}/projectionFailures/sales_${badSaleId}`
+    registerCollectionProjector("testSalesSweep", (ctx) =>
+      deriveMovementsForDocument({ ...ctx, collection: "sales" })
     );
-    const permFailure = (await permFailureRef.get()).data()!;
-    expect(permFailure.status).toBe("failed");
-    expect(permFailure.errorKind).toBe("permanent");
 
-    // 2) Transient error retries up to maxRetries (3) then records projectionFailures.
-    const transientSaleId = ulids.next(baseMs + 500);
-    const transientData = {
-      id: transientSaleId,
-      branchId,
-      deviceId: ulids.next(),
-      deviceSeq: 1,
-      deviceTimeMs: baseMs + 500,
-      businessDay: "20261215",
-      lines: [{ lineNo: 1, productId: prodId, quantityMilli: 1000 }],
-    };
-    const failingDb = Object.create(db) as Firestore;
-    failingDb.runTransaction = (() =>
-      Promise.reject(
-        Object.assign(new Error("ABORTED: contention"), { code: 10 })
-      )) as Firestore["runTransaction"];
+    try {
+      const seq1BuggyId = ulids.next(baseMs);
+      const seq2ValidId = ulids.next(baseMs + 100);
+      const seq3ValidId = ulids.next(baseMs + 200);
 
-    await expect(
-      handleDocumentCreatedEvent(
-        failingDb,
-        {
-          companyId,
-          collection: "sales",
-          docId: transientSaleId,
-          data: transientData,
-        },
-        { maxRetries: 3, nowMs: baseMs + 1000 }
-      )
-    ).rejects.toThrow("ABORTED");
-    await expect(
-      handleDocumentCreatedEvent(
-        failingDb,
-        {
-          companyId,
-          collection: "sales",
-          docId: transientSaleId,
-          data: transientData,
-        },
-        { maxRetries: 3, nowMs: baseMs + 2000 }
-      )
-    ).rejects.toThrow("ABORTED");
-
-    // 3rd attempt reaches maxRetries -> stops throwing and writes status: "failed".
-    const exhaustedOutcome = await handleDocumentCreatedEvent(
-      failingDb,
-      {
-        companyId,
-        collection: "sales",
-        docId: transientSaleId,
-        data: transientData,
-      },
-      { maxRetries: 3, nowMs: baseMs + 3000 }
-    );
-    expect(exhaustedOutcome.status).toBe("recorded_failure");
-    const transientFailureSnap = await db
-      .doc(`companies/${companyId}/projectionFailures/sales_${transientSaleId}`)
-      .get();
-    expect(transientFailureSnap.data()?.status).toBe("failed");
-    expect(transientFailureSnap.data()?.errorKind).toBe("exhausted_retries");
-    expect(transientFailureSnap.data()?.attempts).toBe(3);
-
-    // Fix the source doc of badSaleId + write transientSaleId, then run sweeper!
-    await db.doc(`companies/${companyId}/sales/${badSaleId}`).set({
-      id: badSaleId,
-      branchId,
-      deviceId,
-      deviceSeq: 1,
-      deviceTimeMs: baseMs,
-      businessDay: "20261215",
-      lines: [{ lineNo: 1, productId: prodId, quantityMilli: 2000 }],
-    });
-    await db.doc(`companies/${companyId}/sales/${transientSaleId}`).set(transientData);
-
-    // 3) Also seed a device with a stuck pending queue behind a dead-lettered seq 1.
-    const stuckSale2Id = ulids.next(baseMs + 4000);
-    await db.doc(`companies/${companyId}/devices/${deviceDeadLetter}`).set({
-      branchId,
-      status: "active",
-      lastAckedSeq: 2,
-      lastSyncAt: Timestamp.fromMillis(baseMs - 20 * 60 * 1000),
-    });
-    await db
-      .doc(`companies/${companyId}/syncDeadLetters/${deviceDeadLetter}_1`)
-      .set({ id: `${deviceDeadLetter}_1`, reason: "hash_conflict" });
-    await db.doc(`companies/${companyId}/sales/${stuckSale2Id}`).set({
-      id: stuckSale2Id,
-      branchId,
-      deviceId: deviceDeadLetter,
-      deviceSeq: 2,
-      deviceTimeMs: baseMs + 4000,
-      businessDay: "20261215",
-      lines: [{ lineNo: 1, productId: prodId, quantityMilli: 500 }],
-    });
-    // Force stuck state (pending seq 2 queued 15 minutes ago, appliedSeq = 0).
-    await db
-      .doc(`companies/${companyId}/devices/${deviceDeadLetter}/projection/state`)
-      .set({
-        companyId,
-        deviceId: deviceDeadLetter,
-        appliedSeq: 0,
-        pending: {
-          "2": {
-            collection: "sales",
-            docId: stuckSale2Id,
-            queuedAtMs: baseMs - 15 * 60 * 1000,
-          },
-        },
-        pendingSeqs: [2],
-        oldestPendingAt: Timestamp.fromMillis(baseMs - 15 * 60 * 1000),
+      // Seq 1 fails permanently -> writes projectionFailures, advances
+      // appliedSeq to 1 with skippedSeqs: [1].
+      await fireCreatedTrigger(companyId, "testSalesPerm", seq1BuggyId, {
+        id: seq1BuggyId,
+        branchId,
+        deviceId: devicePermanent,
+        deviceSeq: 1,
+        deviceTimeMs: baseMs,
+        businessDay: "20261215",
+        triggerBug: true,
+        lines: [{ lineNo: 1, productId: prodId, quantityMilli: 2000 }],
       });
 
-    const summary = await sweepStuckProjections(db, {
-      companyId,
-      nowMs: baseMs + 5000,
-      stuckThresholdMs: 10 * 60 * 1000,
-    });
-    expect(summary.companiesScanned).toBe(1);
-    expect(summary.failuresRetried).toBe(2);
-    expect(summary.failuresResolved).toBe(2);
-    expect(summary.deadLetterGapsSkipped).toBe(1);
-    expect(summary.pendingRecovered).toBe(1);
+      const permFailureRef = db.doc(
+        `companies/${companyId}/projectionFailures/testSalesPerm_${seq1BuggyId}`
+      );
+      expect((await permFailureRef.get()).data()?.status).toBe("failed");
+      expect((await permFailureRef.get()).data()?.errorKind).toBe("permanent");
 
-    expect((await permFailureRef.get()).data()?.status).toBe("resolved");
-    const dlState = (
+      // Seq 2 and Seq 3 arrive right after -> NOT stalled! They apply immediately.
+      await fireCreatedTrigger(companyId, "testSalesPerm", seq2ValidId, {
+        id: seq2ValidId,
+        branchId,
+        deviceId: devicePermanent,
+        deviceSeq: 2,
+        deviceTimeMs: baseMs + 100,
+        businessDay: "20261215",
+        lines: [{ lineNo: 1, productId: prodId, quantityMilli: 1000 }],
+      });
+      await fireCreatedTrigger(companyId, "testSalesPerm", seq3ValidId, {
+        id: seq3ValidId,
+        branchId,
+        deviceId: devicePermanent,
+        deviceSeq: 3,
+        deviceTimeMs: baseMs + 200,
+        businessDay: "20261215",
+        lines: [{ lineNo: 1, productId: prodId, quantityMilli: 500 }],
+      });
+
+      const devPermStateBeforeFix = (
+        await db
+          .doc(
+            `companies/${companyId}/devices/${devicePermanent}/projection/state`
+          )
+          .get()
+      ).data()!;
+      expect(devPermStateBeforeFix.appliedSeq).toBe(3);
+      expect(devPermStateBeforeFix.skippedSeqs).toEqual([1]);
+
+      const levelId = buildStockLevelId(branchId, prodId);
+      expect(
+        (await db.doc(`companies/${companyId}/stockLevels/${levelId}`).get())
+          .data()?.quantityMilli
+      ).toBe(-1500);
+
+      // "Deploy code fix" (source doc is NOT mutated!) -> sweeper replays seq 1
+      // idempotently via bypassAppliedSeqCheck, clears skippedSeqs, resolves failure!
+      simulateBuggyMapper = false;
+      const fixSweep = await sweepStuckProjections(db, {
+        companyId,
+        nowMs: baseMs + 1000,
+      });
+      expect(fixSweep.failuresRetried).toBe(1);
+      expect(fixSweep.failuresResolved).toBe(1);
+      expect((await permFailureRef.get()).data()?.status).toBe("resolved");
+      expect(
+        (
+          await db
+            .doc(
+              `companies/${companyId}/devices/${devicePermanent}/projection/state`
+            )
+            .get()
+        ).data()?.skippedSeqs
+      ).toEqual([]);
+      // -1500 (seq 2 + 3) + -2000 (seq 1 replayed after fix) = -3500!
+      expect(
+        (await db.doc(`companies/${companyId}/stockLevels/${levelId}`).get())
+          .data()?.quantityMilli
+      ).toBe(-3500);
+
+      // 2) Transient error retries up to maxRetries (3) then records projectionFailures.
+      const transientSaleId = ulids.next(baseMs + 500);
+      const transientData = {
+        id: transientSaleId,
+        branchId,
+        deviceId: ulids.next(),
+        deviceSeq: 1,
+        deviceTimeMs: baseMs + 500,
+        businessDay: "20261215",
+        lines: [{ lineNo: 1, productId: prodId, quantityMilli: 1000 }],
+      };
+      const failingDb = Object.create(db) as Firestore;
+      failingDb.runTransaction = (() =>
+        Promise.reject(
+          Object.assign(new Error("ABORTED: contention"), { code: 10 })
+        )) as Firestore["runTransaction"];
+
+      await expect(
+        handleDocumentCreatedEvent(
+          failingDb,
+          {
+            companyId,
+            collection: "testSalesSweep",
+            docId: transientSaleId,
+            data: transientData,
+          },
+          { maxRetries: 3, nowMs: baseMs + 1000 }
+        )
+      ).rejects.toThrow("ABORTED");
+      await expect(
+        handleDocumentCreatedEvent(
+          failingDb,
+          {
+            companyId,
+            collection: "testSalesSweep",
+            docId: transientSaleId,
+            data: transientData,
+          },
+          { maxRetries: 3, nowMs: baseMs + 2000 }
+        )
+      ).rejects.toThrow("ABORTED");
+
+      const exhaustedOutcome = await handleDocumentCreatedEvent(
+        failingDb,
+        {
+          companyId,
+          collection: "testSalesSweep",
+          docId: transientSaleId,
+          data: transientData,
+        },
+        { maxRetries: 3, nowMs: baseMs + 3000 }
+      );
+      expect(exhaustedOutcome.status).toBe("recorded_failure");
+      const transientFailureSnap = await db
+        .doc(
+          `companies/${companyId}/projectionFailures/testSalesSweep_${transientSaleId}`
+        )
+        .get();
+      expect(transientFailureSnap.data()?.status).toBe("failed");
+      expect(transientFailureSnap.data()?.errorKind).toBe("exhausted_retries");
+      expect(transientFailureSnap.data()?.attempts).toBe(3);
       await db
-        .doc(`companies/${companyId}/devices/${deviceDeadLetter}/projection/state`)
-        .get()
-    ).data()!;
-    expect(dlState.appliedSeq).toBe(2);
-    expect(dlState.pendingSeqs).toEqual([]);
+        .doc(`companies/${companyId}/testSalesSweep/${transientSaleId}`)
+        .set(transientData);
 
-    const levelId = buildStockLevelId(branchId, prodId);
-    const levelAfterSweep = (
-      await db.doc(`companies/${companyId}/stockLevels/${levelId}`).get()
-    ).data()!;
-    // -2000 (badSale fixed) - 1000 (transientSale) - 500 (stuckSale2) = -3500
-    expect(levelAfterSweep.quantityMilli).toBe(-3500);
+      // 3) Finding #1: Sweeper fault isolation across two devices —
+      //    `devicePoisonedSweep` has a permanently malformed doc at appliedSeq+1,
+      //    while `deviceHealthySweep` has a valid missed doc at appliedSeq+1.
+      //    Sweeper MUST NOT crash: it records the poisoned doc failure AND recovers
+      //    `deviceHealthySweep` in the same run!
+      const poisonedDocId = ulids.next(baseMs + 3500);
+      const healthyDocId = ulids.next(baseMs + 3600);
+      await db.doc(`companies/${companyId}/devices/${devicePoisonedSweep}`).set({
+        branchId,
+        status: "active",
+        lastAckedSeq: 1,
+        lastSyncAt: Timestamp.fromMillis(baseMs - 20 * 60 * 1000),
+      });
+      await db.doc(`companies/${companyId}/devices/${deviceHealthySweep}`).set({
+        branchId,
+        status: "active",
+        lastAckedSeq: 1,
+        lastSyncAt: Timestamp.fromMillis(baseMs - 20 * 60 * 1000),
+      });
+      await db
+        .doc(`companies/${companyId}/testSalesSweep/${poisonedDocId}`)
+        .set({
+          id: poisonedDocId,
+          branchId,
+          deviceId: devicePoisonedSweep,
+          deviceSeq: 1,
+          deviceTimeMs: baseMs + 3500,
+          businessDay: "20261215",
+          lines: [{ lineNo: 1, productId: prodId, quantityMilli: 3.75 }],
+        });
+      await db
+        .doc(`companies/${companyId}/testSalesSweep/${healthyDocId}`)
+        .set({
+          id: healthyDocId,
+          branchId,
+          deviceId: deviceHealthySweep,
+          deviceSeq: 1,
+          deviceTimeMs: baseMs + 3600,
+          businessDay: "20261215",
+          lines: [{ lineNo: 1, productId: prodId, quantityMilli: 250 }],
+        });
 
-    // Smoke-test invoking the scheduled Cloud Function handler itself.
-    await sweepProjections.run({ scheduleTime: new Date().toISOString() });
+      // 4) Also seed a device with a stuck pending queue behind a dead-lettered seq 1.
+      const stuckSale2Id = ulids.next(baseMs + 4000);
+      await db.doc(`companies/${companyId}/devices/${deviceDeadLetter}`).set({
+        branchId,
+        status: "active",
+        lastAckedSeq: 2,
+        lastSyncAt: Timestamp.fromMillis(baseMs - 20 * 60 * 1000),
+      });
+      await db
+        .doc(`companies/${companyId}/syncDeadLetters/${deviceDeadLetter}_1`)
+        .set({ id: `${deviceDeadLetter}_1`, reason: "hash_conflict" });
+      await db
+        .doc(`companies/${companyId}/testSalesSweep/${stuckSale2Id}`)
+        .set({
+          id: stuckSale2Id,
+          branchId,
+          deviceId: deviceDeadLetter,
+          deviceSeq: 2,
+          deviceTimeMs: baseMs + 4000,
+          businessDay: "20261215",
+          lines: [{ lineNo: 1, productId: prodId, quantityMilli: 500 }],
+        });
+      await db
+        .doc(
+          `companies/${companyId}/devices/${deviceDeadLetter}/projection/state`
+        )
+        .set({
+          companyId,
+          deviceId: deviceDeadLetter,
+          appliedSeq: 0,
+          pending: {
+            "2": {
+              collection: "testSalesSweep",
+              docId: stuckSale2Id,
+              queuedAtMs: baseMs - 15 * 60 * 1000,
+            },
+          },
+          pendingSeqs: [2],
+          skippedSeqs: [],
+          oldestPendingAt: Timestamp.fromMillis(baseMs - 15 * 60 * 1000),
+        });
+
+      const summary = await sweepStuckProjections(db, {
+        companyId,
+        nowMs: baseMs + 5000,
+        stuckThresholdMs: 10 * 60 * 1000,
+      });
+      expect(summary.companiesScanned).toBe(1);
+      expect(summary.failuresRetried).toBe(1);
+      expect(summary.failuresResolved).toBe(1);
+      expect(summary.deadLetterGapsSkipped).toBe(1);
+      expect(summary.deviceErrorsRecorded).toBe(1);
+
+      // Poisoned device logged failure under its own docId and advanced past seq 1;
+      // healthy device STILL recovered its missed seq 1 in the same sweep!
+      const poisonedFailSnap = await db
+        .doc(
+          `companies/${companyId}/projectionFailures/testSalesSweep_${poisonedDocId}`
+        )
+        .get();
+      expect(poisonedFailSnap.exists).toBe(true);
+      expect(poisonedFailSnap.data()?.errorKind).toBe("permanent");
+
+      const healthyStateAfter = (
+        await db
+          .doc(
+            `companies/${companyId}/devices/${deviceHealthySweep}/projection/state`
+          )
+          .get()
+      ).data()!;
+      expect(healthyStateAfter.appliedSeq).toBe(1);
+
+      const dlState = (
+        await db
+          .doc(
+            `companies/${companyId}/devices/${deviceDeadLetter}/projection/state`
+          )
+          .get()
+      ).data()!;
+      expect(dlState.appliedSeq).toBe(2);
+      expect(dlState.pendingSeqs).toEqual([]);
+
+      const levelAfterSweep = (
+        await db.doc(`companies/${companyId}/stockLevels/${levelId}`).get()
+      ).data()!;
+      // -3500 (devicePermanent) - 1000 (transientSale) - 250 (deviceHealthySweep) - 500 (stuckSale2) = -5250
+      expect(levelAfterSweep.quantityMilli).toBe(-5250);
+
+      // Smoke-test invoking the scheduled Cloud Function handler itself.
+      await sweepProjections.run({ scheduleTime: new Date().toISOString() });
+    } finally {
+      resetProjectorRegistry();
+    }
   });
 
-  it("AC #5: projector replays from scratch to identical stockLevels across multiple devices, branches, and movement types", async () => {
+  it("Finding #3: a malformed pending successor commits the valid arriving prefix and blames the bad pending doc's own ID (draining valid seqs after it)", async () => {
+    const companyId = ulids.next();
+    const branchId = ulids.next();
+    const deviceId = ulids.next();
+    const prodId = ulids.next();
+
+    await db.doc(`companies/${companyId}`).set({ status: "active" });
+    const baseMs = Date.UTC(2026, 11, 15, 12, 30, 0);
+
+    registerCollectionProjector("testSalesPending", (ctx) =>
+      deriveMovementsForDocument({ ...ctx, collection: "sales" })
+    );
+
+    try {
+      const seq1ValidId = ulids.next(baseMs);
+      const seq2BadId = ulids.next(baseMs + 1000);
+      const seq3ValidId = ulids.next(baseMs + 2000);
+
+      // Seed seq 2 (malformed fractional qty) and seq 3 (valid) in Firestore
+      // and place them in `pending` before seq 1 arrives.
+      await db.doc(`companies/${companyId}/testSalesPending/${seq2BadId}`).set({
+        id: seq2BadId,
+        branchId,
+        deviceId,
+        deviceSeq: 2,
+        deviceTimeMs: baseMs + 1000,
+        businessDay: "20261215",
+        lines: [{ lineNo: 1, productId: prodId, quantityMilli: 1.5 }],
+      });
+      await db
+        .doc(`companies/${companyId}/testSalesPending/${seq3ValidId}`)
+        .set({
+          id: seq3ValidId,
+          branchId,
+          deviceId,
+          deviceSeq: 3,
+          deviceTimeMs: baseMs + 2000,
+          businessDay: "20261215",
+          lines: [{ lineNo: 1, productId: prodId, quantityMilli: 3000 }],
+        });
+      await db
+        .doc(`companies/${companyId}/devices/${deviceId}/projection/state`)
+        .set({
+          companyId,
+          deviceId,
+          appliedSeq: 0,
+          pending: {
+            "2": {
+              collection: "testSalesPending",
+              docId: seq2BadId,
+              queuedAtMs: baseMs,
+            },
+            "3": {
+              collection: "testSalesPending",
+              docId: seq3ValidId,
+              queuedAtMs: baseMs,
+            },
+          },
+          pendingSeqs: [2, 3],
+          skippedSeqs: [],
+          oldestPendingAt: Timestamp.fromMillis(baseMs),
+        });
+
+      // Now valid seq 1 arrives!
+      await fireCreatedTrigger(companyId, "testSalesPending", seq1ValidId, {
+        id: seq1ValidId,
+        branchId,
+        deviceId,
+        deviceSeq: 1,
+        deviceTimeMs: baseMs,
+        businessDay: "20261215",
+        lines: [{ lineNo: 1, productId: prodId, quantityMilli: 1000 }],
+      });
+
+      // Valid seq 1 has NO failure record!
+      expect(
+        (
+          await db
+            .doc(
+              `companies/${companyId}/projectionFailures/testSalesPending_${seq1ValidId}`
+            )
+            .get()
+        ).exists
+      ).toBe(false);
+
+      // Failure is recorded under the BAD pending doc's OWN ID (`seq2BadId`)!
+      const badPendingFailure = await db
+        .doc(
+          `companies/${companyId}/projectionFailures/testSalesPending_${seq2BadId}`
+        )
+        .get();
+      expect(badPendingFailure.exists).toBe(true);
+      expect(badPendingFailure.data()?.errorKind).toBe("permanent");
+      expect(badPendingFailure.data()?.docId).toBe(seq2BadId);
+
+      // Both valid seq 1 (-1000) AND valid seq 3 (-3000) applied cleanly!
+      const state = (
+        await db
+          .doc(`companies/${companyId}/devices/${deviceId}/projection/state`)
+          .get()
+      ).data()!;
+      expect(state.appliedSeq).toBe(3);
+      expect(state.skippedSeqs).toEqual([2]);
+      expect(state.pendingSeqs).toEqual([]);
+
+      const level = (
+        await db
+          .doc(
+            `companies/${companyId}/stockLevels/${buildStockLevelId(branchId, prodId)}`
+          )
+          .get()
+      ).data()!;
+      expect(level.quantityMilli).toBe(-4000);
+    } finally {
+      resetProjectorRegistry();
+    }
+  });
+
+  it("AC #5 (Finding #4): projector replays from scratch to identical stockLevels, stockMovements.unitCost, and products.costPrice across PURCHASE weighted cost and dead-letter gaps", async () => {
     const companyId = ulids.next();
     const branchA = ulids.next();
     const branchB = ulids.next();
@@ -490,14 +756,36 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
     const prod2 = ulids.next();
 
     await db.doc(`companies/${companyId}`).set({ status: "active" });
+    await db.doc(`companies/${companyId}/products/${prod1}`).set({
+      name: "أرز 1 كيلو",
+      trackStock: true,
+      costPrice: 0,
+      revision: 1,
+    });
+    await db.doc(`companies/${companyId}/products/${prod2}`).set({
+      name: "زيت 1 لتر",
+      trackStock: true,
+      costPrice: 0,
+      revision: 1,
+    });
     await db.doc(`companies/${companyId}/devices/${devA1}`).set({ branchId: branchA });
-    await db.doc(`companies/${companyId}/devices/${devA2}`).set({ branchId: branchA });
+    await db.doc(`companies/${companyId}/devices/${devA2}`).set({
+      branchId: branchA,
+      lastAckedSeq: 3,
+      lastSyncAt: Timestamp.fromMillis(Date.UTC(2026, 11, 15, 12, 0, 0)),
+    });
     await db.doc(`companies/${companyId}/devices/${devB1}`).set({ branchId: branchB });
+
+    // Seed a dead-lettered seq 1 on devA2 (so devA2's real docs start at seq 2).
+    await db
+      .doc(`companies/${companyId}/syncDeadLetters/${devA2}_1`)
+      .set({ id: `${devA2}_1`, deviceId: devA2, seq: 1, reason: "hash_conflict" });
 
     const t0 = Date.UTC(2026, 11, 15, 13, 0, 0);
 
-    // Live stream (mix of opening, purchase, 2 offline devices selling, return,
-    // transfer out/in, stock count variance, and waste).
+    // Live stream (opening sets initial cost, purchase updates weighted avg cost,
+    // sale omits unitCost so it inherits computed product.costPrice, plus devA2
+    // docs after dead-letter gap seq 1, transfer out/in, count, and waste).
     const docs: Array<{
       collection: string;
       docId: string;
@@ -527,6 +815,7 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
           deviceSeq: 2,
           deviceTimeMs: t0 + 1000,
           businessDay: "20261215",
+          // Weighted avg cost: (10000*1000 + 5000*1300) / 15000 = 1100
           lines: [{ lineNo: 1, productId: prod1, quantityMilli: 5000, unitCost: 1300 }],
         },
       },
@@ -539,7 +828,8 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
           deviceSeq: 3,
           deviceTimeMs: t0 + 2000,
           businessDay: "20261215",
-          lines: [{ lineNo: 1, productId: prod1, quantityMilli: 6000, unitCost: 1100 }],
+          // Omit unitCost so projector fills fallback from products/{prod1}.costPrice (1100)
+          lines: [{ lineNo: 1, productId: prod1, quantityMilli: 6000 }],
         },
       },
       {
@@ -548,10 +838,10 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
         data: {
           branchId: branchA,
           deviceId: devA2,
-          deviceSeq: 1,
+          deviceSeq: 2, // seq 1 is in syncDeadLetters!
           deviceTimeMs: t0 + 2500,
           businessDay: "20261215",
-          lines: [{ lineNo: 1, productId: prod2, quantityMilli: 7000, unitCost: 2000 }],
+          lines: [{ lineNo: 1, productId: prod2, quantityMilli: 7000 }],
         },
       },
       {
@@ -560,11 +850,11 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
         data: {
           branchId: branchA,
           deviceId: devA2,
-          deviceSeq: 2,
+          deviceSeq: 3,
           deviceTimeMs: t0 + 3000,
           businessDay: "20261215",
           restock: true,
-          lines: [{ lineNo: 1, productId: prod2, quantityMilli: 1000, unitCost: 2000 }],
+          lines: [{ lineNo: 1, productId: prod2, quantityMilli: 1000 }],
         },
       },
       {
@@ -577,7 +867,7 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
           deviceSeq: 4,
           deviceTimeMs: t0 + 4000,
           businessDay: "20261215",
-          lines: [{ lineNo: 1, productId: prod1, quantityMilli: 3000, unitCost: 1100 }],
+          lines: [{ lineNo: 1, productId: prod1, quantityMilli: 3000 }],
         },
       },
       {
@@ -590,7 +880,7 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
           deviceSeq: 1,
           deviceTimeMs: t0 + 5000,
           businessDay: "20261215",
-          lines: [{ lineNo: 1, productId: prod1, quantityMilli: 3000, unitCost: 1100 }],
+          lines: [{ lineNo: 1, productId: prod1, quantityMilli: 3000 }],
         },
       },
       {
@@ -626,73 +916,80 @@ describe("Projector Firestore trigger, negative stock, failures, sweeper & repla
       });
     }
 
-    async function snapshotStockLevels(): Promise<
-      Record<
-        string,
-        {
-          quantityMilli: unknown;
-          lastSeqByDevice: unknown;
-          oversold: unknown;
-          flags: unknown;
-        }
-      >
-    > {
-      const snap = await db
+    // Run sweeper (simulating >10m later) so devA2's dead-letter seq 1 is
+    // skipped and devA2 seq 2 & seq 3 drain in live operation.
+    const liveSweep = await sweepStuckProjections(db, {
+      companyId,
+      nowMs: t0 + 20 * 60 * 1000,
+      stuckThresholdMs: 10 * 60 * 1000,
+    });
+    expect(liveSweep.deadLetterGapsSkipped).toBe(1);
+    expect(liveSweep.pendingRecovered).toBe(2);
+
+    async function snapshotState() {
+      const levelsSnap = await db
         .collection(`companies/${companyId}/stockLevels`)
         .get();
-      const out: Record<
-        string,
-        {
-          quantityMilli: unknown;
-          lastSeqByDevice: unknown;
-          oversold: unknown;
-          flags: unknown;
-        }
-      > = {};
-      for (const doc of snap.docs) {
+      const levels: Record<string, unknown> = {};
+      for (const doc of levelsSnap.docs) {
         const d = doc.data();
-        out[doc.id] = {
+        levels[doc.id] = {
           quantityMilli: d.quantityMilli,
           lastSeqByDevice: d.lastSeqByDevice,
           oversold: d.oversold,
           flags: d.flags,
         };
       }
-      return out;
+
+      const movesSnap = await db
+        .collection(`companies/${companyId}/stockMovements`)
+        .get();
+      const movements: Record<string, { quantityMilli: unknown; unitCost: unknown }> = {};
+      for (const doc of movesSnap.docs) {
+        const d = doc.data();
+        movements[doc.id] = {
+          quantityMilli: d.quantityMilli,
+          unitCost: d.unitCost,
+        };
+      }
+
+      const prod1Cost = (
+        await db.doc(`companies/${companyId}/products/${prod1}`).get()
+      ).data()?.costPrice;
+      const prod2Cost = (
+        await db.doc(`companies/${companyId}/products/${prod2}`).get()
+      ).data()?.costPrice;
+
+      return { levels, movements, prod1Cost, prod2Cost };
     }
 
-    const beforeReplay = await snapshotStockLevels();
-    const movementsBefore = (
-      await db.collection(`companies/${companyId}/stockMovements`).get()
-    ).docs
-      .map((d) => d.id)
-      .sort();
+    const beforeReplay = await snapshotState();
+    expect(beforeReplay.prod1Cost).toBe(1100);
+    expect(beforeReplay.prod2Cost).toBe(2000);
+    expect(
+      (beforeReplay.levels[buildStockLevelId(branchA, prod1)] as { quantityMilli: number })
+        ?.quantityMilli
+    ).toBe(5500);
+    expect(
+      (beforeReplay.levels[buildStockLevelId(branchA, prod2)] as { quantityMilli: number })
+        ?.quantityMilli
+    ).toBe(-1000);
+    expect(
+      (beforeReplay.levels[buildStockLevelId(branchB, prod1)] as { quantityMilli: number })
+        ?.quantityMilli
+    ).toBe(2750);
 
-    // Expected quantities:
-    // branchA_prod1 = 10000 + 5000 - 6000 - 3000 - 500 = 5500
-    // branchA_prod2 = 5000 - 7000 + 1000 = -1000 (oversold!)
-    // branchB_prod1 = 3000 - 250 = 2750
-    expect(beforeReplay[buildStockLevelId(branchA, prod1)]?.quantityMilli).toBe(5500);
-    expect(beforeReplay[buildStockLevelId(branchA, prod2)]?.quantityMilli).toBe(-1000);
-    expect(beforeReplay[buildStockLevelId(branchA, prod2)]?.oversold).toBe(true);
-    expect(beforeReplay[buildStockLevelId(branchB, prod1)]?.quantityMilli).toBe(2750);
-
-    // Replay from scratch and verify bit-for-bit identical stockLevels + movements!
+    // Replay from scratch and verify bit-for-bit identical stockLevels,
+    // stockMovements (including every unitCost!), and products.costPrice!
     const rebuildSummary = await rebuildCompanyStockLevels(db, companyId, {
-      nowMs: t0 + 10000,
+      nowMs: t0 + 30 * 60 * 1000,
     });
     expect(rebuildSummary.replayedDocs).toBe(docs.length);
     expect(rebuildSummary.appliedDocs).toBe(docs.length);
+    expect(rebuildSummary.deadLetterGapsSkipped).toBe(1);
     expect(rebuildSummary.stockLevelCount).toBe(3);
 
-    const afterReplay = await snapshotStockLevels();
-    const movementsAfter = (
-      await db.collection(`companies/${companyId}/stockMovements`).get()
-    ).docs
-      .map((d) => d.id)
-      .sort();
-
+    const afterReplay = await snapshotState();
     expect(afterReplay).toEqual(beforeReplay);
-    expect(movementsAfter).toEqual(movementsBefore);
   });
 });

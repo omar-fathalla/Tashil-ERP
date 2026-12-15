@@ -28,6 +28,13 @@ export const MAX_CHAIN_DOCS_PER_TX = 10 as const;
 /** Maximum sequential missing-seq recoveries per device in one sweeper tick. */
 export const MAX_SWEEP_STEPS_PER_DEVICE = 20 as const;
 
+/**
+ * Safety bound on the `pending` map stored on `devices/{did}/projection/state`
+ * so a pathological gap can never approach Firestore's 1 MiB document limit
+ * (`docs/decisions.md` #21).
+ */
+export const MAX_PENDING_PER_DEVICE = 200 as const;
+
 /** Default age threshold (10 min, sync-strategy §12.4(2)) before sweeper acts. */
 export const DEFAULT_STUCK_PENDING_MS = 10 * 60 * 1000;
 
@@ -41,6 +48,7 @@ export interface ProjectionStateDoc {
   readonly appliedSeq: number;
   readonly pending: Record<string, PendingSeqEntry>;
   readonly pendingSeqs: number[];
+  readonly skippedSeqs: number[];
   readonly oldestPendingAtMs: number | null;
 }
 
@@ -50,6 +58,14 @@ export interface ProjectDocumentInput {
   readonly docId: string;
   readonly data: Record<string, unknown>;
   readonly nowMs?: number;
+  /**
+   * When `true` (used by the sweeper when retrying a previously skipped
+   * `projectionFailures` doc after a code fix), applies the document even if
+   * `deviceSeq <= appliedSeq`, relying on deterministic
+   * `stockMovements/{SOURCE}_{docId}_{lineNo}` idempotency and removing the
+   * seq from `skippedSeqs`.
+   */
+  readonly bypassAppliedSeqCheck?: boolean;
 }
 
 export interface ProjectDocumentResult {
@@ -63,6 +79,7 @@ export interface ProjectDocumentResult {
   readonly writtenMovementCount: number;
   readonly skippedExistingMovementCount: number;
   readonly alertsTriggered: number;
+  readonly pendingFailuresRecorded: number;
 }
 
 export interface HandleEventOptions {
@@ -93,6 +110,7 @@ export interface SweeperSummary {
   readonly failuresRetried: number;
   readonly failuresResolved: number;
   readonly gapAlertsRecorded: number;
+  readonly deviceErrorsRecorded: number;
 }
 
 export interface RebuildResult {
@@ -100,6 +118,7 @@ export interface RebuildResult {
   readonly appliedDocs: number;
   readonly movementCount: number;
   readonly stockLevelCount: number;
+  readonly deadLetterGapsSkipped: number;
 }
 
 interface ParsedEnvelope {
@@ -110,11 +129,21 @@ interface ParsedEnvelope {
   readonly branchId: string | null;
 }
 
-interface QueuedDocToApply {
+interface ValidatedDocToApply {
   readonly collection: string;
   readonly docId: string;
   readonly data: Record<string, unknown>;
   readonly envelope: ParsedEnvelope;
+  readonly movements: DerivedStockMovement[];
+}
+
+interface BadPendingDocInfo {
+  readonly collection: string;
+  readonly docId: string;
+  readonly deviceId: string;
+  readonly deviceSeq: number;
+  readonly branchId: string | null;
+  readonly errorMessage: string;
 }
 
 interface StockLevelAccumulator {
@@ -153,7 +182,10 @@ function parseDeviceEnvelope(
   }
 
   let occurredAtMs: number;
-  if (typeof data.deviceTimeMs === "number" && Number.isSafeInteger(data.deviceTimeMs)) {
+  if (
+    typeof data.deviceTimeMs === "number" &&
+    Number.isSafeInteger(data.deviceTimeMs)
+  ) {
     occurredAtMs = data.deviceTimeMs;
   } else if (data.deviceTime instanceof Timestamp) {
     occurredAtMs = data.deviceTime.toMillis();
@@ -213,6 +245,7 @@ function parseProjectionState(
       appliedSeq: 0,
       pending: {},
       pendingSeqs: [],
+      skippedSeqs: [],
       oldestPendingAtMs: null,
     };
   }
@@ -249,12 +282,22 @@ function parseProjectionState(
     }
   }
 
-  return normalizeProjectionState(appliedSeq, pending);
+  const skippedSeqs: number[] = [];
+  if (Array.isArray(raw.skippedSeqs)) {
+    for (const s of raw.skippedSeqs) {
+      if (typeof s === "number" && Number.isSafeInteger(s) && s >= 1) {
+        skippedSeqs.push(s);
+      }
+    }
+  }
+
+  return normalizeProjectionState(appliedSeq, pending, skippedSeqs);
 }
 
 function normalizeProjectionState(
   appliedSeq: number,
-  pending: Record<string, PendingSeqEntry>
+  pending: Record<string, PendingSeqEntry>,
+  skippedSeqs: Iterable<number>
 ): ProjectionStateDoc {
   const cleaned: Record<string, PendingSeqEntry> = {};
   const seqs: number[] = [];
@@ -267,18 +310,48 @@ function normalizeProjectionState(
     }
     cleaned[String(seq)] = entry;
     seqs.push(seq);
-    if (entry.queuedAtMs > 0 && (oldestMs === null || entry.queuedAtMs < oldestMs)) {
+    if (
+      entry.queuedAtMs > 0 &&
+      (oldestMs === null || entry.queuedAtMs < oldestMs)
+    ) {
       oldestMs = entry.queuedAtMs;
     }
   }
 
   seqs.sort((a, b) => a - b);
+  const uniqueSkipped = [...new Set(skippedSeqs)]
+    .filter((s) => Number.isSafeInteger(s) && s >= 1)
+    .sort((a, b) => a - b);
+
   return {
     appliedSeq,
     pending: cleaned,
     pendingSeqs: seqs,
+    skippedSeqs: uniqueSkipped,
     oldestPendingAtMs: oldestMs,
   };
+}
+
+function writeProjectionState(
+  tx: FirebaseFirestore.Transaction,
+  stateRef: DocumentReference,
+  companyId: string,
+  deviceId: string,
+  state: ProjectionStateDoc
+): void {
+  tx.set(stateRef, {
+    companyId,
+    deviceId,
+    appliedSeq: state.appliedSeq,
+    pending: state.pending,
+    pendingSeqs: state.pendingSeqs,
+    skippedSeqs: state.skippedSeqs,
+    oldestPendingAt:
+      state.oldestPendingAtMs !== null
+        ? Timestamp.fromMillis(state.oldestPendingAtMs)
+        : null,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 }
 
 function projectionStateRef(
@@ -293,8 +366,95 @@ function projectionFailureId(collection: string, docId: string): string {
   return `${collection}_${docId}`;
 }
 
+async function recordPermanentFailureDoc(
+  db: Firestore,
+  params: {
+    companyId: string;
+    collection: string;
+    docId: string;
+    deviceId: string | null;
+    deviceSeq: number | null;
+    branchId: string | null;
+    errorMessage: string;
+  }
+): Promise<string> {
+  const failureId = projectionFailureId(params.collection, params.docId);
+  const failureRef = db.doc(
+    `companies/${params.companyId}/projectionFailures/${failureId}`
+  );
+  const existingSnap = await failureRef.get();
+  const payload: Record<string, unknown> = {
+    id: failureId,
+    companyId: params.companyId,
+    collection: params.collection,
+    docId: params.docId,
+    deviceId: params.deviceId,
+    deviceSeq: params.deviceSeq,
+    branchId: params.branchId,
+    errorKind: "permanent",
+    errorMessage: params.errorMessage,
+    status: "failed",
+    attempts: FieldValue.increment(1),
+    lastFailedAt: FieldValue.serverTimestamp(),
+    resolvedAt: null,
+  };
+  if (!existingSnap.exists) {
+    payload.firstFailedAt = FieldValue.serverTimestamp();
+  }
+  await failureRef.set(payload, { merge: true });
+  return failureId;
+}
+
 /**
- * Core per-device in-order projection engine (`sync-strategy §11.4`, `§12.5`).
+ * Advances `devices/{did}/projection/state` past a permanently failed sequence
+ * number (`failedSeq`) while recording it in `skippedSeqs` so later sales from
+ * the same till never stall (`docs/decisions.md` #21).
+ */
+async function skipPermanentSeqInState(
+  db: Firestore,
+  params: {
+    companyId: string;
+    deviceId: string;
+    failedSeq: number;
+  }
+): Promise<boolean> {
+  const { companyId, deviceId, failedSeq } = params;
+  const stateRef = projectionStateRef(db, companyId, deviceId);
+
+  return db.runTransaction<boolean>(async (tx) => {
+    const snap = await tx.get(stateRef);
+    const state = parseProjectionState(
+      snap.exists ? (snap.data() as Record<string, unknown>) : undefined
+    );
+
+    const skippedSet = new Set<number>(state.skippedSeqs);
+    skippedSet.add(failedSeq);
+    const remainingPending = { ...state.pending };
+    delete remainingPending[String(failedSeq)];
+
+    let nextAppliedSeq = state.appliedSeq;
+    // Advance past `failedSeq` (and any immediately following already-skipped seqs).
+    while (skippedSet.has(nextAppliedSeq + 1)) {
+      nextAppliedSeq += 1;
+      delete remainingPending[String(nextAppliedSeq)];
+    }
+
+    const nextState = normalizeProjectionState(
+      nextAppliedSeq,
+      remainingPending,
+      skippedSet
+    );
+    writeProjectionState(tx, stateRef, companyId, deviceId, nextState);
+    return Boolean(
+      nextState.pending[String(nextState.appliedSeq + 1)] ||
+        skippedSet.has(nextState.appliedSeq + 1)
+    );
+  });
+}
+
+/**
+ * Core per-device in-order projection engine (`sync-strategy §11.4`, `§12.5`,
+ * `docs/decisions.md` #21).
  *
  * Guarantees:
  * - Strictly ordered by `deviceSeq` per device via `devices/{did}/projection/state`.
@@ -302,8 +462,9 @@ function projectionFailureId(collection: string, docId: string): string {
  * - Maintains `stockLevels/{branchId}_{productId}` (`quantityMilli`,
  *   `lastSeqByDevice`, `oversold`, `flags`, `revision`, `updatedAt`).
  * - Writes `stockAlerts/{branchId}_{productId}_negative` whenever stock goes negative.
- * - Drains contiguous waiting `pending` documents automatically (batching
- *   across follow-up transactions if > [MAX_CHAIN_DOCS_PER_TX] are queued).
+ * - Isolates malformed pending successors: commits the valid prefix first,
+ *   records `projectionFailures` under the bad doc's OWN ID, advances past it
+ *   via `skippedSeqs`, and continues draining valid successors.
  */
 export async function projectDeviceDocumentCore(
   db: Firestore,
@@ -318,6 +479,7 @@ export async function projectDeviceDocumentCore(
       writtenMovementCount: 0,
       skippedExistingMovementCount: 0,
       alertsTriggered: 0,
+      pendingFailuresRecorded: 0,
     };
   }
 
@@ -328,30 +490,80 @@ export async function projectDeviceDocumentCore(
   }
 
   const nowMs = input.nowMs ?? Date.now();
+  // Validate the arriving document BEFORE entering the transaction so any
+  // permanent error on the arriving doc is always attributed to it alone.
   const envelope = parseDeviceEnvelope(data, collection, docId);
+  const initialMovements = deriveMovementsForDocument({
+    companyId,
+    collection,
+    docId,
+    deviceId: envelope.deviceId,
+    deviceSeq: envelope.deviceSeq,
+    occurredAtMs: envelope.occurredAtMs,
+    businessDay: envelope.businessDay,
+    data,
+  });
+
   const stateRef = projectionStateRef(db, companyId, envelope.deviceId);
+  const validatedInitial: ValidatedDocToApply = {
+    collection,
+    docId,
+    data,
+    envelope,
+    movements: initialMovements,
+  };
 
   let totalAppliedDocs = 0;
   let totalWrittenMovements = 0;
   let totalSkippedMovements = 0;
   let totalAlertsTriggered = 0;
+  let totalPendingFailures = 0;
   let finalAppliedSeq = 0;
-  let hasMoreContiguousPending = false;
 
-  // First transaction handles the arriving document + up to MAX_CHAIN_DOCS_PER_TX
-  // contiguous pending successors.
   const firstPass = await runSingleOrderedPass(db, {
     companyId,
+    deviceId: envelope.deviceId,
     stateRef,
-    initialDoc: { collection, docId, data, envelope },
+    initialDoc: validatedInitial,
+    bypassAppliedSeqCheck: input.bypassAppliedSeqCheck === true,
     nowMs,
   });
+
+  if (firstPass.pendingOverflowAlert) {
+    const overflowId = `${envelope.deviceId}_pending_overflow`;
+    await db
+      .doc(`companies/${companyId}/projectionFailures/${overflowId}`)
+      .set(
+        {
+          id: overflowId,
+          companyId,
+          collection: "devices",
+          docId: envelope.deviceId,
+          deviceId: envelope.deviceId,
+          deviceSeq: envelope.deviceSeq,
+          errorKind: "pending_overflow",
+          errorMessage: `Pending queue for device ${envelope.deviceId} reached cap (${MAX_PENDING_PER_DEVICE}).`,
+          status: "alert",
+          lastFailedAt: FieldValue.serverTimestamp(),
+          resolvedAt: null,
+        },
+        { merge: true }
+      );
+  }
 
   if (
     firstPass.outcome === "already_applied" ||
     firstPass.outcome === "queued_pending"
   ) {
-    return firstPass;
+    return {
+      outcome: firstPass.outcome,
+      appliedSeq: firstPass.appliedSeq,
+      appliedDocCount: 0,
+      writtenMovementCount: 0,
+      skippedExistingMovementCount: 0,
+      alertsTriggered: 0,
+      pendingFailuresRecorded: 0,
+    };
   }
 
   totalAppliedDocs += firstPass.appliedDocCount;
@@ -359,23 +571,51 @@ export async function projectDeviceDocumentCore(
   totalSkippedMovements += firstPass.skippedExistingMovementCount;
   totalAlertsTriggered += firstPass.alertsTriggered;
   finalAppliedSeq = firstPass.appliedSeq;
-  hasMoreContiguousPending = firstPass.hasMoreContiguousPending;
 
-  // Drain any remaining contiguous pending batches cleanly.
-  while (hasMoreContiguousPending) {
+  let badPending = firstPass.badPendingDoc;
+  let shouldContinueDrain =
+    firstPass.hasMoreContiguousPending || badPending !== null;
+
+  // Handle any bad pending successor under ITS OWN docId, advance past it into
+  // `skippedSeqs`, and drain all remaining valid contiguous pending successors.
+  while (shouldContinueDrain) {
+    if (badPending !== null) {
+      await recordPermanentFailureDoc(db, {
+        companyId,
+        collection: badPending.collection,
+        docId: badPending.docId,
+        deviceId: badPending.deviceId,
+        deviceSeq: badPending.deviceSeq,
+        branchId: badPending.branchId,
+        errorMessage: badPending.errorMessage,
+      });
+      totalPendingFailures++;
+      await skipPermanentSeqInState(db, {
+        companyId,
+        deviceId: badPending.deviceId,
+        failedSeq: badPending.deviceSeq,
+      });
+      finalAppliedSeq = Math.max(finalAppliedSeq, badPending.deviceSeq);
+      badPending = null;
+    }
+
     const drainPass = await runSingleOrderedPass(db, {
       companyId,
+      deviceId: envelope.deviceId,
       stateRef,
       initialDoc: null,
+      bypassAppliedSeqCheck: false,
       nowMs,
     });
     totalAppliedDocs += drainPass.appliedDocCount;
     totalWrittenMovements += drainPass.writtenMovementCount;
     totalSkippedMovements += drainPass.skippedExistingMovementCount;
     totalAlertsTriggered += drainPass.alertsTriggered;
-    finalAppliedSeq = drainPass.appliedSeq;
-    hasMoreContiguousPending = drainPass.hasMoreContiguousPending;
-    if (drainPass.appliedDocCount === 0) {
+    finalAppliedSeq = Math.max(finalAppliedSeq, drainPass.appliedSeq);
+    badPending = drainPass.badPendingDoc;
+    shouldContinueDrain =
+      drainPass.hasMoreContiguousPending || badPending !== null;
+    if (drainPass.appliedDocCount === 0 && badPending === null) {
       break;
     }
   }
@@ -387,23 +627,41 @@ export async function projectDeviceDocumentCore(
     writtenMovementCount: totalWrittenMovements,
     skippedExistingMovementCount: totalSkippedMovements,
     alertsTriggered: totalAlertsTriggered,
+    pendingFailuresRecorded: totalPendingFailures,
   };
 }
 
-interface PassResult extends ProjectDocumentResult {
+interface PassResult {
+  readonly outcome: "already_applied" | "queued_pending" | "applied";
+  readonly appliedSeq: number;
+  readonly appliedDocCount: number;
+  readonly writtenMovementCount: number;
+  readonly skippedExistingMovementCount: number;
+  readonly alertsTriggered: number;
   readonly hasMoreContiguousPending: boolean;
+  readonly badPendingDoc: BadPendingDocInfo | null;
+  readonly pendingOverflowAlert: boolean;
 }
 
 async function runSingleOrderedPass(
   db: Firestore,
   params: {
     companyId: string;
+    deviceId: string;
     stateRef: DocumentReference;
-    initialDoc: QueuedDocToApply | null;
+    initialDoc: ValidatedDocToApply | null;
+    bypassAppliedSeqCheck: boolean;
     nowMs: number;
   }
 ): Promise<PassResult> {
-  const { companyId, stateRef, initialDoc, nowMs } = params;
+  const {
+    companyId,
+    deviceId,
+    stateRef,
+    initialDoc,
+    bypassAppliedSeqCheck,
+    nowMs,
+  } = params;
 
   return db.runTransaction<PassResult>(async (tx) => {
     const stateSnap = await tx.get(stateRef);
@@ -411,13 +669,23 @@ async function runSingleOrderedPass(
       stateSnap.exists ? (stateSnap.data() as Record<string, unknown>) : undefined
     );
 
-    const docsToApply: QueuedDocToApply[] = [];
+    const docsToApply: ValidatedDocToApply[] = [];
     const remainingPending: Record<string, PendingSeqEntry> = { ...state.pending };
+    const skippedSet = new Set<number>(state.skippedSeqs);
     let cursorSeq = state.appliedSeq;
+    let badPendingDoc: BadPendingDocInfo | null = null;
 
     if (initialDoc !== null) {
       const seq = initialDoc.envelope.deviceSeq;
-      if (seq <= state.appliedSeq) {
+
+      if (bypassAppliedSeqCheck && seq <= state.appliedSeq) {
+        // Re-applying a previously skipped/failed seq after a code fix:
+        // deterministic stockMovements IDs guarantee idempotency, and we clear
+        // `seq` from `skippedSeqs` while preserving `appliedSeq`.
+        docsToApply.push(initialDoc);
+        skippedSet.delete(seq);
+        delete remainingPending[String(seq)];
+      } else if (seq <= state.appliedSeq) {
         return {
           outcome: "already_applied",
           appliedSeq: state.appliedSeq,
@@ -426,10 +694,28 @@ async function runSingleOrderedPass(
           skippedExistingMovementCount: 0,
           alertsTriggered: 0,
           hasMoreContiguousPending: false,
+          badPendingDoc: null,
+          pendingOverflowAlert: false,
         };
-      }
-      if (seq > state.appliedSeq + 1) {
-        if (!remainingPending[String(seq)]) {
+      } else if (seq > state.appliedSeq + 1) {
+        const alreadyQueued = Boolean(remainingPending[String(seq)]);
+        if (
+          !alreadyQueued &&
+          Object.keys(remainingPending).length >= MAX_PENDING_PER_DEVICE
+        ) {
+          return {
+            outcome: "queued_pending",
+            appliedSeq: state.appliedSeq,
+            appliedDocCount: 0,
+            writtenMovementCount: 0,
+            skippedExistingMovementCount: 0,
+            alertsTriggered: 0,
+            hasMoreContiguousPending: false,
+            badPendingDoc: null,
+            pendingOverflowAlert: true,
+          };
+        }
+        if (!alreadyQueued) {
           remainingPending[String(seq)] = {
             collection: initialDoc.collection,
             docId: initialDoc.docId,
@@ -438,20 +724,10 @@ async function runSingleOrderedPass(
         }
         const nextState = normalizeProjectionState(
           state.appliedSeq,
-          remainingPending
+          remainingPending,
+          skippedSet
         );
-        tx.set(stateRef, {
-          companyId,
-          deviceId: initialDoc.envelope.deviceId,
-          appliedSeq: nextState.appliedSeq,
-          pending: nextState.pending,
-          pendingSeqs: nextState.pendingSeqs,
-          oldestPendingAt:
-            nextState.oldestPendingAtMs !== null
-              ? Timestamp.fromMillis(nextState.oldestPendingAtMs)
-              : null,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        writeProjectionState(tx, stateRef, companyId, deviceId, nextState);
         return {
           outcome: "queued_pending",
           appliedSeq: state.appliedSeq,
@@ -460,41 +736,85 @@ async function runSingleOrderedPass(
           skippedExistingMovementCount: 0,
           alertsTriggered: 0,
           hasMoreContiguousPending: false,
+          badPendingDoc: null,
+          pendingOverflowAlert: false,
         };
+      } else {
+        docsToApply.push(initialDoc);
+        skippedSet.delete(seq);
+        delete remainingPending[String(seq)];
+        cursorSeq = seq;
       }
-
-      docsToApply.push(initialDoc);
-      delete remainingPending[String(seq)];
-      cursorSeq = seq;
     }
 
-    // Collect contiguous pending successors up to MAX_CHAIN_DOCS_PER_TX.
-    while (docsToApply.length < MAX_CHAIN_DOCS_PER_TX) {
-      const nextSeqKey = String(cursorSeq + 1);
-      const pendingEntry = remainingPending[nextSeqKey];
-      if (!pendingEntry) break;
+    // Collect contiguous pending successors one by one. If a pending successor
+    // fails validation permanently, stop BEFORE it so the valid prefix commits
+    // cleanly and the failure is recorded under the bad pending doc's own ID.
+    if (!bypassAppliedSeqCheck || cursorSeq === state.appliedSeq) {
+      while (docsToApply.length < MAX_CHAIN_DOCS_PER_TX) {
+        // Advance past any already-skipped seqs (e.g. out-of-order permanent
+        // failures recorded before `cursorSeq` arrived).
+        while (skippedSet.has(cursorSeq + 1)) {
+          cursorSeq += 1;
+          delete remainingPending[String(cursorSeq)];
+        }
 
-      const pendingRef = db.doc(
-        `companies/${companyId}/${pendingEntry.collection}/${pendingEntry.docId}`
-      );
-      const pendingSnap = await tx.get(pendingRef);
-      if (!pendingSnap.exists) {
-        break;
+        const nextSeq = cursorSeq + 1;
+        const nextSeqKey = String(nextSeq);
+        const pendingEntry = remainingPending[nextSeqKey];
+        if (!pendingEntry) break;
+
+        const pendingRef = db.doc(
+          `companies/${companyId}/${pendingEntry.collection}/${pendingEntry.docId}`
+        );
+        const pendingSnap = await tx.get(pendingRef);
+        if (!pendingSnap.exists) {
+          break;
+        }
+        const pendingData = pendingSnap.data() as Record<string, unknown>;
+        try {
+          const pendingEnvelope = parseDeviceEnvelope(
+            pendingData,
+            pendingEntry.collection,
+            pendingEntry.docId
+          );
+          const pendingMovements = deriveMovementsForDocument({
+            companyId,
+            collection: pendingEntry.collection,
+            docId: pendingEntry.docId,
+            deviceId: pendingEnvelope.deviceId,
+            deviceSeq: pendingEnvelope.deviceSeq,
+            occurredAtMs: pendingEnvelope.occurredAtMs,
+            businessDay: pendingEnvelope.businessDay,
+            data: pendingData,
+          });
+          docsToApply.push({
+            collection: pendingEntry.collection,
+            docId: pendingEntry.docId,
+            data: pendingData,
+            envelope: pendingEnvelope,
+            movements: pendingMovements,
+          });
+          delete remainingPending[nextSeqKey];
+          cursorSeq = nextSeq;
+        } catch (err) {
+          if (isPermanentProjectionError(err)) {
+            badPendingDoc = {
+              collection: pendingEntry.collection,
+              docId: pendingEntry.docId,
+              deviceId,
+              deviceSeq: nextSeq,
+              branchId:
+                typeof pendingData.branchId === "string"
+                  ? pendingData.branchId
+                  : null,
+              errorMessage: formatProjectionError(err),
+            };
+            break;
+          }
+          throw err;
+        }
       }
-      const pendingData = pendingSnap.data() as Record<string, unknown>;
-      const pendingEnvelope = parseDeviceEnvelope(
-        pendingData,
-        pendingEntry.collection,
-        pendingEntry.docId
-      );
-      docsToApply.push({
-        collection: pendingEntry.collection,
-        docId: pendingEntry.docId,
-        data: pendingData,
-        envelope: pendingEnvelope,
-      });
-      delete remainingPending[nextSeqKey];
-      cursorSeq += 1;
     }
 
     if (docsToApply.length === 0) {
@@ -506,27 +826,19 @@ async function runSingleOrderedPass(
         skippedExistingMovementCount: 0,
         alertsTriggered: 0,
         hasMoreContiguousPending: false,
+        badPendingDoc,
+        pendingOverflowAlert: false,
       };
     }
 
-    // Derive candidate movements for every doc in the ordered batch.
     const allMovements: DerivedStockMovement[] = [];
     for (const item of docsToApply) {
-      const derived = deriveMovementsForDocument({
-        companyId,
-        collection: item.collection,
-        docId: item.docId,
-        deviceId: item.envelope.deviceId,
-        deviceSeq: item.envelope.deviceSeq,
-        occurredAtMs: item.envelope.occurredAtMs,
-        businessDay: item.envelope.businessDay,
-        data: item.data,
-      });
-      allMovements.push(...derived);
+      allMovements.push(...item.movements);
     }
 
     // Phase 1 (READS ONLY): read all products, existing movements, stockLevels,
-    // and existing negative alerts before issuing any write.
+    // negative alerts, and (only for PURCHASE/OPENING cost updates) company-wide
+    // stockLevels for purchased products BEFORE issuing any write.
     const productIds = [...new Set(allMovements.map((m) => m.productId))];
     const productRefs = new Map<string, DocumentReference>();
     for (const productId of productIds) {
@@ -545,7 +857,9 @@ async function runSingleOrderedPass(
     }
 
     const stockLevelKeys = [
-      ...new Set(allMovements.map((m) => buildStockLevelId(m.branchId, m.productId))),
+      ...new Set(
+        allMovements.map((m) => buildStockLevelId(m.branchId, m.productId))
+      ),
     ];
     const stockLevelRefs = new Map<string, DocumentReference>();
     const alertRefs = new Map<string, DocumentReference>();
@@ -568,7 +882,7 @@ async function runSingleOrderedPass(
       }
     }
 
-    const purchaseProductIds = [
+    const costUpdateProductIds = [
       ...new Set(
         allMovements.filter((m) => m.updatesWeightedCost).map((m) => m.productId)
       ),
@@ -579,14 +893,14 @@ async function runSingleOrderedPass(
       movementSnaps,
       stockLevelSnaps,
       alertSnaps,
-      purchaseBranchStockSnaps,
+      costBranchStockSnaps,
     ] = await Promise.all([
       Promise.all(productIds.map((id) => tx.get(productRefs.get(id)!))),
       Promise.all(allMovements.map((m) => tx.get(movementRefs.get(m.movementId)!))),
       Promise.all(stockLevelKeys.map((k) => tx.get(stockLevelRefs.get(k)!))),
       Promise.all(stockLevelKeys.map((k) => tx.get(alertRefs.get(k)!))),
       Promise.all(
-        purchaseProductIds.map((pid) =>
+        costUpdateProductIds.map((pid) =>
           tx.get(
             db
               .collection(`companies/${companyId}/stockLevels`)
@@ -596,12 +910,10 @@ async function runSingleOrderedPass(
       ),
     ]);
 
-    // Company-wide stock across OTHER branches (not touched in this tx) per
-    // purchased product so weighted average cost follows `core-schema §5.3`.
     const otherBranchesQtyByProduct = new Map<string, number>();
-    purchaseProductIds.forEach((pid, idx) => {
+    costUpdateProductIds.forEach((pid, idx) => {
       let otherQty = 0;
-      for (const doc of purchaseBranchStockSnaps[idx]!.docs) {
+      for (const doc of costBranchStockSnaps[idx]!.docs) {
         if (stockLevelRefs.has(doc.id)) continue;
         const rawQty = doc.data().quantityMilli;
         if (typeof rawQty === "number" && Number.isSafeInteger(rawQty)) {
@@ -732,10 +1044,14 @@ async function runSingleOrderedPass(
 
       // Resolve unitCost: SALE/WASTE/etc. fall back to product's current costPrice
       // when caller omitted unitCost (0).
-      const resolvedUnitCost =
-        m.unitCost > 0 ? m.unitCost : pInfo.costPrice;
+      const resolvedUnitCost = m.unitCost > 0 ? m.unitCost : pInfo.costPrice;
 
-      if (m.updatesWeightedCost && pInfo.exists && m.quantityMilli > 0) {
+      if (
+        m.updatesWeightedCost &&
+        pInfo.exists &&
+        m.quantityMilli > 0 &&
+        (m.sourceType === "PURCHASE" || resolvedUnitCost > 0)
+      ) {
         let companyOldQty = otherBranchesQtyByProduct.get(m.productId) ?? 0;
         for (const candidateAcc of accumulators.values()) {
           if (candidateAcc.productId === m.productId) {
@@ -837,7 +1153,6 @@ async function runSingleOrderedPass(
       }
     }
 
-    // Update product weighted average cost for PURCHASE movements.
     for (const [productId, newCost] of updatedProductCosts) {
       const pInfo = productState.get(productId)!;
       tx.set(
@@ -851,24 +1166,19 @@ async function runSingleOrderedPass(
       );
     }
 
-    const deviceId = docsToApply[0]!.envelope.deviceId;
-    const nextState = normalizeProjectionState(cursorSeq, remainingPending);
-    tx.set(stateRef, {
-      companyId,
-      deviceId,
-      appliedSeq: nextState.appliedSeq,
-      pending: nextState.pending,
-      pendingSeqs: nextState.pendingSeqs,
-      oldestPendingAt:
-        nextState.oldestPendingAtMs !== null
-          ? Timestamp.fromMillis(nextState.oldestPendingAtMs)
-          : null,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    const hasMoreContiguousPending = Boolean(
-      nextState.pending[String(nextState.appliedSeq + 1)]
+    const nextState = normalizeProjectionState(
+      cursorSeq,
+      remainingPending,
+      skippedSet
     );
+    writeProjectionState(tx, stateRef, companyId, deviceId, nextState);
+
+    const hasMoreContiguousPending =
+      badPendingDoc === null &&
+      Boolean(
+        nextState.pending[String(nextState.appliedSeq + 1)] ||
+          skippedSet.has(nextState.appliedSeq + 1)
+      );
 
     return {
       outcome: "applied",
@@ -878,20 +1188,16 @@ async function runSingleOrderedPass(
       skippedExistingMovementCount,
       alertsTriggered,
       hasMoreContiguousPending,
+      badPendingDoc,
+      pendingOverflowAlert: false,
     };
   });
 }
 
 /**
  * Trigger-facing handler implementing error classification, retry counting,
- * and `projectionFailures` recording (`sync-strategy §12.3–§12.5`, `TAS2-109`).
- *
- * - Permanent errors → write `projectionFailures` immediately and return
- *   (`status: "recorded_failure"`) so platform retries stop.
- * - Transient errors → increment retry attempt counter; rethrow while
- *   `attempts < maxRetries && eventAgeMs < maxEventAgeMs`, then finalize in
- *   `projectionFailures` (`status: "failed"`, `errorKind: "exhausted_retries"`)
- *   and return cleanly so the scheduled sweeper retries later.
+ * permanent-failure skip-and-advance (`docs/decisions.md` #21), and
+ * `projectionFailures` recording (`sync-strategy §12.3–§12.5`, `TAS2-109`).
  */
 export async function handleDocumentCreatedEvent(
   db: Firestore,
@@ -918,7 +1224,6 @@ export async function handleDocumentCreatedEvent(
   try {
     const result = await projectDeviceDocumentCore(db, { ...input, nowMs });
 
-    // If a prior retry/sweeper had logged a failure for this doc, resolve it.
     if (result.outcome === "applied" || result.outcome === "already_applied") {
       try {
         const existingFailure = await failureRef.get();
@@ -951,26 +1256,40 @@ export async function handleDocumentCreatedEvent(
       typeof input.data.branchId === "string" ? input.data.branchId : null;
 
     if (isPermanentProjectionError(err)) {
-      const existingSnap = await failureRef.get();
-      const permanentPayload: Record<string, unknown> = {
-        id: failureId,
+      await recordPermanentFailureDoc(db, {
         companyId: input.companyId,
         collection: input.collection,
         docId: input.docId,
         deviceId,
         deviceSeq,
         branchId,
-        errorKind: "permanent",
         errorMessage: message,
-        status: "failed",
-        attempts: FieldValue.increment(1),
-        lastFailedAt: FieldValue.serverTimestamp(),
-        resolvedAt: null,
-      };
-      if (!existingSnap.exists) {
-        permanentPayload.firstFailedAt = FieldValue.serverTimestamp();
+      });
+
+      // Decision #21: advance `appliedSeq` past the permanently failed seq into
+      // `skippedSeqs` and drain any waiting valid `pending` successors so one
+      // bad document never stalls the device.
+      if (
+        isValidUlid(input.companyId) &&
+        deviceId !== null &&
+        isValidUlid(deviceId) &&
+        deviceSeq !== null &&
+        deviceSeq >= 1
+      ) {
+        const hasPendingToDrain = await skipPermanentSeqInState(db, {
+          companyId: input.companyId,
+          deviceId,
+          failedSeq: deviceSeq,
+        });
+        if (hasPendingToDrain) {
+          await drainPendingQueueForDevice(db, {
+            companyId: input.companyId,
+            deviceId,
+            nowMs,
+          });
+        }
       }
-      await failureRef.set(permanentPayload, { merge: true });
+
       return { status: "recorded_failure", failureId };
     }
 
@@ -1018,14 +1337,62 @@ export async function handleDocumentCreatedEvent(
   }
 }
 
+async function drainPendingQueueForDevice(
+  db: Firestore,
+  params: { companyId: string; deviceId: string; nowMs: number }
+): Promise<number> {
+  const { companyId, deviceId, nowMs } = params;
+  const stateRef = projectionStateRef(db, companyId, deviceId);
+  let drained = 0;
+
+  for (;;) {
+    const drainPass = await runSingleOrderedPass(db, {
+      companyId,
+      deviceId,
+      stateRef,
+      initialDoc: null,
+      bypassAppliedSeqCheck: false,
+      nowMs,
+    });
+    drained += drainPass.appliedDocCount;
+
+    if (drainPass.badPendingDoc !== null) {
+      const bad = drainPass.badPendingDoc;
+      await recordPermanentFailureDoc(db, {
+        companyId,
+        collection: bad.collection,
+        docId: bad.docId,
+        deviceId: bad.deviceId,
+        deviceSeq: bad.deviceSeq,
+        branchId: bad.branchId,
+        errorMessage: bad.errorMessage,
+      });
+      await skipPermanentSeqInState(db, {
+        companyId,
+        deviceId: bad.deviceId,
+        failedSeq: bad.deviceSeq,
+      });
+      continue;
+    }
+
+    if (!drainPass.hasMoreContiguousPending || drainPass.appliedDocCount === 0) {
+      break;
+    }
+  }
+
+  return drained;
+}
+
 /**
- * Scheduled sweeper (`sync-strategy §12.4(2)`, `TAS2-109`):
- * 1. Retries `projectionFailures` in `status == "failed"` (marks `resolved`
- *    when projection succeeds).
- * 2. Finds devices with stuck `pending` queues (> 10 min old) or lagging
- *    `appliedSeq < lastAckedSeq`, locates the missing `deviceSeq` document
- *    across projected collections and projects it (or advances past a verified
- *    `syncDeadLetters/{did}_{seq}` conflict so later valid sales unblock).
+ * Scheduled sweeper (`sync-strategy §12.4(2)`, `docs/decisions.md` #21,
+ * `TAS2-109`):
+ * 1. Retries `projectionFailures` in `status == "failed"` with
+ *    `bypassAppliedSeqCheck: true` so previously skipped permanent failures
+ *    apply cleanly once the code bug is fixed (without mutating immutable
+ *    source docs) and marks them `resolved`.
+ * 2. Recovers devices with stuck `pending` queues (> 10 min) or lagged
+ *    `lastAckedSeq > appliedSeq` with full per-device try/catch isolation so
+ *    one poisoned doc can NEVER abort remaining devices or companies.
  */
 export async function sweepStuckProjections(
   db: Firestore,
@@ -1051,9 +1418,10 @@ export async function sweepStuckProjections(
   let failuresRetried = 0;
   let failuresResolved = 0;
   let gapAlertsRecorded = 0;
+  let deviceErrorsRecorded = 0;
 
   for (const companyId of companyIds) {
-    // 1) Retry stuck `projectionFailures`.
+    // 1) Retry stuck `projectionFailures` (per-doc fault isolated).
     const failuresSnap = await db
       .collection(`companies/${companyId}/projectionFailures`)
       .where("status", "==", "failed")
@@ -1070,28 +1438,29 @@ export async function sweepStuckProjections(
       }
 
       failuresRetried++;
-      const srcSnap = await db
-        .doc(`companies/${companyId}/${collection}/${docId}`)
-        .get();
-      if (!srcSnap.exists) {
-        await failDoc.ref.set(
-          {
-            sweeperAttempts: FieldValue.increment(1),
-            lastSweeperAttemptAt: FieldValue.serverTimestamp(),
-            errorMessage: "Source document not found during sweeper retry.",
-          },
-          { merge: true }
-        );
-        continue;
-      }
-
       try {
+        const srcSnap = await db
+          .doc(`companies/${companyId}/${collection}/${docId}`)
+          .get();
+        if (!srcSnap.exists) {
+          await failDoc.ref.set(
+            {
+              sweeperAttempts: FieldValue.increment(1),
+              lastSweeperAttemptAt: FieldValue.serverTimestamp(),
+              errorMessage: "Source document not found during sweeper retry.",
+            },
+            { merge: true }
+          );
+          continue;
+        }
+
         const res = await projectDeviceDocumentCore(db, {
           companyId,
           collection,
           docId,
           data: srcSnap.data() as Record<string, unknown>,
           nowMs,
+          bypassAppliedSeqCheck: true,
         });
         if (res.outcome === "applied" || res.outcome === "already_applied") {
           failuresResolved++;
@@ -1125,8 +1494,8 @@ export async function sweepStuckProjections(
       }
     }
 
-    // 2) Recover stuck `pending` queues or dropped triggers where
-    //    `lastAckedSeq > appliedSeq`.
+    // 2) Recover stuck `pending` queues or dropped triggers (per-device fault
+    //    isolated so a bad doc on one device never aborts other devices).
     const devicesSnap = await db
       .collection(`companies/${companyId}/devices`)
       .get();
@@ -1145,127 +1514,197 @@ export async function sweepStuckProjections(
           : 0;
 
       const stateRef = projectionStateRef(db, companyId, deviceId);
-      const stateSnap = await stateRef.get();
-      const state = parseProjectionState(
-        stateSnap.exists ? (stateSnap.data() as Record<string, unknown>) : undefined
-      );
-
-      const hasStuckPending =
-        state.oldestPendingAtMs !== null &&
-        nowMs - state.oldestPendingAtMs >= stuckThresholdMs;
-      const hasLaggingAck =
-        lastAckedSeq > state.appliedSeq &&
-        (lastSyncMs === 0 || nowMs - lastSyncMs >= stuckThresholdMs);
-
-      if (!hasStuckPending && !hasLaggingAck) {
-        continue;
-      }
-
-      for (let step = 0; step < MAX_SWEEP_STEPS_PER_DEVICE; step++) {
-        const freshSnap = await stateRef.get();
-        const freshState = parseProjectionState(
-          freshSnap.exists
-            ? (freshSnap.data() as Record<string, unknown>)
+      try {
+        const stateSnap = await stateRef.get();
+        const state = parseProjectionState(
+          stateSnap.exists
+            ? (stateSnap.data() as Record<string, unknown>)
             : undefined
         );
-        const stillHasPending = freshState.pendingSeqs.length > 0;
-        const stillLagging = lastAckedSeq > freshState.appliedSeq;
-        if (!stillHasPending && !stillLagging) {
-          break;
-        }
 
-        const targetSeq = freshState.appliedSeq + 1;
-        const found = await findDeviceDocumentBySeq(
-          db,
-          companyId,
-          deviceId,
-          targetSeq
-        );
+        const hasStuckPending =
+          state.oldestPendingAtMs !== null &&
+          nowMs - state.oldestPendingAtMs >= stuckThresholdMs;
+        const hasLaggingAck =
+          lastAckedSeq > state.appliedSeq &&
+          (lastSyncMs === 0 || nowMs - lastSyncMs >= stuckThresholdMs);
 
-        if (found) {
-          const res = await projectDeviceDocumentCore(db, {
-            companyId,
-            collection: found.collection,
-            docId: found.docId,
-            data: found.data,
-            nowMs,
-          });
-          if (res.outcome === "applied") {
-            pendingRecovered += res.appliedDocCount;
-            continue;
-          }
-          break;
-        }
-
-        // If `targetSeq` was permanently dead-lettered as a conflict by `syncPush`,
-        // no document will ever appear for it — advance past it so queued sales
-        // after it can drain cleanly.
-        const deadLetterSnap = await db
-          .doc(`companies/${companyId}/syncDeadLetters/${deviceId}_${targetSeq}`)
-          .get();
-        if (deadLetterSnap.exists) {
-          await db.runTransaction(async (tx) => {
-            const txSnap = await tx.get(stateRef);
-            const txState = parseProjectionState(
-              txSnap.exists
-                ? (txSnap.data() as Record<string, unknown>)
-                : undefined
-            );
-            if (txState.appliedSeq >= targetSeq) return;
-            const nextState = normalizeProjectionState(targetSeq, txState.pending);
-            tx.set(stateRef, {
-              companyId,
-              deviceId,
-              appliedSeq: nextState.appliedSeq,
-              pending: nextState.pending,
-              pendingSeqs: nextState.pendingSeqs,
-              oldestPendingAt:
-                nextState.oldestPendingAtMs !== null
-                  ? Timestamp.fromMillis(nextState.oldestPendingAtMs)
-                  : null,
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-          });
-          deadLetterGapsSkipped++;
-
-          // Drain all waiting contiguous successors now that `targetSeq` cleared.
-          for (;;) {
-            const drainRes = await runSingleOrderedPass(db, {
-              companyId,
-              stateRef,
-              initialDoc: null,
-              nowMs,
-            });
-            pendingRecovered += drainRes.appliedDocCount;
-            if (!drainRes.hasMoreContiguousPending || drainRes.appliedDocCount === 0) {
-              break;
-            }
-          }
+        if (!hasStuckPending && !hasLaggingAck) {
           continue;
         }
 
-        // Genuine unresolved gap: record an operator alert in `projectionFailures`.
-        const gapAlertId = `${deviceId}_gap_${targetSeq}`;
-        await db
-          .doc(`companies/${companyId}/projectionFailures/${gapAlertId}`)
-          .set(
-            {
-              id: gapAlertId,
-              companyId,
-              collection: "devices",
-              docId: deviceId,
-              deviceId,
-              deviceSeq: targetSeq,
-              errorKind: "seq_gap_stuck",
-              errorMessage: `Missing deviceSeq ${targetSeq} for device ${deviceId} (appliedSeq=${freshState.appliedSeq}, lastAckedSeq=${lastAckedSeq}).`,
-              status: "alert",
-              lastFailedAt: FieldValue.serverTimestamp(),
-              resolvedAt: null,
-            },
-            { merge: true }
+        for (let step = 0; step < MAX_SWEEP_STEPS_PER_DEVICE; step++) {
+          const freshSnap = await stateRef.get();
+          const freshState = parseProjectionState(
+            freshSnap.exists
+              ? (freshSnap.data() as Record<string, unknown>)
+              : undefined
           );
-        gapAlertsRecorded++;
-        break;
+          const stillHasPending = freshState.pendingSeqs.length > 0;
+          const stillLagging = lastAckedSeq > freshState.appliedSeq;
+          if (!stillHasPending && !stillLagging) {
+            break;
+          }
+
+          const targetSeq = freshState.appliedSeq + 1;
+          const found = await findDeviceDocumentBySeq(
+            db,
+            companyId,
+            deviceId,
+            targetSeq
+          );
+
+          if (found) {
+            try {
+              const res = await projectDeviceDocumentCore(db, {
+                companyId,
+                collection: found.collection,
+                docId: found.docId,
+                data: found.data,
+                nowMs,
+              });
+              if (res.outcome === "applied") {
+                pendingRecovered += res.appliedDocCount;
+                continue;
+              }
+              break;
+            } catch (err) {
+              deviceErrorsRecorded++;
+              const errMsg = formatProjectionError(err);
+              const foundBranchId =
+                typeof found.data.branchId === "string"
+                  ? found.data.branchId
+                  : null;
+              if (isPermanentProjectionError(err)) {
+                await recordPermanentFailureDoc(db, {
+                  companyId,
+                  collection: found.collection,
+                  docId: found.docId,
+                  deviceId,
+                  deviceSeq: targetSeq,
+                  branchId: foundBranchId,
+                  errorMessage: errMsg,
+                });
+                const hasMore = await skipPermanentSeqInState(db, {
+                  companyId,
+                  deviceId,
+                  failedSeq: targetSeq,
+                });
+                if (hasMore) {
+                  pendingRecovered += await drainPendingQueueForDevice(db, {
+                    companyId,
+                    deviceId,
+                    nowMs,
+                  });
+                }
+                continue;
+              }
+              // Transient error: record under the failing doc and move on to
+              // the next device without aborting the sweep.
+              const failId = projectionFailureId(found.collection, found.docId);
+              await db
+                .doc(`companies/${companyId}/projectionFailures/${failId}`)
+                .set(
+                  {
+                    id: failId,
+                    companyId,
+                    collection: found.collection,
+                    docId: found.docId,
+                    deviceId,
+                    deviceSeq: targetSeq,
+                    branchId: foundBranchId,
+                    errorKind: "transient",
+                    errorMessage: errMsg,
+                    status: "failed",
+                    lastFailedAt: FieldValue.serverTimestamp(),
+                    resolvedAt: null,
+                  },
+                  { merge: true }
+                );
+              break;
+            }
+          }
+
+          // If `targetSeq` was permanently dead-lettered as a conflict by
+          // `syncPush`, advance past it so subsequent valid sales unblock.
+          const deadLetterSnap = await db
+            .doc(
+              `companies/${companyId}/syncDeadLetters/${deviceId}_${targetSeq}`
+            )
+            .get();
+          if (deadLetterSnap.exists) {
+            await db.runTransaction(async (tx) => {
+              const txSnap = await tx.get(stateRef);
+              const txState = parseProjectionState(
+                txSnap.exists
+                  ? (txSnap.data() as Record<string, unknown>)
+                  : undefined
+              );
+              if (txState.appliedSeq >= targetSeq) return;
+              const nextState = normalizeProjectionState(
+                targetSeq,
+                txState.pending,
+                txState.skippedSeqs
+              );
+              writeProjectionState(tx, stateRef, companyId, deviceId, nextState);
+            });
+            deadLetterGapsSkipped++;
+
+            pendingRecovered += await drainPendingQueueForDevice(db, {
+              companyId,
+              deviceId,
+              nowMs,
+            });
+            continue;
+          }
+
+          // Genuine unresolved gap: record an operator alert in `projectionFailures`.
+          const gapAlertId = `${deviceId}_gap_${targetSeq}`;
+          await db
+            .doc(`companies/${companyId}/projectionFailures/${gapAlertId}`)
+            .set(
+              {
+                id: gapAlertId,
+                companyId,
+                collection: "devices",
+                docId: deviceId,
+                deviceId,
+                deviceSeq: targetSeq,
+                errorKind: "seq_gap_stuck",
+                errorMessage: `Missing deviceSeq ${targetSeq} for device ${deviceId} (appliedSeq=${freshState.appliedSeq}, lastAckedSeq=${lastAckedSeq}).`,
+                status: "alert",
+                lastFailedAt: FieldValue.serverTimestamp(),
+                resolvedAt: null,
+              },
+              { merge: true }
+            );
+          gapAlertsRecorded++;
+          break;
+        }
+      } catch (err) {
+        deviceErrorsRecorded++;
+        const errId = `${deviceId}_sweeper_error`;
+        try {
+          await db
+            .doc(`companies/${companyId}/projectionFailures/${errId}`)
+            .set(
+              {
+                id: errId,
+                companyId,
+                collection: "devices",
+                docId: deviceId,
+                deviceId,
+                errorKind: "sweeper_error",
+                errorMessage: formatProjectionError(err),
+                status: "alert",
+                lastFailedAt: FieldValue.serverTimestamp(),
+                resolvedAt: null,
+              },
+              { merge: true }
+            );
+        } catch {
+          // Never allow one device's error logging to abort the rest of the sweep.
+        }
       }
     }
   }
@@ -1277,6 +1716,7 @@ export async function sweepStuckProjections(
     failuresRetried,
     failuresResolved,
     gapAlertsRecorded,
+    deviceErrorsRecorded,
   };
 }
 
@@ -1310,9 +1750,13 @@ async function findDeviceDocumentBySeq(
 }
 
 /**
- * Rebuilds `stockMovements`, `stockLevels`, `stockAlerts`, and per-device
- * `projection/state` from scratch for [companyId] (`sync-strategy §11.4`,
- * `§12.4(3)`, AC #5: "Projector replays from scratch to identical `stockLevels`").
+ * Rebuilds `stockMovements`, `stockLevels`, `stockAlerts`, `products.costPrice`,
+ * and per-device `projection/state` from scratch for [companyId]
+ * (`sync-strategy §11.4`, `§12.4(3)`, `docs/decisions.md` #21, AC #5).
+ *
+ * Also honors `syncDeadLetters/{deviceId}_{seq}` gaps so devices with a
+ * poisoned conflict seq replay to identical `stockLevels`, `stockMovements`,
+ * `unitCost`, and `products.costPrice`.
  */
 export async function rebuildCompanyStockLevels(
   db: Firestore,
@@ -1323,16 +1767,71 @@ export async function rebuildCompanyStockLevels(
     throw new PermanentProjectionError(`Invalid companyId ULID "${companyId}".`);
   }
 
-  // 1) Delete existing projection outputs (never touches source documents).
+  // 1) Delete existing projection outputs (never touches source documents)
+  //    and reset derived `products.costPrice` back to baseline (0) so
+  //    OPENING/PURCHASE history reproduces weighted average cost identically.
   await deleteCollectionDocs(db, `companies/${companyId}/stockMovements`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockLevels`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockAlerts`);
+
+  const productsSnap = await db
+    .collection(`companies/${companyId}/products`)
+    .get();
+  if (!productsSnap.empty) {
+    let batch = db.batch();
+    let count = 0;
+    for (const pDoc of productsSnap.docs) {
+      batch.set(pDoc.ref, { costPrice: 0 }, { merge: true });
+      count++;
+      if (count >= 400) {
+        await batch.commit();
+        batch = db.batch();
+        count = 0;
+      }
+    }
+    if (count > 0) {
+      await batch.commit();
+    }
+  }
 
   const devicesSnap = await db
     .collection(`companies/${companyId}/devices`)
     .get();
   for (const devDoc of devicesSnap.docs) {
     await projectionStateRef(db, companyId, devDoc.id).delete();
+  }
+
+  // Load `syncDeadLetters` so replay skips the exact same dead-lettered seqs
+  // that the sweeper skips in live operation.
+  const deadLetterSeqsByDevice = new Map<string, Set<number>>();
+  const deadLettersSnap = await db
+    .collection(`companies/${companyId}/syncDeadLetters`)
+    .get();
+  for (const dlDoc of deadLettersSnap.docs) {
+    const dData = dlDoc.data() as Record<string, unknown>;
+    let did = typeof dData.deviceId === "string" ? dData.deviceId : "";
+    let seq =
+      typeof dData.seq === "number" && Number.isSafeInteger(dData.seq)
+        ? dData.seq
+        : 0;
+    if (!did || seq < 1) {
+      const parts = dlDoc.id.split("_");
+      if (parts.length === 2) {
+        did = parts[0]!;
+        const parsedSeq = Number(parts[1]);
+        if (Number.isSafeInteger(parsedSeq) && parsedSeq >= 1) {
+          seq = parsedSeq;
+        }
+      }
+    }
+    if (isValidUlid(did) && seq >= 1) {
+      let set = deadLetterSeqsByDevice.get(did);
+      if (!set) {
+        set = new Set<number>();
+        deadLetterSeqsByDevice.set(did, set);
+      }
+      set.add(seq);
+    }
   }
 
   // 2) Gather all immutable documents across every registered collection.
@@ -1423,12 +1922,43 @@ export async function rebuildCompanyStockLevels(
     heads.set(bestDevice, heads.get(bestDevice)! + 1);
   }
 
-  // 4) Replay through the exact same `projectDeviceDocumentCore` function.
+  // 4) Replay through the exact same `projectDeviceDocumentCore` function,
+  //    skipping verified `syncDeadLetters` gaps in lockstep with live sweeper.
   const nowMs = options?.nowMs ?? Date.now();
+  const replayedSeqByDevice = new Map<string, number>();
   let appliedDocs = 0;
   let movementCount = 0;
+  let deadLetterGapsSkipped = 0;
 
   for (const item of orderedDocs) {
+    const prevSeq = replayedSeqByDevice.get(item.deviceId) ?? 0;
+    const dlSet = deadLetterSeqsByDevice.get(item.deviceId);
+
+    if (item.deviceSeq > prevSeq + 1 && dlSet) {
+      let advanceTo = prevSeq;
+      while (advanceTo + 1 < item.deviceSeq && dlSet.has(advanceTo + 1)) {
+        advanceTo += 1;
+        deadLetterGapsSkipped += 1;
+      }
+      if (advanceTo > prevSeq) {
+        const stateRef = projectionStateRef(db, companyId, item.deviceId);
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(stateRef);
+          const state = parseProjectionState(
+            snap.exists ? (snap.data() as Record<string, unknown>) : undefined
+          );
+          if (state.appliedSeq >= advanceTo) return;
+          const nextState = normalizeProjectionState(
+            advanceTo,
+            state.pending,
+            state.skippedSeqs
+          );
+          writeProjectionState(tx, stateRef, companyId, item.deviceId, nextState);
+        });
+        replayedSeqByDevice.set(item.deviceId, advanceTo);
+      }
+    }
+
     const res = await projectDeviceDocumentCore(db, {
       companyId,
       collection: item.collection,
@@ -1438,6 +1968,9 @@ export async function rebuildCompanyStockLevels(
     });
     appliedDocs += res.appliedDocCount;
     movementCount += res.writtenMovementCount;
+    if (res.appliedSeq > (replayedSeqByDevice.get(item.deviceId) ?? 0)) {
+      replayedSeqByDevice.set(item.deviceId, res.appliedSeq);
+    }
   }
 
   const levelsSnap = await db
@@ -1449,6 +1982,7 @@ export async function rebuildCompanyStockLevels(
     appliedDocs,
     movementCount,
     stockLevelCount: levelsSnap.size,
+    deadLetterGapsSkipped,
   };
 }
 

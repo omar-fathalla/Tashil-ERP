@@ -373,6 +373,7 @@ function createDefaultRegistry(): Map<string, CollectionProjectorMapper> {
       sourceType: "OPENING",
       branchField: "branchId",
       sign: 1,
+      updatesWeightedCost: true,
     })
   );
   map.set("stockTransfers", (ctx) =>
