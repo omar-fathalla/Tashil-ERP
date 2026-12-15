@@ -313,6 +313,18 @@ export async function seedTenancyMatrixFixture(
     await put(`companies/${CO_A}/stockCounts/sc-orphan/items/i1`, {
       countedMilli: 0,
     });
+    await put(`companies/${CO_A}/openingBalances/ob-x`, {
+      branchId: BRANCH_X,
+    });
+    await put(`companies/${CO_A}/openingBalances/ob-y`, {
+      branchId: BRANCH_Y,
+    });
+    await put(`companies/${CO_A}/stockWaste/sw-x`, {
+      branchId: BRANCH_X,
+    });
+    await put(`companies/${CO_A}/stockWaste/sw-y`, {
+      branchId: BRANCH_Y,
+    });
     await put(`companies/${CO_A}/stockTransfers/st-xy`, {
       fromBranchId: BRANCH_X,
       toBranchId: BRANCH_Y,

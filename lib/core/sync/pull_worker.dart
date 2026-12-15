@@ -581,6 +581,7 @@ class PullWorker {
         fallbackBranchId: branchId,
         deviceId: deviceId,
       ),
+      'stockAlerts' => _applyStockAlert(doc, fallbackBranchId: branchId),
       'partyBalances' => _applyPartyBalance(doc),
       _ => const _DocApplyOutcome(applied: false),
     };
@@ -1163,6 +1164,63 @@ class PullWorker {
     }
 
     return _DocApplyOutcome(applied: true, compactedMovements: compacted);
+  }
+
+  Future<_DocApplyOutcome> _applyStockAlert(
+    PullDocument doc, {
+    required String fallbackBranchId,
+  }) async {
+    final existing = await (_db.select(
+      _db.stockAlerts,
+    )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+    if (existing != null && doc.updatedAtMs < existing.updatedAt) {
+      return const _DocApplyOutcome(applied: false);
+    }
+
+    final d = doc.data;
+    final branchId = _readString(d['branchId'], fallback: fallbackBranchId);
+    final productId = _readString(d['productId']);
+    if (productId.isEmpty) {
+      throw const _InvalidPullDocumentException(
+        'stockAlerts document missing productId',
+      );
+    }
+    final quantityMilli = _readStrictInt(
+      d['quantityMilli'],
+      field: 'quantityMilli',
+      fallback: 0,
+    );
+    final triggeredSeq = _readStrictNullableInt(
+      d['triggeredByDeviceSeq'],
+      field: 'triggeredByDeviceSeq',
+    );
+    final resolvedAt = _readStrictNullableInt(
+      d['resolvedAt'],
+      field: 'resolvedAt',
+    );
+
+    await _db
+        .into(_db.stockAlerts)
+        .insertOnConflictUpdate(
+          StockAlertsCompanion.insert(
+            id: doc.id,
+            branchId: branchId,
+            productId: productId,
+            type: _readString(d['type'], fallback: 'negative_stock'),
+            flag: _readString(d['flag'], fallback: 'oversold'),
+            quantityMilli: quantityMilli,
+            triggeredByDocId: Value(_readNullableString(d['triggeredByDocId'])),
+            triggeredByDeviceId: Value(
+              _readNullableString(d['triggeredByDeviceId']),
+            ),
+            triggeredByDeviceSeq: Value(triggeredSeq),
+            resolved: Value(_readBool(d['resolved'])),
+            resolvedAt: Value(resolvedAt),
+            createdAt: doc.createdAtMs,
+            updatedAt: doc.updatedAtMs,
+          ),
+        );
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyPartyBalance(PullDocument doc) async {

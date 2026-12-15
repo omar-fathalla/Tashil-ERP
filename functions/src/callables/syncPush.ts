@@ -8,6 +8,11 @@ import { getEnabledCompanyModules } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { HASH_VERSION, SERVER_ONLY_FIELDS } from "../core/canonicalJson";
 import {
+  authorizeInventoryDocumentActor,
+  isInventoryDocumentCollection,
+  validateInventoryDocumentPayload,
+} from "../core/inventory";
+import {
   authorizeOfflineCustomerActor,
   validateOfflineCustomerCreate,
 } from "../core/parties";
@@ -196,21 +201,11 @@ export const syncPush = onCall(
             });
 
             const nowTs = FieldValue.serverTimestamp();
-
-            if (docNumberRef && docNumberSnap && !docNumberSnap.exists) {
-              tx.create(docNumberRef, {
-                id: item.printedNumber,
-                companyId: claims.companyId,
-                collection: item.collection,
-                docId: item.docId,
-                deviceId: claims.deviceId,
-                branchId: item.resolvedBranchId,
-                createdAt: nowTs,
-              });
-            }
-
             const cleanPayload = sanitizeClientPayload(item.payload);
             let docToWrite: Record<string, unknown>;
+
+            // Perform ALL actor-authorization reads BEFORE any `tx.create` write
+            // (Firestore transactions require all reads before all writes).
             if (item.collection === "customers") {
               // Offline `customer_create` exception (`core-schema §4.1`,
               // `Step 08 Task 3`): authorize the `createdBy` member against
@@ -284,6 +279,61 @@ export const syncPush = onCall(
                 flags,
               };
             } else {
+              if (isInventoryDocumentCollection(item.collection)) {
+                // Step 09 inventory documents (`openingBalances`, `stockCounts`,
+                // `stockWaste`): validate schema + authorize `createdBy` actor
+                // (`inventory.adjust` / `inventory.count`) before any write.
+                const checked = validateInventoryDocumentPayload(
+                  item.collection,
+                  cleanPayload
+                );
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
+                const actorMemberId = checked.createdBy;
+                const memberSnap = await tx.get(
+                  db.doc(
+                    `companies/${claims.companyId}/members/${actorMemberId}`
+                  )
+                );
+                const memberData = memberSnap.exists
+                  ? (memberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const memberRoleId =
+                  typeof memberData?.roleId === "string"
+                    ? memberData.roleId.trim()
+                    : "";
+                const roleSnap =
+                  memberSnap.exists && memberRoleId && memberRoleId !== "owner"
+                    ? await tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${memberRoleId}`
+                        )
+                      )
+                    : null;
+                const authz = authorizeInventoryDocumentActor({
+                  collection: item.collection,
+                  memberExists: memberSnap.exists,
+                  memberData,
+                  roleExists: roleSnap?.exists ?? false,
+                  roleData: roleSnap?.exists
+                    ? (roleSnap.data() as Record<string, unknown>)
+                    : undefined,
+                  enabledModules: enabledModulesList,
+                });
+                if (!authz.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: authz.reason,
+                  };
+                }
+              }
+
               docToWrite = {
                 ...cleanPayload,
                 id: item.docId,
@@ -298,6 +348,18 @@ export const syncPush = onCall(
                 serverReceivedAt: nowTs,
                 flags,
               };
+            }
+
+            if (docNumberRef && docNumberSnap && !docNumberSnap.exists) {
+              tx.create(docNumberRef, {
+                id: item.printedNumber,
+                companyId: claims.companyId,
+                collection: item.collection,
+                docId: item.docId,
+                deviceId: claims.deviceId,
+                branchId: item.resolvedBranchId,
+                createdAt: nowTs,
+              });
             }
             // Customers are company-level reference docs, not branch-scoped.
             if (

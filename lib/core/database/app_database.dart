@@ -4,11 +4,13 @@ import 'package:drift/drift.dart';
 
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/tables/core_tables.dart';
+import 'package:tashil_erp/core/database/tables/inventory_tables.dart';
 import 'package:tashil_erp/core/database/tables/parties_tables.dart';
 import 'package:tashil_erp/core/database/tables/products_tables.dart';
 import 'package:tashil_erp/core/database/tables/stock_sync_tables.dart';
 
 export 'tables/core_tables.dart';
+export 'tables/inventory_tables.dart';
 export 'tables/mixins.dart';
 export 'tables/parties_tables.dart';
 export 'tables/products_tables.dart';
@@ -42,6 +44,11 @@ part 'app_database.g.dart';
     PartyBalances,
     StockSnapshot,
     LocalStockMovements,
+    OpeningBalances,
+    StockCounts,
+    StockWaste,
+    StockCountDrafts,
+    StockAlerts,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -73,13 +80,29 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Starts at `1` on the canonical `core-schema §6` layout (`§6.4`).
+  /// Version `2` (`TAS2-15`, Step 09): adds `opening_balances`, `stock_counts`,
+  /// `stock_waste`, `stock_count_drafts`, and `stock_alerts`.
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(openingBalances);
+        await m.createIndex(idxOpeningBalancesBranchTime);
+        await m.createTable(stockCounts);
+        await m.createIndex(idxStockCountsBranchTime);
+        await m.createTable(stockWaste);
+        await m.createIndex(idxStockWasteBranchTime);
+        await m.createTable(stockCountDrafts);
+        await m.createIndex(idxStockCountDraftsBranchUpdated);
+        await m.createTable(stockAlerts);
+        await m.createIndex(idxStockAlertsBranchResolved);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

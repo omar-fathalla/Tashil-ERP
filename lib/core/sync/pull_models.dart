@@ -155,6 +155,12 @@ const List<PullCollectionSpec> kPullCollectionSpecs = <PullCollectionSpec>[
     isProjection: true,
   ),
   PullCollectionSpec(
+    collection: 'stockAlerts',
+    requiredModule: AppModule.inventory,
+    queryMode: PullQueryMode.branchScopedCollection,
+    isProjection: true,
+  ),
+  PullCollectionSpec(
     collection: 'partyBalances',
     requiredModule: AppModule.parties,
     queryMode: PullQueryMode.companyCollection,
