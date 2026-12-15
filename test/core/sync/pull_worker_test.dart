@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,7 @@ class _FakePullSource implements SyncPullSource {
 
   String? failCollectionOnCall;
   int? failOnPageNumber;
+  final Set<String> alwaysFailCollections = <String>{};
   final Map<String, int> _pageCallCounts = {};
 
   void putDoc(String collection, PullDocument doc) {
@@ -65,6 +67,9 @@ class _FakePullSource implements SyncPullSource {
 
     final count = (_pageCallCounts[spec.collection] ?? 0) + 1;
     _pageCallCounts[spec.collection] = count;
+    if (alwaysFailCollections.contains(spec.collection)) {
+      throw StateError('Persistent failure on ${spec.collection}');
+    }
     if (failCollectionOnCall == spec.collection &&
         (failOnPageNumber == null || failOnPageNumber == count)) {
       failCollectionOnCall = null;
@@ -151,6 +156,48 @@ void main() {
       expect(parsed.updatedAtMs, 1735000000000);
       expect(parsed.createdAtMs, 1734999000000);
       expect(parsed.isDeleted, isFalse);
+
+      final badRev = FirestoreSyncPullSource.parseDocumentMap('doc-bad', {
+        'revision': 1.5,
+        'updatedAt': ts,
+      });
+      expect(badRev.revision, -1);
+      expect(FirestoreSyncPullSource.parseEpochMs(123.45), isNull);
+    });
+
+    test('mergeMembersDualPages merges bounded ordered slices cleanly across '
+        'pages', () {
+      PullDocument mk(String id, int ts) => PullDocument(
+        id: id,
+        revision: 1,
+        updatedAtMs: ts,
+        createdAtMs: ts,
+        data: {'displayName': id},
+      );
+
+      // Page 1 (pageSize=2): branch query returns 3 docs (limit 3),
+      // all-branches query returns 2 docs (including 1 duplicate id).
+      final page1 = FirestoreSyncPullSource.mergeMembersDualPages(
+        branchDocs: [mk('m1', 100), mk('m3', 300), mk('m5', 500)],
+        allBranchesDocs: [mk('m2', 200), mk('m3', 300)],
+        pageSize: 2,
+        pageAfterCursor: null,
+      );
+      expect(page1.documents.map((d) => d.id).toList(), ['m1', 'm2']);
+      expect(page1.hasMore, isTrue);
+      expect(page1.lastCursor, const PullCursor(updatedAtMs: 200, docId: 'm2'));
+
+      // Page 2 after m2: merged has m3, m5 (2 docs) and neither query hit
+      // pageSize + 1 -> hasMore is false.
+      final page2 = FirestoreSyncPullSource.mergeMembersDualPages(
+        branchDocs: [mk('m3', 300), mk('m5', 500)],
+        allBranchesDocs: [mk('m3', 300)],
+        pageSize: 2,
+        pageAfterCursor: page1.lastCursor,
+      );
+      expect(page2.documents.map((d) => d.id).toList(), ['m3', 'm5']);
+      expect(page2.hasMore, isFalse);
+      expect(page2.lastCursor, const PullCursor(updatedAtMs: 500, docId: 'm5'));
     });
   });
 
@@ -169,7 +216,7 @@ void main() {
         source: source,
         now: () => now,
         pageSize: 3,
-        autoFullSnapshotOnGap: false,
+        autoFullSnapshotOnAnomaly: false,
       );
     });
 
@@ -628,156 +675,171 @@ void main() {
       expect(pbRow.partyType, 'customer');
     });
 
-    test(
-      'pullAll pulls all enabled collections, enforces nightly full snapshot '
-      'interval, and reconciles revision gaps automatically',
-      () async {
-        final t1 = now.millisecondsSinceEpoch;
-        source
-          ..companyDoc = PullDocument(
-            id: _companyId,
+    test('pullAll pulls all enabled collections, applies normal revision jumps '
+        'without full snapshot, enforces per-collection nightly interval, and '
+        'heals corrupted cursors on reference collections only', () async {
+      final t1 = now.millisecondsSinceEpoch;
+      source
+        ..companyDoc = PullDocument(
+          id: _companyId,
+          revision: 1,
+          updatedAtMs: t1,
+          createdAtMs: t1,
+          data: const {
+            'code': 'DEMO',
+            'legalName': 'شركة تسهيل',
+            'tradeName': 'تسهيل',
+            'defaultVatRateBp': 1400,
+            'address': {'governorate': 'القاهرة'},
+          },
+        )
+        ..branchDoc = PullDocument(
+          id: _branchId,
+          revision: 1,
+          updatedAtMs: t1,
+          createdAtMs: t1,
+          data: const {
+            'name': 'الفرع الرئيسي',
+            'code': 'MAIN',
+            'kind': 'store',
+            'phone': '01000000000',
+          },
+        )
+        ..putDoc(
+          'roles',
+          PullDocument(
+            id: 'cashier',
             revision: 1,
             updatedAtMs: t1,
             createdAtMs: t1,
             data: const {
-              'code': 'DEMO',
-              'legalName': 'شركة تسهيل',
-              'tradeName': 'تسهيل',
-              'defaultVatRateBp': 1400,
-              'address': {'governorate': 'القاهرة'},
+              'name': 'كاشير',
+              'isSystem': true,
+              'permissions': ['pos.sell'],
+              'maxDiscountBp': 500,
             },
-          )
-          ..branchDoc = PullDocument(
-            id: _branchId,
+          ),
+        )
+        ..putDoc(
+          'members',
+          PullDocument(
+            id: _memberId,
             revision: 1,
             updatedAtMs: t1,
             createdAtMs: t1,
             data: const {
-              'name': 'الفرع الرئيسي',
-              'code': 'MAIN',
-              'kind': 'store',
-              'phone': '01000000000',
+              'displayName': 'أحمد كاشير',
+              'roleId': 'cashier',
+              'branchIds': [_branchId],
+              'status': 'active',
             },
-          )
-          ..putDoc(
-            'roles',
-            PullDocument(
-              id: 'cashier',
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {
-                'name': 'كاشير',
-                'isSystem': true,
-                'permissions': ['pos.sell'],
-                'maxDiscountBp': 500,
-              },
-            ),
-          )
-          ..putDoc(
-            'members',
-            PullDocument(
-              id: _memberId,
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {
-                'displayName': 'أحمد كاشير',
-                'roleId': 'cashier',
-                'branchIds': [_branchId],
-                'status': 'active',
-              },
-            ),
-          )
-          ..putDoc(
-            'units',
-            PullDocument(
-              id: _unitId,
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {'name': 'قطعة', 'etaUnitCode': 'EA', 'decimals': 0},
-            ),
-          )
-          ..putDoc(
-            'categories',
-            PullDocument(
-              id: _catId,
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {'name': 'ألبان', 'sortOrder': 1},
-            ),
-          )
-          ..putDoc(
-            'productBarcodes',
-            PullDocument(
-              id: '6221234567890',
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {'productId': _prodId},
-            ),
-          )
-          ..putDoc(
-            'productBranchPrices',
-            PullDocument(
-              id: '${_branchId}_${_prodId}_base',
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {
-                'branchId': _branchId,
-                'productId': _prodId,
-                'sellingPrice': 3900,
-              },
-            ),
-          )
-          ..putDoc(
-            'customers',
-            PullDocument(
-              id: '01J0000000CUST000000000001',
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {
-                'name': 'عميل 1',
-                'phone': '01012345678',
-                'creditLimit': 50000,
-              },
-            ),
-          )
-          ..putDoc(
-            'suppliers',
-            PullDocument(
-              id: '01J0000000SUPP000000000001',
-              revision: 1,
-              updatedAtMs: t1,
-              createdAtMs: t1,
-              data: const {'name': 'مورد 1', 'phone': '01112345678'},
-            ),
-          );
-
-        final fullWorker = PullWorker(db, source: source, now: () => now);
-
-        // First pull runs as full snapshot (last_full_snapshot_at is missing).
-        expect(await fullWorker.isFullSnapshotDue(), isTrue);
-        final firstAll = await fullWorker.pullAll(
-          companyId: _companyId,
-          branchId: _branchId,
-          deviceId: _deviceId,
-          enabledModules: AppModule.all,
+          ),
+        )
+        ..putDoc(
+          'units',
+          PullDocument(
+            id: _unitId,
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {'name': 'قطعة', 'etaUnitCode': 'EA', 'decimals': 0},
+          ),
+        )
+        ..putDoc(
+          'categories',
+          PullDocument(
+            id: _catId,
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {'name': 'ألبان', 'sortOrder': 1},
+          ),
+        )
+        ..putDoc(
+          'productBarcodes',
+          PullDocument(
+            id: '6221234567890',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {'productId': _prodId},
+          ),
+        )
+        ..putDoc(
+          'productBranchPrices',
+          PullDocument(
+            id: '${_branchId}_${_prodId}_base',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {
+              'branchId': _branchId,
+              'productId': _prodId,
+              'sellingPrice': 3900,
+            },
+          ),
+        )
+        ..putDoc(
+          'customers',
+          PullDocument(
+            id: '01J0000000CUST000000000001',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {
+              'name': 'عميل 1',
+              'phone': '01012345678',
+              'creditLimit': 50000,
+            },
+          ),
+        )
+        ..putDoc(
+          'suppliers',
+          PullDocument(
+            id: '01J0000000SUPP000000000001',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {'name': 'مورد 1', 'phone': '01112345678'},
+          ),
+        )
+        ..putDoc(
+          'stockLevels',
+          PullDocument(
+            id: '${_branchId}_$_prodId',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {
+              'branchId': _branchId,
+              'productId': _prodId,
+              'quantityMilli': 10000,
+            },
+          ),
         );
-        expect(firstAll.hasErrors, isFalse);
-        expect(firstAll.fullSnapshotRun, isTrue);
-        expect(firstAll.totalApplied, 10);
-        expect(await fullWorker.isFullSnapshotDue(), isFalse);
 
-        // Next pull 1 hour later is incremental; introduce a revision jump
-        // (rev 1 -> rev 5) on categories -> triggers auto full-snapshot gap
-        // reconciliation!
-        now = now.add(const Duration(hours: 1));
-        source.putDoc(
+      final fullWorker = PullWorker(db, source: source, now: () => now);
+
+      // First pull runs as full snapshot (per-collection timestamps missing).
+      expect(await fullWorker.isFullSnapshotDue(), isTrue);
+      final firstAll = await fullWorker.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: AppModule.all,
+      );
+      expect(firstAll.hasErrors, isFalse);
+      expect(firstAll.fullSnapshotRun, isTrue);
+      expect(firstAll.totalApplied, 11);
+      expect(await fullWorker.isFullSnapshotDue(), isFalse);
+
+      // Next pull 1 hour later is incremental; a normal multi-edit revision
+      // jump (rev 1 -> rev 5) on categories AND stockLevels applies directly
+      // WITHOUT triggering a full snapshot!
+      now = now.add(const Duration(hours: 1));
+      source
+        ..queries.clear()
+        ..putDoc(
           'categories',
           PullDocument(
             id: _catId,
@@ -786,34 +848,291 @@ void main() {
             createdAtMs: t1,
             data: const {'name': 'ألبان وأجبان', 'sortOrder': 2},
           ),
+        )
+        ..putDoc(
+          'stockLevels',
+          PullDocument(
+            id: '${_branchId}_$_prodId',
+            revision: 9,
+            updatedAtMs: now.millisecondsSinceEpoch,
+            createdAtMs: t1,
+            data: const {
+              'branchId': _branchId,
+              'productId': _prodId,
+              'quantityMilli': 6000,
+            },
+          ),
         );
-        final secondAll = await fullWorker.pullAll(
-          companyId: _companyId,
-          branchId: _branchId,
-          deviceId: _deviceId,
-          enabledModules: AppModule.all,
-        );
-        expect(secondAll.fullSnapshotRun, isFalse);
-        expect(secondAll.fullSnapshotReconciledGap, isTrue);
+      final secondAll = await fullWorker.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: AppModule.all,
+      );
+      expect(secondAll.fullSnapshotRun, isFalse);
+      expect(secondAll.fullSnapshotReconciledAnomaly, isFalse);
+      expect(secondAll.anyCursorAnomaly, isFalse);
+      final catQueries = source.queries
+          .where((q) => q.collection == 'categories')
+          .toList();
+      expect(catQueries.length, 1);
+      expect(catQueries.single.windowStartMs, greaterThan(0));
+      final updatedCat = await (db.select(
+        db.categories,
+      )..where((t) => t.id.equals(_catId))).getSingle();
+      expect(updatedCat.revision, 5);
+      expect(updatedCat.name, 'ألبان وأجبان');
+      final updatedStock = await db.select(db.stockSnapshot).getSingle();
+      expect(updatedStock.revision, 9);
+      expect(updatedStock.quantityMilli, 6000);
 
-        // After 25 hours, nightly full snapshot becomes due again.
-        now = now.add(const Duration(hours: 25));
-        expect(await fullWorker.isFullSnapshotDue(), isTrue);
+      // Corrupt cursors into the future on both `categories` (reference) and
+      // `stockLevels` (projection): ONLY `categories` auto-reconciles and
+      // heals its cursor; `stockLevels` never auto-snapshots on anomaly.
+      final futureMs = now.add(const Duration(days: 30)).millisecondsSinceEpoch;
+      await db
+          .into(db.syncCursors)
+          .insertOnConflictUpdate(
+            SyncCursorsCompanion.insert(
+              collection: 'categories',
+              updatedAt: Value(futureMs),
+              docId: const Value('future'),
+            ),
+          );
+      await db
+          .into(db.syncCursors)
+          .insertOnConflictUpdate(
+            SyncCursorsCompanion.insert(
+              collection: 'stockLevels',
+              updatedAt: Value(futureMs),
+              docId: const Value('future'),
+            ),
+          );
+      source.queries.clear();
+      final healedRun = await fullWorker.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: AppModule.all,
+      );
+      expect(healedRun.fullSnapshotReconciledAnomaly, isTrue);
+      expect(healedRun.fullSnapshotCollections, const {'categories'});
+      final healedCatCursor = await fullWorker.readCursor('categories');
+      expect(healedCatCursor.updatedAtMs, now.millisecondsSinceEpoch);
+      final stockQueriesAfterCorrupt = source.queries
+          .where((q) => q.collection == 'stockLevels')
+          .toList();
+      expect(stockQueriesAfterCorrupt.length, 1);
+      expect(stockQueriesAfterCorrupt.single.windowStartMs, greaterThan(0));
 
-        // Disabled modules (e.g. omitting `parties`) skip customers/suppliers.
-        source.queries.clear();
-        await fullWorker.pullAll(
-          companyId: _companyId,
-          branchId: _branchId,
-          deviceId: _deviceId,
-          enabledModules: const {AppModule.core},
+      // After 25 hours, nightly full snapshot becomes due again.
+      now = now.add(const Duration(hours: 25));
+      expect(await fullWorker.isFullSnapshotDue(), isTrue);
+
+      // Disabled modules (e.g. omitting `parties`) skip customers/suppliers.
+      source.queries.clear();
+      await fullWorker.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: const {AppModule.core},
+      );
+      expect(source.queries.map((q) => q.collection).toSet(), const {
+        'roles',
+        'members',
+      });
+    });
+
+    test('one failing collection does not force healthy collections to '
+        're-snapshot or freeze last_pull_at', () async {
+      final t1 = now.millisecondsSinceEpoch;
+      source
+        ..putDoc(
+          'categories',
+          PullDocument(
+            id: _catId,
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {'name': 'ألبان'},
+          ),
+        )
+        ..putDoc(
+          'stockLevels',
+          PullDocument(
+            id: '${_branchId}_$_prodId',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {
+              'branchId': _branchId,
+              'productId': _prodId,
+              'quantityMilli': 5000,
+            },
+          ),
+        )
+        ..alwaysFailCollections.add('stockLevels');
+
+      final fullWorker = PullWorker(db, source: source, now: () => now);
+      final run1 = await fullWorker.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: const {
+          AppModule.core,
+          AppModule.products,
+          AppModule.inventory,
+        },
+      );
+      expect(run1.hasErrors, isTrue);
+      expect(await fullWorker.isFullSnapshotDueFor('categories'), isFalse);
+      expect(await fullWorker.isFullSnapshotDueFor('stockLevels'), isTrue);
+
+      // `last_pull_at` still moved forward because healthy collections ran.
+      final lastPullRow =
+          await (db.select(db.syncState)
+                ..where((t) => t.key.equals(SyncStateKeys.lastPullAt)))
+              .getSingleOrNull();
+      expect(lastPullRow?.value, '$t1');
+
+      // 5 minutes later, `stockLevels` recovers: ONLY `stockLevels` runs a
+      // full snapshot (`windowStartMs == 0`), while `categories` stays
+      // incremental (`windowStartMs > 0`).
+      now = now.add(const Duration(minutes: 5));
+      source
+        ..alwaysFailCollections.clear()
+        ..queries.clear();
+      final run2 = await fullWorker.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: const {
+          AppModule.core,
+          AppModule.products,
+          AppModule.inventory,
+        },
+      );
+      expect(run2.hasErrors, isFalse);
+      expect(run2.fullSnapshotCollections, const {'stockLevels'});
+      final catQ = source.queries.singleWhere(
+        (q) => q.collection == 'categories',
+      );
+      final stockQ = source.queries.singleWhere(
+        (q) => q.collection == 'stockLevels',
+      );
+      expect(catQ.windowStartMs, greaterThan(0));
+      expect(stockQ.windowStartMs, 0);
+      expect(await fullWorker.isFullSnapshotDueFor('stockLevels'), isFalse);
+    });
+
+    test('skips non-integral money/quantity docs instead of truncating and '
+        'reports them without blocking valid siblings', () async {
+      final t1 = now.millisecondsSinceEpoch;
+      final reported = <({String collection, String docId, String reason})>[];
+      final strictWorker = PullWorker(
+        db,
+        source: source,
+        now: () => now,
+        onInvalidDocument: (collection, docId, reason) {
+          reported.add((collection: collection, docId: docId, reason: reason));
+        },
+      );
+
+      // Malformed fractional sellingPrice alongside a valid sibling product.
+      source
+        ..putDoc(
+          'products',
+          PullDocument(
+            id: '01J0000000PR0DBAD000000001',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {
+              'name': 'صنف بسعر عشري خاطئ',
+              'baseUnitId': _unitId,
+              'sellingPrice': 35.5,
+            },
+          ),
+        )
+        ..putDoc(
+          'products',
+          PullDocument(
+            id: '01J0000000PR0DBAD000000002',
+            revision: 1,
+            updatedAtMs: t1 + 100,
+            createdAtMs: t1,
+            data: const {
+              'name': 'صنف بوحدة عشري خاطئ',
+              'baseUnitId': _unitId,
+              'sellingPrice': 3500,
+              'units': [
+                {
+                  'id': '01J0000000PUBAD00000000001',
+                  'name': 'كرتونة',
+                  'factorMilli': 12.5,
+                },
+              ],
+            },
+          ),
+        )
+        ..putDoc(
+          'products',
+          PullDocument(
+            id: _prodId,
+            revision: 1,
+            updatedAtMs: t1 + 200,
+            createdAtMs: t1,
+            data: const {
+              'name': 'صنف سليم',
+              'baseUnitId': _unitId,
+              'sellingPrice': 3500.0, // integral double is accepted
+            },
+          ),
+        )
+        ..putDoc(
+          'stockLevels',
+          PullDocument(
+            id: '${_branchId}_$_prodId',
+            revision: 1,
+            updatedAtMs: t1,
+            createdAtMs: t1,
+            data: const {
+              'branchId': _branchId,
+              'productId': _prodId,
+              'quantityMilli': 10.25,
+            },
+          ),
         );
-        expect(source.queries.map((q) => q.collection).toSet(), const {
-          'roles',
-          'members',
-        });
-      },
-    );
+
+      final prodRes = await strictWorker.pullCollection(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        spec: productsSpec,
+      );
+      expect(prodRes.invalidDocCount, 2);
+      expect(prodRes.appliedCount, 1);
+      final savedProducts = await db.select(db.products).get();
+      expect(savedProducts.map((p) => p.id).toList(), [_prodId]);
+      expect(savedProducts.single.sellingPrice, 3500);
+
+      final stockRes = await strictWorker.pullCollection(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        spec: stockLevelsSpec,
+      );
+      expect(stockRes.invalidDocCount, 1);
+      expect(stockRes.appliedCount, 0);
+      expect(await db.select(db.stockSnapshot).get(), isEmpty);
+
+      expect(reported.length, 3);
+      expect(reported.map((r) => r.collection).toList(), [
+        'products',
+        'products',
+        'stockLevels',
+      ]);
+    });
 
     test('syncLifecycleProvider wires pullWorkerProvider on activation, '
         'connectivity online, and resume', () async {

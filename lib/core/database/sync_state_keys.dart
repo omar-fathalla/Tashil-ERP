@@ -12,4 +12,10 @@ abstract final class SyncStateKeys {
   static const String clockOffsetMs = 'clock_offset_ms';
   static const String clockSkew = 'clock_skew';
   static const String memberSession = 'member_session';
+
+  /// Per-collection full-snapshot completion timestamp key
+  /// (`last_full_snapshot_at:<collection>`) so a single failing collection
+  /// never forces re-snapshotting healthy collections (`TAS2-78`).
+  static String lastFullSnapshotAtFor(String collection) =>
+      '$lastFullSnapshotAt:$collection';
 }

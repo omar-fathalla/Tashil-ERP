@@ -34,11 +34,21 @@ final syncPullSourceProvider = Provider<SyncPullSource>(
 /// Canonical device [PullWorker] bound to the active company database
 /// (`TAS2-78`).
 final pullWorkerProvider = Provider<PullWorker>((ref) {
+  final telemetry = ref.watch(telemetryServiceProvider);
   return PullWorker(
     ref.watch(appDatabaseProvider),
     source: ref.watch(syncPullSourceProvider),
     ftsIndex: ref.watch(productsFtsIndexProvider),
     now: ref.watch(clockProvider),
+    onInvalidDocument: (collection, docId, reason) {
+      unawaited(
+        telemetry.recordError(
+          FormatException('Invalid pulled doc $collection/$docId: $reason'),
+          StackTrace.current,
+          reason: 'sync_pull_invalid_doc',
+        ),
+      );
+    },
   );
 });
 
@@ -243,7 +253,7 @@ final lastSyncAtProvider = StreamProvider<int?>((ref) {
 });
 
 /// Streams a combined [SyncStatusSnapshot] (pending/poison/failed counts,
-/// last push timestamp, and server clock-skew flag) for status displays.
+/// last sync timestamp, and server clock-skew flag) for status displays.
 final syncStatusSnapshotProvider = StreamProvider<SyncStatusSnapshot>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final query = db.customSelect(
@@ -275,7 +285,7 @@ final syncStatusSnapshotProvider = StreamProvider<SyncStatusSnapshot>((ref) {
       pendingCount: row.read<int>('pending_count'),
       poisonCount: row.read<int>('poison_count'),
       failedCount: row.read<int>('failed_count'),
-      lastPushAtMs: latestSyncMs,
+      lastSyncAtMs: latestSyncMs,
       clockSkew: clockSkewRaw == '1',
     );
   });

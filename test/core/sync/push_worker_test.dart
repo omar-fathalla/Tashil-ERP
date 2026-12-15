@@ -727,7 +727,7 @@ void main() {
         if (transport.stored.isNotEmpty &&
             lastSyncAt == now.millisecondsSinceEpoch &&
             snapshot != null &&
-            snapshot.lastPushAtMs == now.millisecondsSinceEpoch &&
+            snapshot.lastSyncAtMs == now.millisecondsSinceEpoch &&
             snapshot.pendingCount == 0) {
           break;
         }
@@ -739,7 +739,7 @@ void main() {
       expect(snapshot, isNotNull);
       expect(snapshot!.pendingCount, 0);
       expect(snapshot.attentionCount, 0);
-      expect(snapshot.lastPushAtMs, now.millisecondsSinceEpoch);
+      expect(snapshot.lastSyncAtMs, now.millisecondsSinceEpoch);
       expect(snapshot.clockSkew, isFalse);
     });
 

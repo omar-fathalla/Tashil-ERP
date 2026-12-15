@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
@@ -19,6 +20,12 @@ import 'package:tashil_erp/core/sync/pull_models.dart';
 /// - Pagination: pages of up to [pageSize] (`500`) committed transactionally
 ///   alongside cursor advancement so network loss mid-pull resumes cleanly.
 /// - Conflict resolution: strictly revision-wins (`incoming.revision > local`).
+///   Normal multi-edit revision jumps (e.g. rev 1 → rev 5) apply directly
+///   without triggering a full snapshot.
+/// - Strict integer validation: non-integral money/quantity/integer fields
+///   (e.g. `35.5` from legacy/console edits) are never silently truncated —
+///   the malformed document is skipped, counted, and reported via
+///   [onInvalidDocument].
 /// - Tombstones: sets `deleted_at` (never hard-deletes reference rows) and
 ///   removes tombstoned products from `products_fts`.
 /// - `product_units`: replaced wholesale per product on newer product revision.
@@ -26,18 +33,23 @@ import 'package:tashil_erp/core/sync/pull_models.dart';
 ///   server quantity + `applied_seq = lastSeqByDevice[deviceId]` and compacts
 ///   only `local_stock_movements` with `device_seq <= applied_seq`, leaving all
 ///   unprojected local sales intact.
-/// - Nightly full snapshot (24h interval) and automatic full-snapshot catch-up
-///   when a revision gap is detected.
+/// - Per-collection nightly full-snapshot tracking
+///   (`last_full_snapshot_at:<collection>`) so one failing collection never
+///   forces re-snapshotting healthy collections or freezes `last_pull_at`.
+/// - Automatic full-snapshot recovery only on genuine cursor/revision
+///   corruption (future cursor ahead of clock + overlap, or local reference
+///   revision higher than server's) — never on projection collections.
 class PullWorker {
   new(
     this._db, {
     required this.source,
     ProductsFtsIndex? ftsIndex,
     DateTime Function()? now,
+    this.onInvalidDocument,
     this.pageSize = kPullPageSize,
     this.overlapWindowMs = kPullOverlapWindowMs,
     this.fullSnapshotIntervalMs = kFullSnapshotIntervalMs,
-    this.autoFullSnapshotOnGap = true,
+    this.autoFullSnapshotOnAnomaly = true,
     this.maxPagesPerCollection = 200,
   }) : assert(pageSize >= 1 && pageSize <= 500, 'pageSize must be 1..500'),
        _fts = ftsIndex ?? ProductsFtsIndex(_db),
@@ -47,10 +59,11 @@ class PullWorker {
   final SyncPullSource source;
   final ProductsFtsIndex _fts;
   final DateTime Function() _now;
+  final PullInvalidDocumentCallback? onInvalidDocument;
   final int pageSize;
   final int overlapWindowMs;
   final int fullSnapshotIntervalMs;
-  final bool autoFullSnapshotOnGap;
+  final bool autoFullSnapshotOnAnomaly;
   final int maxPagesPerCollection;
 
   Future<PullRunSummary>? _activeRun;
@@ -68,18 +81,30 @@ class PullWorker {
     return PullCursor(updatedAtMs: row.updatedAt, docId: row.docId);
   }
 
-  /// Whether a nightly full snapshot is due based on
-  /// `sync_state.last_full_snapshot_at`.
-  Future<bool> isFullSnapshotDue() async {
+  /// Whether a nightly full snapshot is due for [collection] based on
+  /// `sync_state.last_full_snapshot_at:<collection>`.
+  Future<bool> isFullSnapshotDueFor(String collection) async {
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
-    final row =
-        await (_db.select(_db.syncState)
-              ..where((t) => t.key.equals(SyncStateKeys.lastFullSnapshotAt)))
-            .getSingleOrNull();
+    final key = SyncStateKeys.lastFullSnapshotAtFor(collection);
+    final row = await (_db.select(
+      _db.syncState,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
     if (row == null) return true;
     final lastMs = int.tryParse(row.value) ?? 0;
     if (lastMs <= 0) return true;
     return nowMs - lastMs >= fullSnapshotIntervalMs;
+  }
+
+  /// Whether a nightly full snapshot is due for at least one enabled
+  /// collection.
+  Future<bool> isFullSnapshotDue({
+    Set<String> enabledModules = AppModule.all,
+  }) async {
+    for (final spec in kPullCollectionSpecs) {
+      if (!enabledModules.contains(spec.requiredModule)) continue;
+      if (await isFullSnapshotDueFor(spec.collection)) return true;
+    }
+    return false;
   }
 
   /// Pulls all collections allowed by [enabledModules] for the activated
@@ -133,19 +158,28 @@ class PullWorker {
       );
     }
 
+    final nowMs = _now().toUtc().millisecondsSinceEpoch;
     final existingCursor = await readCursor(spec.collection);
     final windowStartMs = fullSnapshot
         ? 0
         : existingCursor.computeWindowStartMs(overlapWindowMs: overlapWindowMs);
 
+    // Detect stored cursor corruption (cursor jumped into the future beyond
+    // clock + overlap window) on non-projection collections.
+    var cursorAnomalyDetected =
+        !fullSnapshot &&
+        !spec.isProjection &&
+        !existingCursor.isInitial &&
+        existingCursor.updatedAtMs > nowMs + overlapWindowMs;
+
     var pagesFetched = 0;
     var fetchedCount = 0;
     var appliedCount = 0;
     var skippedStaleCount = 0;
+    var invalidDocCount = 0;
     var tombstoneCount = 0;
     var compactedMovementsCount = 0;
-    var revisionGapDetected = false;
-    var persistedCursor = existingCursor;
+    var persistedCursor = fullSnapshot ? PullCursor.initial : existingCursor;
     PullCursor? pageAfterCursor;
 
     try {
@@ -168,14 +202,20 @@ class PullWorker {
           documents: page.documents,
           existingCursor: persistedCursor,
           fullSnapshot: fullSnapshot,
+          resetCorruptedEmptyCursor:
+              fullSnapshot &&
+              pagesFetched == 1 &&
+              page.documents.isEmpty &&
+              existingCursor.updatedAtMs > nowMs + overlapWindowMs,
         );
 
         appliedCount += pageResult.appliedCount;
         skippedStaleCount += pageResult.skippedStaleCount;
+        invalidDocCount += pageResult.invalidDocCount;
         tombstoneCount += pageResult.tombstoneCount;
         compactedMovementsCount += pageResult.compactedMovementsCount;
-        if (pageResult.revisionGapDetected) {
-          revisionGapDetected = true;
+        if (pageResult.cursorAnomalyDetected) {
+          cursorAnomalyDetected = true;
         }
         persistedCursor = pageResult.nextCursor;
 
@@ -197,9 +237,10 @@ class PullWorker {
         fetchedCount: fetchedCount,
         appliedCount: appliedCount,
         skippedStaleCount: skippedStaleCount,
+        invalidDocCount: invalidDocCount,
         tombstoneCount: tombstoneCount,
         compactedMovementsCount: compactedMovementsCount,
-        revisionGapDetected: revisionGapDetected,
+        cursorAnomalyDetected: cursorAnomalyDetected,
         finalCursor: persistedCursor,
       );
     } on Object catch (error) {
@@ -209,9 +250,10 @@ class PullWorker {
         fetchedCount: fetchedCount,
         appliedCount: appliedCount,
         skippedStaleCount: skippedStaleCount,
+        invalidDocCount: invalidDocCount,
         tombstoneCount: tombstoneCount,
         compactedMovementsCount: compactedMovementsCount,
-        revisionGapDetected: revisionGapDetected,
+        cursorAnomalyDetected: cursorAnomalyDetected,
         finalCursor: persistedCursor,
         error: '$error',
       );
@@ -225,33 +267,41 @@ class PullWorker {
     required Set<String> enabledModules,
     required bool forceFullSnapshot,
   }) async {
-    final runFullSnapshot = forceFullSnapshot || await isFullSnapshotDue();
     final summaries = <PullCollectionSummary>[];
-    final gappedSpecs = <PullCollectionSpec>[];
+    final fullSnapshotCollections = <String>{};
+    final anomalySpecs = <PullCollectionSpec>[];
 
     for (final spec in kPullCollectionSpecs) {
       if (!enabledModules.contains(spec.requiredModule)) {
         continue;
       }
+      final runCollectionFull =
+          forceFullSnapshot || await isFullSnapshotDueFor(spec.collection);
+      if (runCollectionFull) {
+        fullSnapshotCollections.add(spec.collection);
+      }
+
       final summary = await pullCollection(
         companyId: companyId,
         branchId: branchId,
         deviceId: deviceId,
         spec: spec,
-        fullSnapshot: runFullSnapshot,
+        fullSnapshot: runCollectionFull,
       );
       summaries.add(summary);
-      if (!runFullSnapshot &&
+      if (!runCollectionFull &&
+          !spec.isProjection &&
           summary.succeeded &&
-          summary.revisionGapDetected) {
-        gappedSpecs.add(spec);
+          summary.cursorAnomalyDetected) {
+        anomalySpecs.add(spec);
       }
     }
 
-    var reconciledGap = false;
-    if (autoFullSnapshotOnGap && gappedSpecs.isNotEmpty) {
-      reconciledGap = true;
-      for (final spec in gappedSpecs) {
+    var reconciledAnomaly = false;
+    if (autoFullSnapshotOnAnomaly && anomalySpecs.isNotEmpty) {
+      reconciledAnomaly = true;
+      for (final spec in anomalySpecs) {
+        fullSnapshotCollections.add(spec.collection);
         final fullSummary = await pullCollection(
           companyId: companyId,
           branchId: branchId,
@@ -269,15 +319,36 @@ class PullWorker {
     }
 
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
-    final anyError = summaries.any((s) => !s.succeeded);
-    if (!anyError) {
+    final succeededSummaries = summaries
+        .where((s) => s.succeeded)
+        .toList(growable: false);
+    if (succeededSummaries.isNotEmpty) {
       await _db.transaction(() async {
+        // Always advance `last_pull_at` when at least one collection succeeded
+        // so one failing collection never freezes the sync indicator.
         await _upsertSyncState(
           key: SyncStateKeys.lastPullAt,
           value: '$nowMs',
           updatedAtMs: nowMs,
         );
-        if (runFullSnapshot) {
+        // Track full-snapshot completion per collection so healthy collections
+        // do not re-snapshot every 5 minutes if a sibling collection fails.
+        for (final summary in succeededSummaries) {
+          if (fullSnapshotCollections.contains(summary.collection)) {
+            await _upsertSyncState(
+              key: SyncStateKeys.lastFullSnapshotAtFor(summary.collection),
+              value: '$nowMs',
+              updatedAtMs: nowMs,
+            );
+          }
+        }
+        final allFullSucceeded =
+            summaries.isNotEmpty &&
+            summaries.every(
+              (s) =>
+                  s.succeeded && fullSnapshotCollections.contains(s.collection),
+            );
+        if (allFullSucceeded) {
           await _upsertSyncState(
             key: SyncStateKeys.lastFullSnapshotAt,
             value: '$nowMs',
@@ -289,8 +360,11 @@ class PullWorker {
 
     return PullRunSummary(
       collections: List<PullCollectionSummary>.unmodifiable(summaries),
-      fullSnapshotRun: runFullSnapshot,
-      fullSnapshotReconciledGap: reconciledGap,
+      fullSnapshotRun: fullSnapshotCollections.isNotEmpty,
+      fullSnapshotCollections: Set<String>.unmodifiable(
+        fullSnapshotCollections,
+      ),
+      fullSnapshotReconciledAnomaly: reconciledAnomaly,
     );
   }
 
@@ -309,17 +383,24 @@ class PullWorker {
 
       var applied = 0;
       var skipped = 0;
-      await _db.transaction(() async {
-        final existing = await (_db.select(
-          _db.company,
-        )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
-        if (existing != null && doc.revision <= existing.revision) {
-          skipped = 1;
-          return;
-        }
-        await _upsertCompanyRow(doc);
-        applied = 1;
-      });
+      var invalid = 0;
+      try {
+        _validateRevision(doc);
+        await _db.transaction(() async {
+          final existing = await (_db.select(
+            _db.company,
+          )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+          if (existing != null && doc.revision <= existing.revision) {
+            skipped = 1;
+            return;
+          }
+          await _upsertCompanyRow(doc);
+          applied = 1;
+        });
+      } on _InvalidPullDocumentException catch (e) {
+        invalid = 1;
+        onInvalidDocument?.call(spec.collection, doc.id, e.message);
+      }
 
       return PullCollectionSummary(
         collection: spec.collection,
@@ -327,6 +408,7 @@ class PullWorker {
         fetchedCount: 1,
         appliedCount: applied,
         skippedStaleCount: skipped,
+        invalidDocCount: invalid,
         finalCursor: doc.cursor,
       );
     } on Object catch (error) {
@@ -356,19 +438,26 @@ class PullWorker {
 
       var applied = 0;
       var skipped = 0;
+      var invalid = 0;
       var tombstones = 0;
-      await _db.transaction(() async {
-        final existing = await (_db.select(
-          _db.branches,
-        )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
-        if (existing != null && doc.revision <= existing.revision) {
-          skipped = 1;
-          return;
-        }
-        await _upsertBranchRow(doc);
-        applied = 1;
-        if (doc.isDeleted) tombstones = 1;
-      });
+      try {
+        _validateRevision(doc);
+        await _db.transaction(() async {
+          final existing = await (_db.select(
+            _db.branches,
+          )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+          if (existing != null && doc.revision <= existing.revision) {
+            skipped = 1;
+            return;
+          }
+          await _upsertBranchRow(doc);
+          applied = 1;
+          if (doc.isDeleted) tombstones = 1;
+        });
+      } on _InvalidPullDocumentException catch (e) {
+        invalid = 1;
+        onInvalidDocument?.call(spec.collection, doc.id, e.message);
+      }
 
       return PullCollectionSummary(
         collection: spec.collection,
@@ -376,6 +465,7 @@ class PullWorker {
         fetchedCount: 1,
         appliedCount: applied,
         skippedStaleCount: skipped,
+        invalidDocCount: invalid,
         tombstoneCount: tombstones,
         finalCursor: doc.cursor,
       );
@@ -394,39 +484,51 @@ class PullWorker {
     required List<PullDocument> documents,
     required PullCursor existingCursor,
     required bool fullSnapshot,
+    required bool resetCorruptedEmptyCursor,
   }) {
     return _db.transaction<_PageApplyResult>(() async {
       var appliedCount = 0;
       var skippedStaleCount = 0;
+      var invalidDocCount = 0;
       var tombstoneCount = 0;
       var compactedMovementsCount = 0;
-      var revisionGapDetected = false;
+      var cursorAnomalyDetected = false;
       var maxCursor = existingCursor;
+      final detectAnomaly = !fullSnapshot && !spec.isProjection;
 
       for (final doc in documents) {
-        final outcome = await _applyDocument(
-          spec: spec,
-          branchId: branchId,
-          deviceId: deviceId,
-          doc: doc,
-          detectGap: !fullSnapshot,
-        );
-        if (outcome.applied) {
-          appliedCount++;
-          if (doc.isDeleted) tombstoneCount++;
-        } else {
-          skippedStaleCount++;
+        try {
+          _validateRevision(doc);
+          final outcome = await _applyDocument(
+            spec: spec,
+            branchId: branchId,
+            deviceId: deviceId,
+            doc: doc,
+            detectAnomaly: detectAnomaly,
+          );
+          if (outcome.applied) {
+            appliedCount++;
+            if (doc.isDeleted) tombstoneCount++;
+          } else {
+            skippedStaleCount++;
+          }
+          compactedMovementsCount += outcome.compactedMovements;
+          if (outcome.cursorAnomaly) {
+            cursorAnomalyDetected = true;
+          }
+        } on _InvalidPullDocumentException catch (e) {
+          invalidDocCount++;
+          onInvalidDocument?.call(spec.collection, doc.id, e.message);
         }
-        compactedMovementsCount += outcome.compactedMovements;
-        if (outcome.revisionGap) {
-          revisionGapDetected = true;
-        }
+
         if (doc.cursor.compareTo(maxCursor) > 0) {
           maxCursor = doc.cursor;
         }
       }
 
-      if (maxCursor.compareTo(existingCursor) > 0) {
+      final shouldPersistCursor =
+          maxCursor.compareTo(existingCursor) > 0 || resetCorruptedEmptyCursor;
+      if (shouldPersistCursor) {
         await _db
             .into(_db.syncCursors)
             .insertOnConflictUpdate(
@@ -441,9 +543,10 @@ class PullWorker {
       return _PageApplyResult(
         appliedCount: appliedCount,
         skippedStaleCount: skippedStaleCount,
+        invalidDocCount: invalidDocCount,
         tombstoneCount: tombstoneCount,
         compactedMovementsCount: compactedMovementsCount,
-        revisionGapDetected: revisionGapDetected,
+        cursorAnomalyDetected: cursorAnomalyDetected,
         nextCursor: maxCursor,
       );
     });
@@ -454,35 +557,47 @@ class PullWorker {
     required String branchId,
     required String deviceId,
     required PullDocument doc,
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     return await switch (spec.collection) {
-      'roles' => _applyRole(doc, detectGap: detectGap),
-      'members' => _applyMember(doc, detectGap: detectGap),
-      'categories' => _applyCategory(doc, detectGap: detectGap),
-      'units' => _applyUnit(doc, detectGap: detectGap),
-      'products' => _applyProduct(doc, detectGap: detectGap),
-      'productBarcodes' => _applyProductBarcode(doc, detectGap: detectGap),
+      'roles' => _applyRole(doc, detectAnomaly: detectAnomaly),
+      'members' => _applyMember(doc, detectAnomaly: detectAnomaly),
+      'categories' => _applyCategory(doc, detectAnomaly: detectAnomaly),
+      'units' => _applyUnit(doc, detectAnomaly: detectAnomaly),
+      'products' => _applyProduct(doc, detectAnomaly: detectAnomaly),
+      'productBarcodes' => _applyProductBarcode(
+        doc,
+        detectAnomaly: detectAnomaly,
+      ),
       'productBranchPrices' => _applyProductBranchPrice(
         doc,
         fallbackBranchId: branchId,
-        detectGap: detectGap,
+        detectAnomaly: detectAnomaly,
       ),
-      'customers' => _applyCustomer(doc, detectGap: detectGap),
-      'suppliers' => _applySupplier(doc, detectGap: detectGap),
+      'customers' => _applyCustomer(doc, detectAnomaly: detectAnomaly),
+      'suppliers' => _applySupplier(doc, detectAnomaly: detectAnomaly),
       'stockLevels' => _applyStockLevel(
         doc,
         fallbackBranchId: branchId,
         deviceId: deviceId,
-        detectGap: detectGap,
       ),
-      'partyBalances' => _applyPartyBalance(doc, detectGap: detectGap),
+      'partyBalances' => _applyPartyBalance(doc),
       _ => const _DocApplyOutcome(applied: false),
     };
   }
 
   Future<void> _upsertCompanyRow(PullDocument doc) async {
     final d = doc.data;
+    final defaultVatRateBp = _readStrictInt(
+      d['defaultVatRateBp'],
+      field: 'defaultVatRateBp',
+      fallback: 1400,
+    );
+    final maxOfflineHours = _readStrictInt(
+      d['maxOfflineHours'],
+      field: 'maxOfflineHours',
+      fallback: 24,
+    );
     await _db
         .into(_db.company)
         .insertOnConflictUpdate(
@@ -506,12 +621,8 @@ class PullWorker {
             pricesIncludeVat: Value(
               _readBool(d['pricesIncludeVat'], fallback: true),
             ),
-            defaultVatRateBp: Value(
-              _readInt(d['defaultVatRateBp'], fallback: 1400),
-            ),
-            maxOfflineHours: Value(
-              _readInt(d['maxOfflineHours'], fallback: 24),
-            ),
+            defaultVatRateBp: Value(defaultVatRateBp),
+            maxOfflineHours: Value(maxOfflineHours),
             databaseId: Value(
               _readString(d['databaseId'], fallback: '(default)'),
             ),
@@ -548,17 +659,23 @@ class PullWorker {
 
   Future<_DocApplyOutcome> _applyRole(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.roles,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
+    final maxDiscountBp = _readStrictInt(
+      d['maxDiscountBp'],
+      field: 'maxDiscountBp',
+      fallback: 0,
+    );
     final perms = d['permissions'] is List
         ? (d['permissions']! as List).whereType<String>().toList(
             growable: false,
@@ -573,28 +690,29 @@ class PullWorker {
             nameEn: Value(_readNullableString(d['nameEn'])),
             isSystem: Value(_readBool(d['isSystem'])),
             permissionsJson: Value(jsonEncode(perms)),
-            maxDiscountBp: Value(_readInt(d['maxDiscountBp'])),
+            maxDiscountBp: Value(maxDiscountBp),
             revision: doc.revision,
             createdAt: doc.createdAtMs,
             updatedAt: doc.updatedAtMs,
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyMember(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.members,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
     final branchIds = d['branchIds'] is List
         ? (d['branchIds']! as List).whereType<String>().toList(growable: false)
@@ -617,22 +735,28 @@ class PullWorker {
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyCategory(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.categories,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
+    final sortOrder = _readStrictInt(
+      d['sortOrder'],
+      field: 'sortOrder',
+      fallback: 0,
+    );
     await _db
         .into(_db.categories)
         .insertOnConflictUpdate(
@@ -640,7 +764,7 @@ class PullWorker {
             id: doc.id,
             name: _readString(d['name']),
             parentId: Value(_readNullableString(d['parentId'])),
-            sortOrder: Value(_readInt(d['sortOrder'])),
+            sortOrder: Value(sortOrder),
             isActive: Value(_readBool(d['isActive'], fallback: true)),
             revision: doc.revision,
             createdAt: doc.createdAtMs,
@@ -648,22 +772,28 @@ class PullWorker {
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyUnit(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.units,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
+    final decimals = _readStrictInt(
+      d['decimals'],
+      field: 'decimals',
+      fallback: 0,
+    );
     await _db
         .into(_db.units)
         .insertOnConflictUpdate(
@@ -671,32 +801,85 @@ class PullWorker {
             id: doc.id,
             name: _readString(d['name']),
             etaUnitCode: Value(_readNullableString(d['etaUnitCode'])),
-            decimals: Value(_readInt(d['decimals'])),
+            decimals: Value(decimals),
             revision: doc.revision,
             createdAt: doc.createdAtMs,
             updatedAt: doc.updatedAtMs,
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyProduct(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.products,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
     final name = _readString(d['name']);
     final nameEn = _readNullableString(d['nameEn']);
     final sku = _readNullableString(d['sku']);
+
+    // Validate every integer field (including embedded units) BEFORE mutating
+    // SQLite so malformed numeric values never partially overwrite or truncate.
+    final sellingPrice = _readStrictInt(
+      d['sellingPrice'],
+      field: 'sellingPrice',
+      fallback: 0,
+    );
+    final costPrice = _readStrictInt(
+      d['costPrice'],
+      field: 'costPrice',
+      fallback: 0,
+    );
+    final vatRateBp = _readStrictNullableInt(
+      d['vatRateBp'],
+      field: 'vatRateBp',
+    );
+    final minStockMilli = _readStrictInt(
+      d['minStockMilli'],
+      field: 'minStockMilli',
+      fallback: 0,
+    );
+
+    final unitCompanions = <ProductUnitsCompanion>[];
+    if (!doc.isDeleted && d['units'] is List) {
+      for (final rawUnit in d['units']! as List) {
+        if (rawUnit is! Map) continue;
+        final unitMap = rawUnit.cast<Object?, Object?>();
+        final unitId = _readString(unitMap['id']);
+        if (unitId.isEmpty) continue;
+        final factorMilli = _readStrictInt(
+          unitMap['factorMilli'],
+          field: 'units[$unitId].factorMilli',
+          fallback: 1000,
+        );
+        final unitSellingPrice = _readStrictNullableInt(
+          unitMap['sellingPrice'],
+          field: 'units[$unitId].sellingPrice',
+        );
+        unitCompanions.add(
+          ProductUnitsCompanion.insert(
+            id: unitId,
+            productId: doc.id,
+            name: _readString(unitMap['name']),
+            factorMilli: factorMilli,
+            sellingPrice: Value(unitSellingPrice),
+            isDefaultSale: Value(_readBool(unitMap['isDefaultSale'])),
+            isDefaultPurchase: Value(_readBool(unitMap['isDefaultPurchase'])),
+          ),
+        );
+      }
+    }
 
     await _db
         .into(_db.products)
@@ -708,14 +891,14 @@ class PullWorker {
             categoryId: Value(_readNullableString(d['categoryId'])),
             baseUnitId: _readString(d['baseUnitId']),
             sku: Value(sku),
-            sellingPrice: _readInt(d['sellingPrice']),
-            costPrice: Value(_readInt(d['costPrice'])),
-            vatRateBp: Value(_readNullableInt(d['vatRateBp'])),
+            sellingPrice: sellingPrice,
+            costPrice: Value(costPrice),
+            vatRateBp: Value(vatRateBp),
             etaItemType: Value(_readNullableString(d['etaItemType'])),
             etaItemCode: Value(_readNullableString(d['etaItemCode'])),
             etaTaxType: Value(_readNullableString(d['etaTaxType'])),
             etaTaxSubtype: Value(_readNullableString(d['etaTaxSubtype'])),
-            minStockMilli: Value(_readInt(d['minStockMilli'])),
+            minStockMilli: Value(minStockMilli),
             trackStock: Value(_readBool(d['trackStock'], fallback: true)),
             allowNegativeStock: Value(
               _readBool(d['allowNegativeStock'], fallback: true),
@@ -734,28 +917,8 @@ class PullWorker {
       _db.productUnits,
     )..where((t) => t.productId.equals(doc.id))).go();
 
-    if (!doc.isDeleted && d['units'] is List) {
-      for (final rawUnit in d['units']! as List) {
-        if (rawUnit is! Map) continue;
-        final unitMap = rawUnit.cast<Object?, Object?>();
-        final unitId = _readString(unitMap['id']);
-        if (unitId.isEmpty) continue;
-        await _db
-            .into(_db.productUnits)
-            .insert(
-              ProductUnitsCompanion.insert(
-                id: unitId,
-                productId: doc.id,
-                name: _readString(unitMap['name']),
-                factorMilli: _readInt(unitMap['factorMilli'], fallback: 1000),
-                sellingPrice: Value(_readNullableInt(unitMap['sellingPrice'])),
-                isDefaultSale: Value(_readBool(unitMap['isDefaultSale'])),
-                isDefaultPurchase: Value(
-                  _readBool(unitMap['isDefaultPurchase']),
-                ),
-              ),
-            );
-      }
+    for (final unitCompanion in unitCompanions) {
+      await _db.into(_db.productUnits).insert(unitCompanion);
     }
 
     // Keep FTS5 product index synchronized with pulled catalog & tombstones.
@@ -770,21 +933,22 @@ class PullWorker {
       );
     }
 
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyProductBarcode(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.productBarcodes,
     )..where((t) => t.barcode.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
     await _db
         .into(_db.productBarcodes)
@@ -799,23 +963,29 @@ class PullWorker {
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyProductBranchPrice(
     PullDocument doc, {
     required String fallbackBranchId,
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.productBranchPrices,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
+    final sellingPrice = _readStrictInt(
+      d['sellingPrice'],
+      field: 'sellingPrice',
+      fallback: 0,
+    );
     await _db
         .into(_db.productBranchPrices)
         .insertOnConflictUpdate(
@@ -824,29 +994,35 @@ class PullWorker {
             branchId: _readString(d['branchId'], fallback: fallbackBranchId),
             productId: _readString(d['productId']),
             productUnitId: Value(_readNullableString(d['productUnitId'])),
-            sellingPrice: _readInt(d['sellingPrice']),
+            sellingPrice: sellingPrice,
             revision: doc.revision,
             createdAt: doc.createdAtMs,
             updatedAt: doc.updatedAtMs,
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applyCustomer(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.customers,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
+    final creditLimit = _readStrictInt(
+      d['creditLimit'],
+      field: 'creditLimit',
+      fallback: 0,
+    );
     await _db
         .into(_db.customers)
         .insertOnConflictUpdate(
@@ -858,7 +1034,7 @@ class PullWorker {
             taxId: Value(_readNullableString(d['taxId'])),
             nationalId: Value(_readNullableString(d['nationalId'])),
             addressJson: Value(_encodeNullableJson(d['address'])),
-            creditLimit: Value(_readInt(d['creditLimit'])),
+            creditLimit: Value(creditLimit),
             isActive: Value(_readBool(d['isActive'], fallback: true)),
             revision: doc.revision,
             createdAt: doc.createdAtMs,
@@ -866,21 +1042,22 @@ class PullWorker {
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<_DocApplyOutcome> _applySupplier(
     PullDocument doc, {
-    required bool detectGap,
+    required bool detectAnomaly,
   }) async {
     final existing = await (_db.select(
       _db.suppliers,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
-      return const _DocApplyOutcome(applied: false);
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
     await _db
         .into(_db.suppliers)
@@ -898,7 +1075,7 @@ class PullWorker {
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   /// Rebases `stock_snapshot` from `stockLevels/{branchId}_{productId}` without
@@ -908,7 +1085,6 @@ class PullWorker {
     PullDocument doc, {
     required String fallbackBranchId,
     required String deviceId,
-    required bool detectGap,
   }) async {
     final d = doc.data;
     final parts = doc.id.split('_');
@@ -921,7 +1097,9 @@ class PullWorker {
       fallback: parts.length >= 2 ? parts.sublist(1).join('_') : '',
     );
     if (branchId.isEmpty || productId.isEmpty) {
-      return const _DocApplyOutcome(applied: false);
+      throw const _InvalidPullDocumentException(
+        'Missing branchId or productId on stockLevels doc',
+      );
     }
 
     final existing =
@@ -934,15 +1112,22 @@ class PullWorker {
     if (existing != null && doc.revision <= existing.revision) {
       return const _DocApplyOutcome(applied: false);
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
+
+    final quantityMilli = _readStrictInt(
+      d['quantityMilli'],
+      field: 'quantityMilli',
+      fallback: 0,
+    );
 
     final rawSeqMap = d['lastSeqByDevice'];
     var incomingAppliedSeq = 0;
     if (rawSeqMap is Map) {
       final rawSeq = rawSeqMap[deviceId];
-      if (rawSeq is num) {
-        incomingAppliedSeq = rawSeq.toInt();
+      if (rawSeq != null) {
+        incomingAppliedSeq = _readStrictInt(
+          rawSeq,
+          field: 'lastSeqByDevice[$deviceId]',
+        );
       }
     }
     final effectiveAppliedSeq = existing == null
@@ -955,7 +1140,7 @@ class PullWorker {
           StockSnapshotCompanion.insert(
             branchId: branchId,
             productId: productId,
-            quantityMilli: Value(_readInt(d['quantityMilli'])),
+            quantityMilli: Value(quantityMilli),
             appliedSeq: Value(effectiveAppliedSeq),
             revision: Value(doc.revision),
             updatedAt: doc.updatedAtMs,
@@ -977,26 +1162,18 @@ class PullWorker {
               .go();
     }
 
-    return _DocApplyOutcome(
-      applied: true,
-      compactedMovements: compacted,
-      revisionGap: gap,
-    );
+    return _DocApplyOutcome(applied: true, compactedMovements: compacted);
   }
 
-  Future<_DocApplyOutcome> _applyPartyBalance(
-    PullDocument doc, {
-    required bool detectGap,
-  }) async {
+  Future<_DocApplyOutcome> _applyPartyBalance(PullDocument doc) async {
     final existing = await (_db.select(
       _db.partyBalances,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
     if (existing != null && doc.revision <= existing.revision) {
       return const _DocApplyOutcome(applied: false);
     }
-    final gap =
-        detectGap && existing != null && doc.revision > existing.revision + 1;
     final d = doc.data;
+    final balance = _readStrictInt(d['balance'], field: 'balance', fallback: 0);
     final parts = doc.id.split('_');
     final partyType = _readString(
       d['partyType'],
@@ -1014,12 +1191,12 @@ class PullWorker {
             id: doc.id,
             partyType: partyType,
             partyId: partyId,
-            balance: Value(_readInt(d['balance'])),
+            balance: Value(balance),
             revision: Value(doc.revision),
             updatedAt: doc.updatedAtMs,
           ),
         );
-    return _DocApplyOutcome(applied: true, revisionGap: gap);
+    return const _DocApplyOutcome(applied: true);
   }
 
   Future<void> _upsertSyncState({
@@ -1038,17 +1215,52 @@ class PullWorker {
         );
   }
 
+  static void _validateRevision(PullDocument doc) {
+    if (doc.revision < 1) {
+      throw _InvalidPullDocumentException(
+        'Invalid non-positive/non-integral revision (${doc.revision})',
+      );
+    }
+  }
+
   static String _readString(Object? value, {String fallback = ''}) =>
       value is String ? value : fallback;
 
   static String? _readNullableString(Object? value) =>
       value is String && value.isNotEmpty ? value : null;
 
-  static int _readInt(Object? value, {int fallback = 0}) =>
-      value is num ? value.toInt() : fallback;
+  /// Strictly parses an integer field (`int` or integral finite `double`).
+  ///
+  /// Throws [_InvalidPullDocumentException] on fractional `double`s, `NaN`,
+  /// `Infinity`, or non-numeric types so money/quantity fields are never
+  /// silently truncated.
+  static int _readStrictInt(
+    Object? value, {
+    required String field,
+    int? fallback,
+  }) {
+    if (value == null) {
+      if (fallback != null) return fallback;
+      throw _InvalidPullDocumentException('Missing integer field "$field"');
+    }
+    if (value is int) return value;
+    if (value is double) {
+      if (!value.isFinite || value != value.truncateToDouble()) {
+        throw _InvalidPullDocumentException(
+          'Non-integral numeric value $value for "$field"',
+        );
+      }
+      return value.toInt();
+    }
+    throw _InvalidPullDocumentException(
+      'Expected integer for "$field", got ${value.runtimeType}',
+    );
+  }
 
-  static int? _readNullableInt(Object? value) =>
-      value is num ? value.toInt() : null;
+  static int? _readStrictNullableInt(Object? value, {required String field}) {
+    if (value == null) return null;
+    return _readStrictInt(value, field: field);
+  }
 
   static bool _readBool(Object? value, {bool fallback = false}) =>
       value is bool ? value : fallback;
@@ -1060,21 +1272,32 @@ class PullWorker {
   }
 }
 
+class _InvalidPullDocumentException implements Exception {
+  const new(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'InvalidPullDocumentException: $message';
+}
+
 class _PageApplyResult {
   const new({
     required this.appliedCount,
     required this.skippedStaleCount,
+    required this.invalidDocCount,
     required this.tombstoneCount,
     required this.compactedMovementsCount,
-    required this.revisionGapDetected,
+    required this.cursorAnomalyDetected,
     required this.nextCursor,
   });
 
   final int appliedCount;
   final int skippedStaleCount;
+  final int invalidDocCount;
   final int tombstoneCount;
   final int compactedMovementsCount;
-  final bool revisionGapDetected;
+  final bool cursorAnomalyDetected;
   final PullCursor nextCursor;
 }
 
@@ -1082,10 +1305,10 @@ class _DocApplyOutcome {
   const new({
     required this.applied,
     this.compactedMovements = 0,
-    this.revisionGap = false,
+    this.cursorAnomaly = false,
   });
 
   final bool applied;
   final int compactedMovements;
-  final bool revisionGap;
+  final bool cursorAnomaly;
 }

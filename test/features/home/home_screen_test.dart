@@ -88,7 +88,7 @@ void main() {
                   pendingCount: 4,
                   poisonCount: 1,
                   failedCount: 2,
-                  lastPushAtMs: DateTime.utc(
+                  lastSyncAtMs: DateTime.utc(
                     2026,
                     12,
                     15,

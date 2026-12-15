@@ -214,6 +214,14 @@ abstract interface class SyncPullSource {
   });
 }
 
+/// Callback invoked when a pulled Firestore document fails strict schema
+/// validation (e.g. non-integral money/quantity) and is skipped (`TAS2-78`).
+typedef PullInvalidDocumentCallback = void Function(
+  String collection,
+  String docId,
+  String reason,
+);
+
 /// Per-collection outcome produced by `PullWorker`.
 class PullCollectionSummary {
   const new({
@@ -222,9 +230,10 @@ class PullCollectionSummary {
     this.fetchedCount = 0,
     this.appliedCount = 0,
     this.skippedStaleCount = 0,
+    this.invalidDocCount = 0,
     this.tombstoneCount = 0,
     this.compactedMovementsCount = 0,
-    this.revisionGapDetected = false,
+    this.cursorAnomalyDetected = false,
     this.finalCursor = PullCursor.initial,
     this.error,
   });
@@ -234,9 +243,10 @@ class PullCollectionSummary {
   final int fetchedCount;
   final int appliedCount;
   final int skippedStaleCount;
+  final int invalidDocCount;
   final int tombstoneCount;
   final int compactedMovementsCount;
-  final bool revisionGapDetected;
+  final bool cursorAnomalyDetected;
   final PullCursor finalCursor;
   final String? error;
 
@@ -248,19 +258,23 @@ class PullRunSummary {
   const new({
     this.collections = const <PullCollectionSummary>[],
     this.fullSnapshotRun = false,
-    this.fullSnapshotReconciledGap = false,
+    this.fullSnapshotCollections = const <String>{},
+    this.fullSnapshotReconciledAnomaly = false,
   });
 
   final List<PullCollectionSummary> collections;
   final bool fullSnapshotRun;
-  final bool fullSnapshotReconciledGap;
+  final Set<String> fullSnapshotCollections;
+  final bool fullSnapshotReconciledAnomaly;
 
   int get totalFetched => collections.fold(0, (sum, c) => sum + c.fetchedCount);
   int get totalApplied => collections.fold(0, (sum, c) => sum + c.appliedCount);
   int get totalSkippedStale =>
       collections.fold(0, (sum, c) => sum + c.skippedStaleCount);
+  int get totalInvalidDocs =>
+      collections.fold(0, (sum, c) => sum + c.invalidDocCount);
   int get totalTombstones =>
       collections.fold(0, (sum, c) => sum + c.tombstoneCount);
   bool get hasErrors => collections.any((c) => !c.succeeded);
-  bool get anyRevisionGap => collections.any((c) => c.revisionGapDetected);
+  bool get anyCursorAnomaly => collections.any((c) => c.cursorAnomalyDetected);
 }

@@ -91,10 +91,10 @@ class FirestoreSyncPullSource implements SyncPullSource {
     );
   }
 
-  /// Executes the two list queries required by `firestore.rules` (lines
-  /// 324–326) so devices only read members assigned to their branch or all
-  /// branches (`branchIds == []`), then merges, deduplicates, and sorts by
-  /// `(updatedAtMs, id)`.
+  /// Executes the two bounded, ordered list queries required by
+  /// `firestore.rules` (lines 324–326) so devices only read members assigned
+  /// to their branch or all branches (`branchIds == []`), then merges both
+  /// `pageSize + 1` slices cleanly by `(updatedAtMs, id)`.
   Future<PullPage> _fetchMembersDualQuery({
     required CollectionReference<Map<String, dynamic>> colRef,
     required String branchId,
@@ -102,35 +102,73 @@ class FirestoreSyncPullSource implements SyncPullSource {
     required PullCursor? pageAfterCursor,
     required int pageSize,
   }) async {
-    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
-      colRef
-          .where('branchIds', arrayContains: branchId)
-          .where('updatedAt', isGreaterThanOrEqualTo: windowTs)
-          .get(),
-      colRef
-          .where('branchIds', isEqualTo: const <String>[])
-          .where('updatedAt', isGreaterThanOrEqualTo: windowTs)
-          .get(),
-    ]);
+    var branchQuery = colRef
+        .where('branchIds', arrayContains: branchId)
+        .where('updatedAt', isGreaterThanOrEqualTo: windowTs)
+        .orderBy('updatedAt')
+        .orderBy(FieldPath.documentId);
 
-    final byId = <String, PullDocument>{};
-    for (final snap in results) {
-      for (final doc in snap.docs) {
-        byId[doc.id] = parseDocumentMap(doc.id, doc.data());
-      }
+    var allBranchesQuery = colRef
+        .where('branchIds', isEqualTo: const <String>[])
+        .where('updatedAt', isGreaterThanOrEqualTo: windowTs)
+        .orderBy('updatedAt')
+        .orderBy(FieldPath.documentId);
+
+    if (pageAfterCursor != null && !pageAfterCursor.isInitial) {
+      final cursorValues = <Object>[
+        Timestamp.fromMillisecondsSinceEpoch(pageAfterCursor.updatedAtMs),
+        pageAfterCursor.docId,
+      ];
+      branchQuery = branchQuery.startAfter(cursorValues);
+      allBranchesQuery = allBranchesQuery.startAfter(cursorValues);
     }
 
-    final sorted = byId.values.toList()
+    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
+      branchQuery.limit(pageSize + 1).get(),
+      allBranchesQuery.limit(pageSize + 1).get(),
+    ]);
+
+    final branchDocs = results[0].docs
+        .map((doc) => parseDocumentMap(doc.id, doc.data()))
+        .toList(growable: false);
+    final allBranchesDocs = results[1].docs
+        .map((doc) => parseDocumentMap(doc.id, doc.data()))
+        .toList(growable: false);
+
+    return mergeMembersDualPages(
+      branchDocs: branchDocs,
+      allBranchesDocs: allBranchesDocs,
+      pageSize: pageSize,
+      pageAfterCursor: pageAfterCursor,
+    );
+  }
+
+  /// Merges two pre-ordered `limit(pageSize + 1)` slices from the `members`
+  /// dual query into a single deduplicated, cursor-paginated [PullPage].
+  static PullPage mergeMembersDualPages({
+    required List<PullDocument> branchDocs,
+    required List<PullDocument> allBranchesDocs,
+    required int pageSize,
+    required PullCursor? pageAfterCursor,
+  }) {
+    final byId = <String, PullDocument>{};
+    for (final doc in branchDocs) {
+      byId[doc.id] = doc;
+    }
+    for (final doc in allBranchesDocs) {
+      byId[doc.id] = doc;
+    }
+
+    final merged = byId.values.toList()
       ..sort((a, b) => a.cursor.compareTo(b.cursor));
 
-    final filtered = pageAfterCursor == null || pageAfterCursor.isInitial
-        ? sorted
-        : sorted
-              .where((doc) => doc.cursor.compareTo(pageAfterCursor) > 0)
-              .toList(growable: false);
-
-    final hasMore = filtered.length > pageSize;
-    final pageDocs = hasMore ? filtered.sublist(0, pageSize) : filtered;
+    final hasMore =
+        merged.length > pageSize ||
+        branchDocs.length > pageSize ||
+        allBranchesDocs.length > pageSize;
+    final pageDocs = merged.length > pageSize
+        ? merged.sublist(0, pageSize)
+        : merged;
 
     return PullPage(
       documents: pageDocs,
@@ -149,7 +187,19 @@ class FirestoreSyncPullSource implements SyncPullSource {
     final createdAtMs = parseEpochMs(rawData['createdAt']) ?? updatedAtMs;
     final deletedAtMs = parseEpochMs(rawData['deletedAt']);
     final revRaw = rawData['revision'];
-    final revision = revRaw is num ? revRaw.toInt() : 1;
+    final int revision;
+    if (revRaw == null) {
+      revision = 1;
+    } else if (revRaw is int) {
+      revision = revRaw;
+    } else if (revRaw is double &&
+        revRaw.isFinite &&
+        revRaw == revRaw.truncateToDouble()) {
+      revision = revRaw.toInt();
+    } else {
+      // Non-integral or malformed revision — rejected by PullWorker.
+      revision = -1;
+    }
 
     return PullDocument(
       id: id,
@@ -161,12 +211,16 @@ class FirestoreSyncPullSource implements SyncPullSource {
     );
   }
 
-  /// Converts Firestore `Timestamp`, `DateTime`, `int`, or ISO-8601 `String`
-  /// into epoch milliseconds UTC.
+  /// Converts Firestore `Timestamp`, `DateTime`, integral `num`, or ISO-8601
+  /// `String` into epoch milliseconds UTC.
   static int? parseEpochMs(Object? value) {
     if (value == null) return null;
     if (value is int) return value;
-    if (value is num) return value.toInt();
+    if (value is double &&
+        value.isFinite &&
+        value == value.truncateToDouble()) {
+      return value.toInt();
+    }
     if (value is Timestamp) return value.millisecondsSinceEpoch;
     if (value is DateTime) return value.toUtc().millisecondsSinceEpoch;
     if (value is String && value.isNotEmpty) {
