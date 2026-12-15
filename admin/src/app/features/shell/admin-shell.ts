@@ -16,17 +16,35 @@ import { AuthService } from '../../core/auth/auth.service';
 import { formatRoleLabel } from '../../core/models/admin.models';
 import { ALL_BRANCHES_VALUE, TenantContextService } from '../../core/tenant/tenant-context.service';
 
-interface AdminNavItem {
+export interface AdminNavItem {
   readonly path: string;
   readonly label: string;
+  readonly requiredPermissions: readonly string[];
   readonly badge?: string;
 }
 
 const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
-  { path: '/overview', label: 'نظرة عامة' },
-  { path: '/companies', label: 'الشركات والإعدادات', badge: 'قريباً' },
-  { path: '/members', label: 'المستخدمون والأدوار', badge: 'قريباً' },
-  { path: '/products', label: 'المنتجات والأصناف', badge: 'قريباً' },
+  { path: '/overview', label: 'نظرة عامة', requiredPermissions: [] },
+  {
+    path: '/companies',
+    label: 'الشركات والفروع',
+    requiredPermissions: ['admin.settings', 'admin.branches'],
+  },
+  {
+    path: '/members',
+    label: 'المستخدمون والأدوار',
+    requiredPermissions: ['admin.members', 'admin.roles'],
+  },
+  {
+    path: '/products',
+    label: 'المنتجات والأسعار',
+    requiredPermissions: ['products.edit', 'products.price_change'],
+  },
+  {
+    path: '/devices',
+    label: 'أجهزة نقطة البيع',
+    requiredPermissions: ['admin.devices'],
+  },
 ];
 
 @Component({
@@ -54,7 +72,11 @@ export class AdminShellComponent {
   private readonly breakpointObserver = inject(BreakpointObserver);
   protected readonly tenant = inject(TenantContextService);
 
-  protected readonly navItems = ADMIN_NAV_ITEMS;
+  protected readonly navItems = computed<readonly AdminNavItem[]>(() =>
+    ADMIN_NAV_ITEMS.filter((item) =>
+      this.tenant.hasAnyPermission(item.requiredPermissions),
+    ),
+  );
   protected readonly allBranchesValue = ALL_BRANCHES_VALUE;
   protected readonly useEmulators = environment.useEmulators;
 

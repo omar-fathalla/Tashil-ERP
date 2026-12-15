@@ -17,7 +17,7 @@
 
     <nav aria-label="القائمة الرئيسية للوحة الإدارة">
       <mat-nav-list class="sidenav-links">
-        @for (item of navItems; track item.path) {
+        @for (item of navItems(); track item.path) {
           <a
             mat-list-item
             [routerLink]="item.path"
@@ -38,7 +38,7 @@
     <div class="sidenav-footer">
       <mat-divider />
       <div class="readonly-banner">
-        وضع القراءة فقط مفعل في هذه المرحلة
+        متصل بخدمات Cloud Functions
       </div>
       @if (useEmulators) {
         <div class="emulator-note">متصل بالمحاكي المحلي</div>

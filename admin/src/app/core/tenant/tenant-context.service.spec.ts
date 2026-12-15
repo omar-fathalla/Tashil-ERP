@@ -87,6 +87,7 @@ describe('TenantContextService', () => {
             code: 'MAIN',
             kind: 'store',
             isActive: true,
+            address: null,
           },
         ],
         'comp-2': [
@@ -97,6 +98,7 @@ describe('TenantContextService', () => {
             code: 'MAADI',
             kind: 'store',
             isActive: true,
+            address: null,
           },
           {
             id: 'b3',
@@ -105,6 +107,7 @@ describe('TenantContextService', () => {
             code: 'NASR',
             kind: 'warehouse',
             isActive: true,
+            address: null,
           },
         ],
       },
@@ -188,6 +191,7 @@ describe('TenantContextService', () => {
             code: 'B1',
             kind: 'store',
             isActive: true,
+            address: null,
           },
           {
             id: 'b2',
@@ -196,6 +200,7 @@ describe('TenantContextService', () => {
             code: 'B2',
             kind: 'store',
             isActive: true,
+            address: null,
           },
         ],
       },
@@ -256,6 +261,7 @@ describe('TenantContextService', () => {
             code: 'B1',
             kind: 'store',
             isActive: true,
+            address: null,
           },
         ],
       },

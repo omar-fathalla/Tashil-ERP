@@ -73,6 +73,7 @@ describe('AdminShellComponent & OverviewPageComponent', () => {
             code: 'DTWN',
             kind: 'store',
             isActive: true,
+            address: null,
           },
           {
             id: 'b2',
@@ -81,6 +82,7 @@ describe('AdminShellComponent & OverviewPageComponent', () => {
             code: 'OBOUR',
             kind: 'warehouse',
             isActive: false,
+            address: null,
           },
         ],
       },
@@ -91,7 +93,7 @@ describe('AdminShellComponent & OverviewPageComponent', () => {
     const shellEl = shellFixture.nativeElement as HTMLElement;
 
     expect(shellEl.querySelector('mat-sidenav-container')?.getAttribute('dir')).toBe('rtl');
-    expect(shellEl.textContent).toContain('وضع القراءة فقط مفعل في هذه المرحلة');
+    expect(shellEl.textContent).toContain('متصل بخدمات Cloud Functions');
     expect(shellEl.textContent).toContain('عمر فتح الله');
     expect(shellEl.textContent).toContain('مالك الشركة');
 
@@ -123,5 +125,55 @@ describe('AdminShellComponent & OverviewPageComponent', () => {
     const fixture = TestBed.createComponent(OverviewPageComponent);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('لا توجد شركات مرتبطة بهذا الحساب');
+  });
+
+  it('hides restricted navigation items when signed-in user is a cashier', async () => {
+    await setup({
+      initialSession: {
+        uid: 'u-cashier',
+        email: 'cashier@tashil.eg',
+        displayName: 'كاشير الفرع',
+        claims: { ...DEFAULT_ADMIN_CLAIMS, role: 'cashier', bids: ['b1'] },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-c1',
+          companyName: 'متجر النيل',
+          roleId: 'cashier',
+          status: 'active',
+        },
+      ],
+      rolesByCompany: {
+        'comp-1': [
+          {
+            id: 'cashier',
+            companyId: 'comp-1',
+            name: 'كاشير',
+            nameEn: 'Cashier',
+            isSystem: true,
+            permissions: [
+              'products.view',
+              'inventory.view',
+              'pos.sell',
+              'shifts.open_close',
+              'shifts.cash_in',
+              'parties.view',
+            ],
+            maxDiscountBp: 0,
+            revision: 1,
+          },
+        ],
+      },
+    });
+
+    const shellFixture = TestBed.createComponent(AdminShellComponent);
+    shellFixture.detectChanges();
+    const navText = shellFixture.nativeElement.querySelector('nav')?.textContent ?? '';
+    expect(navText).toContain('نظرة عامة');
+    expect(navText).not.toContain('الشركات والفروع');
+    expect(navText).not.toContain('المستخدمون والأدوار');
+    expect(navText).not.toContain('المنتجات والأسعار');
+    expect(navText).not.toContain('أجهزة نقطة البيع');
   });
 });

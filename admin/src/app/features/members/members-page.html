@@ -1,0 +1,260 @@
+<section class="members-page" dir="rtl">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">المستخدمون والأدوار</h1>
+      <p class="page-subtitle">
+        إدارة فريق العمل وربط الحسابات وتحديث الأدوار والـ Custom Claims فورياً.
+      </p>
+    </div>
+
+    <button mat-stroked-button type="button" [disabled]="loading()" (click)="refresh()">
+      تحديث القائمة
+    </button>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل المستخدمين والأدوار" />
+  }
+
+  @if (statusMessage(); as message) {
+    <div class="feedback-banner feedback-banner--success" role="status">{{ message }}</div>
+  }
+  @if (errorMessage(); as error) {
+    <div class="feedback-banner feedback-banner--error" role="alert">{{ error }}</div>
+  }
+
+  <mat-tab-group>
+    <mat-tab label="المستخدمون والعضويات">
+      <div class="tab-workspace">
+        <mat-card appearance="outlined" class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>{{ editingMemberId() ? 'تعديل مستخدم' : 'إضافة مستخدم للشركة' }}</h2>
+              <p class="panel-caption">
+                عند ربط Auth UID نشط، يحدّث الخادم Custom Claims وتنعكس الصلاحيات مباشرة.
+              </p>
+            </div>
+            @if (editingMemberId()) {
+              <button mat-button type="button" (click)="resetMemberForm()">إلغاء التعديل</button>
+            }
+          </div>
+
+          <form class="form-grid" [formGroup]="memberForm" (ngSubmit)="saveMember()" novalidate>
+            <mat-form-field appearance="outline">
+              <mat-label>الاسم المعروض</mat-label>
+              <input matInput formControlName="displayName" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>رقم الهاتف</mat-label>
+              <input matInput dir="ltr" formControlName="phone" placeholder="+201001234567" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Firebase Auth UID (اختياري)</mat-label>
+              <input matInput dir="ltr" formControlName="uid" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>الدور</mat-label>
+              <mat-select formControlName="roleId">
+                @for (role of roles(); track role.id) {
+                  <mat-option [value]="role.id">{{ role.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>الفروع المصرح بها (اتركه فارغاً لكل الفروع)</mat-label>
+              <mat-select formControlName="branchIds" multiple>
+                @for (branch of tenant.branches(); track branch.id) {
+                  <mat-option [value]="branch.id">{{ branch.name }} ({{ branch.code }})</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>PIN سريع للكاشير (4 إلى 6 أرقام)</mat-label>
+              <input
+                matInput
+                type="password"
+                dir="ltr"
+                formControlName="pin"
+                placeholder="اتركه فارغاً للإبقاء على الحالي"
+              />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>حالة العضوية</mat-label>
+              <mat-select formControlName="status">
+                <mat-option value="active">نشط</mat-option>
+                <mat-option value="invited">مدعو</mat-option>
+                <mat-option value="disabled">موقوف</mat-option>
+              </mat-select>
+            </mat-form-field>
+
+            <div class="full-span actions-row">
+              <button mat-flat-button type="submit" [disabled]="savingMember()">
+                {{
+                  savingMember()
+                    ? 'جاري الحفظ وتحديث Claims...'
+                    : editingMemberId()
+                      ? 'حفظ تعديل المستخدم'
+                      : 'إضافة المستخدم'
+                }}
+              </button>
+            </div>
+          </form>
+        </mat-card>
+
+        <mat-card appearance="outlined" class="panel-card">
+          <h2 class="table-heading">أعضاء الشركة ({{ members().length }})</h2>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>الاسم</th>
+                  <th>الدور</th>
+                  <th>نطاق الفروع</th>
+                  <th>Auth UID</th>
+                  <th>PIN</th>
+                  <th>الحالة</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (member of members(); track member.id) {
+                  <tr>
+                    <td>{{ member.displayName }}</td>
+                    <td>{{ roleLabel(member.roleId) }}</td>
+                    <td>{{ branchScopeLabel(member.branchIds) }}</td>
+                    <td dir="ltr">{{ member.uid || 'PIN فقط' }}</td>
+                    <td>{{ member.hasPin ? 'مضبوط' : '—' }}</td>
+                    <td>
+                      <span
+                        class="tashil-status-badge"
+                        [class.tashil-status-badge--success]="member.status === 'active'"
+                        [class.tashil-status-badge--warning]="member.status !== 'active'"
+                      >
+                        {{
+                          member.status === 'active'
+                            ? 'نشط'
+                            : member.status === 'invited'
+                              ? 'مدعو'
+                              : 'موقوف'
+                        }}
+                      </span>
+                    </td>
+                    <td>
+                      <button mat-button type="button" (click)="editMember(member)">تعديل</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </mat-card>
+      </div>
+    </mat-tab>
+
+    <mat-tab label="الأدوار والصلاحيات">
+      <div class="tab-workspace">
+        <mat-card appearance="outlined" class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>{{ editingRoleId() ? 'تعديل صلاحيات الدور' : 'إنشاء دور مخصص' }}</h2>
+              <p class="panel-caption">
+                دور المالك يمتلك كافة الصلاحيات تلقائياً؛ يمكن تعديل الأدوار الأخرى أو إنشاء أدوار جديدة.
+              </p>
+            </div>
+            @if (editingRoleId()) {
+              <button mat-button type="button" (click)="resetRoleForm()">دور جديد</button>
+            }
+          </div>
+
+          <form class="form-grid" [formGroup]="roleForm" (ngSubmit)="saveRole()" novalidate>
+            <mat-form-field appearance="outline">
+              <mat-label>اسم الدور</mat-label>
+              <input matInput formControlName="name" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>الاسم بالإنجليزية (اختياري)</mat-label>
+              <input matInput dir="ltr" formControlName="nameEn" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>أقصى نسبة خصم (%)</mat-label>
+              <input matInput dir="ltr" formControlName="maxDiscountPercentText" placeholder="10" />
+            </mat-form-field>
+
+            <div class="full-span permissions-grid">
+              @for (group of permissionGroups; track group.group) {
+                <div class="permission-group">
+                  <div class="permission-group-title">{{ group.group }}</div>
+                  @for (perm of group.items; track perm.id) {
+                    <mat-checkbox
+                      [checked]="selectedPermissions().has(perm.id)"
+                      [disabled]="editingRoleId() === 'owner'"
+                      (change)="togglePermission(perm.id, $event.checked)"
+                    >
+                      {{ perm.label }}
+                    </mat-checkbox>
+                  }
+                </div>
+              }
+            </div>
+
+            <div class="full-span actions-row">
+              <button
+                mat-flat-button
+                type="submit"
+                [disabled]="savingRole() || editingRoleId() === 'owner'"
+              >
+                {{
+                  editingRoleId() === 'owner'
+                    ? 'دور المالك محمي'
+                    : savingRole()
+                      ? 'جاري حفظ الدور...'
+                      : 'حفظ الدور والصلاحيات'
+                }}
+              </button>
+            </div>
+          </form>
+        </mat-card>
+
+        <mat-card appearance="outlined" class="panel-card">
+          <h2 class="table-heading">الأدوار المعرّفة ({{ roles().length }})</h2>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>الدور</th>
+                  <th>النوع</th>
+                  <th>عدد الصلاحيات</th>
+                  <th>سقف الخصم</th>
+                  <th>إجراء</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (role of roles(); track role.id) {
+                  <tr>
+                    <td>{{ role.name }}</td>
+                    <td>{{ role.isSystem ? 'نظام' : 'مخصص' }}</td>
+                    <td>{{ role.id === 'owner' ? 'كل الصلاحيات' : role.permissions.length }}</td>
+                    <td>{{ role.maxDiscountBp / 100 }}%</td>
+                    <td>
+                      <button mat-button type="button" (click)="editRole(role)">
+                        {{ role.id === 'owner' ? 'عرض' : 'تعديل' }}
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </mat-card>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</section>
