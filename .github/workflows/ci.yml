@@ -46,6 +46,8 @@ jobs:
               - '.github/workflows/ci.yml'
             admin:
               - 'admin/**'
+              - 'functions/**'
+              - 'firestore.rules'
               - 'firebase.json'
               - '.github/workflows/ci.yml'
 
@@ -345,14 +347,34 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: admin/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Install admin dependencies
         run: npm ci --prefix admin
       - name: Lint admin
         run: npm --prefix admin run lint
-      - name: Test admin
+      - name: Run admin unit and component tests
         run: npm --prefix admin test -- --watch=false
-      - name: Build admin
+      - name: Build admin production bundle
         run: npm --prefix admin run build
+      - name: Build functions for Firebase Emulators
+        working-directory: functions
+        run: npm ci && npm run build
+      - name: Cache Firebase emulators
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-15.39.0
+      - name: Install Firebase CLI and Playwright Chromium
+        run: |
+          npm install -g firebase-tools@15.39.0
+          npx --prefix admin playwright install --with-deps chromium
+      - name: Run Playwright smoke suite against Firebase Emulators
+        env:
+          NG_CLI_ANALYTICS: 'false'
+        run: firebase emulators:exec --project tashil-erp-dev --only auth,firestore,functions "npm --prefix admin run e2e"
 
   ci-ok:
     name: ci-ok
