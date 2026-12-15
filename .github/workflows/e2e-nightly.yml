@@ -1,0 +1,125 @@
+name: E2E Nightly
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC (04:00 Cairo). Not required by CI/ci-ok.
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-e2e:
+    name: Patrol Android E2E (API 33)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Install pub dependencies and Patrol CLI
+        run: |
+          flutter pub get
+          dart pub global activate patrol_cli 4.10.0
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare dev google-services.json (secret or ephemeral CI placeholder)
+        env:
+          GOOGLE_SERVICES_DEV_B64: ${{ secrets.GOOGLE_SERVICES_DEV_B64 }}
+        run: |
+          mkdir -p android/app/src/dev
+          if [ -n "${GOOGLE_SERVICES_DEV_B64:-}" ]; then
+            echo "$GOOGLE_SERVICES_DEV_B64" | base64 -d > android/app/src/dev/google-services.json
+          else
+            cat <<'JSON' > android/app/src/dev/google-services.json
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "tashil-erp-dev",
+              "storage_bucket": "tashil-erp-dev.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.tashil.erp.dev"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [
+                  {
+                    "current_key": "CI_PLACEHOLDER_NOT_A_REAL_KEY"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
+          fi
+
+      - name: Enable KVM for hardware-accelerated emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Patrol E2E smoke test on Android API 33 emulator
+        id: e2e
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -e
+            mkdir -p e2e-artifacts
+            adb logcat -c
+            status=0
+            patrol test --flavor dev --target integration_test/smoke_test.dart --no-uninstall --verbose || status=$?
+            adb logcat -d > e2e-artifacts/logcat.txt || true
+            if [ "$status" -ne 0 ]; then
+              adb exec-out screencap -p > e2e-artifacts/emulator-failure.png || true
+              exit "$status"
+            fi
+
+      - name: Upload E2E screenshots and logs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-nightly-failures
+          path: |
+            e2e-artifacts/
+            build/app/outputs/patrol/
+            build/app/reports/androidTests/
+            build/patrol_*.html
+          if-no-files-found: warn
+          retention-days: 14

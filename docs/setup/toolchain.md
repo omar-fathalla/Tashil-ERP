@@ -9,6 +9,7 @@
 | **Node.js** | `24` (`>=24.12`, Cloud Functions 2nd gen `nodejs24`) | `.nvmrc`, `.node-version`, `functions/package.json`, `firebase.json`, `.github/workflows/ci.yml` |
 | **Java (JDK)** | `21` (Temurin) | `.github/workflows/ci.yml` (Android Gradle & Firebase Emulators) |
 | **Firebase CLI** | `firebase-tools@15.39.0` | `.github/workflows/ci.yml` (emulators cached at `~/.cache/firebase/emulators`) |
+| **Patrol CLI** | `patrol_cli@4.10.0` (`patrol: ^4.12.0`) | `.github/workflows/e2e-nightly.yml`, [`docs/setup/e2e.md`](./e2e.md) |
 
 ## Required CI Check (`ci-ok`)
 
