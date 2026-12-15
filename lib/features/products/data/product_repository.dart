@@ -1333,6 +1333,27 @@ class ProductRepository {
             .write(StockWasteCompanion(linesJson: Value(updated)));
       }
     }
+
+    final pendingPurchases = await (_db.select(
+      _db.purchases,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+    for (final row in pendingPurchases) {
+      final updated = rewriteLinesJson(row.linesJson);
+      if (updated != null) {
+        await (_db.update(_db.purchases)..where((t) => t.id.equals(row.id)))
+            .write(PurchasesCompanion(linesJson: Value(updated)));
+      }
+    }
+
+    final pDrafts = await _db.select(_db.purchaseDrafts).get();
+    for (final row in pDrafts) {
+      final updated = rewriteLinesJson(row.linesJson);
+      if (updated != null) {
+        await (_db.update(_db.purchaseDrafts)
+              ..where((t) => t.id.equals(row.id)))
+            .write(PurchaseDraftsCompanion(linesJson: Value(updated)));
+      }
+    }
   }
 
   /// Watches unresolved offline product duplicate-barcode conflicts from

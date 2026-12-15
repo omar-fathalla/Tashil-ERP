@@ -1051,9 +1051,15 @@ async function runSingleOrderedPass(
       const levelKey = buildStockLevelId(m.branchId, m.productId);
       const acc = accumulators.get(levelKey)!;
 
-      // Resolve unitCost: SALE/WASTE/etc. fall back to product's current costPrice
-      // when caller omitted unitCost (0).
-      const resolvedUnitCost = m.unitCost > 0 ? m.unitCost : pInfo.costPrice;
+      // Resolve unitCost: PURCHASE explicitly supplies its base-unit cost
+      // (including 0 for bonus/free lines), while SALE/WASTE/etc. fall back
+      // to the product's current costPrice when omitted (0).
+      const resolvedUnitCost =
+        m.sourceType === "PURCHASE"
+          ? m.unitCost
+          : m.unitCost > 0
+            ? m.unitCost
+            : pInfo.costPrice;
 
       if (
         m.updatesWeightedCost &&
