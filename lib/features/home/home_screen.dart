@@ -17,6 +17,7 @@ import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/categories_units_screen.dart';
+import 'package:tashil_erp/features/inventory/presentation/inventory_operations_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_balance_screen.dart';
 import 'package:tashil_erp/features/parties/presentation/parties_screen.dart';
@@ -303,6 +304,23 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const StockAlertsScreen(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: TashilSpacing.sm),
+            Card(
+              child: ListTile(
+                key: const Key('home_inventory_operations_tile'),
+                leading: const Icon(Icons.fact_check_outlined),
+                title: const Text('الجرد والتسويات والتالف'),
+                subtitle: const Text(
+                  'جرد بالباركود، تسجيل التالف، رصيد أول المدة وتقرير التسويات',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const InventoryOperationsScreen(),
                   ),
                 ),
               ),

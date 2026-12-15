@@ -459,7 +459,7 @@ class InventoryService {
     // ONE Drift transaction so no concurrent local sale/movement on this
     // device can interleave between reading `expectedMilli` and writing `COUNT`
     // variances.
-    return await _db.transaction<CommittedStockCount>(() async {
+    final committedCount = await _db.transaction<CommittedStockCount>(() async {
       final productsById = await _loadActiveProducts(productIds);
       final availableByProduct = await _stockReader.availableMany(
         branchId: branchId,
@@ -587,6 +587,8 @@ class InventoryService {
       );
       return committed.value;
     });
+    await _committer.runAfterCommit();
+    return committedCount;
   }
 
   // ---------------------------------------------------------------------------
