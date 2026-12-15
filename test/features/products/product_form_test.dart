@@ -673,6 +673,10 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_save_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('product_form_save_button')));
         await tester.pumpAndSettle();
 
@@ -968,6 +972,10 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_save_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('product_form_save_button')));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
