@@ -1,3 +1,4 @@
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
@@ -7,6 +8,7 @@ import {
   sweepStuckProjections,
 } from "./projectorEngine";
 import { isProjectedCollection } from "./registry";
+import { sweepRevokedDeviceAuth } from "./revokedDeviceAuth";
 
 /**
  * Firestore document creation trigger (`sync-strategy §11.4`, `§12.5`,
@@ -74,6 +76,27 @@ export const sweepProjections = onSchedule(
   }
 );
 
+/**
+ * Scheduled Auth lockout sweep for soft-revoked POS devices
+ * (`sync-strategy §3.2`, `TAS2-82`).
+ *
+ * Runs every 15 minutes in `Africa/Cairo`: disables `device_<did>` and revokes
+ * refresh tokens once either the device's outbox queue has drained or 72 hours
+ * have elapsed since `revokedAt`, writing a `device.auth_disabled` audit log.
+ */
+export const disableRevokedDevicesAuth = onSchedule(
+  {
+    schedule: "every 15 minutes",
+    region: REGION,
+    timeZone: "Africa/Cairo",
+    timeoutSeconds: 120,
+  },
+  async () => {
+    await sweepRevokedDeviceAuth(getFirestore(), getAuth());
+  }
+);
+
 export * from "./errorClassification";
 export * from "./projectorEngine";
 export * from "./registry";
+export * from "./revokedDeviceAuth";

@@ -154,46 +154,60 @@ class PushWorker {
     // expired or is missing), select up to `batchSize` eligible `pending` rows
     // in strict `seq ASC` order, and transition them to `in_flight` with a
     // lease (`next_attempt_at = nowMs + inFlightTimeoutMs`).
-    final batchRows = await _db.transaction<List<OutboxRow>>(() async {
-      await (_db.update(_db.syncOutbox)..where(
-            (t) =>
-                t.status.equals('in_flight') &
-                (t.nextAttemptAt.isNull() |
-                    t.nextAttemptAt.isSmallerOrEqualValue(nowMs)),
-          ))
-          .write(
-            const SyncOutboxCompanion(
-              status: Value('pending'),
-              nextAttemptAt: Value(null),
+    final batchSelection = await _db
+        .transaction<({List<OutboxRow> rows, int remainingPending})>(() async {
+          await (_db.update(_db.syncOutbox)..where(
+                (t) =>
+                    t.status.equals('in_flight') &
+                    (t.nextAttemptAt.isNull() |
+                        t.nextAttemptAt.isSmallerOrEqualValue(nowMs)),
+              ))
+              .write(
+                const SyncOutboxCompanion(
+                  status: Value('pending'),
+                  nextAttemptAt: Value(null),
+                ),
+              );
+
+          final eligible =
+              await (_db.select(_db.syncOutbox)
+                    ..where(
+                      (t) =>
+                          t.status.equals('pending') &
+                          (t.nextAttemptAt.isNull() |
+                              t.nextAttemptAt.isSmallerOrEqualValue(nowMs)),
+                    )
+                    ..orderBy([(t) => OrderingTerm.asc(t.seq)])
+                    ..limit(batchSize))
+                  .get();
+
+          if (eligible.isEmpty) {
+            return (rows: const <OutboxRow>[], remainingPending: 0);
+          }
+
+          final seqs = eligible.map((r) => r.seq).toList(growable: false);
+          await (_db.update(
+            _db.syncOutbox,
+          )..where((t) => t.seq.isIn(seqs))).write(
+            SyncOutboxCompanion(
+              status: const Value('in_flight'),
+              nextAttemptAt: Value(nowMs + inFlightTimeoutMs),
             ),
           );
 
-      final eligible =
-          await (_db.select(_db.syncOutbox)
-                ..where(
-                  (t) =>
-                      t.status.equals('pending') &
-                      (t.nextAttemptAt.isNull() |
-                          t.nextAttemptAt.isSmallerOrEqualValue(nowMs)),
-                )
-                ..orderBy([(t) => OrderingTerm.asc(t.seq)])
-                ..limit(batchSize))
-              .get();
+          final countExp = _db.syncOutbox.seq.count();
+          final remainingRow =
+              await (_db.selectOnly(_db.syncOutbox)
+                    ..addColumns([countExp])
+                    ..where(_db.syncOutbox.status.equals('pending')))
+                  .getSingle();
+          final remainingPending = remainingRow.read(countExp) ?? 0;
 
-      if (eligible.isEmpty) {
-        return const <OutboxRow>[];
-      }
+          return (rows: eligible, remainingPending: remainingPending);
+        });
 
-      final seqs = eligible.map((r) => r.seq).toList(growable: false);
-      await (_db.update(_db.syncOutbox)..where((t) => t.seq.isIn(seqs))).write(
-        SyncOutboxCompanion(
-          status: const Value('in_flight'),
-          nextAttemptAt: Value(nowMs + inFlightTimeoutMs),
-        ),
-      );
-
-      return eligible;
-    });
+    final batchRows = batchSelection.rows;
+    final remainingPendingCount = batchSelection.remainingPending;
 
     if (batchRows.isEmpty) {
       return const PushRunSummary();
@@ -250,6 +264,7 @@ class PushWorker {
     final request = SyncPushRequest(
       items: List<SyncPushItem>.unmodifiable(sendableItems),
       deviceNowMs: nowMs,
+      remainingPendingCount: remainingPendingCount,
     );
 
     SyncPushResponse response;

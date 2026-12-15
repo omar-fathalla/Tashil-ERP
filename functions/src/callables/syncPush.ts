@@ -354,14 +354,28 @@ export const syncPush = onCall(
       });
 
       const nowTs = FieldValue.serverTimestamp();
-      tx.update(deviceRef, {
+      const deviceUpdate: Record<string, unknown> = {
         lastAckedSeq: progress.nextLastAckedSeq,
         lastChainHash: progress.nextLastChainHash,
         clockOffsetMs: progress.clockOffsetMs,
         clockSkew: progress.clockSkew,
         lastPushAt: nowTs,
         updatedAt: nowTs,
-      });
+      };
+      if (batch.remainingPendingCount !== undefined) {
+        deviceUpdate.outboxPendingCount = batch.remainingPendingCount;
+        const isSoftRevoked =
+          freshData.status === "revoked" &&
+          freshData.immediateLockout !== true;
+        if (isSoftRevoked) {
+          if (batch.remainingPendingCount === 0) {
+            deviceUpdate.outboxDrainedAt = nowTs;
+          } else {
+            deviceUpdate.outboxDrainedAt = null;
+          }
+        }
+      }
+      tx.update(deviceRef, deviceUpdate);
 
       return progress;
     });

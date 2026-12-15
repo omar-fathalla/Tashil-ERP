@@ -99,6 +99,7 @@ export interface VerifiedDeviceClaims {
 export interface ParsedSyncPushBatch {
   docs: unknown[];
   deviceNowMs?: number;
+  remainingPendingCount?: number;
 }
 
 export interface ValidatedSyncPushItem {
@@ -218,6 +219,24 @@ export function parseSyncPushBatch(rawData: unknown): ParsedSyncPushBatch {
     deviceNowMs = rawData.deviceNowMs;
   }
 
+  let remainingPendingCount: number | undefined;
+  if (
+    rawData.remainingPendingCount !== undefined &&
+    rawData.remainingPendingCount !== null
+  ) {
+    if (
+      typeof rawData.remainingPendingCount !== "number" ||
+      !Number.isSafeInteger(rawData.remainingPendingCount) ||
+      rawData.remainingPendingCount < 0
+    ) {
+      throw new HttpsError(
+        "invalid-argument",
+        "syncPush 'remainingPendingCount' must be a non-negative integer."
+      );
+    }
+    remainingPendingCount = rawData.remainingPendingCount;
+  }
+
   let lastSeq = 0;
   for (let i = 0; i < docs.length; i++) {
     const rawItem = docs[i];
@@ -243,7 +262,7 @@ export function parseSyncPushBatch(rawData: unknown): ParsedSyncPushBatch {
     lastSeq = seq;
   }
 
-  return { docs, deviceNowMs };
+  return { docs, deviceNowMs, remainingPendingCount };
 }
 
 /**
