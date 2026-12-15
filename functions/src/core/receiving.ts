@@ -386,10 +386,10 @@ export function validatePurchaseReturnPayload(
       return { ok: false, reason: "invalid_purchase_return_base_quantity" };
     }
 
-    const expectedTax = data.pricesIncludeVat
-      ? roundMulDiv(line.lineNet, line.vatRateBp, 10000 + line.vatRateBp)
-      : roundMulDiv(line.lineNet, line.vatRateBp, 10000);
-    if (line.lineTax !== expectedTax) {
+    if (line.vatRateBp === 0 && line.lineTax !== 0) {
+      return { ok: false, reason: "invalid_purchase_return_line_tax" };
+    }
+    if (data.pricesIncludeVat && line.lineTax > line.lineNet) {
       return { ok: false, reason: "invalid_purchase_return_line_tax" };
     }
 
@@ -521,24 +521,84 @@ export type PurchaseReturnTargetValidation =
   | {
       readonly ok: true;
       readonly nextReturnedByLineNo: Record<string, number>;
+      readonly nextReturnedNetByLineNo: Record<string, number>;
+      readonly nextReturnedTaxByLineNo: Record<string, number>;
       readonly nextReturnIds: string[];
     }
   | { readonly ok: false; readonly reason: string };
 
 /**
+ * Computes exact expected `lineNet` and `lineTax` for a partial or final
+ * supplier purchase return line (`TAS2-43`).
+ *
+ * Across multiple partial returns, per-return rounding can exceed the original
+ * line (e.g., `lineNet = 200` for 3 units returned `1 + 1 + 1` → `67 + 67 + 67
+ * = 201`). When a return completes the full original quantity
+ * (`prevReturnedBase + retBaseQty === origBaseQty`), the remainder
+ * (`origLineNet - prevReturnedNet`, `origLineTax - prevReturnedTax`) is
+ * required so cumulative returns equal the original line to the exact piastre.
+ * Intermediate partial returns are also capped at the remaining unreturned net
+ * and tax so cumulative amounts can never exceed the original purchase line.
+ */
+export function computeExpectedPurchaseReturnLineAmounts(options: {
+  origBaseQty: number;
+  origLineNet: number;
+  origLineTax: number;
+  retBaseQty: number;
+  prevReturnedBase: number;
+  prevReturnedNet: number;
+  prevReturnedTax: number;
+  vatRateBp: number;
+  pricesIncludeVat: boolean;
+}): { readonly expectedLineNet: number; readonly expectedLineTax: number } {
+  const remainingNet = Math.max(0, options.origLineNet - options.prevReturnedNet);
+  const remainingTax = Math.max(0, options.origLineTax - options.prevReturnedTax);
+
+  if (options.prevReturnedBase + options.retBaseQty === options.origBaseQty) {
+    return {
+      expectedLineNet: remainingNet,
+      expectedLineTax: remainingTax,
+    };
+  }
+
+  const rawNet = roundMulDiv(
+    options.origLineNet,
+    options.retBaseQty,
+    options.origBaseQty
+  );
+  const expectedLineNet = Math.min(rawNet, remainingNet);
+  const rawTax = options.pricesIncludeVat
+    ? roundMulDiv(expectedLineNet, options.vatRateBp, 10000 + options.vatRateBp)
+    : roundMulDiv(expectedLineNet, options.vatRateBp, 10000);
+  const expectedLineTax = Math.min(rawTax, remainingTax);
+  return { expectedLineNet, expectedLineTax };
+}
+
+function readIntRecord(
+  exists: boolean,
+  rawMap: unknown
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (
+    exists &&
+    typeof rawMap === "object" &&
+    rawMap !== null &&
+    !Array.isArray(rawMap)
+  ) {
+    for (const [k, v] of Object.entries(rawMap as Record<string, unknown>)) {
+      if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Verifies a `purchaseReturns/{id}` push against the target `purchases/{purchaseId}`,
  * its void lock `purchaseVoidLocks/{purchaseId}`, and cumulative returned
- * quantities in `purchaseReturnProgress/{purchaseId}` inside the `syncPush`
- * transaction (`TAS2-43`).
- *
- * Guarantees:
- * - Target purchase exists, belongs to the same branch, and is NOT voided.
- * - Header `paymentMethod`, `supplierId`, and `pricesIncludeVat` match the
- *   original purchase so credit balance adjustments cannot be forged.
- * - Every returned line matches the original line's `productId`,
- *   `unitFactorMilli`, `unitCost`, `vatRateBp`, `trackStock`, and exact
- *   pro-rata `lineNet = roundMulDiv(origLineNet, retBaseQty, origBaseQty)`.
- * - Cumulative `returnedByLineNo[lineNo] + retBaseQty <= origBaseQty`.
+ * quantities/net/tax in `purchaseReturnProgress/{purchaseId}` inside the
+ * `syncPush` transaction (`TAS2-43`).
  */
 export function validatePurchaseReturnTarget(options: {
   purchaseExists: boolean;
@@ -589,20 +649,18 @@ export function validatePurchaseReturnTarget(options: {
     }
   }
 
-  const prevReturned: Record<string, number> = {};
-  const rawPrevMap = options.returnProgressData?.returnedByLineNo;
-  if (
-    options.returnProgressExists &&
-    typeof rawPrevMap === "object" &&
-    rawPrevMap !== null &&
-    !Array.isArray(rawPrevMap)
-  ) {
-    for (const [k, v] of Object.entries(rawPrevMap as Record<string, unknown>)) {
-      if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) {
-        prevReturned[k] = v;
-      }
-    }
-  }
+  const prevReturned = readIntRecord(
+    options.returnProgressExists,
+    options.returnProgressData?.returnedByLineNo
+  );
+  const prevReturnedNet = readIntRecord(
+    options.returnProgressExists,
+    options.returnProgressData?.returnedNetByLineNo
+  );
+  const prevReturnedTax = readIntRecord(
+    options.returnProgressExists,
+    options.returnProgressData?.returnedTaxByLineNo
+  );
 
   const prevIds = Array.isArray(options.returnProgressData?.returnIds)
     ? (options.returnProgressData!.returnIds as unknown[]).filter(
@@ -610,7 +668,19 @@ export function validatePurchaseReturnTarget(options: {
       )
     : [];
   const alreadyRecorded = prevIds.includes(options.returnDocId);
+  if (alreadyRecorded) {
+    return {
+      ok: true,
+      nextReturnedByLineNo: prevReturned,
+      nextReturnedNetByLineNo: prevReturnedNet,
+      nextReturnedTaxByLineNo: prevReturnedTax,
+      nextReturnIds: prevIds,
+    };
+  }
+
   const nextReturned: Record<string, number> = { ...prevReturned };
+  const nextReturnedNet: Record<string, number> = { ...prevReturnedNet };
+  const nextReturnedTax: Record<string, number> = { ...prevReturnedTax };
 
   for (const rLine of retLines) {
     const lineNo = typeof rLine.lineNo === "number" ? rLine.lineNo : -1;
@@ -637,26 +707,56 @@ export function validatePurchaseReturnTarget(options: {
     const retBaseQty =
       typeof rLine.baseQuantityMilli === "number" ? rLine.baseQuantityMilli : 0;
     const origLineNet = typeof oLine.lineNet === "number" ? oLine.lineNet : 0;
-    const expectedLineNet = roundMulDiv(origLineNet, retBaseQty, origBaseQty);
-    if (rLine.lineNet !== expectedLineNet) {
-      return { ok: false, reason: "purchase_return_line_net_mismatch" };
-    }
+    const origLineTax = typeof oLine.lineTax === "number" ? oLine.lineTax : 0;
+    const retLineNet = typeof rLine.lineNet === "number" ? rLine.lineNet : 0;
+    const retLineTax = typeof rLine.lineTax === "number" ? rLine.lineTax : 0;
 
     const key = String(lineNo);
-    const already = prevReturned[key] ?? 0;
-    const nextQty = alreadyRecorded ? already : already + retBaseQty;
+    const alreadyQty = prevReturned[key] ?? 0;
+    const alreadyNet = prevReturnedNet[key] ?? 0;
+    const alreadyTax = prevReturnedTax[key] ?? 0;
+    const nextQty = alreadyQty + retBaseQty;
     if (nextQty > origBaseQty) {
       return { ok: false, reason: "purchase_return_qty_exceeded" };
     }
+
+    const { expectedLineNet, expectedLineTax } =
+      computeExpectedPurchaseReturnLineAmounts({
+        origBaseQty,
+        origLineNet,
+        origLineTax,
+        retBaseQty,
+        prevReturnedBase: alreadyQty,
+        prevReturnedNet: alreadyNet,
+        prevReturnedTax: alreadyTax,
+        vatRateBp: origVatBp,
+        pricesIncludeVat: retPricesIncludeVat,
+      });
+
+    if (
+      retLineNet !== expectedLineNet ||
+      alreadyNet + retLineNet > origLineNet
+    ) {
+      return { ok: false, reason: "purchase_return_line_net_mismatch" };
+    }
+    if (
+      retLineTax !== expectedLineTax ||
+      alreadyTax + retLineTax > origLineTax
+    ) {
+      return { ok: false, reason: "purchase_return_line_tax_mismatch" };
+    }
+
     nextReturned[key] = nextQty;
+    nextReturnedNet[key] = alreadyNet + retLineNet;
+    nextReturnedTax[key] = alreadyTax + retLineTax;
   }
 
   return {
     ok: true,
     nextReturnedByLineNo: nextReturned,
-    nextReturnIds: alreadyRecorded
-      ? prevIds
-      : [...prevIds, options.returnDocId],
+    nextReturnedNetByLineNo: nextReturnedNet,
+    nextReturnedTaxByLineNo: nextReturnedTax,
+    nextReturnIds: [...prevIds, options.returnDocId],
   };
 }
 

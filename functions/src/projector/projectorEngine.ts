@@ -1307,17 +1307,21 @@ async function runSingleOrderedPass(
 
     for (const key of touchedPartyBalances) {
       const balAcc = partyBalanceAccumulators.get(key)!;
-      tx.set(partyBalanceRefs.get(key)!, {
-        id: key,
-        companyId,
-        partyType: balAcc.partyType,
-        partyId: balAcc.partyId,
-        customerId: balAcc.partyType === "customer" ? balAcc.partyId : null,
-        supplierId: balAcc.partyType === "supplier" ? balAcc.partyId : null,
-        balance: balAcc.balance,
-        revision: balAcc.revision + 1,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
+      tx.set(
+        partyBalanceRefs.get(key)!,
+        {
+          id: key,
+          companyId,
+          partyType: balAcc.partyType,
+          partyId: balAcc.partyId,
+          customerId: balAcc.partyType === "customer" ? balAcc.partyId : null,
+          supplierId: balAcc.partyType === "supplier" ? balAcc.partyId : null,
+          balance: balAcc.balance,
+          revision: balAcc.revision + 1,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
     }
 
     const nextState = normalizeProjectionState(

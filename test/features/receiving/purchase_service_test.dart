@@ -1227,6 +1227,68 @@ void main() {
         ),
         throwsA(isA<PurchaseException>()),
       );
+
+      // 7) Cumulative 1+1+1 pro-rata rounding stays exact on final return
+      //    (lineNet 200 for 3 units, exclusive 14% VAT -> tax 28, total 228:
+      //    67 + 67 + 66 = 200, 9 + 9 + 10 = 28, 76 + 76 + 76 = 228;
+      //    never over-credits to 201!).
+      final divPurchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierId: _supplierId,
+        supplierName: 'مورد التقريب',
+        paymentMethod: PurchasePaymentMethod.credit,
+        pricesIncludeVat: false,
+        lines: const <PurchaseLineInput>[
+          PurchaseLineInput(
+            productId: _prodMilk,
+            quantityMilli: 3000,
+            purchaseUnitCost: 67,
+            lineDiscount: 1,
+            vatRateBp: 1400,
+          ),
+        ],
+      );
+      expect(divPurchase.lines.single.lineNet, 200);
+      expect(divPurchase.lines.single.lineTax, 28);
+      expect(divPurchase.total, 228);
+
+      final r1 = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: divPurchase.id,
+        reason: 'مرتجع 1 من 3',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      final r2 = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: divPurchase.id,
+        reason: 'مرتجع 2 من 3',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      final r3 = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: divPurchase.id,
+        reason: 'مرتجع 3 من 3',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      expect([r1.subTotal, r2.subTotal, r3.subTotal], [67, 67, 66]);
+      expect([r1.tax, r2.tax, r3.tax], [9, 9, 10]);
+      expect(r1.subTotal + r2.subTotal + r3.subTotal, 200);
+      expect(r1.tax + r2.tax + r3.tax, 28);
+      expect(r1.total + r2.total + r3.total, 228);
     });
   });
 }

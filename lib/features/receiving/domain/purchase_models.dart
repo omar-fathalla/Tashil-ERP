@@ -521,30 +521,67 @@ bool inferPurchasePricesIncludeVat(List<PurchaseLineSnapshot> lines) {
   return false;
 }
 
+/// Cumulative already-returned quantities and amounts for one original
+/// purchase line across prior `purchase_returns` documents (`TAS2-43`).
+@immutable
+class PurchaseLineReturnProgress {
+  const new({
+    this.baseQuantityMilli = 0,
+    this.netPiastres = 0,
+    this.taxPiastres = 0,
+  });
+
+  final int baseQuantityMilli;
+  final int netPiastres;
+  final int taxPiastres;
+}
+
 /// Computes exact pro-rata return amounts for returning [quantityMilli] of
 /// [originalLine] at the original purchase's `unitCost` and VAT mode
 /// (`core-schema §1.4`, `TAS2-43`).
+///
+/// Tracks cumulative [prior] returns so partial returns can never over-credit
+/// the supplier across rounding boundaries (e.g. `lineNet = 200` for 3 units
+/// returned `1 + 1 + 1` → `67 + 67 + 66 = 200`, never `201`): when a return
+/// completes the full original quantity, exact remaining net & tax are used;
+/// intermediate partial returns are capped at the remaining unreturned amounts.
 PurchaseReturnLineSnapshot computeProRataReturnLine({
   required PurchaseLineSnapshot originalLine,
   required int quantityMilli,
   required bool pricesIncludeVat,
+  PurchaseLineReturnProgress prior = const PurchaseLineReturnProgress(),
 }) {
   final baseQtyMilli = computeBaseQuantityMilli(
     quantityMilli: quantityMilli,
     unitFactorMilli: originalLine.unitFactorMilli,
   );
-  final lineNet = roundMulDiv(
-    originalLine.lineNet,
-    baseQtyMilli,
-    originalLine.baseQuantityMilli,
-  );
-  final lineTax = pricesIncludeVat
-      ? roundMulDiv(
-          lineNet,
-          originalLine.vatRateBp,
-          10000 + originalLine.vatRateBp,
-        )
-      : roundMulDiv(lineNet, originalLine.vatRateBp, 10000);
+  final remainingNet = originalLine.lineNet - prior.netPiastres;
+  final safeRemainingNet = remainingNet < 0 ? 0 : remainingNet;
+  final remainingTax = originalLine.lineTax - prior.taxPiastres;
+  final safeRemainingTax = remainingTax < 0 ? 0 : remainingTax;
+
+  final int lineNet;
+  final int lineTax;
+  if (prior.baseQuantityMilli + baseQtyMilli ==
+      originalLine.baseQuantityMilli) {
+    lineNet = safeRemainingNet;
+    lineTax = safeRemainingTax;
+  } else {
+    final rawNet = roundMulDiv(
+      originalLine.lineNet,
+      baseQtyMilli,
+      originalLine.baseQuantityMilli,
+    );
+    lineNet = rawNet > safeRemainingNet ? safeRemainingNet : rawNet;
+    final rawTax = pricesIncludeVat
+        ? roundMulDiv(
+            lineNet,
+            originalLine.vatRateBp,
+            10000 + originalLine.vatRateBp,
+          )
+        : roundMulDiv(lineNet, originalLine.vatRateBp, 10000);
+    lineTax = rawTax > safeRemainingTax ? safeRemainingTax : rawTax;
+  }
   final lineTotal = pricesIncludeVat ? lineNet : lineNet + lineTax;
 
   return PurchaseReturnLineSnapshot(

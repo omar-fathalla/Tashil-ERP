@@ -769,14 +769,27 @@ class PurchaseService {
   // Supplier purchase returns (`purchaseReturns/{id}`, TAS2-43)
   // ---------------------------------------------------------------------------
 
+  /// Returns cumulative already-returned quantities and net/tax amounts keyed
+  /// by original `lineNo` across all committed `purchase_returns` for
+  /// [purchaseId].
+  Future<Map<int, PurchaseLineReturnProgress>> getReturnedProgressByLine(
+    String purchaseId,
+  ) async {
+    final rows = await (_db.select(
+      _db.purchaseReturns,
+    )..where((t) => t.purchaseId.equals(purchaseId))).get();
+    return _sumReturnedProgressByLine(rows);
+  }
+
   /// Returns cumulative already-returned base quantities (`*Milli`) keyed by
   /// original `lineNo` across all committed `purchase_returns` for
   /// [purchaseId].
   Future<Map<int, int>> getReturnedBaseQtyByLine(String purchaseId) async {
-    final rows = await (_db.select(
-      _db.purchaseReturns,
-    )..where((t) => t.purchaseId.equals(purchaseId))).get();
-    return _sumReturnedBaseQtyByLine(rows);
+    final progress = await getReturnedProgressByLine(purchaseId);
+    return <int, int>{
+      for (final entry in progress.entries)
+        entry.key: entry.value.baseQuantityMilli,
+    };
   }
 
   /// Loads all committed supplier returns for [purchaseId], newest first.
@@ -959,7 +972,7 @@ class PurchaseService {
       final priorReturns = await (_db.select(
         _db.purchaseReturns,
       )..where((t) => t.purchaseId.equals(purchaseId))).get();
-      final alreadyReturnedByLine = _sumReturnedBaseQtyByLine(priorReturns);
+      final priorProgressByLine = _sumReturnedProgressByLine(priorReturns);
 
       final seenLineNos = <int>{};
       final returnLines = <PurchaseReturnLineSnapshot>[];
@@ -977,19 +990,26 @@ class PurchaseService {
             'أحد الأصناف المختارة غير موجود في فاتورة الاستلام الأصلية.',
           );
         }
-        final snapshot = computeProRataReturnLine(
-          originalLine: orig,
+        final prior =
+            priorProgressByLine[orig.lineNo] ??
+            const PurchaseLineReturnProgress();
+        final remainingBase = orig.baseQuantityMilli - prior.baseQuantityMilli;
+        final requestedBase = computeBaseQuantityMilli(
           quantityMilli: input.quantityMilli,
-          pricesIncludeVat: pricesIncludeVat,
+          unitFactorMilli: orig.unitFactorMilli,
         );
-        final alreadyReturned = alreadyReturnedByLine[orig.lineNo] ?? 0;
-        final remainingBase = orig.baseQuantityMilli - alreadyReturned;
-        if (snapshot.baseQuantityMilli > remainingBase) {
+        if (requestedBase > remainingBase) {
           throw PurchaseException(
             'الكمية المرتجعة لصنف "${orig.productName}" تتجاوز الكمية '
             'المتبقية في الفاتورة.',
           );
         }
+        final snapshot = computeProRataReturnLine(
+          originalLine: orig,
+          quantityMilli: input.quantityMilli,
+          pricesIncludeVat: pricesIncludeVat,
+          prior: prior,
+        );
         returnLines.add(snapshot);
         subTotal += snapshot.lineNet;
         tax += snapshot.lineTax;
@@ -1371,18 +1391,33 @@ class PurchaseService {
     );
   }
 
-  static Map<int, int> _sumReturnedBaseQtyByLine(List<PurchaseReturnRow> rows) {
-    final totals = <int, int>{};
+  static Map<int, PurchaseLineReturnProgress> _sumReturnedProgressByLine(
+    List<PurchaseReturnRow> rows,
+  ) {
+    final baseByLine = <int, int>{};
+    final netByLine = <int, int>{};
+    final taxByLine = <int, int>{};
     for (final row in rows) {
       final rawList = jsonDecode(row.linesJson) as List<dynamic>;
       for (final entry in rawList) {
         final map = (entry as Map<Object?, Object?>).cast<String, Object?>();
         final lineNo = (map['lineNo']! as num).toInt();
         final baseQty = (map['baseQuantityMilli']! as num).toInt();
-        totals[lineNo] = (totals[lineNo] ?? 0) + baseQty;
+        final lineNet = (map['lineNet'] as num?)?.toInt() ?? 0;
+        final lineTax = (map['lineTax'] as num?)?.toInt() ?? 0;
+        baseByLine[lineNo] = (baseByLine[lineNo] ?? 0) + baseQty;
+        netByLine[lineNo] = (netByLine[lineNo] ?? 0) + lineNet;
+        taxByLine[lineNo] = (taxByLine[lineNo] ?? 0) + lineTax;
       }
     }
-    return totals;
+    return <int, PurchaseLineReturnProgress>{
+      for (final lineNo in baseByLine.keys)
+        lineNo: PurchaseLineReturnProgress(
+          baseQuantityMilli: baseByLine[lineNo] ?? 0,
+          netPiastres: netByLine[lineNo] ?? 0,
+          taxPiastres: taxByLine[lineNo] ?? 0,
+        ),
+    };
   }
 
   static PurchaseDraft _mapDraftRow(PurchaseDraftRow row) {

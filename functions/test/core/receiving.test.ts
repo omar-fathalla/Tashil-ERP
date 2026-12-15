@@ -916,7 +916,16 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
     expect(
       validatePurchaseReturnPayload({
         ...validReturnPayload,
-        lines: [{ ...validReturnLine, lineTax: 100 }],
+        lines: [{ ...validReturnLine, vatRateBp: 0, lineTax: 100 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_line_tax" });
+    expect(
+      validatePurchaseReturnPayload({
+        ...validReturnPayload,
+        pricesIncludeVat: true,
+        tax: 15000,
+        total: 12000,
+        lines: [{ ...validReturnLine, lineTax: 15000, lineTotal: 12000 }],
       })
     ).toEqual({ ok: false, reason: "invalid_purchase_return_line_tax" });
     expect(
@@ -948,6 +957,8 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
     expect(t1).toEqual({
       ok: true,
       nextReturnedByLineNo: { "1": 12000 },
+      nextReturnedNetByLineNo: { "1": 12000 },
+      nextReturnedTaxByLineNo: { "1": 1680 },
       nextReturnIds: [RET_ID_1],
     });
 
@@ -960,6 +971,8 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
         returnProgressExists: true,
         returnProgressData: {
           returnedByLineNo: { "1": 12000 },
+          returnedNetByLineNo: { "1": 12000 },
+          returnedTaxByLineNo: { "1": 1680 },
           returnIds: [RET_ID_1],
         },
         returnDocId: RET_ID_1,
@@ -969,6 +982,8 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
     ).toEqual({
       ok: true,
       nextReturnedByLineNo: { "1": 12000 },
+      nextReturnedNetByLineNo: { "1": 12000 },
+      nextReturnedTaxByLineNo: { "1": 1680 },
       nextReturnIds: [RET_ID_1],
     });
 
@@ -1065,6 +1080,8 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
         returnProgressExists: true,
         returnProgressData: {
           returnedByLineNo: { "1": 18000 },
+          returnedNetByLineNo: { "1": 18000 },
+          returnedTaxByLineNo: { "1": 2520 },
           returnIds: [RET_ID_1],
         },
         returnDocId: RET_ID_2,
@@ -1072,6 +1089,177 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
         returnPayload: validReturnPayload,
       })
     ).toEqual({ ok: false, reason: "purchase_return_qty_exceeded" });
+
+    // Cumulative 1+1+1 rounding test (`TAS2-43` Finding #2):
+    // 3 units for lineNet 200, exclusive 14% VAT (lineTax 28, lineTotal 228):
+    // Return 1 -> net 67, tax 9, total 76
+    // Return 2 -> net 67, tax 9, total 76
+    // Return 3 -> MUST use remainder net 66 (NOT 67 -> 201), tax 10, total 76!
+    const threeUnitOrig = {
+      branchId: BRANCH_ID,
+      supplierId: SUPPLIER_ID,
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      total: 228,
+      lines: [
+        {
+          lineNo: 1,
+          productId: PROD_ID,
+          productName: "صنف مقسوم على 3",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 3000,
+          baseQuantityMilli: 3000,
+          purchaseUnitCost: 67,
+          unitCost: 67,
+          lineDiscount: 1,
+          vatRateBp: 1400,
+          lineGross: 201,
+          lineNet: 200,
+          lineTax: 28,
+          lineTotal: 228,
+          trackStock: true,
+        },
+      ],
+    };
+    const makeOneUnitRet = (lineNet: number, lineTax: number) => ({
+      returnNo: "PRN-DIV3",
+      purchaseId: PURCHASE_ID,
+      purchaseNo: "PUR-DIV3",
+      branchId: BRANCH_ID,
+      createdBy: MEMBER_ID,
+      supplierId: SUPPLIER_ID,
+      supplierName: "شركة الألبان",
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      reason: "مرتجع جزئي",
+      subTotal: lineNet,
+      tax: lineTax,
+      total: lineNet + lineTax,
+      lines: [
+        {
+          lineNo: 1,
+          productId: PROD_ID,
+          productName: "صنف مقسوم على 3",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 1000,
+          baseQuantityMilli: 1000,
+          unitCost: 67,
+          vatRateBp: 1400,
+          lineNet,
+          lineTax,
+          lineTotal: lineNet + lineTax,
+          trackStock: true,
+        },
+      ],
+    });
+    const RET_DIV_1 = "01JABCDEF00000000000000041";
+    const RET_DIV_2 = "01JABCDEF00000000000000042";
+    const RET_DIV_3 = "01JABCDEF00000000000000043";
+
+    const d1 = validatePurchaseReturnTarget({
+      purchaseExists: true,
+      purchaseData: threeUnitOrig,
+      voidLockExists: false,
+      returnProgressExists: false,
+      returnDocId: RET_DIV_1,
+      branchId: BRANCH_ID,
+      returnPayload: makeOneUnitRet(67, 9),
+    });
+    expect(d1).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 1000 },
+      nextReturnedNetByLineNo: { "1": 67 },
+      nextReturnedTaxByLineNo: { "1": 9 },
+      nextReturnIds: [RET_DIV_1],
+    });
+
+    const d2 = validatePurchaseReturnTarget({
+      purchaseExists: true,
+      purchaseData: threeUnitOrig,
+      voidLockExists: false,
+      returnProgressExists: true,
+      returnProgressData: {
+        returnedByLineNo: { "1": 1000 },
+        returnedNetByLineNo: { "1": 67 },
+        returnedTaxByLineNo: { "1": 9 },
+        returnIds: [RET_DIV_1],
+      },
+      returnDocId: RET_DIV_2,
+      branchId: BRANCH_ID,
+      returnPayload: makeOneUnitRet(67, 9),
+    });
+    expect(d2).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 2000 },
+      nextReturnedNetByLineNo: { "1": 134 },
+      nextReturnedTaxByLineNo: { "1": 18 },
+      nextReturnIds: [RET_DIV_1, RET_DIV_2],
+    });
+
+    // Rejects over-crediting 67 (which would sum to 201 > 200) on 3rd return
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: threeUnitOrig,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 2000 },
+          returnedNetByLineNo: { "1": 134 },
+          returnedTaxByLineNo: { "1": 18 },
+          returnIds: [RET_DIV_1, RET_DIV_2],
+        },
+        returnDocId: RET_DIV_3,
+        branchId: BRANCH_ID,
+        returnPayload: makeOneUnitRet(67, 9),
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_line_net_mismatch" });
+
+    // Rejects wrong remainder tax (9 instead of 10) on 3rd return
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: threeUnitOrig,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 2000 },
+          returnedNetByLineNo: { "1": 134 },
+          returnedTaxByLineNo: { "1": 18 },
+          returnIds: [RET_DIV_1, RET_DIV_2],
+        },
+        returnDocId: RET_DIV_3,
+        branchId: BRANCH_ID,
+        returnPayload: makeOneUnitRet(66, 9),
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_line_tax_mismatch" });
+
+    // Accepts exact remainder (net 66, tax 10 -> cumulative net 200, tax 28)
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: threeUnitOrig,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 2000 },
+          returnedNetByLineNo: { "1": 134 },
+          returnedTaxByLineNo: { "1": 18 },
+          returnIds: [RET_DIV_1, RET_DIV_2],
+        },
+        returnDocId: RET_DIV_3,
+        branchId: BRANCH_ID,
+        returnPayload: makeOneUnitRet(66, 10),
+      })
+    ).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 3000 },
+      nextReturnedNetByLineNo: { "1": 200 },
+      nextReturnedTaxByLineNo: { "1": 28 },
+      nextReturnIds: [RET_DIV_1, RET_DIV_2, RET_DIV_3],
+    });
 
     // Party ledger entry derivation for credit purchase vs return vs cash
     expect(buildAccountEntryId("PURCHASE_RETURN", RET_ID_1)).toBe(

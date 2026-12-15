@@ -58,7 +58,8 @@ class _PurchaseReturnScreenState extends ConsumerState<PurchaseReturnScreen> {
       <int, TextEditingController>{};
   final Map<int, int> _qtyMilliByLine = <int, int>{};
 
-  Map<int, int> _alreadyReturnedBaseByLine = const <int, int>{};
+  Map<int, PurchaseLineReturnProgress> _priorProgressByLine =
+      const <int, PurchaseLineReturnProgress>{};
   int? _supplierBalancePiastres;
   String _storeName = 'تسهيل';
   String? _branchName;
@@ -81,7 +82,10 @@ class _PurchaseReturnScreenState extends ConsumerState<PurchaseReturnScreen> {
       _qtyMilliByLine[line.lineNo] = 0;
     }
     if (widget.initialAlreadyReturnedBaseByLine != null) {
-      _alreadyReturnedBaseByLine = widget.initialAlreadyReturnedBaseByLine!;
+      _priorProgressByLine = <int, PurchaseLineReturnProgress>{
+        for (final entry in widget.initialAlreadyReturnedBaseByLine!.entries)
+          entry.key: PurchaseLineReturnProgress(baseQuantityMilli: entry.value),
+      };
       _supplierBalancePiastres = widget.initialSupplierBalancePiastres;
       _loading = false;
     } else {
@@ -102,7 +106,7 @@ class _PurchaseReturnScreenState extends ConsumerState<PurchaseReturnScreen> {
     try {
       final service = ref.read(purchaseServiceProvider);
       final db = ref.read(appDatabaseProvider);
-      final returned = await service.getReturnedBaseQtyByLine(
+      final progress = await service.getReturnedProgressByLine(
         widget.purchase.id,
       );
 
@@ -123,7 +127,7 @@ class _PurchaseReturnScreenState extends ConsumerState<PurchaseReturnScreen> {
 
       if (!mounted) return;
       setState(() {
-        _alreadyReturnedBaseByLine = returned;
+        _priorProgressByLine = progress;
         _supplierBalancePiastres = supplierBal;
         if (companyRow != null && companyRow.tradeName.trim().isNotEmpty) {
           _storeName = companyRow.tradeName.trim();
@@ -141,7 +145,8 @@ class _PurchaseReturnScreenState extends ConsumerState<PurchaseReturnScreen> {
   }
 
   int _remainingPurchaseQtyMilli(PurchaseLineSnapshot line) {
-    final alreadyBase = _alreadyReturnedBaseByLine[line.lineNo] ?? 0;
+    final alreadyBase =
+        _priorProgressByLine[line.lineNo]?.baseQuantityMilli ?? 0;
     final remainingBase = math.max(0, line.baseQuantityMilli - alreadyBase);
     if (remainingBase == 0) return 0;
     return roundMulDiv(remainingBase, 1000, line.unitFactorMilli);
@@ -209,6 +214,9 @@ class _PurchaseReturnScreenState extends ConsumerState<PurchaseReturnScreen> {
         originalLine: line,
         quantityMilli: qty,
         pricesIncludeVat: _pricesIncludeVat,
+        prior:
+            _priorProgressByLine[line.lineNo] ??
+            const PurchaseLineReturnProgress(),
       );
       subTotal += snap.lineNet;
       tax += snap.lineTax;
@@ -488,8 +496,9 @@ class _PurchaseReturnScreenState extends ConsumerState<PurchaseReturnScreen> {
                 for (final line in widget.purchase.lines) ...[
                   _ReturnLineCard(
                     line: line,
-                    alreadyReturnedBaseMilli:
-                        _alreadyReturnedBaseByLine[line.lineNo] ?? 0,
+                    priorProgress:
+                        _priorProgressByLine[line.lineNo] ??
+                        const PurchaseLineReturnProgress(),
                     remainingPurchaseQtyMilli: _remainingPurchaseQtyMilli(line),
                     selectedQtyMilli: _qtyMilliByLine[line.lineNo] ?? 0,
                     pricesIncludeVat: _pricesIncludeVat,
@@ -788,7 +797,7 @@ class _PurchaseHeaderCard extends StatelessWidget {
 class _ReturnLineCard extends StatelessWidget {
   const new({
     required this.line,
-    required this.alreadyReturnedBaseMilli,
+    required this.priorProgress,
     required this.remainingPurchaseQtyMilli,
     required this.selectedQtyMilli,
     required this.pricesIncludeVat,
@@ -799,7 +808,7 @@ class _ReturnLineCard extends StatelessWidget {
   });
 
   final PurchaseLineSnapshot line;
-  final int alreadyReturnedBaseMilli;
+  final PurchaseLineReturnProgress priorProgress;
   final int remainingPurchaseQtyMilli;
   final int selectedQtyMilli;
   final bool pricesIncludeVat;
@@ -819,6 +828,7 @@ class _ReturnLineCard extends StatelessWidget {
             originalLine: line,
             quantityMilli: selectedQtyMilli,
             pricesIncludeVat: pricesIncludeVat,
+            prior: priorProgress,
           ).lineTotal
         : 0;
 

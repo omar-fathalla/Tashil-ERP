@@ -880,6 +880,16 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
       ).data()
     ).toMatchObject({ debit: 0, credit: 24000, supplierId });
 
+    // Seed an unrelated field on `partyBalances/supplier_${supplierId}` to prove
+    // projector updates use `{ merge: true }` and never wipe other fields
+    // (`TAS2-43` Finding #3).
+    await db
+      .doc(`companies/${companyId}/partyBalances/supplier_${supplierId}`)
+      .set(
+        { creditLimit: 500000, lastPaymentNote: "preserve-me" },
+        { merge: true }
+      );
+
     const levelAfterPurchase = await waitFor(async () => {
       const snap = await db
         .doc(`companies/${companyId}/stockLevels/${branchId}_${productId}`)
@@ -1006,6 +1016,8 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     });
     expect(balAfterRet1.balance).toBe(-12000);
     expect(balAfterRet1.revision).toBe(2);
+    expect(balAfterRet1.creditLimit).toBe(500000);
+    expect(balAfterRet1.lastPaymentNote).toBe("preserve-me");
 
     const retMovSnap = await db
       .doc(`companies/${companyId}/stockMovements/PURCHASE_RETURN_${retId1}_1`)
@@ -1123,5 +1135,145 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     expect(pushVoidAfterRet.result?.results).toEqual([
       { seq: 94, status: "failed", reason: "purchase_has_returns" },
     ]);
+
+    // 5) Cumulative 1+1+1 rounding end-to-end (`TAS2-43` Finding #2):
+    //    3 units for lineNet 200, exclusive 14% VAT (tax 28, total 228) on
+    //    credit -> returns 1+1+1 settle supplier balance -228 -> -152 -> -76 -> 0
+    //    with 67 + 67 + 66 = 200 (never over-crediting to +1).
+    const roundingSupplierId = nextUlid();
+    const divPurchaseId = nextUlid();
+    const t8 = t6 + 5000;
+    const divPurchasePayload: Record<string, unknown> = {
+      id: divPurchaseId,
+      purchaseNo: "PUR-00006",
+      branchId,
+      createdBy: ownerMemberId,
+      supplierId: roundingSupplierId,
+      supplierName: "مورد التقريب",
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      subTotal: 201,
+      discount: 1,
+      tax: 28,
+      total: 228,
+      lines: [
+        {
+          lineNo: 1,
+          productId,
+          productName: "لبن جهينة 1 لتر",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 3000,
+          baseQuantityMilli: 3000,
+          purchaseUnitCost: 67,
+          unitCost: 67,
+          lineDiscount: 1,
+          vatRateBp: 1400,
+          lineGross: 201,
+          lineNet: 200,
+          lineTax: 28,
+          lineTotal: 228,
+          trackStock: true,
+        },
+      ],
+    };
+
+    const pushDivP = await callFunction<{
+      results: Array<{ seq: number; status: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 8,
+            collection: "purchases",
+            docType: "purchase",
+            docId: divPurchaseId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(divPurchasePayload),
+            prevHash: "",
+            deviceTime: t8,
+            payload: divPurchasePayload,
+          },
+        ],
+        deviceNowMs: t8,
+      },
+      deviceToken
+    );
+    expect(pushDivP.result?.results[0]?.status).toBe("created");
+
+    const divReturns: Array<{ seq: number; net: number; tax: number }> = [
+      { seq: 9, net: 67, tax: 9 },
+      { seq: 10, net: 67, tax: 9 },
+      { seq: 11, net: 66, tax: 10 },
+    ];
+    for (const r of divReturns) {
+      const rid = nextUlid();
+      const payload: Record<string, unknown> = {
+        id: rid,
+        returnNo: `PRN-DIV-${r.seq}`,
+        purchaseId: divPurchaseId,
+        purchaseNo: "PUR-00006",
+        branchId,
+        createdBy: ownerMemberId,
+        supplierId: roundingSupplierId,
+        supplierName: "مورد التقريب",
+        paymentMethod: "credit",
+        pricesIncludeVat: false,
+        reason: "مرتجع جزئي",
+        subTotal: r.net,
+        tax: r.tax,
+        total: r.net + r.tax,
+        lines: [
+          {
+            lineNo: 1,
+            productId,
+            productName: "لبن جهينة 1 لتر",
+            unitName: "قطعة",
+            unitFactorMilli: 1000,
+            quantityMilli: 1000,
+            baseQuantityMilli: 1000,
+            unitCost: 67,
+            vatRateBp: 1400,
+            lineNet: r.net,
+            lineTax: r.tax,
+            lineTotal: r.net + r.tax,
+            trackStock: true,
+          },
+        ],
+      };
+      const pushR = await callFunction<{
+        results: Array<{ seq: number; status: string }>;
+      }>(
+        "syncPush",
+        {
+          docs: [
+            {
+              seq: r.seq,
+              collection: "purchaseReturns",
+              docType: "purchase_return",
+              docId: rid,
+              hashVersion: HASH_VERSION,
+              hash: computePayloadHash(payload),
+              prevHash: "",
+              deviceTime: t8 + r.seq * 1000,
+              payload,
+            },
+          ],
+          deviceNowMs: t8 + r.seq * 1000,
+        },
+        deviceToken
+      );
+      expect(pushR.result?.results[0]?.status).toBe("created");
+    }
+
+    // Supplier balance settles to EXACTLY 0 (never +1 over-credit)!
+    const settledBal = await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/partyBalances/supplier_${roundingSupplierId}`)
+        .get();
+      return snap.exists && snap.data()?.revision === 4 ? snap.data()! : null;
+    });
+    expect(settledBal.balance).toBe(0);
   });
 });

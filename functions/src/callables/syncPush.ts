@@ -668,6 +668,8 @@ export const syncPush = onCall(
                       companyId: claims.companyId,
                       branchId: item.resolvedBranchId,
                       returnedByLineNo: targetCheck.nextReturnedByLineNo,
+                      returnedNetByLineNo: targetCheck.nextReturnedNetByLineNo,
+                      returnedTaxByLineNo: targetCheck.nextReturnedTaxByLineNo,
                       returnIds: targetCheck.nextReturnIds,
                       updatedAt: nowTs,
                       ...(returnProgressSnap.exists
