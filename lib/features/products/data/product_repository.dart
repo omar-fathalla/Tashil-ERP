@@ -469,133 +469,27 @@ class ProductRepository {
     });
 
     // 6. Sync `productBarcodes` delta online (upsert new/changed, tombstone
-    //    removed).
+    //    removed), followed by active-branch `productBranchPrices`.
+    //    Any already-ACKed barcodes/branch prices are mirrored into Drift
+    //    even if a later write fails, and a `ProductPartialSaveException`
+    //    carrying `(productId, revision, unitIds)` is thrown so the caller
+    //    retries safely without creating a duplicate product or stale revision.
     final existingBarcodeByCode = <String, ProductBarcodeRow>{
       for (final b in existingBarcodes) b.barcode: b,
     };
     final desiredBarcodes = <_AckedBarcode>[];
+    final tombstonedBarcodes = <_TombstonedBarcode>[];
+    final ackedBranchPrices = <_AckedBranchPrice>[];
+    final tombstonedBranchPriceIds = <String, int>{};
     final desiredCodeSet = <String>{};
-    try {
-      for (final nb in normalizedBarcodes) {
-        desiredCodeSet.add(nb.barcode);
-        final targetUnitId = nb.unitIndex == null
-            ? null
-            : resolvedUnits[nb.unitIndex!].id;
-        final existing = existingBarcodeByCode[nb.barcode];
-        if (existing != null && existing.productUnitId == targetUnitId) {
-          // Unchanged active barcode on this product.
-          desiredBarcodes.add(
-            _AckedBarcode(
-              barcode: nb.barcode,
-              productUnitId: targetUnitId,
-              revision: existing.revision,
-              createdAt: existing.createdAt,
-            ),
-          );
-          continue;
-        }
-        final ack = await _client.upsert(
-          collection: 'productBarcodes',
-          id: nb.barcode,
-          expectedRevision: existing?.revision,
-          data: <String, Object?>{
-            'productId': resolvedProductId,
-            'productUnitId': targetUnitId,
-          },
-        );
-        desiredBarcodes.add(
-          _AckedBarcode(
-            barcode: nb.barcode,
-            productUnitId: targetUnitId,
-            revision: ack.revision,
-            createdAt: existing?.createdAt ?? nowMs,
-          ),
-        );
+
+    Future<void> mirrorAckedDependents() async {
+      if (desiredBarcodes.isEmpty &&
+          tombstonedBarcodes.isEmpty &&
+          ackedBranchPrices.isEmpty &&
+          tombstonedBranchPriceIds.isEmpty) {
+        return;
       }
-
-      final tombstonedBarcodes = <_TombstonedBarcode>[];
-      for (final existing in existingBarcodes) {
-        if (!desiredCodeSet.contains(existing.barcode)) {
-          final ack = await _client.tombstone(
-            collection: 'productBarcodes',
-            id: existing.barcode,
-            expectedRevision: existing.revision,
-          );
-          tombstonedBarcodes.add(
-            _TombstonedBarcode(
-              barcode: existing.barcode,
-              revision: ack.revision,
-            ),
-          );
-        }
-      }
-
-      // 7. Sync active-branch `productBranchPrices` delta online.
-      final ackedBranchPrices = <_AckedBranchPrice>[];
-      final tombstonedBranchPriceIds = <String, int>{};
-      if (hasBranch) {
-        final existingBpById = <String, ProductBranchPriceRow>{
-          for (final bp in existingBranchPrices) bp.id: bp,
-        };
-        final desiredBpPrices = <String, ({String? unitId, int price})>{};
-        if (draft.branchBasePrice != null) {
-          desiredBpPrices['${branchId}_${resolvedProductId}_base'] = (
-            unitId: null,
-            price: draft.branchBasePrice!,
-          );
-        }
-        for (final u in resolvedUnits) {
-          if (u.branchSellingPrice != null) {
-            desiredBpPrices['${branchId}_${resolvedProductId}_${u.id}'] = (
-              unitId: u.id,
-              price: u.branchSellingPrice!,
-            );
-          }
-        }
-
-        for (final entry in desiredBpPrices.entries) {
-          final bpId = entry.key;
-          final desired = entry.value;
-          final existing = existingBpById[bpId];
-          if (existing != null && existing.sellingPrice == desired.price) {
-            continue;
-          }
-          final ack = await _client.upsert(
-            collection: 'productBranchPrices',
-            id: bpId,
-            expectedRevision: existing?.revision,
-            data: <String, Object?>{
-              'branchId': branchId,
-              'productId': resolvedProductId,
-              'productUnitId': desired.unitId,
-              'sellingPrice': desired.price,
-            },
-          );
-          ackedBranchPrices.add(
-            _AckedBranchPrice(
-              id: bpId,
-              branchId: branchId,
-              productUnitId: desired.unitId,
-              sellingPrice: desired.price,
-              revision: ack.revision,
-              createdAt: existing?.createdAt ?? nowMs,
-            ),
-          );
-        }
-
-        for (final existing in existingBranchPrices) {
-          if (!desiredBpPrices.containsKey(existing.id)) {
-            final ack = await _client.tombstone(
-              collection: 'productBranchPrices',
-              id: existing.id,
-              expectedRevision: existing.revision,
-            );
-            tombstonedBranchPriceIds[existing.id] = ack.revision;
-          }
-        }
-      }
-
-      // 8. Mirror server-confirmed barcodes and branch prices into Drift.
       await _db.transaction(() async {
         for (final b in desiredBarcodes) {
           final local = await (_db.select(
@@ -675,9 +569,136 @@ class ProductRepository {
           }
         }
       });
-    } on UpsertMasterException {
+    }
+
+    try {
+      for (final nb in normalizedBarcodes) {
+        desiredCodeSet.add(nb.barcode);
+        final targetUnitId = nb.unitIndex == null
+            ? null
+            : resolvedUnits[nb.unitIndex!].id;
+        final existing = existingBarcodeByCode[nb.barcode];
+        if (existing != null && existing.productUnitId == targetUnitId) {
+          // Unchanged active barcode on this product.
+          desiredBarcodes.add(
+            _AckedBarcode(
+              barcode: nb.barcode,
+              productUnitId: targetUnitId,
+              revision: existing.revision,
+              createdAt: existing.createdAt,
+            ),
+          );
+          continue;
+        }
+        final ack = await _client.upsert(
+          collection: 'productBarcodes',
+          id: nb.barcode,
+          expectedRevision: existing?.revision,
+          data: <String, Object?>{
+            'productId': resolvedProductId,
+            'productUnitId': targetUnitId,
+          },
+        );
+        desiredBarcodes.add(
+          _AckedBarcode(
+            barcode: nb.barcode,
+            productUnitId: targetUnitId,
+            revision: ack.revision,
+            createdAt: existing?.createdAt ?? nowMs,
+          ),
+        );
+      }
+
+      for (final existing in existingBarcodes) {
+        if (!desiredCodeSet.contains(existing.barcode)) {
+          final ack = await _client.tombstone(
+            collection: 'productBarcodes',
+            id: existing.barcode,
+            expectedRevision: existing.revision,
+          );
+          tombstonedBarcodes.add(
+            _TombstonedBarcode(
+              barcode: existing.barcode,
+              revision: ack.revision,
+            ),
+          );
+        }
+      }
+
+      // 7. Sync active-branch `productBranchPrices` delta online.
+      if (hasBranch) {
+        final existingBpById = <String, ProductBranchPriceRow>{
+          for (final bp in existingBranchPrices) bp.id: bp,
+        };
+        final desiredBpPrices = <String, ({String? unitId, int price})>{};
+        if (draft.branchBasePrice != null) {
+          desiredBpPrices['${branchId}_${resolvedProductId}_base'] = (
+            unitId: null,
+            price: draft.branchBasePrice!,
+          );
+        }
+        for (final u in resolvedUnits) {
+          if (u.branchSellingPrice != null) {
+            desiredBpPrices['${branchId}_${resolvedProductId}_${u.id}'] = (
+              unitId: u.id,
+              price: u.branchSellingPrice!,
+            );
+          }
+        }
+
+        for (final entry in desiredBpPrices.entries) {
+          final bpId = entry.key;
+          final desired = entry.value;
+          final existing = existingBpById[bpId];
+          if (existing != null && existing.sellingPrice == desired.price) {
+            continue;
+          }
+          final ack = await _client.upsert(
+            collection: 'productBranchPrices',
+            id: bpId,
+            expectedRevision: existing?.revision,
+            data: <String, Object?>{
+              'branchId': branchId,
+              'productId': resolvedProductId,
+              'productUnitId': desired.unitId,
+              'sellingPrice': desired.price,
+            },
+          );
+          ackedBranchPrices.add(
+            _AckedBranchPrice(
+              id: bpId,
+              branchId: branchId,
+              productUnitId: desired.unitId,
+              sellingPrice: desired.price,
+              revision: ack.revision,
+              createdAt: existing?.createdAt ?? nowMs,
+            ),
+          );
+        }
+
+        for (final existing in existingBranchPrices) {
+          if (!desiredBpPrices.containsKey(existing.id)) {
+            final ack = await _client.tombstone(
+              collection: 'productBranchPrices',
+              id: existing.id,
+              expectedRevision: existing.revision,
+            );
+            tombstonedBranchPriceIds[existing.id] = ack.revision;
+          }
+        }
+      }
+
+      // 8. Mirror server-confirmed barcodes and branch prices into Drift.
+      await mirrorAckedDependents();
+    } on UpsertMasterException catch (error) {
+      await mirrorAckedDependents();
       await _notifyAfterMutationFailOpen();
-      rethrow;
+      throw ProductPartialSaveException(
+        productId: resolvedProductId,
+        revision: productAck.revision,
+        unitIds: List<String>.unmodifiable(resolvedUnits.map((u) => u.id)),
+        cause: error,
+      );
     }
 
     await _notifyAfterMutationFailOpen();

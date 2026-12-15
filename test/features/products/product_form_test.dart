@@ -60,6 +60,28 @@ class _InMemoryProductCloud implements MasterDataClient, SyncPullSource {
     final col = _store.putIfAbsent(collection, () => <String, _CloudDoc>{});
     final existing = col[id];
 
+    // Enforce optimistic concurrency identical to `resolveNextRevision`.
+    if (existing == null && expectedRevision != null && expectedRevision != 0) {
+      throw const UpsertMasterException(
+        kind: UpsertMasterErrorKind.revisionConflict,
+        code: 'failed-precondition',
+        message: 'Revision conflict on missing doc.',
+        messageAr: 'تم تعديل السجل من جهاز آخر.',
+      );
+    }
+    if (existing != null &&
+        expectedRevision != null &&
+        expectedRevision != existing.revision) {
+      throw UpsertMasterException(
+        kind: UpsertMasterErrorKind.revisionConflict,
+        code: 'failed-precondition',
+        message:
+            'Revision conflict: expected $expectedRevision, '
+            'current ${existing.revision}.',
+        messageAr: 'تم تعديل السجل من جهاز آخر.',
+      );
+    }
+
     // Enforce server-side barcode uniqueness identical to `upsertMaster`.
     if (collection == 'productBarcodes' &&
         existing != null &&
@@ -123,6 +145,23 @@ class _InMemoryProductCloud implements MasterDataClient, SyncPullSource {
       id: id,
       revision: nextRev,
       deleted: true,
+    );
+  }
+
+  int productCountOnServer() => _store['products']?.length ?? 0;
+
+  void seedRemoteBarcode({required String barcode, required String productId}) {
+    final col = _store.putIfAbsent(
+      'productBarcodes',
+      () => <String, _CloudDoc>{},
+    );
+    col[barcode] = _CloudDoc(
+      id: barcode,
+      revision: 1,
+      createdAtMs: _nowMs,
+      updatedAtMs: _nowMs,
+      deletedAtMs: null,
+      data: <String, Object?>{'productId': productId, 'productUnitId': null},
     );
   }
 
@@ -238,11 +277,12 @@ void main() {
       expect(parseEgpToPiastres('0.75'), 75);
       expect(parseEgpToPiastres('.5'), 50);
       expect(parseEgpToPiastres('١٢٫٥٠'), 1250);
-      expect(parseEgpToPiastres('۱۲,۲۵'), 1225);
 
-      // Invalid inputs return null.
+      // Invalid inputs (including commas) return null.
       expect(parseEgpToPiastres(''), isNull);
       expect(parseEgpToPiastres('-10'), isNull);
+      expect(parseEgpToPiastres('1,000'), isNull);
+      expect(parseEgpToPiastres('۱۲,۲۵'), isNull);
       expect(parseEgpToPiastres('12.345'), isNull);
       expect(parseEgpToPiastres('12.3.4'), isNull);
       expect(parseEgpToPiastres('abc'), isNull);
@@ -263,6 +303,7 @@ void main() {
       expect(parseQuantityToMilli('٣٫٥'), 3500);
       expect(parseQuantityToMilli(''), isNull);
       expect(parseQuantityToMilli('-1'), isNull);
+      expect(parseQuantityToMilli('1,000'), isNull);
       expect(parseQuantityToMilli('1.2345'), isNull);
     });
   });
@@ -1041,6 +1082,206 @@ void main() {
         expect(c3.read(canChangeProductPriceProvider), isFalse);
       },
     );
+
+    testWidgets(
+      'retry after partial save (server barcode already-exists) switches to '
+      'edit mode and attaches fixed barcode with zero duplicate products',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedBaseCatalog(db);
+
+        final cloud = _InMemoryProductCloud()
+          // Barcode exists ONLY on server (not yet pulled to this device).
+          ..seedRemoteBarcode(
+            barcode: '6229999000001',
+            productId: '01J0000000PR0DVCT00000009X',
+          );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const Key('product_form_partial_retry_scope'),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              masterDataClientProvider.overrideWithValue(cloud),
+              isOnlineProvider.overrideWithValue(true),
+              canEditProductsProvider.overrideWithValue(true),
+              canChangeProductPriceProvider.overrideWithValue(true),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: const ProductFormScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Fill create form with the server-conflicting barcode.
+        await tester.enterText(
+          find.byKey(const Key('product_form_name_field')),
+          'قهوة تركي سادة',
+        );
+        await tester.enterText(
+          find.byKey(const Key('product_form_price_field')),
+          '65',
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('product_form_barcode_field')),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_add_barcode_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('product_form_barcode_field')),
+          '6229999000001',
+        );
+        await tester.tap(
+          find.byKey(const Key('product_form_add_barcode_button')),
+        );
+        await tester.pumpAndSettle();
+
+        // First Save -> `products` ACKs (rev 1), `productBarcodes` fails with
+        // server `already-exists`.
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('product_form_save_button')),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byKey(const Key('product_form_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('هذا الباركود مسجل بالفعل لصنف آخر.'), findsOneWidget);
+        expect(cloud.productCountOnServer(), 1);
+        expect((await db.select(db.products).get()).single.revision, 1);
+
+        // Fix the barcode (remove conflicting, add valid one) and retry Save.
+        await tester.ensureVisible(find.byTooltip('إزالة الباركود'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('إزالة الباركود'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('product_form_barcode_tile_6229999000001')),
+          findsNothing,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('product_form_add_barcode_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('product_form_barcode_field')),
+          '6229999000002',
+        );
+        await tester.tap(
+          find.byKey(const Key('product_form_add_barcode_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('product_form_barcode_tile_6229999000002')),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('product_form_save_button')),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byKey(const Key('product_form_save_button')));
+        await tester.pumpAndSettle();
+
+        // Assert EXACTLY ONE product exists on server and in Drift (rev 2)
+        // with the fixed barcode attached — no duplicate, no revision conflict.
+        expect(cloud.productCountOnServer(), 1);
+        final allProducts = await db.select(db.products).get();
+        expect(allProducts, hasLength(1));
+        expect(allProducts.single.name, 'قهوة تركي سادة');
+        expect(allProducts.single.revision, 2);
+
+        final activeBarcodes = await (db.select(
+          db.productBarcodes,
+        )..where((t) => t.deletedAt.isNull())).get();
+        expect(activeBarcodes.map((b) => b.barcode), ['6229999000002']);
+        expect(activeBarcodes.single.productId, allProducts.single.id);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
+      },
+    );
+
+    test('edit-mode retry after partial save carries updated revision without '
+        'hitting revision conflict', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedBaseCatalog(db);
+
+      final cloud = _InMemoryProductCloud()
+        ..seedRemoteBarcode(
+          barcode: '6229999000009',
+          productId: '01J0000000PR0DVCT00000009Z',
+        );
+      final repo = ProductRepository(db, client: cloud, now: () => _nowMs);
+
+      final created = await repo.saveProduct(
+        const ProductFormDraft(
+          name: 'نسكافيه جولد',
+          baseUnitId: _unitPiece,
+          sellingPrice: 12000,
+        ),
+      );
+      expect(created.revision, 1);
+
+      // Edit fails halfway on conflicting barcode (product moved to rev 2).
+      ProductPartialSaveException? caught;
+      try {
+        await repo.saveProduct(
+          ProductFormDraft(
+            id: created.productId,
+            expectedRevision: created.revision,
+            name: 'نسكافيه جولد 100 جم',
+            baseUnitId: _unitPiece,
+            sellingPrice: 12500,
+            barcodes: const <ProductBarcodeDraft>[
+              ProductBarcodeDraft(barcode: '6229999000009'),
+            ],
+          ),
+        );
+      } on ProductPartialSaveException catch (e) {
+        caught = e;
+      }
+      expect(caught, isNotNull);
+      expect(caught!.productId, created.productId);
+      expect(caught.revision, 2);
+      expect(caught.cause.kind, UpsertMasterErrorKind.alreadyExists);
+
+      // Retry with carried revision (2) & fixed barcode -> succeeds at rev 3.
+      final retried = await repo.saveProduct(
+        ProductFormDraft(
+          id: caught.productId,
+          expectedRevision: caught.revision,
+          name: 'نسكافيه جولد 100 جم',
+          baseUnitId: _unitPiece,
+          sellingPrice: 12500,
+          barcodes: const <ProductBarcodeDraft>[
+            ProductBarcodeDraft(barcode: '6229999000010'),
+          ],
+        ),
+      );
+      expect(retried.productId, created.productId);
+      expect(retried.revision, 3);
+      expect(retried.barcodes, ['6229999000010']);
+      expect(cloud.productCountOnServer(), 1);
+    });
   });
 }
 

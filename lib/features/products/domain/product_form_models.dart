@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show immutable;
+import 'package:tashil_erp/core/sync/master_data_client.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 
 /// Maximum allowed product name length (`upsertMasterLogic.ts`).
@@ -33,6 +34,35 @@ class ProductIntegrityException implements Exception {
 
   @override
   String toString() => 'ProductIntegrityException($kind): $messageAr';
+}
+
+/// Thrown by `ProductRepository.saveProduct` when `products/{id}` already
+/// succeeded on the server, but a subsequent `productBarcodes` or
+/// `productBranchPrices` write failed (for example, server-side
+/// `already-exists` on a barcode not yet pulled to this device).
+///
+/// Carrying [productId], [revision], and [unitIds] lets the form transition
+/// cleanly to edit mode at the confirmed server revision so retrying after
+/// fixing the failing barcode/price never creates a duplicate product or hits
+/// a revision conflict (`TAS2-8`).
+@immutable
+class ProductPartialSaveException implements Exception {
+  const new({
+    required this.productId,
+    required this.revision,
+    required this.unitIds,
+    required this.cause,
+  });
+
+  final String productId;
+  final int revision;
+  final List<String> unitIds;
+  final UpsertMasterException cause;
+
+  @override
+  String toString() =>
+      'ProductPartialSaveException(productId: $productId, '
+      'revision: $revision, cause: $cause)';
 }
 
 /// Editable packaging unit entry (`products.units[]`, `core-schema §3.4`).
@@ -199,8 +229,12 @@ class SavedProductResult {
   final List<String> barcodes;
 }
 
-/// Normalizes Arabic-Indic digits (`٠-٩`, `۰-۹`) and decimal separators
-/// (`٫`, `,`) into ASCII digits + `.`.
+/// Normalizes Arabic-Indic digits (`٠-٩`, `۰-۹`) and the Arabic decimal
+/// separator (`٫`) into ASCII digits + `.`.
+///
+/// ASCII commas (`,`) are intentionally NOT converted to decimal points so
+/// thousands-grouped inputs such as `"1,000"` are rejected cleanly rather than
+/// silently parsed as `1.000`.
 String _normalizeNumericInput(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return '';
@@ -211,8 +245,8 @@ String _normalizeNumericInput(String raw) {
       buffer.writeCharCode(0x30 + (code - 0x0660));
     } else if (code >= 0x06F0 && code <= 0x06F9) {
       buffer.writeCharCode(0x30 + (code - 0x06F0));
-    } else if (code == 0x066B || code == 0x2C) {
-      // Arabic decimal separator (٫) or comma -> ASCII dot.
+    } else if (code == 0x066B) {
+      // Arabic decimal separator (٫) -> ASCII dot.
       buffer.write('.');
     } else {
       buffer.writeCharCode(code);

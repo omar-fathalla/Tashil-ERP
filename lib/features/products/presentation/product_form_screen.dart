@@ -88,6 +88,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   String? _formError;
   String? _barcodeError;
 
+  String? _activeProductId;
   int? _expectedRevision;
   int? _initialSellingPrice;
   int _readOnlyCostPrice = 0;
@@ -102,11 +103,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   final List<_EditableUnit> _units = <_EditableUnit>[];
   final List<_EditableBarcode> _barcodes = <_EditableBarcode>[];
 
-  bool get _isEdit => widget.productId != null && widget.productId!.isNotEmpty;
+  bool get _isEdit => _activeProductId != null && _activeProductId!.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
+    _activeProductId = widget.productId;
     if (_isEdit) {
       _loading = true;
       unawaited(_loadExistingProduct());
@@ -130,7 +132,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       final branchId = ref.read(deviceActivationProvider).identity?.branchId;
       final record = await ref
           .read(productRepositoryProvider)
-          .loadForEdit(widget.productId!, branchId: branchId);
+          .loadForEdit(_activeProductId!, branchId: branchId);
       if (!mounted) return;
       if (record == null) {
         setState(() {
@@ -212,7 +214,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         .read(productRepositoryProvider)
         .findConflictingBarcodeProductName(
           normalized,
-          excludingProductId: widget.productId,
+          excludingProductId: _activeProductId,
         );
     if (!mounted) return;
     if (conflict != null) {
@@ -363,7 +365,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           .read(productRepositoryProvider)
           .saveProduct(
             ProductFormDraft(
-              id: widget.productId,
+              id: _activeProductId,
               expectedRevision: _expectedRevision,
               name: _nameController.text.trim(),
               nameEn: _nameEnController.text.trim().isEmpty
@@ -406,6 +408,26 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           );
       if (!mounted) return;
       Navigator.of(context).pop(saved);
+    } on ProductPartialSaveException catch (partial) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        // Carry forward the server-confirmed product ID, revision, and minted
+        // unit IDs so retrying after fixing the barcode/branch-price error
+        // updates the same product without creating a duplicate or hitting a
+        // revision conflict (`TAS2-8`).
+        _activeProductId = partial.productId;
+        _expectedRevision = partial.revision;
+        _initialSellingPrice = sellingPrice;
+        for (var i = 0; i < _units.length && i < partial.unitIds.length; i++) {
+          _units[i].id = partial.unitIds[i];
+        }
+        if (partial.cause.kind == UpsertMasterErrorKind.alreadyExists) {
+          _barcodeError = partial.cause.messageAr;
+        } else {
+          _formError = partial.cause.messageAr;
+        }
+      });
     } on ProductIntegrityException catch (error) {
       if (!mounted) return;
       setState(() {
