@@ -66,6 +66,9 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
     this.remoteConfigFactory,
     this.deviceStorageFactory,
     this.skipFirebaseCoreInit = false,
+    this.hasFirebaseApps,
+    this.reuseDefaultFirebaseApp,
+    this.initializeFirebaseApp,
   });
 
   final Future<TelemetryService> Function(AppConfig config)? telemetryFactory;
@@ -77,14 +80,30 @@ class DefaultFirebaseBootstrapper implements FirebaseBootstrapper {
   /// error-fallback paths without invoking native `Firebase.initializeApp`.
   final bool skipFirebaseCoreInit;
 
+  /// Optional test hook overriding `Firebase.apps.isNotEmpty`.
+  final bool Function()? hasFirebaseApps;
+
+  /// Optional test hook overriding `Firebase.app` when reusing `[DEFAULT]`.
+  final void Function()? reuseDefaultFirebaseApp;
+
+  /// Optional test hook overriding `Firebase.initializeApp`.
+  final Future<void> Function(FirebaseOptions options)? initializeFirebaseApp;
+
   @override
   Future<FirebaseBootstrapResult> initialize(AppConfig config) async {
     if (!skipFirebaseCoreInit) {
-      if (Firebase.apps.isEmpty) {
+      final hasApps = hasFirebaseApps?.call() ?? Firebase.apps.isNotEmpty;
+      if (hasApps) {
+        (reuseDefaultFirebaseApp ?? Firebase.app)();
+      } else {
         try {
-          await Firebase.initializeApp(options: config.firebaseOptions);
+          await (initializeFirebaseApp ??
+              (options) => Firebase.initializeApp(options: options))(
+            config.firebaseOptions,
+          );
         } on FirebaseException catch (error) {
           if (error.code != 'duplicate-app') rethrow;
+          (reuseDefaultFirebaseApp ?? Firebase.app)();
         }
       }
 
