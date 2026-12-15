@@ -1434,8 +1434,7 @@ class $BranchesTable extends Branches
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -1581,6 +1580,8 @@ class $BranchesTable extends Branches
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -1981,7 +1982,7 @@ class BranchesCompanion extends UpdateCompanion<BranchRow> {
   });
   BranchesCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -1994,6 +1995,7 @@ class BranchesCompanion extends UpdateCompanion<BranchRow> {
     this.isActive = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        name = Value(name),
@@ -2151,8 +2153,7 @@ class $RolesTable extends Roles with TableInfo<$RolesTable, RoleRow> {
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -2279,6 +2280,8 @@ class $RolesTable extends Roles with TableInfo<$RolesTable, RoleRow> {
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -2621,7 +2624,7 @@ class RolesCompanion extends UpdateCompanion<RoleRow> {
   });
   RolesCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -2632,6 +2635,7 @@ class RolesCompanion extends UpdateCompanion<RoleRow> {
     this.maxDiscountBp = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        name = Value(name);
@@ -2772,8 +2776,7 @@ class $MembersTable extends Members with TableInfo<$MembersTable, MemberRow> {
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -2916,6 +2919,8 @@ class $MembersTable extends Members with TableInfo<$MembersTable, MemberRow> {
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -3316,7 +3321,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
   });
   MembersCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -3329,6 +3334,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
     this.status = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        displayName = Value(displayName),
@@ -4875,8 +4881,7 @@ class $CategoriesTable extends Categories
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -4992,6 +4997,8 @@ class $CategoriesTable extends Categories
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -5298,7 +5305,7 @@ class CategoriesCompanion extends UpdateCompanion<CategoryRow> {
   });
   CategoriesCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -5308,6 +5315,7 @@ class CategoriesCompanion extends UpdateCompanion<CategoryRow> {
     this.isActive = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        name = Value(name);
@@ -5440,8 +5448,7 @@ class $UnitsTable extends Units with TableInfo<$UnitsTable, UnitRow> {
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -5541,6 +5548,8 @@ class $UnitsTable extends Units with TableInfo<$UnitsTable, UnitRow> {
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -5830,7 +5839,7 @@ class UnitsCompanion extends UpdateCompanion<UnitRow> {
   });
   UnitsCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -5839,6 +5848,7 @@ class UnitsCompanion extends UpdateCompanion<UnitRow> {
     this.decimals = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        name = Value(name);
@@ -5964,8 +5974,7 @@ class $ProductsTable extends Products
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -6245,6 +6254,8 @@ class $ProductsTable extends Products
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -6947,7 +6958,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
   });
   ProductsCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -6970,6 +6981,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.isActive = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        name = Value(name),
@@ -8176,8 +8188,7 @@ class $ProductBranchPricesTable extends ProductBranchPrices
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -8290,6 +8301,8 @@ class $ProductBranchPricesTable extends ProductBranchPrices
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -8616,7 +8629,7 @@ class ProductBranchPricesCompanion
   });
   ProductBranchPricesCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -8626,6 +8639,7 @@ class ProductBranchPricesCompanion
     required int sellingPrice,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        branchId = Value(branchId),
@@ -8761,8 +8775,7 @@ class $CustomersTable extends Customers
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -8923,6 +8936,8 @@ class $CustomersTable extends Customers
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -9353,7 +9368,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
   });
   CustomersCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -9367,6 +9382,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     this.isActive = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        name = Value(name),
@@ -9533,8 +9549,7 @@ class $SuppliersTable extends Suppliers
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
@@ -9657,6 +9672,8 @@ class $SuppliersTable extends Suppliers
         _revisionMeta,
         revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
       );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -9998,7 +10015,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
   });
   SuppliersCompanion.insert({
     required String id,
-    this.revision = const Value.absent(),
+    required int revision,
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -10009,6 +10026,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
     this.isActive = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
        name = Value(name),
@@ -13198,9 +13216,6 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxLocalMovementsProductSeq,
     idxOutboxStatusSeq,
   ];
-  @override
-  DriftDatabaseOptions get options =>
-      const DriftDatabaseOptions(storeDateTimeAsText: true);
 }
 
 typedef $ProductsFtsCreateCompanionBuilder = ProductsFtsCompanion Function({
@@ -13874,7 +13889,7 @@ typedef $$CompanyTableProcessedTableManager =
     >;
 typedef $$BranchesTableCreateCompanionBuilder = BranchesCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -14152,7 +14167,7 @@ class $$BranchesTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -14212,7 +14227,7 @@ typedef $$BranchesTableProcessedTableManager =
     >;
 typedef $$RolesTableCreateCompanionBuilder = RolesCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -14455,7 +14470,7 @@ class $$RolesTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -14511,7 +14526,7 @@ typedef $$RolesTableProcessedTableManager =
     >;
 typedef $$MembersTableCreateCompanionBuilder = MembersCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -14789,7 +14804,7 @@ class $$MembersTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -15534,7 +15549,7 @@ typedef $$SensitiveAuditLogsTableProcessedTableManager =
     >;
 typedef $$CategoriesTableCreateCompanionBuilder = CategoriesCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -15760,7 +15775,7 @@ class $$CategoriesTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -15817,7 +15832,7 @@ typedef $$CategoriesTableProcessedTableManager =
     >;
 typedef $$UnitsTableCreateCompanionBuilder = UnitsCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -16024,7 +16039,7 @@ class $$UnitsTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -16076,7 +16091,7 @@ typedef $$UnitsTableProcessedTableManager =
     >;
 typedef $$ProductsTableCreateCompanionBuilder = ProductsCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -16543,7 +16558,7 @@ class $$ProductsTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -17134,7 +17149,7 @@ typedef $$ProductBarcodesTableProcessedTableManager =
 typedef $$ProductBranchPricesTableCreateCompanionBuilder =
     ProductBranchPricesCompanion Function({
       required String id,
-      Value<int> revision,
+      required int revision,
       required int createdAt,
       required int updatedAt,
       Value<int?> deletedAt,
@@ -17377,7 +17392,7 @@ class $$ProductBranchPricesTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -17440,7 +17455,7 @@ typedef $$ProductBranchPricesTableProcessedTableManager =
     >;
 typedef $$CustomersTableCreateCompanionBuilder = CustomersCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -17740,7 +17755,7 @@ class $$CustomersTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -17805,7 +17820,7 @@ typedef $$CustomersTableProcessedTableManager =
     >;
 typedef $$SuppliersTableCreateCompanionBuilder = SuppliersCompanion Function({
   required String id,
-  Value<int> revision,
+  required int revision,
   required int createdAt,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -18050,7 +18065,7 @@ class $$SuppliersTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                Value<int> revision = const Value.absent(),
+                required int revision,
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),

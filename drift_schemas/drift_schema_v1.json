@@ -4,7 +4,7 @@
     "version": "1.3.0"
   },
   "options": {
-    "store_date_time_values_as_text": true
+    "store_date_time_values_as_text": false
   },
   "entities": [
     {
@@ -297,7 +297,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -438,7 +438,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -559,7 +559,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -950,7 +950,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -1061,7 +1061,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -1158,7 +1158,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -1593,7 +1593,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -1700,7 +1700,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -1851,7 +1851,7 @@
             "moor_type": "int",
             "nullable": false,
             "customConstraints": null,
-            "default_dart": "const CustomExpression('1')",
+            "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
           },
@@ -2709,7 +2709,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"branches\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"code\" TEXT NOT NULL, \"kind\" TEXT NOT NULL DEFAULT 'store', \"address_json\" TEXT NULL, \"eta_branch_id\" TEXT NULL, \"phone\" TEXT NULL, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"branches\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"code\" TEXT NOT NULL, \"kind\" TEXT NOT NULL DEFAULT 'store', \"address_json\" TEXT NULL, \"eta_branch_id\" TEXT NULL, \"phone\" TEXT NULL, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2718,7 +2718,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"roles\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"name_en\" TEXT NULL, \"is_system\" INTEGER NOT NULL DEFAULT 0 CHECK (\"is_system\" IN (0, 1)), \"permissions_json\" TEXT NOT NULL DEFAULT '[]', \"max_discount_bp\" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"roles\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"name_en\" TEXT NULL, \"is_system\" INTEGER NOT NULL DEFAULT 0 CHECK (\"is_system\" IN (0, 1)), \"permissions_json\" TEXT NOT NULL DEFAULT '[]', \"max_discount_bp\" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2727,7 +2727,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"members\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"uid\" TEXT NULL, \"display_name\" TEXT NOT NULL, \"phone\" TEXT NULL, \"role_id\" TEXT NOT NULL, \"branch_ids_json\" TEXT NOT NULL DEFAULT '[]', \"pin_hash\" TEXT NULL, \"status\" TEXT NOT NULL DEFAULT 'active', PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"members\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"uid\" TEXT NULL, \"display_name\" TEXT NOT NULL, \"phone\" TEXT NULL, \"role_id\" TEXT NOT NULL, \"branch_ids_json\" TEXT NOT NULL DEFAULT '[]', \"pin_hash\" TEXT NULL, \"status\" TEXT NOT NULL DEFAULT 'active', PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2754,7 +2754,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"categories\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"parent_id\" TEXT NULL, \"sort_order\" INTEGER NOT NULL DEFAULT 0, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"categories\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"parent_id\" TEXT NULL, \"sort_order\" INTEGER NOT NULL DEFAULT 0, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2763,7 +2763,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"units\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"eta_unit_code\" TEXT NULL, \"decimals\" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"units\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"eta_unit_code\" TEXT NULL, \"decimals\" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2772,7 +2772,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"products\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"name_en\" TEXT NULL, \"category_id\" TEXT NULL, \"base_unit_id\" TEXT NOT NULL, \"sku\" TEXT NULL, \"selling_price\" INTEGER NOT NULL, \"cost_price\" INTEGER NOT NULL DEFAULT 0, \"vat_rate_bp\" INTEGER NULL, \"eta_item_type\" TEXT NULL, \"eta_item_code\" TEXT NULL, \"eta_tax_type\" TEXT NULL, \"eta_tax_subtype\" TEXT NULL, \"min_stock_milli\" INTEGER NOT NULL DEFAULT 0, \"track_stock\" INTEGER NOT NULL DEFAULT 1 CHECK (\"track_stock\" IN (0, 1)), \"allow_negative_stock\" INTEGER NOT NULL DEFAULT 1 CHECK (\"allow_negative_stock\" IN (0, 1)), \"is_weighed\" INTEGER NOT NULL DEFAULT 0 CHECK (\"is_weighed\" IN (0, 1)), \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"products\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"name_en\" TEXT NULL, \"category_id\" TEXT NULL, \"base_unit_id\" TEXT NOT NULL, \"sku\" TEXT NULL, \"selling_price\" INTEGER NOT NULL, \"cost_price\" INTEGER NOT NULL DEFAULT 0, \"vat_rate_bp\" INTEGER NULL, \"eta_item_type\" TEXT NULL, \"eta_item_code\" TEXT NULL, \"eta_tax_type\" TEXT NULL, \"eta_tax_subtype\" TEXT NULL, \"min_stock_milli\" INTEGER NOT NULL DEFAULT 0, \"track_stock\" INTEGER NOT NULL DEFAULT 1 CHECK (\"track_stock\" IN (0, 1)), \"allow_negative_stock\" INTEGER NOT NULL DEFAULT 1 CHECK (\"allow_negative_stock\" IN (0, 1)), \"is_weighed\" INTEGER NOT NULL DEFAULT 0 CHECK (\"is_weighed\" IN (0, 1)), \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2799,7 +2799,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"product_branch_prices\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"branch_id\" TEXT NOT NULL, \"product_id\" TEXT NOT NULL, \"product_unit_id\" TEXT NULL, \"selling_price\" INTEGER NOT NULL, PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"product_branch_prices\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"branch_id\" TEXT NOT NULL, \"product_id\" TEXT NOT NULL, \"product_unit_id\" TEXT NULL, \"selling_price\" INTEGER NOT NULL, PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2808,7 +2808,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"customers\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"phone\" TEXT NOT NULL, \"buyer_type\" TEXT NOT NULL DEFAULT 'P', \"tax_id\" TEXT NULL, \"national_id\" TEXT NULL, \"address_json\" TEXT NULL, \"credit_limit\" INTEGER NOT NULL DEFAULT 0, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"customers\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"phone\" TEXT NOT NULL, \"buyer_type\" TEXT NOT NULL DEFAULT 'P', \"tax_id\" TEXT NULL, \"national_id\" TEXT NULL, \"address_json\" TEXT NULL, \"credit_limit\" INTEGER NOT NULL DEFAULT 0, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -2817,7 +2817,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"suppliers\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL DEFAULT 1, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"phone\" TEXT NOT NULL, \"tax_id\" TEXT NULL, \"address_json\" TEXT NULL, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"suppliers\" (\"id\" TEXT NOT NULL, \"revision\" INTEGER NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"deleted_at\" INTEGER NULL, \"name\" TEXT NOT NULL, \"phone\" TEXT NOT NULL, \"tax_id\" TEXT NULL, \"address_json\" TEXT NULL, \"is_active\" INTEGER NOT NULL DEFAULT 1 CHECK (\"is_active\" IN (0, 1)), PRIMARY KEY (\"id\"));"
         }
       ]
     },

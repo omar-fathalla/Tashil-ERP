@@ -2,8 +2,17 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tashil_erp/core/auth/authorization_service.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/auth/drift_member_store.dart';
+import 'package:tashil_erp/core/auth/drift_role_store.dart';
+import 'package:tashil_erp/core/auth/member_session_service.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/pin_hasher.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/errors.dart';
+import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/providers.dart';
 
 void main() {
@@ -279,13 +288,104 @@ void main() {
       expect(databaseFileNameForCompany('../bad/id!'), 'tashil_offline.sqlite');
     });
 
-    test('lowStockProvider and pendingSyncCountProvider query v1 schema '
-        'correctly', () async {
+    test('enforces TEXT ULID/string type on every id and *_id column across '
+        'all tables and verifies repositories mint valid ULIDs', () async {
+      // Documented non-ULID natural-key / key-value tables:
+      // - product_barcodes: PK is natural key `barcode` (TEXT)
+      // - party_balances: PK is composite `customer_<id>` / `supplier_<id>`
+      // - product_branch_prices: PK is `{branchId}_{productId}_{unitId|base}`
+      // - roles: system role ids (`owner`, `manager`, ...) + custom ULIDs
+      // - sync_cursors, sync_state, local_settings, pin_lockouts, sync_outbox,
+      //   stock_snapshot: natural/composite keys (no autoincrement integer id)
+      const allowedNonStandardPkTables = <String>{
+        'product_barcodes',
+        'sync_outbox',
+        'sync_cursors',
+        'sync_state',
+        'local_settings',
+        'pin_lockouts',
+        'stock_snapshot',
+        'products_fts',
+      };
+
+      for (final table in db.allTables) {
+        final name = table.actualTableName;
+        for (final col in table.$columns) {
+          if (col.name == 'id' || col.name.endsWith('_id')) {
+            expect(
+              col.type,
+              DriftSqlType.string,
+              reason:
+                  '$name.${col.name} must be TEXT (ULID or documented '
+                  'natural key), never INTEGER',
+            );
+          }
+        }
+        if (!allowedNonStandardPkTables.contains(name)) {
+          final pkCols = table.$primaryKey.map((c) => c.name).toSet();
+          expect(
+            pkCols,
+            equals({'id'}),
+            reason: '$name must use TEXT `id` primary key',
+          );
+        }
+      }
+
+      // Round-trip check: repositories persist valid 26-char Crockford ULIDs.
+      final now = DateTime.utc(2026, 12, 15, 10);
+      final memberRepo = DriftMemberRepository(db);
+      final lockoutStore = DriftPinLockoutStore(db);
+      final roleRepo = DriftRoleRepository(db, now: () => now);
+      final auditRepo = DriftSensitiveAuditRepository(
+        db,
+        branchId: () => '01J0000000BRANCH0000000001',
+        deviceId: () => '01J0000000DEV1CE0000000001',
+        now: () => now,
+      );
+      final sessionService = MemberSessionService(
+        repository: memberRepo,
+        lockoutStore: lockoutStore,
+        now: () => now,
+        hashIterations: kMinPinIterations,
+      );
+      final owner = await sessionService.createInitialManager(
+        displayName: 'مدير المتجر',
+        pin: '1234',
+      );
+      expect(isValidUlid(owner.id), isTrue);
+
+      final authService = AuthorizationService(
+        roleRepository: roleRepo,
+        auditRepository: auditRepo,
+        sessionService: sessionService,
+        enabledModules: () => AppModule.all,
+        now: () => now,
+      );
+      final customRole = await authService.saveLocalRole(
+        actor: owner,
+        name: 'مشرف وردية',
+        permissions: const [AppPermission.posSell],
+        maxDiscountBp: 500,
+        deviceActivated: false,
+      );
+      expect(isValidUlid(customRole.id), isTrue);
+
+      final auditRows = await db.select(db.sensitiveAuditLogs).get();
+      expect(auditRows, hasLength(1));
+      expect(isValidUlid(auditRows.single.id), isTrue);
+      final outboxRows = await db.select(db.syncOutbox).get();
+      expect(outboxRows, hasLength(1));
+      expect(isValidUlid(outboxRows.single.docId), isTrue);
+    });
+
+    test('lowStockProvider filters by active branch without duplicates and '
+        'pendingSyncCountProvider watches sync_outbox', () async {
       const now = 1700000000000;
       const unitId = '01J000000000000000000000U1';
       const lowProdId = '01J000000000000000000000P1';
       const okProdId = '01J000000000000000000000P2';
-      const branchId = '01J000000000000000000000B1';
+      const branchA = '01J0000000BRANCH0000000001';
+      const branchB = '01J0000000BRANCH0000000002';
 
       await db
           .into(db.units)
@@ -293,7 +393,7 @@ void main() {
             UnitsCompanion.insert(
               id: unitId,
               name: 'قطعة',
-              revision: const Value(1),
+              revision: 1,
               createdAt: now,
               updatedAt: now,
             ),
@@ -307,7 +407,7 @@ void main() {
               baseUnitId: unitId,
               sellingPrice: 4500,
               minStockMilli: const Value(5000),
-              revision: const Value(1),
+              revision: 1,
               createdAt: now,
               updatedAt: now,
             ),
@@ -321,16 +421,17 @@ void main() {
               baseUnitId: unitId,
               sellingPrice: 3500,
               minStockMilli: const Value(5000),
-              revision: const Value(1),
+              revision: 1,
               createdAt: now,
               updatedAt: now,
             ),
           );
+      // Branch A has low stock on lowProdId and healthy stock on okProdId.
       await db
           .into(db.stockSnapshot)
           .insert(
             StockSnapshotCompanion.insert(
-              branchId: branchId,
+              branchId: branchA,
               productId: lowProdId,
               quantityMilli: const Value(2000),
               updatedAt: now,
@@ -340,9 +441,31 @@ void main() {
           .into(db.stockSnapshot)
           .insert(
             StockSnapshotCompanion.insert(
-              branchId: branchId,
+              branchId: branchA,
               productId: okProdId,
               quantityMilli: const Value(12000),
+              updatedAt: now,
+            ),
+          );
+      // Branch B has different stock for BOTH products: must not duplicate
+      // products or leak branch B stock into branch A's low-stock list.
+      await db
+          .into(db.stockSnapshot)
+          .insert(
+            StockSnapshotCompanion.insert(
+              branchId: branchB,
+              productId: lowProdId,
+              quantityMilli: const Value(9000),
+              updatedAt: now,
+            ),
+          );
+      await db
+          .into(db.stockSnapshot)
+          .insert(
+            StockSnapshotCompanion.insert(
+              branchId: branchB,
+              productId: okProdId,
+              quantityMilli: const Value(1000),
               updatedAt: now,
             ),
           );
@@ -376,8 +499,20 @@ void main() {
             ),
           );
 
+      final identityBranchA = DeviceIdentity(
+        companyId: '01J0000000C0MPANYA00000001',
+        deviceId: '01J0000000DEV1CE0000000001',
+        branchId: branchA,
+        invoicePrefix: 'D1',
+        label: 'كاشير 1',
+        activatedAtMs: now,
+      );
+
       final container = ProviderContainer(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          initialDeviceIdentityProvider.overrideWithValue(identityBranchA),
+        ],
       );
       addTearDown(container.dispose);
 
@@ -399,11 +534,14 @@ void main() {
       expect(pendingCount, 1);
     });
 
-    test('core domain exceptions format Arabic messages cleanly', () {
-      const stockErr = InsufficientStockException('لبن 1 لتر', 2000, 5000);
+    test('core domain exceptions format human-readable units cleanly', () {
+      const stockErr = InsufficientStockException('لبن 1 لتر', 2000, 5500);
       expect(stockErr.toString(), contains('لبن 1 لتر'));
-      expect(stockErr.toString(), contains('2000'));
-      expect(stockErr.toString(), contains('5000'));
+      expect(stockErr.toString(), contains('المتاح 2،'));
+      expect(stockErr.toString(), contains('المطلوب 5.5'));
+
+      const negErr = InsufficientStockException('زيت', -250, 1000);
+      expect(negErr.toString(), contains('المتاح -0.25،'));
 
       const opErr = InvalidOperationException('عملية غير صالحة');
       expect(opErr.toString(), 'عملية غير صالحة');

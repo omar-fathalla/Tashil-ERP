@@ -450,6 +450,7 @@ available(product) = snapshot.quantity_milli
 | `branches` | مرجعي | `branches` |
 | `roles` | مرجعي | `roles` (`permissions_json` + `max_discount_bp`) |
 | `members` | مرجعي | `members` (`branch_ids_json`) |
+| `pin_lockouts` | محلي (جهاز بس، §2.5) | — (محاولات الـ PIN الفاشلة وقفل الـ 5 دقايق لكل موظف) |
 | `sensitive_audit_logs` | مستند (`DocumentColumns`) | يترفع عبر `sync_outbox` إلى `companies/{cid}/auditLogs` (ثابت لا يُعدّل، `TAS2-36` / `TAS2-112`) |
 | `categories`, `units`, `products`, `product_units`, `product_barcodes`, `product_branch_prices` | مرجعي | Products |
 | `customers`, `suppliers` | مرجعي | Customers & Suppliers |

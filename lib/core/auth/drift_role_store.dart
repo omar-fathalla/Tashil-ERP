@@ -73,7 +73,7 @@ class DriftRoleRepository implements RoleRepository {
       isSystem: Value(role.isSystem),
       permissionsJson: Value(jsonEncode(role.permissions)),
       maxDiscountBp: Value(role.maxDiscountBp),
-      revision: Value(role.revision),
+      revision: role.revision,
       createdAt: role.createdAtMs,
       updatedAt: role.updatedAtMs,
       deletedAt: Value(role.deletedAtMs),

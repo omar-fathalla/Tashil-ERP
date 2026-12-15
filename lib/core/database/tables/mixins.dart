@@ -10,7 +10,7 @@ mixin ReferenceColumns on Table {
   TextColumn get id => text()();
 
   /// Monotonically incremented by Cloud Functions (`upsertMaster`, etc.).
-  IntColumn get revision => integer().withDefault(const Constant(1))();
+  IntColumn get revision => integer()();
 
   /// Epoch milliseconds UTC.
   IntColumn get createdAt => integer()();

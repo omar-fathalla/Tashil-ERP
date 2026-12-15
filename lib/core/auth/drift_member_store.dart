@@ -55,7 +55,7 @@ class DriftMemberRepository implements MemberRepository {
             branchIdsJson: Value(jsonEncode(member.branchIds)),
             pinHash: Value(member.pinHash),
             status: Value(member.status.code),
-            revision: Value(member.revision),
+            revision: member.revision,
             createdAt: member.createdAtMs,
             updatedAt: member.updatedAtMs,
             deletedAt: Value(member.deletedAtMs),
