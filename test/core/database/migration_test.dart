@@ -15,35 +15,37 @@ void main() {
     });
 
     test(
-      'drift_schema_v4.json matches live AppDatabase at version 4',
+      'drift_schema_v5.json matches live AppDatabase at version 5',
       () async {
-        final connection = await verifier.startAt(4);
+        final connection = await verifier.startAt(5);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 4);
+        await verifier.migrateAndValidate(db, 5);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v4 preserving existing data (TAS2-18)',
+      'migrates cleanly from v1 to v5 preserving existing data (TAS2-20)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 4);
+        await verifier.migrateAndValidate(db, 5);
       },
     );
 
-    test('migrates cleanly from v3 to v4 adding purchases & purchase_drafts '
-        '(TAS2-18)', () async {
-      final connection = await verifier.startAt(3);
-      final db = AppDatabase(connection);
-      addTearDown(db.close);
+    test(
+      'migrates cleanly from v4 to v5 adding purchase_voids (TAS2-20)',
+      () async {
+        final connection = await verifier.startAt(4);
+        final db = AppDatabase(connection);
+        addTearDown(db.close);
 
-      await verifier.migrateAndValidate(db, 4);
-    });
+        await verifier.migrateAndValidate(db, 5);
+      },
+    );
 
     test(
       'migrates cleanly from v2 to v3 preserving legacy local_stock_movements '
@@ -71,7 +73,7 @@ void main() {
         ''');
         addTearDown(legacyDb.close);
 
-        await verifier.migrateAndValidate(legacyDb, 4);
+        await verifier.migrateAndValidate(legacyDb, 5);
 
         final rows = await legacyDb.select(legacyDb.localStockMovements).get();
         expect(rows, hasLength(1));
@@ -116,6 +118,7 @@ void main() {
             'idx_purchases_branch_time',
             'idx_purchases_supplier_time',
             'idx_purchase_drafts_branch_updated',
+            'idx_purchase_voids_branch_time',
           }),
         );
       },

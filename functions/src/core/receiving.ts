@@ -47,12 +47,39 @@ const PurchasePayloadSchema = z.object({
   lines: z.array(PurchaseLineSchema).min(1).max(500),
 });
 
-export type ReceivingDocumentCollection = "purchases";
+const PurchaseVoidLineSchema = z.object({
+  lineNo: z.number().int().min(1),
+  productId: ulidSchema,
+  productName: z.string().trim().min(1).max(240),
+  productUnitId: ulidSchema.nullable().optional(),
+  unitName: z.string().trim().min(1).max(80),
+  unitFactorMilli: z.number().int().positive().max(1_000_000_000),
+  quantityMilli: z.number().int().positive(),
+  baseQuantityMilli: z.number().int().positive(),
+  unitCost: z.number().int().min(0),
+  lineTotal: z.number().int().min(0),
+  trackStock: z.boolean().default(true),
+});
+
+const PurchaseVoidPayloadSchema = z.object({
+  purchaseId: ulidSchema,
+  purchaseNo: z.string().trim().min(1).max(64),
+  branchId: ulidSchema,
+  createdBy: ulidSchema,
+  supplierId: ulidSchema.nullable().optional(),
+  supplierName: z.string().trim().min(1).max(200),
+  reason: z.string().trim().min(1).max(500),
+  total: z.number().int().min(0),
+  lines: z.array(PurchaseVoidLineSchema).min(1).max(500),
+});
+
+export type ReceivingDocumentCollection = "purchases" | "purchaseVoids";
 
 export const RECEIVING_COLLECTION_PERMISSIONS: Readonly<
   Record<ReceivingDocumentCollection, Permission>
 > = {
   purchases: PERMISSIONS.receivingCreate,
+  purchaseVoids: PERMISSIONS.receivingVoid,
 };
 
 export function isReceivingDocumentCollection(
@@ -62,7 +89,11 @@ export function isReceivingDocumentCollection(
 }
 
 export type ReceivingPayloadValidation =
-  | { readonly ok: true; readonly createdBy: string }
+  | {
+      readonly ok: true;
+      readonly createdBy: string;
+      readonly purchaseId?: string;
+    }
   | { readonly ok: false; readonly reason: string };
 
 /**
@@ -226,6 +257,142 @@ export function validatePurchasePayload(
   }
 
   return { ok: true, createdBy: data.createdBy };
+}
+
+/**
+ * Validates an immutable `purchaseVoids` document pushed via `syncPush`
+ * (`docs/plan/steps/10-receiving.md` Task 4, `TAS2-20`).
+ */
+export function validatePurchaseVoidPayload(
+  payload: Record<string, unknown>
+): ReceivingPayloadValidation {
+  const rawCreatedBy =
+    typeof payload.createdBy === "string" ? payload.createdBy.trim() : "";
+  if (!rawCreatedBy || !isValidUlid(rawCreatedBy)) {
+    return { ok: false, reason: "receiving_document_forbidden" };
+  }
+
+  const parsed = PurchaseVoidPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    return { ok: false, reason: "invalid_purchase_void_payload" };
+  }
+
+  const data = parsed.data;
+  const seenLineNos = new Set<number>();
+  let sumLineTotals = 0;
+
+  for (const line of data.lines) {
+    if (seenLineNos.has(line.lineNo)) {
+      return { ok: false, reason: "duplicate_purchase_void_line_no" };
+    }
+    seenLineNos.add(line.lineNo);
+
+    const expectedBaseQty = computeBaseQuantityMilli(
+      line.quantityMilli,
+      line.unitFactorMilli
+    );
+    if (line.baseQuantityMilli !== expectedBaseQty) {
+      return { ok: false, reason: "invalid_purchase_void_base_quantity" };
+    }
+    sumLineTotals += line.lineTotal;
+  }
+
+  if (data.total !== sumLineTotals) {
+    return { ok: false, reason: "invalid_purchase_void_total" };
+  }
+
+  return {
+    ok: true,
+    createdBy: data.createdBy,
+    purchaseId: data.purchaseId,
+  };
+}
+
+/**
+ * Dispatches payload validation for any Step 10 receiving collection.
+ */
+export function validateReceivingDocumentPayload(
+  collection: ReceivingDocumentCollection,
+  payload: Record<string, unknown>
+): ReceivingPayloadValidation {
+  if (collection === "purchases") {
+    return validatePurchasePayload(payload);
+  }
+  return validatePurchaseVoidPayload(payload);
+}
+
+export type PurchaseVoidTargetValidation =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Verifies a `purchaseVoids/{id}` push against the target `purchases/{purchaseId}`
+ * and its uniqueness lock `purchaseVoidLocks/{purchaseId}` inside the `syncPush`
+ * transaction (`docs/plan/steps/10-receiving.md` AC #2, `TAS2-20`).
+ */
+export function validatePurchaseVoidTarget(options: {
+  purchaseExists: boolean;
+  purchaseData?: Record<string, unknown>;
+  voidLockExists: boolean;
+  voidLockData?: Record<string, unknown>;
+  voidDocId: string;
+  branchId: string;
+  voidPayload: Record<string, unknown>;
+}): PurchaseVoidTargetValidation {
+  if (!options.purchaseExists || !options.purchaseData) {
+    return { ok: false, reason: "purchase_not_found" };
+  }
+  if (options.purchaseData.branchId !== options.branchId) {
+    return { ok: false, reason: "purchase_branch_mismatch" };
+  }
+  if (
+    options.voidLockExists &&
+    options.voidLockData?.voidId !== options.voidDocId
+  ) {
+    return { ok: false, reason: "purchase_already_voided" };
+  }
+
+  const origLines = Array.isArray(options.purchaseData.lines)
+    ? (options.purchaseData.lines as Array<Record<string, unknown>>)
+    : [];
+  const voidLines = Array.isArray(options.voidPayload.lines)
+    ? (options.voidPayload.lines as Array<Record<string, unknown>>)
+    : [];
+
+  if (
+    options.purchaseData.total !== options.voidPayload.total ||
+    origLines.length !== voidLines.length
+  ) {
+    return { ok: false, reason: "purchase_void_lines_mismatch" };
+  }
+
+  const origByLineNo = new Map<number, Record<string, unknown>>();
+  for (const line of origLines) {
+    if (typeof line.lineNo === "number") {
+      origByLineNo.set(line.lineNo, line);
+    }
+  }
+
+  for (const vLine of voidLines) {
+    const lineNo = typeof vLine.lineNo === "number" ? vLine.lineNo : -1;
+    const oLine = origByLineNo.get(lineNo);
+    if (!oLine) {
+      return { ok: false, reason: "purchase_void_lines_mismatch" };
+    }
+    const origTrackStock = oLine.trackStock !== false;
+    const voidTrackStock = vLine.trackStock !== false;
+    if (
+      oLine.productId !== vLine.productId ||
+      oLine.baseQuantityMilli !== vLine.baseQuantityMilli ||
+      oLine.unitCost !== vLine.unitCost ||
+      oLine.lineTotal !== vLine.lineTotal ||
+      origTrackStock !== voidTrackStock
+    ) {
+      return { ok: false, reason: "purchase_void_lines_mismatch" };
+    }
+  }
+
+  return { ok: true };
 }
 
 export type ReceivingActorAuthResult =

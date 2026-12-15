@@ -80,6 +80,7 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
   const ownerUid = `recv_owner_${suffix}`;
 
   let ownerToken: string;
+  let ownerMemberId: string;
   let companyId: string;
   let branchId: string;
   let storekeeperMemberId: string;
@@ -128,6 +129,7 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     expect(created.status).toBe(200);
     companyId = created.result!.companyId;
     branchId = created.result!.branchId;
+    ownerMemberId = created.result!.memberId;
     ownerToken = await freshIdTokenForUid(ownerUid);
 
     unitId = nextUlid();
@@ -514,7 +516,7 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
       {
         docs: [
           {
-            seq: 4,
+            seq: 99,
             collection: "purchases",
             docType: "purchase",
             docId: deniedId,
@@ -531,10 +533,245 @@ describe("Step 10 Receiving syncPush + projector weighted-average cost (TAS2-18,
     );
     expect(res.status).toBe(200);
     expect(res.result?.results).toEqual([
-      { seq: 4, status: "failed", reason: "receiving_document_forbidden" },
+      { seq: 99, status: "failed", reason: "receiving_document_forbidden" },
     ]);
     expect(
       (await db.doc(`companies/${companyId}/purchases/${deniedId}`).get())
+        .exists
+    ).toBe(false);
+  });
+
+  it("voids a purchase via immutable purchaseVoids doc, restores stock exactly, blocks storekeeper without receiving.void, and rejects a second void (TAS2-20)", async () => {
+    const db = getFirestore();
+
+    // Create a fresh purchase (seq 4): 1 carton = +12000 base units (total stock 30000 -> 42000).
+    const targetPurchaseId = nextUlid();
+    const t5 = Date.now() + 5000;
+    const purchaseLine = {
+      lineNo: 1,
+      productId,
+      productName: "لبن جهينة 1 لتر",
+      productUnitId: cartonUnitId,
+      unitName: "كرتونة 12",
+      unitFactorMilli: 12000,
+      quantityMilli: 1000,
+      baseQuantityMilli: 12000,
+      purchaseUnitCost: 14400,
+      unitCost: 1200,
+      lineDiscount: 0,
+      vatRateBp: 0,
+      lineGross: 14400,
+      lineNet: 14400,
+      lineTax: 0,
+      lineTotal: 14400,
+      trackStock: true,
+    };
+    const purchasePayload: Record<string, unknown> = {
+      id: targetPurchaseId,
+      purchaseNo: "PUR-00004",
+      branchId,
+      createdBy: storekeeperMemberId,
+      supplierName: "مورد الإلغاء",
+      paymentMethod: "cash",
+      pricesIncludeVat: false,
+      subTotal: 14400,
+      discount: 0,
+      tax: 0,
+      total: 14400,
+      lines: [purchaseLine],
+    };
+
+    const pushPurchase = await callFunction<{
+      results: Array<{ seq: number; status: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 4,
+            collection: "purchases",
+            docType: "purchase",
+            docId: targetPurchaseId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(purchasePayload),
+            prevHash: "",
+            deviceTime: t5,
+            payload: purchasePayload,
+          },
+        ],
+        deviceNowMs: t5,
+      },
+      deviceToken
+    );
+    expect(pushPurchase.status).toBe(200);
+    expect(pushPurchase.result?.results[0]?.status).toBe("created");
+
+    await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/stockLevels/${branchId}_${productId}`)
+        .get();
+      return snap.exists && snap.data()?.quantityMilli === 42000
+        ? snap.data()!
+        : null;
+    });
+
+    const voidLine = {
+      lineNo: 1,
+      productId,
+      productName: "لبن جهينة 1 لتر",
+      productUnitId: cartonUnitId,
+      unitName: "كرتونة 12",
+      unitFactorMilli: 12000,
+      quantityMilli: 1000,
+      baseQuantityMilli: 12000,
+      unitCost: 1200,
+      lineTotal: 14400,
+      trackStock: true,
+    };
+
+    // 1) Storekeeper lacking receiving.void is rejected!
+    const deniedVoidId = nextUlid();
+    const deniedVoidPayload: Record<string, unknown> = {
+      id: deniedVoidId,
+      purchaseId: targetPurchaseId,
+      purchaseNo: "PUR-00004",
+      branchId,
+      createdBy: storekeeperMemberId,
+      supplierName: "مورد الإلغاء",
+      reason: "محاولة بدون صلاحية",
+      total: 14400,
+      lines: [voidLine],
+    };
+    const pushDeniedVoid = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 98,
+            collection: "purchaseVoids",
+            docType: "purchase_void",
+            docId: deniedVoidId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(deniedVoidPayload),
+            prevHash: "",
+            deviceTime: t5 + 1000,
+            payload: deniedVoidPayload,
+          },
+        ],
+        deviceNowMs: t5 + 1000,
+      },
+      deviceToken
+    );
+    expect(pushDeniedVoid.status).toBe(200);
+    expect(pushDeniedVoid.result?.results).toEqual([
+      { seq: 98, status: "failed", reason: "receiving_document_forbidden" },
+    ]);
+
+    // 2) Owner voids the purchase (seq 5) -> stock restored 42000 -> 30000 via PURCHASE_RETURN!
+    const voidId1 = nextUlid();
+    const voidPayload1: Record<string, unknown> = {
+      id: voidId1,
+      purchaseId: targetPurchaseId,
+      purchaseNo: "PUR-00004",
+      branchId,
+      createdBy: ownerMemberId,
+      supplierName: "مورد الإلغاء",
+      reason: "إلغاء فاتورة مكررة",
+      total: 14400,
+      lines: [voidLine],
+    };
+    const pushVoid1 = await callFunction<{
+      results: Array<{ seq: number; status: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 5,
+            collection: "purchaseVoids",
+            docType: "purchase_void",
+            docId: voidId1,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(voidPayload1),
+            prevHash: "",
+            deviceTime: t5 + 2000,
+            payload: voidPayload1,
+          },
+        ],
+        deviceNowMs: t5 + 2000,
+      },
+      deviceToken
+    );
+    expect(pushVoid1.status).toBe(200);
+    expect(pushVoid1.result?.results[0]?.status).toBe("created");
+
+    const restoredLevel = await waitFor(async () => {
+      const snap = await db
+        .doc(`companies/${companyId}/stockLevels/${branchId}_${productId}`)
+        .get();
+      return snap.exists && snap.data()?.quantityMilli === 30000
+        ? snap.data()!
+        : null;
+    });
+    expect(restoredLevel.quantityMilli).toBe(30000);
+
+    // Reverse PURCHASE_RETURN movement written with -12000; original purchase intact.
+    const reverseMovSnap = await db
+      .doc(`companies/${companyId}/stockMovements/PURCHASE_RETURN_${voidId1}_1`)
+      .get();
+    expect(reverseMovSnap.exists).toBe(true);
+    expect(reverseMovSnap.data()?.quantityMilli).toBe(-12000);
+    expect(
+      (
+        await db
+          .doc(`companies/${companyId}/purchases/${targetPurchaseId}`)
+          .get()
+      ).exists
+    ).toBe(true);
+
+    // 3) Second void of the SAME purchase is rejected atomically with purchase_already_voided!
+    const voidId2 = nextUlid();
+    const voidPayload2: Record<string, unknown> = {
+      id: voidId2,
+      purchaseId: targetPurchaseId,
+      purchaseNo: "PUR-00004",
+      branchId,
+      createdBy: ownerMemberId,
+      supplierName: "مورد الإلغاء",
+      reason: "محاولة إلغاء ثانية",
+      total: 14400,
+      lines: [voidLine],
+    };
+    const pushVoid2 = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 6,
+            collection: "purchaseVoids",
+            docType: "purchase_void",
+            docId: voidId2,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(voidPayload2),
+            prevHash: "",
+            deviceTime: t5 + 3000,
+            payload: voidPayload2,
+          },
+        ],
+        deviceNowMs: t5 + 3000,
+      },
+      deviceToken
+    );
+    expect(pushVoid2.status).toBe(200);
+    expect(pushVoid2.result?.results).toEqual([
+      { seq: 6, status: "failed", reason: "purchase_already_voided" },
+    ]);
+    expect(
+      (await db.doc(`companies/${companyId}/purchaseVoids/${voidId2}`).get())
         .exists
     ).toBe(false);
   });

@@ -57,6 +57,7 @@ void main() {
           'stock_alerts',
           'purchases',
           'purchase_drafts',
+          'purchase_voids',
           'sync_outbox',
           'sync_cursors',
           'sync_state',
@@ -64,7 +65,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 4);
+      expect(db.schemaVersion, 5);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '

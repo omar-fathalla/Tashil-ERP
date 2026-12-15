@@ -186,6 +186,9 @@ class CommittedPurchase {
     this.supplierId,
     this.supplierInvoiceNo,
     this.notes,
+    this.voidId,
+    this.voidReason,
+    this.voidedAtMs,
   });
 
   final String id;
@@ -207,6 +210,140 @@ class CommittedPurchase {
   final String? notes;
   final List<PurchaseLineSnapshot> lines;
   final String syncStatus;
+
+  /// Non-null when an immutable `purchase_voids` document exists for this
+  /// purchase (`TAS2-20`). The original `purchases` row is never mutated.
+  final String? voidId;
+  final String? voidReason;
+  final int? voidedAtMs;
+
+  bool get isVoided => voidId != null && voidId!.isNotEmpty;
+}
+
+/// Immutable line snapshot stored inside a `purchaseVoids/{id}` document
+/// (`TAS2-20`).
+@immutable
+class PurchaseVoidLineSnapshot {
+  const new({
+    required this.lineNo,
+    required this.productId,
+    required this.productName,
+    required this.unitName,
+    required this.unitFactorMilli,
+    required this.quantityMilli,
+    required this.baseQuantityMilli,
+    required this.unitCost,
+    required this.lineTotal,
+    required this.trackStock,
+    this.productUnitId,
+  });
+
+  factory fromJson(Map<String, Object?> json) {
+    return PurchaseVoidLineSnapshot(
+      lineNo: (json['lineNo']! as num).toInt(),
+      productId: json['productId']! as String,
+      productName: json['productName']! as String,
+      productUnitId: json['productUnitId'] as String?,
+      unitName: json['unitName']! as String,
+      unitFactorMilli: (json['unitFactorMilli']! as num).toInt(),
+      quantityMilli: (json['quantityMilli']! as num).toInt(),
+      baseQuantityMilli: (json['baseQuantityMilli']! as num).toInt(),
+      unitCost: (json['unitCost']! as num).toInt(),
+      lineTotal: (json['lineTotal']! as num).toInt(),
+      trackStock: (json['trackStock'] as bool?) ?? true,
+    );
+  }
+
+  final int lineNo;
+  final String productId;
+  final String productName;
+  final String? productUnitId;
+  final String unitName;
+  final int unitFactorMilli;
+  final int quantityMilli;
+  final int baseQuantityMilli;
+  final int unitCost;
+  final int lineTotal;
+  final bool trackStock;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'lineNo': lineNo,
+    'productId': productId,
+    'productName': productName,
+    if (productUnitId != null) 'productUnitId': productUnitId,
+    'unitName': unitName,
+    'unitFactorMilli': unitFactorMilli,
+    'quantityMilli': quantityMilli,
+    'baseQuantityMilli': baseQuantityMilli,
+    'unitCost': unitCost,
+    'lineTotal': lineTotal,
+    'trackStock': trackStock,
+  };
+}
+
+/// Immutable committed purchase-void document (`purchaseVoids/{id}`, `TAS2-20`).
+@immutable
+class CommittedPurchaseVoid {
+  const new({
+    required this.id,
+    required this.purchaseId,
+    required this.purchaseNo,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTimeMs,
+    required this.businessDay,
+    required this.createdBy,
+    required this.supplierName,
+    required this.reason,
+    required this.total,
+    required this.lines,
+    required this.syncStatus,
+    this.supplierId,
+    this.negativeStockProductIds = const <String>[],
+  });
+
+  final String id;
+  final String purchaseId;
+  final String purchaseNo;
+  final String branchId;
+  final String deviceId;
+  final int deviceSeq;
+  final int deviceTimeMs;
+  final String businessDay;
+  final String createdBy;
+  final String? supplierId;
+  final String supplierName;
+  final String reason;
+  final int total;
+  final List<PurchaseVoidLineSnapshot> lines;
+  final String syncStatus;
+
+  /// Tracked product IDs whose available balance went negative on void because
+  /// part of the received stock had already been sold while
+  /// `allowNegativeStock` was enabled (`TAS2-20`).
+  final List<String> negativeStockProductIds;
+}
+
+/// Pre-void stock check summary so the UI can block or warn before voiding
+/// (`TAS2-20`).
+@immutable
+class PurchaseVoidPrecheck {
+  const new({
+    required this.alreadyVoided,
+    required this.blockedProductNames,
+    required this.negativeStockProductNames,
+  });
+
+  final bool alreadyVoided;
+
+  /// Products with insufficient stock AND `allowNegativeStock == false`.
+  final List<String> blockedProductNames;
+
+  /// Products with insufficient stock AND `allowNegativeStock == true`.
+  final List<String> negativeStockProductNames;
+
+  bool get canProceed => !alreadyVoided && blockedProductNames.isEmpty;
 }
 
 /// Local-only mutable draft line for an in-progress receiving invoice

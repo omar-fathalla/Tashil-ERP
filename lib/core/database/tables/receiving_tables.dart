@@ -90,3 +90,44 @@ class PurchaseDrafts extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+/// Immutable void documents reversing a committed receiving invoice
+/// (`purchaseVoids/{id}`, `AGENTS.md` Rule #7, `docs/plan/steps/10-receiving.md`
+/// Task 4, `TAS2-20`).
+///
+/// Original `purchases` rows are NEVER updated or deleted; voiding inserts one
+/// row here (enforcing at most one void per `purchase_id` via `UNIQUE`),
+/// reverse `PURCHASE_RETURN` rows in `local_stock_movements`, and one
+/// `sync_outbox` row in a single Drift transaction.
+@TableIndex(
+  name: 'idx_purchase_voids_branch_time',
+  columns: {#branchId, #deviceTime},
+)
+@DataClassName('PurchaseVoidRow')
+class PurchaseVoids extends Table with DocumentColumns {
+  /// ULID of the voided `purchases` document (`UNIQUE` blocks second void).
+  TextColumn get purchaseId => text().unique()();
+
+  /// Printed number snapshot of the voided purchase (e.g. `PUR-D1-00001`).
+  TextColumn get purchaseNo => text()();
+
+  /// Optional supplier ULID snapshot from the voided purchase.
+  TextColumn get supplierId => text().nullable()();
+
+  /// Supplier display name snapshot from the voided purchase.
+  TextColumn get supplierName => text()();
+
+  /// Mandatory audit reason for cancelling the receiving invoice.
+  TextColumn get reason => text()();
+
+  /// Grand total snapshot of the voided purchase in integer piastres.
+  IntColumn get total => integer()();
+
+  /// Canonical JSON array of reversed line snapshots.
+  TextColumn get linesJson => text()();
+
+  IntColumn get lineCount => integer()();
+
+  @override
+  String get tableName => 'purchase_voids';
+}

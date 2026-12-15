@@ -29,7 +29,8 @@ import {
 import {
   authorizeReceivingActor,
   isReceivingDocumentCollection,
-  validatePurchasePayload,
+  validatePurchaseVoidTarget,
+  validateReceivingDocumentPayload,
 } from "../core/receiving";
 import {
   classifyFirestoreTransactionError,
@@ -225,6 +226,10 @@ export const syncPush = onCall(
               data?: Record<string, unknown>;
               actorMemberId: string;
             }> = [];
+            let purchaseVoidLockToWrite: {
+              ref: FirebaseFirestore.DocumentReference;
+              data: Record<string, unknown>;
+            } | null = null;
 
             // Perform ALL actor-authorization reads BEFORE any `tx.create` write
             // (Firestore transactions require all reads before all writes).
@@ -499,10 +504,15 @@ export const syncPush = onCall(
                   };
                 }
               } else if (isReceivingDocumentCollection(item.collection)) {
-                // Step 10 receiving documents (`purchases`): validate integer
-                // factor/cost/total invariants and authorize `createdBy` actor
-                // (`receiving.create`) before any write (`TAS2-18`).
-                const checked = validatePurchasePayload(cleanPayload);
+                // Step 10 receiving documents (`purchases` -> `receiving.create`,
+                // `purchaseVoids` -> `receiving.void`): validate integer
+                // invariants, authorize `createdBy`, and for `purchaseVoids`
+                // atomically guard against a second void of the same purchase
+                // (`TAS2-18`, `TAS2-20`).
+                const checked = validateReceivingDocumentPayload(
+                  item.collection,
+                  cleanPayload
+                );
                 if (!checked.ok) {
                   return {
                     seq: item.seq,
@@ -548,6 +558,56 @@ export const syncPush = onCall(
                     reason: authz.reason,
                   };
                 }
+
+                if (
+                  item.collection === "purchaseVoids" &&
+                  checked.purchaseId &&
+                  item.resolvedBranchId !== null
+                ) {
+                  const purchaseRef = db.doc(
+                    `companies/${claims.companyId}/purchases/${checked.purchaseId}`
+                  );
+                  const voidLockRef = db.doc(
+                    `companies/${claims.companyId}/purchaseVoidLocks/${checked.purchaseId}`
+                  );
+                  const [purchaseSnap, voidLockSnap] = await Promise.all([
+                    tx.get(purchaseRef),
+                    tx.get(voidLockRef),
+                  ]);
+                  const targetCheck = validatePurchaseVoidTarget({
+                    purchaseExists: purchaseSnap.exists,
+                    purchaseData: purchaseSnap.exists
+                      ? (purchaseSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    voidLockExists: voidLockSnap.exists,
+                    voidLockData: voidLockSnap.exists
+                      ? (voidLockSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    voidDocId: item.docId,
+                    branchId: item.resolvedBranchId,
+                    voidPayload: cleanPayload,
+                  });
+                  if (!targetCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: targetCheck.reason,
+                    };
+                  }
+                  if (!voidLockSnap.exists) {
+                    purchaseVoidLockToWrite = {
+                      ref: voidLockRef,
+                      data: {
+                        purchaseId: checked.purchaseId,
+                        voidId: item.docId,
+                        companyId: claims.companyId,
+                        branchId: item.resolvedBranchId,
+                        createdBy: actorMemberId,
+                        createdAt: nowTs,
+                      },
+                    };
+                  }
+                }
               }
 
               docToWrite = {
@@ -591,6 +651,13 @@ export const syncPush = onCall(
             }
 
             tx.create(docRef, docToWrite);
+
+            if (purchaseVoidLockToWrite) {
+              tx.create(
+                purchaseVoidLockToWrite.ref,
+                purchaseVoidLockToWrite.data
+              );
+            }
 
             for (const bc of productBarcodesToWrite) {
               const bcDoc = buildProductBarcodeDocPayload({
