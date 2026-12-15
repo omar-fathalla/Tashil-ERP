@@ -288,6 +288,9 @@ describe("Step 08 Parties callables: Cash Customer, upsertMaster, ensureCashCust
     expect(snap.data()?.revision).toBe(1);
     expect(snap.data()?.deletedAt).toBeNull();
     expect(snap.data()?.updatedAt).toBeDefined();
+    expect(snap.data()?.updatedBy).toBe(memberId);
+    // Customers are company-level reference docs, not branch-scoped.
+    expect(snap.data()?.branchId).toBeUndefined();
 
     // 3. Admin/Owner edits the synced customer online via upsertMaster
     //    (`expectedRevision: 1 -> revision: 2`).
@@ -340,5 +343,129 @@ describe("Step 08 Parties callables: Cash Customer, upsertMaster, ensureCashCust
     );
     expect(retryRes.status).toBe(200);
     expect(retryRes.result?.results[0]?.status).toBe("duplicate");
+  });
+
+  it("rejects offline customer_create from a member without parties.edit or with missing/foreign createdBy", async () => {
+    const db = getFirestore();
+
+    // Seed an active cashier member in this company whose role lacks `parties.edit`.
+    const cashierMemberId = nextUlid();
+    await db
+      .doc(`companies/${companyId}/members/${cashierMemberId}`)
+      .set({
+        id: cashierMemberId,
+        companyId,
+        uid: null,
+        displayName: "كاشير بدون صلاحية أطراف",
+        roleId: "cashier",
+        branchIds: [branchId],
+        status: "active",
+        revision: 1,
+        deletedAt: null,
+      });
+
+    const cashierCustId = nextUlid();
+    const missingActorCustId = nextUlid();
+    const foreignActorCustId = nextUlid();
+    const foreignMemberId = nextUlid(); // valid ULID, not a member of this company
+    const t0 = Date.now();
+
+    const pCashier: Record<string, unknown> = {
+      id: cashierCustId,
+      name: "عميل من كاشير",
+      phone: "01001112233",
+      buyerType: "P",
+      creditLimit: 50000,
+      isActive: true,
+      deviceId,
+      deviceSeq: 2,
+      deviceTime: t0,
+      createdBy: cashierMemberId,
+    };
+    const pMissing: Record<string, unknown> = {
+      id: missingActorCustId,
+      name: "عميل بدون منشئ",
+      phone: "01001112234",
+      buyerType: "P",
+      creditLimit: 50000,
+      isActive: true,
+      deviceId,
+      deviceSeq: 3,
+      deviceTime: t0 + 1,
+    };
+    const pForeign: Record<string, unknown> = {
+      id: foreignActorCustId,
+      name: "عميل من عضو خارجي",
+      phone: "01001112235",
+      buyerType: "P",
+      creditLimit: 50000,
+      isActive: true,
+      deviceId,
+      deviceSeq: 4,
+      deviceTime: t0 + 2,
+      createdBy: foreignMemberId,
+    };
+
+    const pushRes = await callFunction<{
+      results: Array<{ seq: number; status: string; reason?: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 2,
+            collection: "customers",
+            docType: "customer_create",
+            docId: cashierCustId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(pCashier),
+            prevHash: "",
+            deviceTime: t0,
+            payload: pCashier,
+          },
+          {
+            seq: 3,
+            collection: "customers",
+            docType: "customer_create",
+            docId: missingActorCustId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(pMissing),
+            prevHash: "",
+            deviceTime: t0 + 1,
+            payload: pMissing,
+          },
+          {
+            seq: 4,
+            collection: "customers",
+            docType: "customer_create",
+            docId: foreignActorCustId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(pForeign),
+            prevHash: "",
+            deviceTime: t0 + 2,
+            payload: pForeign,
+          },
+        ],
+        deviceNowMs: t0 + 2,
+      },
+      deviceToken
+    );
+
+    expect(pushRes.status).toBe(200);
+    expect(pushRes.result?.results).toEqual([
+      { seq: 2, status: "failed", reason: "customer_create_forbidden" },
+      { seq: 3, status: "failed", reason: "customer_create_forbidden" },
+      { seq: 4, status: "failed", reason: "customer_create_forbidden" },
+    ]);
+
+    // None of the rejected customers may exist in Firestore.
+    const [s1, s2, s3] = await Promise.all([
+      db.doc(`companies/${companyId}/customers/${cashierCustId}`).get(),
+      db.doc(`companies/${companyId}/customers/${missingActorCustId}`).get(),
+      db.doc(`companies/${companyId}/customers/${foreignActorCustId}`).get(),
+    ]);
+    expect(s1.exists).toBe(false);
+    expect(s2.exists).toBe(false);
+    expect(s3.exists).toBe(false);
   });
 });

@@ -67,9 +67,13 @@ class PartiesRepository {
   }
 
   /// One-shot normalized search over Drift `customers` + `party_balances`.
+  ///
+  /// Bounded to [limit] rows (default `200`, Cash Customer always pinned first)
+  /// to keep UI rendering fast on Android Go (SUNMI V3).
   Future<List<CustomerView>> searchCustomers({
     String query = '',
     bool includeInactive = false,
+    int limit = 200,
   }) async {
     final rows = await (_db.select(
       _db.customers,
@@ -101,6 +105,9 @@ class PartiesRepository {
       }
       return a.name.compareTo(b.name);
     });
+    if (limit > 0 && matched.length > limit) {
+      return matched.sublist(0, limit);
+    }
     return matched;
   }
 
@@ -134,9 +141,13 @@ class PartiesRepository {
   }
 
   /// One-shot normalized search over Drift `suppliers` + `party_balances`.
+  ///
+  /// Bounded to [limit] rows (default `200`) to keep UI rendering fast on
+  /// Android Go (SUNMI V3).
   Future<List<SupplierView>> searchSuppliers({
     String query = '',
     bool includeInactive = false,
+    int limit = 200,
   }) async {
     final rows = await (_db.select(
       _db.suppliers,
@@ -163,6 +174,9 @@ class PartiesRepository {
     }
 
     matched.sort((a, b) => a.name.compareTo(b.name));
+    if (limit > 0 && matched.length > limit) {
+      return matched.sublist(0, limit);
+    }
     return matched;
   }
 

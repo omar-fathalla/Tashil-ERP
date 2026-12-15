@@ -1,5 +1,8 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { z } from "zod";
+import type { ModuleId } from "./modules";
+import { hasPermission } from "./permissions";
+import { isValidUlid } from "./ulid";
 
 /**
  * Deterministic Crockford-Base32 Nil ULID reserved for every company's
@@ -234,7 +237,7 @@ const OfflineCustomerCreateSchema = z.object({
   address: OfflineCustomerAddressSchema,
   creditLimit: z.number().int().min(0).default(0),
   isActive: z.boolean().default(true),
-  createdBy: z.string().trim().min(1).max(128).optional(),
+  createdBy: z.string().trim().min(1).max(128),
 });
 
 export type OfflineCustomerCreateValidation =
@@ -249,7 +252,7 @@ export type OfflineCustomerCreateValidation =
         address: Record<string, string> | null;
         creditLimit: number;
         isActive: boolean;
-        createdBy: string | null;
+        createdBy: string;
       };
     }
   | { ok: false; reason: string };
@@ -258,6 +261,9 @@ export type OfflineCustomerCreateValidation =
  * Validates and normalizes an offline `customer_create` outbox document pushed
  * via `syncPush` so the server can convert it into a canonical `customers/{id}`
  * reference document with `revision = 1` (`core-schema §4.1`, `Step 08 Task 3`).
+ *
+ * Requires a valid ULID `createdBy` actor; callers MUST also authorize that
+ * member inside the Firestore transaction via `authorizeOfflineCustomerActor`.
  */
 export function validateOfflineCustomerCreate(
   payload: Record<string, unknown>,
@@ -265,6 +271,12 @@ export function validateOfflineCustomerCreate(
 ): OfflineCustomerCreateValidation {
   if (docId === CASH_CUSTOMER_ID) {
     return { ok: false, reason: "cannot_overwrite_cash_customer" };
+  }
+
+  const rawCreatedBy =
+    typeof payload.createdBy === "string" ? payload.createdBy.trim() : "";
+  if (!rawCreatedBy || !isValidUlid(rawCreatedBy)) {
+    return { ok: false, reason: "customer_create_forbidden" };
   }
 
   const parsed = OfflineCustomerCreateSchema.safeParse(payload);
@@ -298,7 +310,69 @@ export function validateOfflineCustomerCreate(
       address: data.address ? { ...data.address } : null,
       creditLimit: data.creditLimit,
       isActive: data.isActive,
-      createdBy: data.createdBy ?? null,
+      createdBy: data.createdBy,
     },
   };
+}
+
+export type OfflineCustomerActorAuthResult =
+  | { ok: true; roleId: string }
+  | { ok: false; reason: "customer_create_forbidden" };
+
+/**
+ * Authorizes the `createdBy` member on an offline `customer_create` push using
+ * the exact same `hasPermission` check as `upsertMaster` (`parties.edit` +
+ * `parties` module enabled + active member of this company).
+ */
+export function authorizeOfflineCustomerActor(options: {
+  memberExists: boolean;
+  memberData?: Record<string, unknown>;
+  roleExists: boolean;
+  roleData?: Record<string, unknown>;
+  enabledModules: readonly ModuleId[];
+}): OfflineCustomerActorAuthResult {
+  if (!options.memberExists || !options.memberData) {
+    return { ok: false, reason: "customer_create_forbidden" };
+  }
+  if (
+    options.memberData.status !== "active" ||
+    options.memberData.deletedAt != null
+  ) {
+    return { ok: false, reason: "customer_create_forbidden" };
+  }
+
+  const roleId =
+    typeof options.memberData.roleId === "string"
+      ? options.memberData.roleId.trim()
+      : "";
+  if (!roleId) {
+    return { ok: false, reason: "customer_create_forbidden" };
+  }
+
+  let rolePermissions: string[] = [];
+  if (roleId !== "owner") {
+    if (
+      !options.roleExists ||
+      !options.roleData ||
+      options.roleData.deletedAt != null
+    ) {
+      return { ok: false, reason: "customer_create_forbidden" };
+    }
+    const rawPerms = options.roleData.permissions;
+    rolePermissions = Array.isArray(rawPerms)
+      ? rawPerms.filter((p): p is string => typeof p === "string")
+      : [];
+  }
+
+  const allowed = hasPermission({
+    roleId,
+    rolePermissions,
+    enabledModules: options.enabledModules,
+    permission: "parties.edit",
+  });
+  if (!allowed) {
+    return { ok: false, reason: "customer_create_forbidden" };
+  }
+
+  return { ok: true, roleId };
 }
