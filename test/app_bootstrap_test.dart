@@ -1,5 +1,7 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tashil_erp/core/auth/device_storage.dart';
 import 'package:tashil_erp/core/config/app_flavor.dart';
 import 'package:tashil_erp/core/config/remote_config_service.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
@@ -251,6 +253,101 @@ void main() {
       expect(find.byType(TashilApp), findsOneWidget);
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.text('تسهيل ERP'), findsOneWidget);
+    });
+
+    test(
+      'reuses existing default Firebase app without calling initializeApp',
+      () async {
+        var reuseCount = 0;
+        var initCount = 0;
+        final telemetry = _RecordingTelemetry();
+        final remoteConfig = InMemoryRemoteConfigService();
+        addTearDown(remoteConfig.dispose);
+        final bootstrapper = DefaultFirebaseBootstrapper(
+          hasFirebaseApps: () => true,
+          reuseDefaultFirebaseApp: () => reuseCount++,
+          initializeFirebaseApp: (_) async => initCount++,
+          telemetryFactory: (_) async => telemetry,
+          appCheckFactory: (_) => const NoopAppCheckService(),
+          remoteConfigFactory: (_) => remoteConfig,
+          deviceStorageFactory: (_) => InMemoryDeviceIdentityStorage(),
+        );
+
+        await bootstrapper.initialize(AppConfig.fromEnvironment(AppFlavor.dev));
+
+        expect(reuseCount, 1);
+        expect(initCount, 0);
+        expect(telemetry.bootstraps, isEmpty);
+      },
+    );
+
+    test('initializes Firebase app when Firebase.apps is empty', () async {
+      var reuseCount = 0;
+      final initializedOptions = <FirebaseOptions>[];
+      final telemetry = _RecordingTelemetry();
+      final remoteConfig = InMemoryRemoteConfigService();
+      addTearDown(remoteConfig.dispose);
+      final bootstrapper = DefaultFirebaseBootstrapper(
+        hasFirebaseApps: () => false,
+        reuseDefaultFirebaseApp: () => reuseCount++,
+        initializeFirebaseApp: (options) async {
+          initializedOptions.add(options);
+        },
+        telemetryFactory: (_) async => telemetry,
+        appCheckFactory: (_) => const NoopAppCheckService(),
+        remoteConfigFactory: (_) => remoteConfig,
+        deviceStorageFactory: (_) => InMemoryDeviceIdentityStorage(),
+      );
+
+      await bootstrapper.initialize(AppConfig.fromEnvironment(AppFlavor.dev));
+
+      expect(reuseCount, 0);
+      expect(initializedOptions, [DefaultFirebaseOptionsDev.android]);
+    });
+
+    test('reuses default app on duplicate-app race and rethrows other Firebase '
+        'errors', () async {
+      var reuseCount = 0;
+      final remoteConfig = InMemoryRemoteConfigService();
+      addTearDown(remoteConfig.dispose);
+
+      final duplicateBootstrapper = DefaultFirebaseBootstrapper(
+        hasFirebaseApps: () => false,
+        reuseDefaultFirebaseApp: () => reuseCount++,
+        initializeFirebaseApp: (_) async =>
+            throw FirebaseException(plugin: 'core', code: 'duplicate-app'),
+        telemetryFactory: (_) async => _RecordingTelemetry(),
+        appCheckFactory: (_) => const NoopAppCheckService(),
+        remoteConfigFactory: (_) => remoteConfig,
+        deviceStorageFactory: (_) => InMemoryDeviceIdentityStorage(),
+      );
+
+      await duplicateBootstrapper.initialize(
+        AppConfig.fromEnvironment(AppFlavor.dev),
+      );
+      expect(reuseCount, 1);
+
+      final fatalBootstrapper = DefaultFirebaseBootstrapper(
+        hasFirebaseApps: () => false,
+        reuseDefaultFirebaseApp: () => reuseCount++,
+        initializeFirebaseApp: (_) async =>
+            throw FirebaseException(plugin: 'core', code: 'invalid-api-key'),
+        telemetryFactory: (_) async => _RecordingTelemetry(),
+        appCheckFactory: (_) => const NoopAppCheckService(),
+        remoteConfigFactory: (_) => remoteConfig,
+        deviceStorageFactory: (_) => InMemoryDeviceIdentityStorage(),
+      );
+
+      await expectLater(
+        fatalBootstrapper.initialize(AppConfig.fromEnvironment(AppFlavor.dev)),
+        throwsA(
+          isA<FirebaseException>().having(
+            (error) => error.code,
+            'code',
+            'invalid-api-key',
+          ),
+        ),
+      );
     });
   });
 }

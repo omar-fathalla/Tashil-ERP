@@ -53,14 +53,14 @@ jobs:
             cat <<'JSON' > android/app/src/dev/google-services.json
           {
             "project_info": {
-              "project_number": "000000000000",
+              "project_number": "1093726331788",
               "project_id": "tashil-erp-dev",
               "storage_bucket": "tashil-erp-dev.firebasestorage.app"
             },
             "client": [
               {
                 "client_info": {
-                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "mobilesdk_app_id": "1:1093726331788:android:35e40ce23ada4bea772ca9",
                   "android_client_info": {
                     "package_name": "com.tashil.erp.dev"
                   }
@@ -99,17 +99,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set -e
-            mkdir -p e2e-artifacts
-            adb logcat -c
-            status=0
-            patrol test --flavor dev --target integration_test/smoke_test.dart --no-uninstall --verbose || status=$?
-            adb logcat -d > e2e-artifacts/logcat.txt || true
-            if [ "$status" -ne 0 ]; then
-              adb exec-out screencap -p > e2e-artifacts/emulator-failure.png || true
-              exit "$status"
-            fi
+          script: bash .github/scripts/e2e-android.sh
 
       - name: Upload E2E screenshots and logs on failure
         if: ${{ failure() }}

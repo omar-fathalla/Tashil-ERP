@@ -31,11 +31,11 @@
 
 ## Running E2E Tests Locally on the Mac Android Emulator
 
-1. List available AVDs and launch one (wait until boot completes):
+1. List available AVDs and launch an Android 13 (API 33) emulator — matching CI and the SUNMI V3 target OS — then wait until boot completes:
 
    ```bash
    flutter emulators
-   flutter emulators --launch Medium_Phone_API_36.1
+   flutter emulators --launch Pixel_6_API_33
    adb devices
    ```
 

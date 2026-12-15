@@ -26,6 +26,7 @@ jobs:
               - 'lib/**'
               - 'test/**'
               - 'tool/**'
+              - 'integration_test/**'
               - 'android/**'
               - 'assets/**'
               - 'pubspec.yaml'
@@ -66,7 +67,7 @@ jobs:
         run: |
           dart run build_runner build --delete-conflicting-outputs
           git diff --exit-code -- '*.g.dart'
-      - run: dart format --output=none --set-exit-if-changed lib test tool
+      - run: dart format --output=none --set-exit-if-changed lib test tool integration_test
       - run: dart tool/check_hardcoded.dart
       - run: flutter analyze
       - name: Run Flutter tests with coverage
@@ -103,14 +104,14 @@ jobs:
             cat <<'JSON' > android/app/src/dev/google-services.json
           {
             "project_info": {
-              "project_number": "100000000000",
-              "project_id": "tashil-erp-ci-placeholder",
-              "storage_bucket": "tashil-erp-ci-placeholder.firebasestorage.app"
+              "project_number": "1093726331788",
+              "project_id": "tashil-erp-dev",
+              "storage_bucket": "tashil-erp-dev.firebasestorage.app"
             },
             "client": [
               {
                 "client_info": {
-                  "mobilesdk_app_id": "1:100000000000:android:0000000000000000000000",
+                  "mobilesdk_app_id": "1:1093726331788:android:35e40ce23ada4bea772ca9",
                   "android_client_info": {
                     "package_name": "com.tashil.erp.dev"
                   }
