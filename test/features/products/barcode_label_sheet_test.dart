@@ -11,7 +11,6 @@ import 'package:tashil_erp/core/printing/barcode_encoder.dart';
 import 'package:tashil_erp/core/printing/fake_receipt_printer.dart';
 import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
-import 'package:tashil_erp/core/scanning/scale_barcode_parser.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/products/presentation/barcode_label_sheet.dart';
 import 'package:tashil_erp/features/products/presentation/product_form_provider.dart';
@@ -175,8 +174,8 @@ void main() {
     );
 
     testWidgets(
-      'generates an internal 29-prefixed EAN-13 inside the sheet when a '
-      'product has no barcode and displays Arabic printer errors cleanly',
+      'blocks printing from details sheet when product has no saved barcodes '
+      'and routes user to ProductFormScreen to generate and save one first',
       (tester) async {
         tester.view.physicalSize = const Size(360, 780);
         tester.view.devicePixelRatio = 1;
@@ -184,15 +183,112 @@ void main() {
 
         final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
+        const now = 1700000000000;
+        const unitId = '01J0000000VN1T000000000001';
+        const prodId = '01J0000000PR0DVCT000000002';
+
+        await db
+            .into(db.units)
+            .insert(
+              UnitsCompanion.insert(
+                id: unitId,
+                name: 'قطعة',
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: prodId,
+                name: 'مخبوزات طازجة بدون باركود',
+                baseUnitId: unitId,
+                sellingPrice: 1200,
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await ProductsFtsIndex(
+          db,
+        ).upsertProduct(productId: prodId, name: 'مخبوزات طازجة بدون باركود');
+
+        final fakePrinter = FakeReceiptPrinter();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const Key('barcode_label_no_code_scope'),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              isOnlineProvider.overrideWithValue(true),
+              canEditProductsProvider.overrideWithValue(true),
+              canChangeProductPriceProvider.overrideWithValue(true),
+              receiptPrinterProvider.overrideWithValue(fakePrinter),
+              companyProfileProvider.overrideWith((_) => Stream.value(null)),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: const ProductSearchScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open product details -> open barcode label sheet.
+        await tester.tap(find.text('مخبوزات طازجة بدون باركود'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('product_details_print_label_button')),
+        );
+        await tester.pumpAndSettle();
+
+        // Must NOT allow printing an unsaved/transient barcode.
+        expect(
+          find.byKey(const Key('barcode_label_no_saved_barcode_card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('barcode_label_print_button')),
+          findsNothing,
+        );
+        expect(fakePrinter.printedBitmaps, isEmpty);
+
+        // Action opens ProductFormScreen in edit mode to generate & save.
+        await tester.tap(
+          find.byKey(const Key('barcode_label_open_edit_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(ProductFormScreen), findsOneWidget);
+        expect(find.text('تعديل صنف'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
+      },
+    );
+
+    testWidgets(
+      'displays Arabic printer errors cleanly and never prints 0.00 price '
+      'when price is zero',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
         final failingPrinter = FakeReceiptPrinter(
           simulatedStatus: ReceiptPrinterStatus.outOfPaper,
         );
-        String? generatedCode;
+        final validBarcode =
+            '290000099999${computeEan13CheckDigit('290000099999')}';
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              appDatabaseProvider.overrideWithValue(db),
               isOnlineProvider.overrideWithValue(true),
               receiptPrinterProvider.overrideWithValue(failingPrinter),
               companyProfileProvider.overrideWith((_) => Stream.value(null)),
@@ -204,11 +300,14 @@ void main() {
               theme: TashilTheme.light(),
               home: Scaffold(
                 body: BarcodeLabelPrintSheet(
-                  productName: 'مخبوزات طازجة بدون باركود',
-                  options: const <PrintableBarcodeOption>[],
-                  defaultPricePiastres: 1200,
-                  defaultUnitName: 'قطعة',
-                  onInternalBarcodeGenerated: (code) => generatedCode = code,
+                  productName: 'صنف بسعر غير محدد',
+                  options: <PrintableBarcodeOption>[
+                    PrintableBarcodeOption(
+                      barcode: validBarcode,
+                      pricePiastres: 0,
+                      unitName: 'قطعة',
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -216,20 +315,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Empty-barcode state -> tap generate internal barcode.
+        // Zero price -> price line hidden automatically (never prints 0.00).
+        expect(find.byKey(const Key('barcode_label_price')), findsNothing);
         expect(
-          find.byKey(const Key('barcode_label_generate_button')),
+          find.text('سعر الصنف غير محدد — سيُطبع بدون سعر.'),
           findsOneWidget,
         );
-        await tester.tap(
-          find.byKey(const Key('barcode_label_generate_button')),
-        );
-        await tester.pumpAndSettle();
-
-        expect(generatedCode, isNotNull);
-        expect(generatedCode!.startsWith('29'), isTrue);
-        expect(isValidEan13CheckDigit(generatedCode!), isTrue);
-        expect(find.byKey(const Key('barcode_label_bars')), findsOneWidget);
 
         // Attempt print when out of paper -> stays open with Arabic error.
         await tester.ensureVisible(
@@ -251,8 +342,8 @@ void main() {
     );
 
     testWidgets(
-      'ProductFormScreen generate barcode button creates a unique internal '
-      '29-prefixed EAN-13 with a print label action',
+      'ProductFormScreen keeps unsaved generated barcode print disabled until '
+      'saved, and blocks printing saved barcode when price field is invalid',
       (tester) async {
         tester.view.physicalSize = const Size(360, 780);
         tester.view.devicePixelRatio = 1;
@@ -261,18 +352,48 @@ void main() {
         final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
         const now = 1700000000000;
+        const unitId = '01J0000000VN1T000000000001';
+        const prodId = '01J0000000PR0DVCT000000003';
+        final savedBarcode =
+            '290000055555${computeEan13CheckDigit('290000055555')}';
+
         await db
             .into(db.units)
             .insert(
               UnitsCompanion.insert(
-                id: '01J0000000VN1T000000000001',
+                id: unitId,
                 name: 'قطعة',
                 revision: 1,
                 createdAt: now,
                 updatedAt: now,
               ),
             );
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: prodId,
+                name: 'صنف محفوظ',
+                baseUnitId: unitId,
+                sellingPrice: 2500,
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await db
+            .into(db.productBarcodes)
+            .insert(
+              ProductBarcodesCompanion.insert(
+                barcode: savedBarcode,
+                productId: prodId,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
 
+        // 1. Create mode: generating internal barcode adds tile with disabled
+        //    print button until saved.
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -301,13 +422,72 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
-
         await tester.tap(generateBtn);
         await tester.pumpAndSettle();
 
-        // Barcode count updated from 0 to 1 and print icon rendered.
         expect(find.text('أكواد الباركود (1)'), findsOneWidget);
-        expect(find.byTooltip('طباعة ليبل باركود'), findsOneWidget);
+        final unsavedPrintFinder = find.byTooltip(
+          'احفظ الصنف أولاً لطباعة الليبل',
+        );
+        expect(unsavedPrintFinder, findsOneWidget);
+        final unsavedButton = tester.widget<IconButton>(
+          find.ancestor(
+            of: unsavedPrintFinder,
+            matching: find.byType(IconButton),
+          ),
+        );
+        expect(unsavedButton.onPressed, isNull);
+
+        // 2. Edit mode: saved barcode print button is enabled, but clearing the
+        //    selling price blocks printing instead of falling back to 0.00.
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              isOnlineProvider.overrideWithValue(true),
+              canEditProductsProvider.overrideWithValue(true),
+              canChangeProductPriceProvider.overrideWithValue(true),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: const ProductFormScreen(
+                key: ValueKey(prodId),
+                productId: prodId,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Clear selling price -> invalid price must block label printing.
+        await tester.enterText(
+          find.byKey(const Key('product_form_price_field')),
+          '',
+        );
+        await tester.pumpAndSettle();
+
+        final savedPrintBtn = find.byKey(
+          Key('product_form_print_barcode_$savedBarcode'),
+        );
+        await tester.scrollUntilVisible(
+          savedPrintBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(savedPrintBtn);
+        await tester.pumpAndSettle();
+
+        await tester.tap(savedPrintBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('أدخل سعراً صالحاً أكبر من صفر قبل طباعة الليبل.'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('barcode_label_sheet')), findsNothing);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());

@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/barcode_label_preview.dart';
@@ -11,7 +10,7 @@ import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_provider.dart';
 
-/// One printable barcode option (base unit or packaging unit) for
+/// One saved, printable barcode option (base unit or packaging unit) for
 /// [BarcodeLabelPrintSheet].
 @immutable
 class PrintableBarcodeOption {
@@ -23,7 +22,7 @@ class PrintableBarcodeOption {
 
   final String barcode;
 
-  /// Resolved selling price in integer piastres.
+  /// Resolved selling price in integer piastres (`> 0` when displaying price).
   final int pricePiastres;
   final String? unitName;
 }
@@ -31,26 +30,28 @@ class PrintableBarcodeOption {
 /// Modal bottom sheet for previewing and printing 58mm thermal barcode labels
 /// on the SUNMI V3 printer (`TAS2-13`).
 ///
-/// Supports:
-/// - Selecting among a product's barcodes or generating an in-store `29...`
-///   EAN-13 barcode when none exists yet.
-/// - Choosing the copy count (`1..100`) via quick presets (`1, 5, 10, 20`) or
-///   `-` / `+` stepper controls.
-/// - Toggling price visibility on the label.
-/// - Live pixel-identical 58mm monochrome preview.
+/// Only prints barcodes that have already been saved on the product so every
+/// printed label scans back to the product at POS. When a product has no saved
+/// barcodes yet, directs the user to open the edit product form to generate and
+/// save an internal `29...` EAN-13 barcode first.
 class BarcodeLabelPrintSheet extends ConsumerStatefulWidget {
   const new({
     super.key,
     required this.productName,
     required this.options,
-    required this.defaultPricePiastres,
-    this.defaultUnitName,
-    this.onInternalBarcodeGenerated,
+    this.canEditProduct = false,
+    this.isOnline = true,
+    this.onOpenEditProduct,
   });
 
   /// Convenience factory building label options directly from a
   /// [ProductDetailsView] (using resolved branch/unit prices).
-  factory fromProductDetails(ProductDetailsView details) {
+  factory fromProductDetails(
+    ProductDetailsView details, {
+    bool canEditProduct = false,
+    bool isOnline = true,
+    VoidCallback? onOpenEditProduct,
+  }) {
     final basePrice =
         details.branchBasePrice ?? details.summary.baseSellingPrice;
     final unitById = <String, ProductUnitOption>{
@@ -72,8 +73,9 @@ class BarcodeLabelPrintSheet extends ConsumerStatefulWidget {
     return BarcodeLabelPrintSheet(
       productName: details.summary.name,
       options: options,
-      defaultPricePiastres: basePrice,
-      defaultUnitName: details.summary.baseUnitName,
+      canEditProduct: canEditProduct,
+      isOnline: isOnline,
+      onOpenEditProduct: onOpenEditProduct,
     );
   }
 
@@ -92,12 +94,12 @@ class BarcodeLabelPrintSheet extends ConsumerStatefulWidget {
 
   final String productName;
   final List<PrintableBarcodeOption> options;
-  final int defaultPricePiastres;
-  final String? defaultUnitName;
+  final bool canEditProduct;
+  final bool isOnline;
 
-  /// Optional callback invoked if the user generates an internal barcode inside
-  /// the sheet (e.g. from `ProductFormScreen` so it can be persisted on save).
-  final ValueChanged<String>? onInternalBarcodeGenerated;
+  /// Optional callback invoked when the product has no saved barcodes and the
+  /// user chooses to open the product edit form to generate and save one.
+  final VoidCallback? onOpenEditProduct;
 
   @override
   ConsumerState<BarcodeLabelPrintSheet> createState() =>
@@ -108,50 +110,19 @@ class _BarcodeLabelPrintSheetState
     extends ConsumerState<BarcodeLabelPrintSheet> {
   static const List<int> _presetCopies = <int>[1, 5, 10, 20];
 
-  late List<PrintableBarcodeOption> _options;
   int _selectedIndex = 0;
   int _copies = 1;
   bool _showPrice = true;
   bool _printing = false;
-  bool _generatedTransient = false;
   String? _errorMessage;
 
-  @override
-  void initState() {
-    super.initState();
-    _options = List<PrintableBarcodeOption>.of(widget.options);
-  }
-
   PrintableBarcodeOption? get _selectedOption =>
-      _options.isEmpty ? null : _options[_selectedIndex];
+      widget.options.isEmpty ? null : widget.options[_selectedIndex];
 
   void _setCopies(int next) {
     final clamped = next.clamp(1, kMaxBarcodeLabelCopies);
     if (clamped == _copies) return;
     setState(() => _copies = clamped);
-  }
-
-  Future<void> _generateInternalBarcode() async {
-    final db = ref.read(appDatabaseProvider);
-    final existingCodes = _options.map((o) => o.barcode).toSet();
-    final generated = await generateUniqueInternalBarcode(
-      db,
-      exclude: existingCodes,
-    );
-    if (!mounted) return;
-    setState(() {
-      _options.add(
-        PrintableBarcodeOption(
-          barcode: generated,
-          pricePiastres: widget.defaultPricePiastres,
-          unitName: widget.defaultUnitName,
-        ),
-      );
-      _selectedIndex = _options.length - 1;
-      _generatedTransient = widget.onInternalBarcodeGenerated == null;
-      _errorMessage = null;
-    });
-    widget.onInternalBarcodeGenerated?.call(generated);
   }
 
   Future<void> _print(String? storeName) async {
@@ -163,6 +134,7 @@ class _BarcodeLabelPrintSheetState
       );
       return;
     }
+    final showPrice = _showPrice && option.pricePiastres > 0;
 
     setState(() {
       _printing = true;
@@ -176,7 +148,7 @@ class _BarcodeLabelPrintSheetState
         pricePiastres: option.pricePiastres,
         unitName: option.unitName,
         storeName: storeName,
-        showPrice: _showPrice,
+        showPrice: showPrice,
       );
       final result = await ref
           .read(barcodeLabelPrinterProvider)
@@ -204,6 +176,8 @@ class _BarcodeLabelPrintSheetState
     final textTheme = Theme.of(context).textTheme;
     final storeName = ref.watch(companyProfileProvider).value?.tradeName;
     final selected = _selectedOption;
+    final hasValidPrice = selected != null && selected.pricePiastres > 0;
+    final effectiveShowPrice = _showPrice && hasValidPrice;
 
     return SafeArea(
       child: Padding(
@@ -231,6 +205,7 @@ class _BarcodeLabelPrintSheetState
 
               if (selected == null) ...[
                 Card(
+                  key: const Key('barcode_label_no_saved_barcode_card'),
                   color: scheme.secondaryContainer,
                   child: Padding(
                     padding: const EdgeInsets.all(TashilSpacing.md),
@@ -238,33 +213,52 @@ class _BarcodeLabelPrintSheetState
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          'لا يوجد باركود مسجّل لهذا الصنف بعد.',
+                          'لا يوجد باركود محفوظ لهذا الصنف بعد.',
                           style: textTheme.titleSmall?.copyWith(
                             color: scheme.onSecondaryContainer,
                           ),
                         ),
                         const SizedBox(height: TashilSpacing.xs),
                         Text(
-                          'يمكنك توليد باركود داخلي (EAN-13 يبدأ بـ 29) '
-                          'لطباعته على الملصق.',
+                          'يجب توليد باركود داخلي وحفظه على الصنف أولاً من '
+                          'شاشة تعديل الصنف حتى يتمكن الكاشير من مسحه عند '
+                          'البيع.',
                           style: textTheme.bodySmall?.copyWith(
                             color: scheme.onSecondaryContainer,
                           ),
                         ),
-                        const SizedBox(height: TashilSpacing.sm),
-                        FilledButton.tonalIcon(
-                          key: const Key('barcode_label_generate_button'),
-                          onPressed: _generateInternalBarcode,
-                          icon: const Icon(Icons.auto_awesome_outlined),
-                          label: const Text('توليد باركود داخلي'),
-                        ),
+                        if (widget.canEditProduct &&
+                            widget.onOpenEditProduct != null) ...[
+                          const SizedBox(height: TashilSpacing.sm),
+                          FilledButton.tonalIcon(
+                            key: const Key('barcode_label_open_edit_button'),
+                            onPressed: widget.isOnline
+                                ? () {
+                                    Navigator.of(context).pop();
+                                    widget.onOpenEditProduct!();
+                                  }
+                                : null,
+                            icon: const Icon(Icons.edit_outlined),
+                            label: const Text('تعديل الصنف لتوليد باركود'),
+                          ),
+                          if (!widget.isOnline) ...[
+                            const SizedBox(height: TashilSpacing.xs),
+                            Text(
+                              'حفظ الباركود الجديد يتطلب اتصالاً بالإنترنت.',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: scheme.onSecondaryContainer,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ],
                       ],
                     ),
                   ),
                 ),
               ] else ...[
-                // Barcode picker when product has multiple barcodes.
-                if (_options.length > 1) ...[
+                // Barcode picker when product has multiple saved barcodes.
+                if (widget.options.length > 1) ...[
                   DropdownButtonFormField<int>(
                     key: const Key('barcode_label_selector'),
                     initialValue: _selectedIndex,
@@ -274,14 +268,14 @@ class _BarcodeLabelPrintSheetState
                       isDense: true,
                     ),
                     items: [
-                      for (var i = 0; i < _options.length; i++)
+                      for (var i = 0; i < widget.options.length; i++)
                         DropdownMenuItem<int>(
                           value: i,
                           child: Text(
-                            _options[i].unitName == null
-                                ? Bidi.ltr(_options[i].barcode)
-                                : '${Bidi.ltr(_options[i].barcode)} — '
-                                      '${_options[i].unitName}',
+                            widget.options[i].unitName == null
+                                ? Bidi.ltr(widget.options[i].barcode)
+                                : '${Bidi.ltr(widget.options[i].barcode)} — '
+                                      '${widget.options[i].unitName}',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -293,23 +287,6 @@ class _BarcodeLabelPrintSheetState
                           },
                   ),
                   const SizedBox(height: TashilSpacing.md),
-                ],
-
-                if (_generatedTransient) ...[
-                  Card(
-                    color: scheme.tertiaryContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(TashilSpacing.sm),
-                      child: Text(
-                        'ملاحظة: احفظ هذا الباركود الداخلي من شاشة "تعديل '
-                        'الصنف" عند الاتصال بالإنترنت ليتعرف عليه الكاشير.',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: scheme.onTertiaryContainer,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: TashilSpacing.sm),
                 ],
 
                 // Live 58mm thermal label preview (scaled cleanly to width).
@@ -328,7 +305,7 @@ class _BarcodeLabelPrintSheetState
                         pricePiastres: selected.pricePiastres,
                         unitName: selected.unitName,
                         storeName: storeName,
-                        showPrice: _showPrice,
+                        showPrice: effectiveShowPrice,
                       ),
                     ),
                   ),
@@ -389,8 +366,11 @@ class _BarcodeLabelPrintSheetState
                   key: const Key('barcode_label_show_price_switch'),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('إظهار السعر على الليبل'),
-                  value: _showPrice,
-                  onChanged: _printing
+                  subtitle: !hasValidPrice
+                      ? const Text('سعر الصنف غير محدد — سيُطبع بدون سعر.')
+                      : null,
+                  value: effectiveShowPrice,
+                  onChanged: _printing || !hasValidPrice
                       ? null
                       : (v) => setState(() => _showPrice = v),
                 ),

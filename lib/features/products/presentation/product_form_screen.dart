@@ -258,22 +258,45 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   }
 
   Future<void> _generateInternalBarcode() async {
-    final db = ref.read(appDatabaseProvider);
-    final exclude = _barcodes.map((b) => b.barcode).toSet();
-    final generated = await generateUniqueInternalBarcode(db, exclude: exclude);
-    if (!mounted) return;
-    _newBarcodeController.text = generated;
-    await _addBarcodeFromInput();
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final exclude = _barcodes.map((b) => b.barcode).toSet();
+      final generated = await generateUniqueInternalBarcode(
+        db,
+        exclude: exclude,
+      );
+      if (!mounted) return;
+      _newBarcodeController.text = generated;
+      await _addBarcodeFromInput();
+    } on Object {
+      if (!mounted) return;
+      setState(
+        () => _barcodeError = 'تعذّر توليد باركود داخلي فريد. حاول مرة أخرى.',
+      );
+    }
   }
 
   Future<void> _printBarcodeLabel(_EditableBarcode entry) async {
-    final basePrice =
-        parseEgpToPiastres(_branchBasePriceController.text) ??
-        parseEgpToPiastres(_sellingPriceController.text) ??
-        0;
+    if (!_isEdit || entry.existingRevision == null) return;
+
+    final branchPrice = parseEgpToPiastres(_branchBasePriceController.text);
+    final sellingPrice = parseEgpToPiastres(_sellingPriceController.text);
     final unit = entry.unitIndex == null ? null : _units[entry.unitIndex!];
     final pricePiastres =
-        unit?.branchSellingPrice ?? unit?.sellingPrice ?? basePrice;
+        unit?.branchSellingPrice ??
+        unit?.sellingPrice ??
+        branchPrice ??
+        sellingPrice;
+
+    if (pricePiastres == null || pricePiastres <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('أدخل سعراً صالحاً أكبر من صفر قبل طباعة الليبل.'),
+        ),
+      );
+      return;
+    }
+
     final productName = _nameController.text.trim().isEmpty
         ? 'صنف بدون اسم'
         : _nameController.text.trim();
@@ -282,8 +305,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       context,
       sheet: BarcodeLabelPrintSheet(
         productName: productName,
-        defaultPricePiastres: pricePiastres,
-        defaultUnitName: unit?.name,
         options: <PrintableBarcodeOption>[
           PrintableBarcodeOption(
             barcode: entry.barcode,
@@ -899,9 +920,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                 '${_barcodes[i].barcode}',
                               ),
                               visualDensity: VisualDensity.compact,
-                              tooltip: 'طباعة ليبل باركود',
+                              tooltip:
+                                  _isEdit &&
+                                      _barcodes[i].existingRevision != null
+                                  ? 'طباعة ليبل باركود'
+                                  : 'احفظ الصنف أولاً لطباعة الليبل',
                               icon: const Icon(Icons.print_outlined),
-                              onPressed: !_saving
+                              onPressed:
+                                  !_saving &&
+                                      _isEdit &&
+                                      _barcodes[i].existingRevision != null
                                   ? () => _printBarcodeLabel(_barcodes[i])
                                   : null,
                             ),

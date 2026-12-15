@@ -80,10 +80,20 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
     ref.invalidate(productSearchResultsProvider);
   }
 
-  Future<void> _openBarcodeLabelSheet(ProductDetailsView details) async {
+  Future<void> _openBarcodeLabelSheet(
+    ProductDetailsView details, {
+    required bool canEdit,
+    required bool isOnline,
+  }) async {
     final result = await BarcodeLabelPrintSheet.show(
       context,
-      sheet: BarcodeLabelPrintSheet.fromProductDetails(details),
+      sheet: BarcodeLabelPrintSheet.fromProductDetails(
+        details,
+        canEditProduct: canEdit,
+        isOnline: isOnline,
+        onOpenEditProduct: () =>
+            unawaited(_openProductForm(productId: details.summary.productId)),
+      ),
     );
     if (!mounted || result == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -116,7 +126,13 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
         isOnline: isOnline,
         onPrintLabel: () {
           Navigator.of(sheetContext).pop();
-          unawaited(_openBarcodeLabelSheet(details));
+          unawaited(
+            _openBarcodeLabelSheet(
+              details,
+              canEdit: canEdit,
+              isOnline: isOnline,
+            ),
+          );
         },
         onEdit: () {
           Navigator.of(sheetContext).pop();

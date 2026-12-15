@@ -96,6 +96,17 @@ void main() {
         random: queued,
       );
       expect(unique, third);
+
+      // Exhausting maxAttempts throws StateError so callers can handle it.
+      await expectLater(
+        generateUniqueInternalBarcode(
+          db,
+          exclude: <String>{first},
+          random: _QueuedRandom([0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+          maxAttempts: 3,
+        ),
+        throwsStateError,
+      );
     });
 
     test(
