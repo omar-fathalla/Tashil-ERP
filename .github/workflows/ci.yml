@@ -16,6 +16,7 @@ jobs:
     outputs:
       flutter: ${{ steps.filter.outputs.flutter }}
       functions: ${{ steps.filter.outputs.functions }}
+      admin: ${{ steps.filter.outputs.admin }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -42,6 +43,10 @@ jobs:
               - 'firebase.json'
               - '.firebaserc'
               - 'shared/**'
+              - '.github/workflows/ci.yml'
+            admin:
+              - 'admin/**'
+              - 'firebase.json'
               - '.github/workflows/ci.yml'
 
   flutter:
@@ -329,9 +334,29 @@ jobs:
 
           exit "${GATE_FAILED}"
 
+  admin:
+    needs: changes
+    if: ${{ needs.changes.outputs.admin == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - name: Install admin dependencies
+        run: npm ci --prefix admin
+      - name: Lint admin
+        run: npm --prefix admin run lint
+      - name: Test admin
+        run: npm --prefix admin test -- --watch=false
+      - name: Build admin
+        run: npm --prefix admin run build
+
   ci-ok:
     name: ci-ok
-    needs: [changes, flutter, goldens, functions, coverage-gate]
+    needs: [changes, flutter, goldens, functions, coverage-gate, admin]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -342,14 +367,17 @@ jobs:
           GOLDENS_RESULT: ${{ needs.goldens.result }}
           FUNCTIONS_RESULT: ${{ needs.functions.result }}
           COVERAGE_GATE_RESULT: ${{ needs.coverage-gate.result }}
+          ADMIN_RESULT: ${{ needs.admin.result }}
           FLUTTER_CHANGED: ${{ needs.changes.outputs.flutter }}
           FUNCTIONS_CHANGED: ${{ needs.changes.outputs.functions }}
+          ADMIN_CHANGED: ${{ needs.changes.outputs.admin }}
         run: |
-          echo "changes=${CHANGES_RESULT} (flutter=${FLUTTER_CHANGED}, functions=${FUNCTIONS_CHANGED})"
+          echo "changes=${CHANGES_RESULT} (flutter=${FLUTTER_CHANGED}, functions=${FUNCTIONS_CHANGED}, admin=${ADMIN_CHANGED})"
           echo "flutter=${FLUTTER_RESULT}"
           echo "goldens=${GOLDENS_RESULT}"
           echo "functions=${FUNCTIONS_RESULT}"
           echo "coverage-gate=${COVERAGE_GATE_RESULT}"
+          echo "admin=${ADMIN_RESULT}"
 
           if [ "${CHANGES_RESULT}" != "success" ]; then
             echo "::error::changes job did not succeed (result=${CHANGES_RESULT})"
@@ -380,6 +408,15 @@ jobs:
           fi
           if [ "${FUNCTIONS_RESULT}" != "success" ] && [ "${FUNCTIONS_RESULT}" != "skipped" ]; then
             echo "::error::functions job failed or was cancelled (result=${FUNCTIONS_RESULT})"
+            exit 1
+          fi
+
+          if [ "${ADMIN_CHANGED}" = "true" ] && [ "${ADMIN_RESULT}" != "success" ]; then
+            echo "::error::admin job was required and did not succeed (result=${ADMIN_RESULT})"
+            exit 1
+          fi
+          if [ "${ADMIN_RESULT}" != "success" ] && [ "${ADMIN_RESULT}" != "skipped" ]; then
+            echo "::error::admin job failed or was cancelled (result=${ADMIN_RESULT})"
             exit 1
           fi
 

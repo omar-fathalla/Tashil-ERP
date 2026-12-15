@@ -1,0 +1,85 @@
+@use '@angular/material' as mat;
+@use './styles/theme-colors' as tashil-theme;
+
+@font-face {
+  font-family: 'Cairo';
+  src: url('/fonts/cairo/Cairo-Variable.ttf') format('truetype');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@include mat.core();
+
+:root {
+  --tashil-seed: #0b6e4f;
+  --tashil-success: #2e7d32;
+  --tashil-on-success: #ffffff;
+  --tashil-success-container: #e8f5e9;
+  --tashil-warning: #b26a00;
+  --tashil-on-warning: #ffffff;
+  --tashil-warning-container: #fff3e0;
+
+  --tashil-space-1: 4px;
+  --tashil-space-2: 8px;
+  --tashil-space-3: 12px;
+  --tashil-space-4: 16px;
+  --tashil-space-5: 24px;
+  --tashil-space-6: 32px;
+
+  --tashil-radius-sm: 8px;
+  --tashil-radius-md: 12px;
+  --tashil-radius-lg: 16px;
+  --tashil-radius-pill: 999px;
+}
+
+html {
+  height: 100%;
+  color-scheme: light;
+  @include mat.theme((
+    color: (
+      primary: tashil-theme.$primary-palette,
+      tertiary: tashil-theme.$tertiary-palette,
+      theme-type: light,
+    ),
+    typography: (
+      plain-family: ('Cairo', system-ui, -apple-system, sans-serif),
+      brand-family: ('Cairo', system-ui, -apple-system, sans-serif),
+    ),
+    density: 0,
+  ));
+}
+
+body {
+  height: 100%;
+  margin: 0;
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  background-color: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+}
+
+.tashil-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tashil-space-1);
+  padding: 2px 10px;
+  border-radius: var(--tashil-radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+
+  &--success {
+    background-color: var(--tashil-success-container);
+    color: var(--tashil-success);
+  }
+
+  &--warning {
+    background-color: var(--tashil-warning-container);
+    color: var(--tashil-warning);
+  }
+
+  &--neutral {
+    background-color: var(--mat-sys-surface-container-highest);
+    color: var(--mat-sys-on-surface-variant);
+  }
+}

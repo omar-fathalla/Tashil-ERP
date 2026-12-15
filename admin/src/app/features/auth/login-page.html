@@ -1,0 +1,86 @@
+<main class="login-viewport" dir="rtl">
+  <mat-card class="login-card" appearance="outlined">
+    <header class="login-header">
+      <div class="brand-badge" aria-hidden="true">ت</div>
+      <div>
+        <h1 class="brand-title">تسهيل ERP — لوحة الإدارة</h1>
+        <p class="brand-subtitle">دخول فريق الإدارة للمتابعة وإدارة الشركات</p>
+      </div>
+    </header>
+
+    @if (useEmulators) {
+      <div class="emulator-pill" role="status">
+        بيئة التطوير والمحاكي المحلي ({{ projectId }})
+      </div>
+    } @else if (configPlaceholderWarning) {
+      <div class="auth-error" role="alert">
+        إعدادات تطبيق الويب غير مكتملة (REPLACE_WITH_PROD_WEB_*). يرجى ضبط قيم Firebase Web App قبل النشر.
+      </div>
+    }
+
+    <form class="login-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <mat-form-field appearance="outline">
+        <mat-label>البريد الإلكتروني</mat-label>
+        <input
+          matInput
+          type="email"
+          dir="ltr"
+          autocomplete="email"
+          formControlName="email"
+          placeholder="owner@company.eg"
+        />
+        @if (form.controls.email.touched && form.controls.email.hasError('required')) {
+          <mat-error>البريد الإلكتروني مطلوب.</mat-error>
+        } @else if (form.controls.email.touched && form.controls.email.hasError('email')) {
+          <mat-error>يرجى إدخال بريد إلكتروني صحيح.</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>كلمة المرور</mat-label>
+        <input
+          matInput
+          [type]="hidePassword() ? 'password' : 'text'"
+          dir="ltr"
+          autocomplete="current-password"
+          formControlName="password"
+        />
+        <button
+          mat-button
+          matSuffix
+          type="button"
+          class="visibility-toggle"
+          (click)="togglePasswordVisibility()"
+          [attr.aria-label]="hidePassword() ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور'"
+        >
+          {{ hidePassword() ? 'إظهار' : 'إخفاء' }}
+        </button>
+        @if (form.controls.password.touched && form.controls.password.hasError('required')) {
+          <mat-error>كلمة المرور مطلوبة.</mat-error>
+        } @else if (form.controls.password.touched && form.controls.password.hasError('minlength')) {
+          <mat-error>كلمة المرور يجب أن تكون 6 أحرف على الأقل.</mat-error>
+        }
+      </mat-form-field>
+
+      @if (errorMessage(); as error) {
+        <div class="auth-error" role="alert">{{ error }}</div>
+      }
+
+      <button
+        mat-flat-button
+        type="submit"
+        class="submit-button"
+        [disabled]="submitting()"
+      >
+        @if (submitting()) {
+          <span class="submit-loading">
+            <mat-spinner diameter="18" />
+            <span>جاري التحقق من الحساب...</span>
+          </span>
+        } @else {
+          <span>تسجيل الدخول</span>
+        }
+      </button>
+    </form>
+  </mat-card>
+</main>

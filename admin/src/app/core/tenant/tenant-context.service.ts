@@ -1,0 +1,273 @@
+import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
+import { AuthService } from '../auth/auth.service';
+import { FIREBASE_GATEWAY } from '../firebase/firebase-gateway';
+import {
+  AdminClaims,
+  BranchSummary,
+  CompanyMembership,
+  CompanySummary,
+  UserProfileDoc,
+} from '../models/admin.models';
+
+export const ALL_BRANCHES_VALUE = 'all';
+
+@Injectable({ providedIn: 'root' })
+export class TenantContextService {
+  private readonly gateway = inject(FIREBASE_GATEWAY);
+  private readonly authService = inject(AuthService);
+
+  private readonly _profile = signal<UserProfileDoc | null>(null);
+  private readonly _memberships = signal<readonly CompanyMembership[]>([]);
+  private readonly _selectedCompanyId = signal<string | null>(null);
+  private readonly _activeCompany = signal<CompanySummary | null>(null);
+  private readonly _branches = signal<readonly BranchSummary[]>([]);
+  private readonly _resolvedBranchScope = signal<readonly string[] | null>(null);
+  private readonly _selectedBranchId = signal<string>(ALL_BRANCHES_VALUE);
+  private readonly _loading = signal(false);
+  private readonly _switching = signal(false);
+  private readonly _errorMessage = signal<string | null>(null);
+
+  private loadedUid: string | null = null;
+  private activeLoadToken = 0;
+
+  readonly profile = this._profile.asReadonly();
+  readonly memberships = this._memberships.asReadonly();
+  readonly selectedCompanyId = this._selectedCompanyId.asReadonly();
+  readonly activeCompany = this._activeCompany.asReadonly();
+  readonly branches = this._branches.asReadonly();
+  readonly selectedBranchId = this._selectedBranchId.asReadonly();
+  readonly loading = this._loading.asReadonly();
+  readonly switching = this._switching.asReadonly();
+  readonly errorMessage = this._errorMessage.asReadonly();
+
+  readonly activeMembership = computed<CompanyMembership | null>(() => {
+    const companyId = this._selectedCompanyId();
+    if (!companyId) {
+      return null;
+    }
+    return this._memberships().find((item) => item.companyId === companyId) ?? null;
+  });
+
+  readonly canViewAllBranches = computed(() => {
+    const scope = this._resolvedBranchScope();
+    return scope !== null && scope.length === 0;
+  });
+
+  readonly filteredBranches = computed<readonly BranchSummary[]>(() => {
+    const selected = this._selectedBranchId();
+    const list = this._branches();
+    if (selected === ALL_BRANCHES_VALUE) {
+      return list;
+    }
+    return list.filter((branch) => branch.id === selected);
+  });
+
+  constructor() {
+    effect(() => {
+      const session = this.authService.session();
+      const uid = session && !session.claims.isDevice ? session.uid : null;
+      if (uid === this.loadedUid) {
+        return;
+      }
+
+      this.loadedUid = uid;
+      if (!uid || !session) {
+        untracked(() => this.reset());
+        return;
+      }
+
+      void untracked(() => this.loadForUser(uid, session.claims));
+    });
+  }
+
+  async reload(): Promise<void> {
+    const session = this.authService.session();
+    if (!session || session.claims.isDevice) {
+      this.reset();
+      return;
+    }
+    this.loadedUid = session.uid;
+    await this.loadForUser(session.uid, session.claims);
+  }
+
+  async selectCompany(companyId: string): Promise<void> {
+    if (
+      !companyId ||
+      this._switching() ||
+      (companyId === this._selectedCompanyId() && this._activeCompany() !== null)
+    ) {
+      return;
+    }
+
+    const existsInMemberships = this._memberships().some((m) => m.companyId === companyId);
+    if (!existsInMemberships) {
+      this._errorMessage.set('الشركة المختارة غير مرتبطة بحسابك الحالي.');
+      return;
+    }
+
+    const loadToken = ++this.activeLoadToken;
+    this._switching.set(true);
+    this._errorMessage.set(null);
+
+    try {
+      const claims = await this.authService.refreshClaims(companyId);
+      if (loadToken !== this.activeLoadToken) {
+        return;
+      }
+      await this.loadCompanyAndBranches(companyId, claims, loadToken);
+    } catch {
+      if (loadToken === this.activeLoadToken) {
+        this._errorMessage.set('تعذر تبديل الشركة أو تحديث صلاحيات الجلسة.');
+      }
+    } finally {
+      if (loadToken === this.activeLoadToken) {
+        this._switching.set(false);
+      }
+    }
+  }
+
+  selectBranch(branchId: string): void {
+    if (branchId === ALL_BRANCHES_VALUE && !this.canViewAllBranches()) {
+      return;
+    }
+    this._selectedBranchId.set(branchId);
+  }
+
+  private async loadForUser(uid: string, initialClaims: AdminClaims): Promise<void> {
+    const loadToken = ++this.activeLoadToken;
+    this._loading.set(true);
+    this._errorMessage.set(null);
+
+    try {
+      const [profile, rawMemberships] = await Promise.all([
+        this.gateway.getUserProfile(uid),
+        this.gateway.listUserMemberships(uid),
+      ]);
+
+      if (loadToken !== this.activeLoadToken) {
+        return;
+      }
+
+      this._profile.set(profile);
+      const activeMemberships = rawMemberships.filter((m) => m.status === 'active');
+      this._memberships.set(activeMemberships);
+
+      if (activeMemberships.length === 0) {
+        this._selectedCompanyId.set(null);
+        this._activeCompany.set(null);
+        this._branches.set([]);
+        this._resolvedBranchScope.set(null);
+        this._selectedBranchId.set(ALL_BRANCHES_VALUE);
+        return;
+      }
+
+      const targetCompanyId = this.pickInitialCompanyId(
+        activeMemberships,
+        initialClaims,
+        profile,
+      );
+      const effectiveClaims =
+        initialClaims.cid === targetCompanyId
+          ? initialClaims
+          : await this.authService.refreshClaims(targetCompanyId);
+
+      if (loadToken !== this.activeLoadToken) {
+        return;
+      }
+
+      await this.loadCompanyAndBranches(targetCompanyId, effectiveClaims, loadToken);
+    } catch {
+      if (loadToken === this.activeLoadToken) {
+        this._errorMessage.set('تعذر تحميل بيانات الشركات المرتبطة بالحساب.');
+      }
+    } finally {
+      if (loadToken === this.activeLoadToken) {
+        this._loading.set(false);
+      }
+    }
+  }
+
+  private async resolveBranchScope(
+    companyId: string,
+    claims: AdminClaims,
+  ): Promise<readonly string[] | null> {
+    if (claims.sa) {
+      return [];
+    }
+    if (claims.bids !== undefined) {
+      return claims.bids;
+    }
+    if (!claims.mid) {
+      return null;
+    }
+    // `buildMemberClaims` omits `bids` when a member has >20 branches or claims
+    // exceed Firebase's 1000-byte limit; Firestore Rules fall back to `members/{mid}.branchIds`.
+    return this.gateway.getMemberBranchIds(companyId, claims.mid);
+  }
+
+  private async loadCompanyAndBranches(
+    companyId: string,
+    claims: AdminClaims,
+    loadToken: number,
+  ): Promise<void> {
+    const branchScope = await this.resolveBranchScope(companyId, claims);
+    if (loadToken !== this.activeLoadToken) {
+      return;
+    }
+
+    const [company, branches] = await Promise.all([
+      this.gateway.getCompany(companyId),
+      branchScope === null
+        ? Promise.resolve<readonly BranchSummary[]>([])
+        : this.gateway.listAccessibleBranches(companyId, branchScope),
+    ]);
+
+    if (loadToken !== this.activeLoadToken) {
+      return;
+    }
+
+    this._resolvedBranchScope.set(branchScope);
+    this._selectedCompanyId.set(companyId);
+    this._activeCompany.set(company);
+    this._branches.set(branches);
+
+    if (branchScope !== null && branchScope.length === 0) {
+      this._selectedBranchId.set(ALL_BRANCHES_VALUE);
+    } else if (branches.length > 0) {
+      this._selectedBranchId.set(branches[0].id);
+    } else {
+      this._selectedBranchId.set('');
+    }
+  }
+
+  private pickInitialCompanyId(
+    memberships: readonly CompanyMembership[],
+    claims: AdminClaims,
+    profile: UserProfileDoc | null,
+  ): string {
+    if (claims.cid && memberships.some((m) => m.companyId === claims.cid)) {
+      return claims.cid;
+    }
+    if (
+      profile?.defaultCompanyId &&
+      memberships.some((m) => m.companyId === profile.defaultCompanyId)
+    ) {
+      return profile.defaultCompanyId;
+    }
+    return memberships[0].companyId;
+  }
+
+  private reset(): void {
+    this.activeLoadToken++;
+    this._profile.set(null);
+    this._memberships.set([]);
+    this._selectedCompanyId.set(null);
+    this._activeCompany.set(null);
+    this._branches.set([]);
+    this._resolvedBranchScope.set(null);
+    this._selectedBranchId.set(ALL_BRANCHES_VALUE);
+    this._loading.set(false);
+    this._switching.set(false);
+    this._errorMessage.set(null);
+  }
+}

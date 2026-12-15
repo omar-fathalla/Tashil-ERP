@@ -1,0 +1,140 @@
+<mat-sidenav-container class="shell-container" dir="rtl">
+  <mat-sidenav
+    class="shell-sidenav"
+    [mode]="isCompact() ? 'over' : 'side'"
+    [opened]="isCompact() ? mobileDrawerOpen() : true"
+    (closedStart)="mobileDrawerOpen.set(false)"
+  >
+    <div class="sidenav-brand">
+      <div class="brand-mark" aria-hidden="true">ت</div>
+      <div>
+        <div class="brand-name">تسهيل ERP</div>
+        <div class="brand-caption">لوحة الإدارة المصغرة</div>
+      </div>
+    </div>
+
+    <mat-divider />
+
+    <nav aria-label="القائمة الرئيسية للوحة الإدارة">
+      <mat-nav-list class="sidenav-links">
+        @for (item of navItems; track item.path) {
+          <a
+            mat-list-item
+            [routerLink]="item.path"
+            routerLinkActive="nav-active"
+            (click)="closeMobileDrawer()"
+          >
+            <span class="nav-row">
+              <span>{{ item.label }}</span>
+              @if (item.badge) {
+                <span class="tashil-status-badge tashil-status-badge--neutral">{{ item.badge }}</span>
+              }
+            </span>
+          </a>
+        }
+      </mat-nav-list>
+    </nav>
+
+    <div class="sidenav-footer">
+      <mat-divider />
+      <div class="readonly-banner">
+        وضع القراءة فقط مفعل في هذه المرحلة
+      </div>
+      @if (useEmulators) {
+        <div class="emulator-note">متصل بالمحاكي المحلي</div>
+      }
+    </div>
+  </mat-sidenav>
+
+  <mat-sidenav-content class="shell-content">
+    <mat-toolbar class="shell-toolbar">
+      <div class="toolbar-start">
+        @if (isCompact()) {
+          <button
+            mat-button
+            type="button"
+            aria-label="فتح أو إغلاق القائمة الجانبية"
+            (click)="toggleDrawer()"
+          >
+            القائمة
+          </button>
+        }
+
+        <div class="switcher-group">
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="switcher-field"
+          >
+            <mat-label>الشركة النشطة</mat-label>
+            <mat-select
+              [value]="tenant.selectedCompanyId()"
+              [disabled]="tenant.loading() || tenant.switching() || tenant.memberships().length === 0"
+              (valueChange)="onCompanySelected($event)"
+              aria-label="اختيار الشركة النشطة"
+            >
+              @for (membership of tenant.memberships(); track membership.companyId) {
+                <mat-option [value]="membership.companyId">
+                  {{ membership.companyName }}
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="switcher-field"
+          >
+            <mat-label>الفرع</mat-label>
+            <mat-select
+              [value]="tenant.selectedBranchId()"
+              [disabled]="tenant.loading() || tenant.switching() || tenant.branches().length === 0"
+              (valueChange)="onBranchSelected($event)"
+              aria-label="اختيار الفرع"
+            >
+              @if (tenant.canViewAllBranches() && tenant.branches().length > 0) {
+                <mat-option [value]="allBranchesValue">كل الفروع</mat-option>
+              }
+              @for (branch of tenant.branches(); track branch.id) {
+                <mat-option [value]="branch.id">
+                  {{ branch.name }} ({{ branch.code }})
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+      </div>
+
+      <div class="toolbar-end">
+        <div class="user-chip">
+          <span class="user-name">{{ userLabel() }}</span>
+          <span class="tashil-status-badge tashil-status-badge--success">
+            {{ activeRoleLabel() }}
+          </span>
+        </div>
+
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="signingOut()"
+          (click)="signOut()"
+        >
+          تسجيل الخروج
+        </button>
+      </div>
+    </mat-toolbar>
+
+    @if (tenant.loading() || tenant.switching()) {
+      <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل بيانات الشركة" />
+    }
+
+    @if (tenant.errorMessage(); as error) {
+      <div class="shell-alert" role="alert">{{ error }}</div>
+    }
+
+    <main class="page-workspace">
+      <router-outlet />
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>

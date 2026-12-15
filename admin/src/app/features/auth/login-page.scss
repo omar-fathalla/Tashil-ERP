@@ -1,0 +1,91 @@
+.login-viewport {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--tashil-space-4);
+  background: linear-gradient(
+    145deg,
+    var(--mat-sys-surface) 0%,
+    var(--mat-sys-surface-container) 100%
+  );
+}
+
+.login-card {
+  width: 100%;
+  max-width: 440px;
+  padding: var(--tashil-space-5);
+  border-radius: var(--tashil-radius-lg);
+  background-color: var(--mat-sys-surface-container-lowest);
+}
+
+.login-header {
+  display: flex;
+  align-items: center;
+  gap: var(--tashil-space-3);
+  margin-bottom: var(--tashil-space-4);
+}
+
+.brand-badge {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: var(--tashil-radius-md);
+  background-color: var(--mat-sys-primary);
+  color: var(--mat-sys-on-primary);
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--mat-sys-on-surface);
+}
+
+.brand-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.emulator-pill {
+  margin-bottom: var(--tashil-space-4);
+  padding: var(--tashil-space-2) var(--tashil-space-3);
+  border-radius: var(--tashil-radius-sm);
+  background-color: var(--tashil-warning-container);
+  color: var(--tashil-warning);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tashil-space-3);
+}
+
+.visibility-toggle {
+  min-width: 56px;
+}
+
+.auth-error {
+  padding: var(--tashil-space-2) var(--tashil-space-3);
+  border-radius: var(--tashil-radius-sm);
+  background-color: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+  font-size: 0.875rem;
+}
+
+.submit-button {
+  height: 44px;
+  margin-top: var(--tashil-space-2);
+}
+
+.submit-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tashil-space-2);
+}
