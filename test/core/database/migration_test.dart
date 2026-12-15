@@ -15,35 +15,35 @@ void main() {
     });
 
     test(
-      'drift_schema_v5.json matches live AppDatabase at version 5',
+      'drift_schema_v6.json matches live AppDatabase at version 6',
       () async {
-        final connection = await verifier.startAt(5);
+        final connection = await verifier.startAt(6);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 5);
+        await verifier.migrateAndValidate(db, 6);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v5 preserving existing data (TAS2-20)',
+      'migrates cleanly from v1 to v6 preserving existing data (TAS2-43)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 5);
+        await verifier.migrateAndValidate(db, 6);
       },
     );
 
     test(
-      'migrates cleanly from v4 to v5 adding purchase_voids (TAS2-20)',
+      'migrates cleanly from v5 to v6 adding purchase_returns (TAS2-43)',
       () async {
-        final connection = await verifier.startAt(4);
+        final connection = await verifier.startAt(5);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 5);
+        await verifier.migrateAndValidate(db, 6);
       },
     );
 
@@ -119,6 +119,8 @@ void main() {
             'idx_purchases_supplier_time',
             'idx_purchase_drafts_branch_updated',
             'idx_purchase_voids_branch_time',
+            'idx_purchase_returns_branch_time',
+            'idx_purchase_returns_purchase',
           }),
         );
       },

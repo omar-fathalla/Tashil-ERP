@@ -47,6 +47,61 @@ export interface DerivedStockMovement {
 }
 
 /**
+ * Pure party account ledger entry derived from a credit document (`TAS2-43`,
+ * `docs/database/tashil-erp.dbml` `account_entries` & `party_balances`).
+ *
+ * Sign convention (`tashil-erp.dbml`): `balance = sum(debit - credit)` where
+ * `+` means they owe us and `-` means we owe them.
+ * - Credit `purchases`       → `credit: total` (`deltaBalance = -total`, increases payable to supplier)
+ * - Credit `purchaseReturns` → `debit: total`  (`deltaBalance = +total`, reduces payable to supplier)
+ * - Credit `purchaseVoids`   → `debit: total`  (`deltaBalance = +total`, reduces payable to supplier)
+ */
+export type PartyLedgerSourceType =
+  | "PURCHASE"
+  | "PURCHASE_RETURN"
+  | "PURCHASE_VOID";
+
+export interface DerivedPartyLedgerEntry {
+  readonly entryId: string;
+  readonly partyBalanceId: string;
+  readonly partyType: "supplier" | "customer";
+  readonly partyId: string;
+  readonly branchId: string | null;
+  readonly debit: number;
+  readonly credit: number;
+  readonly deltaBalance: number;
+  readonly sourceType: PartyLedgerSourceType;
+  readonly sourceId: string;
+  readonly deviceId: string;
+  readonly deviceSeq: number;
+  readonly createdBy: string | null;
+  readonly occurredAtMs: number;
+  readonly businessDay: string;
+}
+
+/**
+ * Deterministic `accountEntries` document ID (`tashil-erp.dbml`):
+ * `{sourceType}_{sourceId}`.
+ */
+export function buildAccountEntryId(
+  sourceType: PartyLedgerSourceType,
+  sourceId: string
+): string {
+  return `${sourceType}_${sourceId}`;
+}
+
+/**
+ * Deterministic `partyBalances` document ID (`core-schema §4.1–§4.2`):
+ * `{partyType}_{partyId}`.
+ */
+export function buildPartyBalanceId(
+  partyType: "supplier" | "customer",
+  partyId: string
+): string {
+  return `${partyType}_${partyId}`;
+}
+
+/**
  * Context passed to every registered collection projector mapper.
  */
 export interface DocumentProjectionContext {
@@ -478,4 +533,77 @@ export function deriveMovementsForDocument(
     return [];
   }
   return mapper(ctx);
+}
+
+/**
+ * Derives deterministic party ledger entries (`accountEntries` + `partyBalances`)
+ * for credit receiving documents (`purchases`, `purchaseReturns`, `purchaseVoids`)
+ * (`TAS2-43` AC #3, `docs/database/tashil-erp.dbml`).
+ *
+ * Cash documents and documents without a linked `supplierId` produce no entries.
+ */
+export function derivePartyLedgerEntriesForDocument(
+  ctx: DocumentProjectionContext
+): DerivedPartyLedgerEntry[] {
+  let sourceType: PartyLedgerSourceType;
+  let isCreditReduction: boolean;
+
+  if (ctx.collection === "purchases") {
+    sourceType = "PURCHASE";
+    isCreditReduction = false;
+  } else if (ctx.collection === "purchaseReturns") {
+    sourceType = "PURCHASE_RETURN";
+    isCreditReduction = true;
+  } else if (ctx.collection === "purchaseVoids") {
+    sourceType = "PURCHASE_VOID";
+    isCreditReduction = true;
+  } else {
+    return [];
+  }
+
+  if (ctx.data.paymentMethod !== "credit") {
+    return [];
+  }
+
+  const rawSupplierId =
+    typeof ctx.data.supplierId === "string" ? ctx.data.supplierId.trim() : "";
+  if (!rawSupplierId || !isValidUlid(rawSupplierId)) {
+    return [];
+  }
+
+  const total = ctx.data.total;
+  if (typeof total !== "number" || !Number.isSafeInteger(total) || total <= 0) {
+    return [];
+  }
+
+  const branchId =
+    typeof ctx.data.branchId === "string" && ctx.data.branchId.trim().length > 0
+      ? ctx.data.branchId.trim()
+      : null;
+  const rawCreatedBy =
+    typeof ctx.data.createdBy === "string" ? ctx.data.createdBy.trim() : "";
+  const createdBy = rawCreatedBy.length > 0 ? rawCreatedBy : null;
+
+  const debit = isCreditReduction ? total : 0;
+  const credit = isCreditReduction ? 0 : total;
+
+  return [
+    {
+      entryId: buildAccountEntryId(sourceType, ctx.docId),
+      partyBalanceId: buildPartyBalanceId("supplier", rawSupplierId),
+      partyType: "supplier",
+      partyId: rawSupplierId,
+      branchId,
+      debit,
+      credit,
+      deltaBalance: debit - credit,
+      sourceType,
+      sourceId: ctx.docId,
+      deviceId: ctx.deviceId,
+      deviceSeq: ctx.deviceSeq,
+      createdBy,
+      occurredAtMs: ctx.occurredAtMs,
+      businessDay: ctx.businessDay,
+    },
+  ];
 }

@@ -29,6 +29,7 @@ import {
 import {
   authorizeReceivingActor,
   isReceivingDocumentCollection,
+  validatePurchaseReturnTarget,
   validatePurchaseVoidTarget,
   validateReceivingDocumentPayload,
 } from "../core/receiving";
@@ -228,6 +229,11 @@ export const syncPush = onCall(
             }> = [];
             let purchaseVoidLockToWrite: {
               ref: FirebaseFirestore.DocumentReference;
+              data: Record<string, unknown>;
+            } | null = null;
+            let purchaseReturnProgressToWrite: {
+              ref: FirebaseFirestore.DocumentReference;
+              exists: boolean;
               data: Record<string, unknown>;
             } | null = null;
 
@@ -570,10 +576,15 @@ export const syncPush = onCall(
                   const voidLockRef = db.doc(
                     `companies/${claims.companyId}/purchaseVoidLocks/${checked.purchaseId}`
                   );
-                  const [purchaseSnap, voidLockSnap] = await Promise.all([
-                    tx.get(purchaseRef),
-                    tx.get(voidLockRef),
-                  ]);
+                  const returnProgressRef = db.doc(
+                    `companies/${claims.companyId}/purchaseReturnProgress/${checked.purchaseId}`
+                  );
+                  const [purchaseSnap, voidLockSnap, returnProgressSnap] =
+                    await Promise.all([
+                      tx.get(purchaseRef),
+                      tx.get(voidLockRef),
+                      tx.get(returnProgressRef),
+                    ]);
                   const targetCheck = validatePurchaseVoidTarget({
                     purchaseExists: purchaseSnap.exists,
                     purchaseData: purchaseSnap.exists
@@ -583,6 +594,7 @@ export const syncPush = onCall(
                     voidLockData: voidLockSnap.exists
                       ? (voidLockSnap.data() as Record<string, unknown>)
                       : undefined,
+                    returnProgressExists: returnProgressSnap.exists,
                     voidDocId: item.docId,
                     branchId: item.resolvedBranchId,
                     voidPayload: cleanPayload,
@@ -607,6 +619,64 @@ export const syncPush = onCall(
                       },
                     };
                   }
+                } else if (
+                  item.collection === "purchaseReturns" &&
+                  checked.purchaseId &&
+                  item.resolvedBranchId !== null
+                ) {
+                  const purchaseRef = db.doc(
+                    `companies/${claims.companyId}/purchases/${checked.purchaseId}`
+                  );
+                  const voidLockRef = db.doc(
+                    `companies/${claims.companyId}/purchaseVoidLocks/${checked.purchaseId}`
+                  );
+                  const returnProgressRef = db.doc(
+                    `companies/${claims.companyId}/purchaseReturnProgress/${checked.purchaseId}`
+                  );
+                  const [purchaseSnap, voidLockSnap, returnProgressSnap] =
+                    await Promise.all([
+                      tx.get(purchaseRef),
+                      tx.get(voidLockRef),
+                      tx.get(returnProgressRef),
+                    ]);
+                  const targetCheck = validatePurchaseReturnTarget({
+                    purchaseExists: purchaseSnap.exists,
+                    purchaseData: purchaseSnap.exists
+                      ? (purchaseSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    voidLockExists: voidLockSnap.exists,
+                    returnProgressExists: returnProgressSnap.exists,
+                    returnProgressData: returnProgressSnap.exists
+                      ? (returnProgressSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    returnDocId: item.docId,
+                    branchId: item.resolvedBranchId,
+                    returnPayload: cleanPayload,
+                  });
+                  if (!targetCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: targetCheck.reason,
+                    };
+                  }
+                  purchaseReturnProgressToWrite = {
+                    ref: returnProgressRef,
+                    exists: returnProgressSnap.exists,
+                    data: {
+                      purchaseId: checked.purchaseId,
+                      companyId: claims.companyId,
+                      branchId: item.resolvedBranchId,
+                      returnedByLineNo: targetCheck.nextReturnedByLineNo,
+                      returnedNetByLineNo: targetCheck.nextReturnedNetByLineNo,
+                      returnedTaxByLineNo: targetCheck.nextReturnedTaxByLineNo,
+                      returnIds: targetCheck.nextReturnIds,
+                      updatedAt: nowTs,
+                      ...(returnProgressSnap.exists
+                        ? {}
+                        : { createdAt: nowTs }),
+                    },
+                  };
                 }
               }
 
@@ -657,6 +727,21 @@ export const syncPush = onCall(
                 purchaseVoidLockToWrite.ref,
                 purchaseVoidLockToWrite.data
               );
+            }
+
+            if (purchaseReturnProgressToWrite) {
+              if (purchaseReturnProgressToWrite.exists) {
+                tx.set(
+                  purchaseReturnProgressToWrite.ref,
+                  purchaseReturnProgressToWrite.data,
+                  { merge: true }
+                );
+              } else {
+                tx.create(
+                  purchaseReturnProgressToWrite.ref,
+                  purchaseReturnProgressToWrite.data
+                );
+              }
             }
 
             for (const bc of productBarcodesToWrite) {

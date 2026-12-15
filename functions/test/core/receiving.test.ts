@@ -7,13 +7,18 @@ import {
   computeNetBaseUnitCost,
   isReceivingDocumentCollection,
   validatePurchasePayload,
+  validatePurchaseReturnPayload,
+  validatePurchaseReturnTarget,
   validatePurchaseVoidPayload,
   validatePurchaseVoidTarget,
   validateReceivingDocumentPayload,
 } from "../../src/core/receiving";
 import {
+  buildAccountEntryId,
+  buildPartyBalanceId,
   computeWeightedAverageCost,
   deriveMovementsForDocument,
+  derivePartyLedgerEntriesForDocument,
 } from "../../src/projector/registry";
 
 const BRANCH_ID = "01JABCDEF00000000000000001";
@@ -780,5 +785,546 @@ describe("Step 10 Receiving pure logic (TAS2-18)", () => {
         enabledModules: ["core", "receiving"],
       })
     ).toEqual({ ok: false, reason: "receiving_document_forbidden" });
+
+    // Void rejected when purchase already has supplier returns
+    expect(
+      validatePurchaseVoidTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: false,
+        returnProgressExists: true,
+        voidDocId: VOID_ID_1,
+        branchId: BRANCH_ID,
+        voidPayload: validVoidPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_has_returns" });
+  });
+
+  it("validates purchaseReturns payloads, target pro-rata math, cumulative over-return limits, and credit party ledger entries (TAS2-43)", () => {
+    expect(isReceivingDocumentCollection("purchaseReturns")).toBe(true);
+
+    const PURCHASE_ID = "01JABCDEF00000000000000030";
+    const RET_ID_1 = "01JABCDEF00000000000000031";
+    const RET_ID_2 = "01JABCDEF00000000000000032";
+
+    // Original purchase: 2 cartons (24 base units) @ 120.00/carton, exclusive 14% VAT
+    const origPurchaseLine = {
+      lineNo: 1,
+      productId: PROD_ID,
+      productName: "لبن جهينة",
+      productUnitId: CARTON_UNIT_ID,
+      unitName: "كرتونة 12",
+      unitFactorMilli: 12000,
+      quantityMilli: 2000,
+      baseQuantityMilli: 24000,
+      purchaseUnitCost: 12000,
+      unitCost: 1000,
+      lineDiscount: 0,
+      vatRateBp: 1400,
+      lineGross: 24000,
+      lineNet: 24000,
+      lineTax: 3360,
+      lineTotal: 27360,
+      trackStock: true,
+    };
+    const originalPurchase = {
+      branchId: BRANCH_ID,
+      supplierId: SUPPLIER_ID,
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      total: 27360,
+      lines: [origPurchaseLine],
+    };
+
+    // Partial return: 1 carton (12 base units) -> lineNet = 12000, tax 14% = 1680, total = 13680
+    const validReturnLine = {
+      lineNo: 1,
+      productId: PROD_ID,
+      productName: "لبن جهينة",
+      productUnitId: CARTON_UNIT_ID,
+      unitName: "كرتونة 12",
+      unitFactorMilli: 12000,
+      quantityMilli: 1000,
+      baseQuantityMilli: 12000,
+      unitCost: 1000,
+      vatRateBp: 1400,
+      lineNet: 12000,
+      lineTax: 1680,
+      lineTotal: 13680,
+      trackStock: true,
+    };
+    const validReturnPayload: Record<string, unknown> = {
+      returnNo: "PRN-D1-00001",
+      purchaseId: PURCHASE_ID,
+      purchaseNo: "PUR-D1-00001",
+      branchId: BRANCH_ID,
+      createdBy: MEMBER_ID,
+      supplierId: SUPPLIER_ID,
+      supplierName: "شركة الألبان",
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      reason: "بضاعة تالفة",
+      subTotal: 12000,
+      tax: 1680,
+      total: 13680,
+      lines: [validReturnLine],
+    };
+
+    expect(
+      validateReceivingDocumentPayload("purchaseReturns", validReturnPayload)
+    ).toEqual({
+      ok: true,
+      createdBy: MEMBER_ID,
+      purchaseId: PURCHASE_ID,
+    });
+
+    // VAT-inclusive return payload valid too (14% of 12000 inclusive -> 1474, total 12000)
+    expect(
+      validatePurchaseReturnPayload({
+        ...validReturnPayload,
+        pricesIncludeVat: true,
+        tax: 1474,
+        total: 12000,
+        lines: [{ ...validReturnLine, lineTax: 1474, lineTotal: 12000 }],
+      })
+    ).toEqual({
+      ok: true,
+      createdBy: MEMBER_ID,
+      purchaseId: PURCHASE_ID,
+    });
+
+    // Rejects missing createdBy, malformed schema, duplicate lineNo, bad base qty, bad tax/total/subtotal
+    expect(validatePurchaseReturnPayload({ purchaseId: PURCHASE_ID })).toEqual({
+      ok: false,
+      reason: "receiving_document_forbidden",
+    });
+    expect(
+      validatePurchaseReturnPayload({ ...validReturnPayload, reason: "" })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_payload" });
+    expect(
+      validatePurchaseReturnPayload({
+        ...validReturnPayload,
+        lines: [validReturnLine, { ...validReturnLine }],
+      })
+    ).toEqual({ ok: false, reason: "duplicate_purchase_return_line_no" });
+    expect(
+      validatePurchaseReturnPayload({
+        ...validReturnPayload,
+        lines: [{ ...validReturnLine, baseQuantityMilli: 9999 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_base_quantity" });
+    expect(
+      validatePurchaseReturnPayload({
+        ...validReturnPayload,
+        lines: [{ ...validReturnLine, vatRateBp: 0, lineTax: 100 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_line_tax" });
+    expect(
+      validatePurchaseReturnPayload({
+        ...validReturnPayload,
+        pricesIncludeVat: true,
+        tax: 15000,
+        total: 12000,
+        lines: [{ ...validReturnLine, lineTax: 15000, lineTotal: 12000 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_line_tax" });
+    expect(
+      validatePurchaseReturnPayload({
+        ...validReturnPayload,
+        lines: [{ ...validReturnLine, lineTotal: 12000 }],
+      })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_line_total" });
+    expect(
+      validatePurchaseReturnPayload({ ...validReturnPayload, subTotal: 11000 })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_subtotal" });
+    expect(
+      validatePurchaseReturnPayload({ ...validReturnPayload, tax: 1000 })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_tax" });
+    expect(
+      validatePurchaseReturnPayload({ ...validReturnPayload, total: 10000 })
+    ).toEqual({ ok: false, reason: "invalid_purchase_return_total" });
+
+    // Target validation: valid first partial return
+    const t1 = validatePurchaseReturnTarget({
+      purchaseExists: true,
+      purchaseData: originalPurchase,
+      voidLockExists: false,
+      returnProgressExists: false,
+      returnDocId: RET_ID_1,
+      branchId: BRANCH_ID,
+      returnPayload: validReturnPayload,
+    });
+    expect(t1).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 12000 },
+      nextReturnedNetByLineNo: { "1": 12000 },
+      nextReturnedTaxByLineNo: { "1": 1680 },
+      nextReturnIds: [RET_ID_1],
+    });
+
+    // Idempotent retry of same returnDocId does not double-count
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 12000 },
+          returnedNetByLineNo: { "1": 12000 },
+          returnedTaxByLineNo: { "1": 1680 },
+          returnIds: [RET_ID_1],
+        },
+        returnDocId: RET_ID_1,
+        branchId: BRANCH_ID,
+        returnPayload: validReturnPayload,
+      })
+    ).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 12000 },
+      nextReturnedNetByLineNo: { "1": 12000 },
+      nextReturnedTaxByLineNo: { "1": 1680 },
+      nextReturnIds: [RET_ID_1],
+    });
+
+    // Rejects missing purchase, branch mismatch, voided purchase, header mismatch
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: false,
+        voidLockExists: false,
+        returnProgressExists: false,
+        returnDocId: RET_ID_1,
+        branchId: BRANCH_ID,
+        returnPayload: validReturnPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_not_found" });
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: false,
+        returnProgressExists: false,
+        returnDocId: RET_ID_1,
+        branchId: "01JABCDEF00000000000000099",
+        returnPayload: validReturnPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_branch_mismatch" });
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: true,
+        returnProgressExists: false,
+        returnDocId: RET_ID_1,
+        branchId: BRANCH_ID,
+        returnPayload: validReturnPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_already_voided" });
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: { ...originalPurchase, paymentMethod: "cash" },
+        voidLockExists: false,
+        returnProgressExists: false,
+        returnDocId: RET_ID_1,
+        branchId: BRANCH_ID,
+        returnPayload: validReturnPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_header_mismatch" });
+
+    // Rejects unknown lineNo, tampered unitCost, tampered lineNet, and cumulative over-return
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: { ...originalPurchase, lines: [] },
+        voidLockExists: false,
+        returnProgressExists: false,
+        returnDocId: RET_ID_1,
+        branchId: BRANCH_ID,
+        returnPayload: validReturnPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_line_mismatch" });
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: false,
+        returnProgressExists: false,
+        returnDocId: RET_ID_1,
+        branchId: BRANCH_ID,
+        returnPayload: {
+          ...validReturnPayload,
+          lines: [{ ...validReturnLine, unitCost: 999 }],
+        },
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_line_mismatch" });
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: false,
+        returnProgressExists: false,
+        returnDocId: RET_ID_1,
+        branchId: BRANCH_ID,
+        returnPayload: {
+          ...validReturnPayload,
+          lines: [{ ...validReturnLine, lineNet: 11000 }],
+        },
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_line_net_mismatch" });
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: originalPurchase,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 18000 },
+          returnedNetByLineNo: { "1": 18000 },
+          returnedTaxByLineNo: { "1": 2520 },
+          returnIds: [RET_ID_1],
+        },
+        returnDocId: RET_ID_2,
+        branchId: BRANCH_ID,
+        returnPayload: validReturnPayload,
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_qty_exceeded" });
+
+    // Cumulative 1+1+1 rounding test (`TAS2-43` Finding #2):
+    // 3 units for lineNet 200, exclusive 14% VAT (lineTax 28, lineTotal 228):
+    // Return 1 -> net 67, tax 9, total 76
+    // Return 2 -> net 67, tax 9, total 76
+    // Return 3 -> MUST use remainder net 66 (NOT 67 -> 201), tax 10, total 76!
+    const threeUnitOrig = {
+      branchId: BRANCH_ID,
+      supplierId: SUPPLIER_ID,
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      total: 228,
+      lines: [
+        {
+          lineNo: 1,
+          productId: PROD_ID,
+          productName: "صنف مقسوم على 3",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 3000,
+          baseQuantityMilli: 3000,
+          purchaseUnitCost: 67,
+          unitCost: 67,
+          lineDiscount: 1,
+          vatRateBp: 1400,
+          lineGross: 201,
+          lineNet: 200,
+          lineTax: 28,
+          lineTotal: 228,
+          trackStock: true,
+        },
+      ],
+    };
+    const makeOneUnitRet = (lineNet: number, lineTax: number) => ({
+      returnNo: "PRN-DIV3",
+      purchaseId: PURCHASE_ID,
+      purchaseNo: "PUR-DIV3",
+      branchId: BRANCH_ID,
+      createdBy: MEMBER_ID,
+      supplierId: SUPPLIER_ID,
+      supplierName: "شركة الألبان",
+      paymentMethod: "credit",
+      pricesIncludeVat: false,
+      reason: "مرتجع جزئي",
+      subTotal: lineNet,
+      tax: lineTax,
+      total: lineNet + lineTax,
+      lines: [
+        {
+          lineNo: 1,
+          productId: PROD_ID,
+          productName: "صنف مقسوم على 3",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 1000,
+          baseQuantityMilli: 1000,
+          unitCost: 67,
+          vatRateBp: 1400,
+          lineNet,
+          lineTax,
+          lineTotal: lineNet + lineTax,
+          trackStock: true,
+        },
+      ],
+    });
+    const RET_DIV_1 = "01JABCDEF00000000000000041";
+    const RET_DIV_2 = "01JABCDEF00000000000000042";
+    const RET_DIV_3 = "01JABCDEF00000000000000043";
+
+    const d1 = validatePurchaseReturnTarget({
+      purchaseExists: true,
+      purchaseData: threeUnitOrig,
+      voidLockExists: false,
+      returnProgressExists: false,
+      returnDocId: RET_DIV_1,
+      branchId: BRANCH_ID,
+      returnPayload: makeOneUnitRet(67, 9),
+    });
+    expect(d1).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 1000 },
+      nextReturnedNetByLineNo: { "1": 67 },
+      nextReturnedTaxByLineNo: { "1": 9 },
+      nextReturnIds: [RET_DIV_1],
+    });
+
+    const d2 = validatePurchaseReturnTarget({
+      purchaseExists: true,
+      purchaseData: threeUnitOrig,
+      voidLockExists: false,
+      returnProgressExists: true,
+      returnProgressData: {
+        returnedByLineNo: { "1": 1000 },
+        returnedNetByLineNo: { "1": 67 },
+        returnedTaxByLineNo: { "1": 9 },
+        returnIds: [RET_DIV_1],
+      },
+      returnDocId: RET_DIV_2,
+      branchId: BRANCH_ID,
+      returnPayload: makeOneUnitRet(67, 9),
+    });
+    expect(d2).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 2000 },
+      nextReturnedNetByLineNo: { "1": 134 },
+      nextReturnedTaxByLineNo: { "1": 18 },
+      nextReturnIds: [RET_DIV_1, RET_DIV_2],
+    });
+
+    // Rejects over-crediting 67 (which would sum to 201 > 200) on 3rd return
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: threeUnitOrig,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 2000 },
+          returnedNetByLineNo: { "1": 134 },
+          returnedTaxByLineNo: { "1": 18 },
+          returnIds: [RET_DIV_1, RET_DIV_2],
+        },
+        returnDocId: RET_DIV_3,
+        branchId: BRANCH_ID,
+        returnPayload: makeOneUnitRet(67, 9),
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_line_net_mismatch" });
+
+    // Rejects wrong remainder tax (9 instead of 10) on 3rd return
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: threeUnitOrig,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 2000 },
+          returnedNetByLineNo: { "1": 134 },
+          returnedTaxByLineNo: { "1": 18 },
+          returnIds: [RET_DIV_1, RET_DIV_2],
+        },
+        returnDocId: RET_DIV_3,
+        branchId: BRANCH_ID,
+        returnPayload: makeOneUnitRet(66, 9),
+      })
+    ).toEqual({ ok: false, reason: "purchase_return_line_tax_mismatch" });
+
+    // Accepts exact remainder (net 66, tax 10 -> cumulative net 200, tax 28)
+    expect(
+      validatePurchaseReturnTarget({
+        purchaseExists: true,
+        purchaseData: threeUnitOrig,
+        voidLockExists: false,
+        returnProgressExists: true,
+        returnProgressData: {
+          returnedByLineNo: { "1": 2000 },
+          returnedNetByLineNo: { "1": 134 },
+          returnedTaxByLineNo: { "1": 18 },
+          returnIds: [RET_DIV_1, RET_DIV_2],
+        },
+        returnDocId: RET_DIV_3,
+        branchId: BRANCH_ID,
+        returnPayload: makeOneUnitRet(66, 10),
+      })
+    ).toEqual({
+      ok: true,
+      nextReturnedByLineNo: { "1": 3000 },
+      nextReturnedNetByLineNo: { "1": 200 },
+      nextReturnedTaxByLineNo: { "1": 28 },
+      nextReturnIds: [RET_DIV_1, RET_DIV_2, RET_DIV_3],
+    });
+
+    // Party ledger entry derivation for credit purchase vs return vs cash
+    expect(buildAccountEntryId("PURCHASE_RETURN", RET_ID_1)).toBe(
+      `PURCHASE_RETURN_${RET_ID_1}`
+    );
+    expect(buildPartyBalanceId("supplier", SUPPLIER_ID)).toBe(
+      `supplier_${SUPPLIER_ID}`
+    );
+
+    const creditPurchaseEntries = derivePartyLedgerEntriesForDocument({
+      companyId: "01JABCDEF00000000000000000",
+      collection: "purchases",
+      docId: PURCHASE_ID,
+      deviceId: "01JABCDEF00000000000000010",
+      deviceSeq: 1,
+      occurredAtMs: 1700000000000,
+      businessDay: "20261215",
+      data: {
+        branchId: BRANCH_ID,
+        createdBy: MEMBER_ID,
+        supplierId: SUPPLIER_ID,
+        paymentMethod: "credit",
+        total: 27360,
+      },
+    });
+    expect(creditPurchaseEntries).toHaveLength(1);
+    expect(creditPurchaseEntries[0]).toMatchObject({
+      entryId: `PURCHASE_${PURCHASE_ID}`,
+      partyBalanceId: `supplier_${SUPPLIER_ID}`,
+      debit: 0,
+      credit: 27360,
+      deltaBalance: -27360,
+    });
+
+    const creditReturnEntries = derivePartyLedgerEntriesForDocument({
+      companyId: "01JABCDEF00000000000000000",
+      collection: "purchaseReturns",
+      docId: RET_ID_1,
+      deviceId: "01JABCDEF00000000000000010",
+      deviceSeq: 2,
+      occurredAtMs: 1700000001000,
+      businessDay: "20261215",
+      data: validReturnPayload,
+    });
+    expect(creditReturnEntries).toHaveLength(1);
+    expect(creditReturnEntries[0]).toMatchObject({
+      entryId: `PURCHASE_RETURN_${RET_ID_1}`,
+      partyBalanceId: `supplier_${SUPPLIER_ID}`,
+      debit: 13680,
+      credit: 0,
+      deltaBalance: 13680,
+    });
+
+    // Cash purchase / return without credit produces zero party ledger entries
+    expect(
+      derivePartyLedgerEntriesForDocument({
+        companyId: "01JABCDEF00000000000000000",
+        collection: "purchaseReturns",
+        docId: RET_ID_2,
+        deviceId: "01JABCDEF00000000000000010",
+        deviceSeq: 3,
+        occurredAtMs: 1700000002000,
+        businessDay: "20261215",
+        data: { ...validReturnPayload, paymentMethod: "cash" },
+      })
+    ).toEqual([]);
   });
 });

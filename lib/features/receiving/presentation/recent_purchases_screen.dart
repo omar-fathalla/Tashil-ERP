@@ -2,12 +2,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
+import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
+import 'package:tashil_erp/core/printing/printing_provider.dart';
+import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/features/receiving/domain/purchase_models.dart';
+import 'package:tashil_erp/features/receiving/domain/purchase_return_receipt.dart';
+import 'package:tashil_erp/features/receiving/presentation/purchase_return_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
 
 /// M3 RTL screen listing recent committed receiving invoices for the active
@@ -222,47 +227,126 @@ class RecentPurchasesScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: TashilSpacing.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        key: const Key('purchase_details_close_button'),
-                        onPressed: () => Navigator.of(sheetContext).pop(),
-                        child: const Text(
-                          'إغلاق',
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                    if (!purchase.isVoided && canVoid) ...[
-                      const SizedBox(width: TashilSpacing.sm),
-                      Expanded(
-                        child: FilledButton(
-                          key: const Key('purchase_details_void_button'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: scheme.error,
-                            foregroundColor: scheme.onError,
+                Consumer(
+                  builder: (innerContext, innerRef, _) {
+                    final returns =
+                        innerRef
+                            .watch(
+                              purchaseReturnsForPurchaseProvider(purchase.id),
+                            )
+                            .value ??
+                        const <CommittedPurchaseReturn>[];
+                    final hasReturns = returns.isNotEmpty;
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (hasReturns) ...[
+                          Text(
+                            'مرتجعات المشتريات (${returns.length})',
+                            style: textTheme.titleSmall,
                           ),
-                          onPressed: () async {
-                            Navigator.of(sheetContext).pop();
-                            await _handleVoidFlow(
-                              context: context,
-                              ref: ref,
-                              purchase: purchase,
-                            );
-                          },
+                          const SizedBox(height: TashilSpacing.xs),
+                          for (final ret in returns) ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${Bidi.ltr(ret.returnNo)} · '
+                                    '${Money.format(ret.total)}',
+                                    style: textTheme.bodySmall,
+                                  ),
+                                ),
+                                TextButton(
+                                  key: Key('purchase_return_reprint_${ret.id}'),
+                                  onPressed: () => _reprintReturnSlip(
+                                    context: context,
+                                    ref: ref,
+                                    ret: ret,
+                                  ),
+                                  child: const Text(
+                                    'طباعة',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: TashilSpacing.sm),
+                        ],
+                        if (!purchase.isVoided && canVoid) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.tonal(
+                                  key: const Key(
+                                    'purchase_details_return_button',
+                                  ),
+                                  onPressed: () async {
+                                    Navigator.of(sheetContext).pop();
+                                    await Navigator.of(context).push<void>(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => PurchaseReturnScreen(
+                                          purchase: purchase,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: const Text(
+                                    'مرتجع مورد',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              if (!hasReturns) ...[
+                                const SizedBox(width: TashilSpacing.sm),
+                                Expanded(
+                                  child: FilledButton(
+                                    key: const Key(
+                                      'purchase_details_void_button',
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: scheme.error,
+                                      foregroundColor: scheme.onError,
+                                    ),
+                                    onPressed: () async {
+                                      Navigator.of(sheetContext).pop();
+                                      await _handleVoidFlow(
+                                        context: context,
+                                        ref: ref,
+                                        purchase: purchase,
+                                      );
+                                    },
+                                    child: const Text(
+                                      'إلغاء فاتورة',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: TashilSpacing.sm),
+                        ],
+                        OutlinedButton(
+                          key: const Key('purchase_details_close_button'),
+                          onPressed: () => Navigator.of(sheetContext).pop(),
                           child: const Text(
-                            'إلغاء فاتورة',
+                            'إغلاق',
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ),
-                    ],
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -291,6 +375,17 @@ class RecentPurchasesScreen extends ConsumerWidget {
     if (precheck.alreadyVoided) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم إلغاء هذه الفاتورة بالفعل.')),
+      );
+      return;
+    }
+
+    if (precheck.hasReturns) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'لا يمكن إلغاء الفاتورة بعد تسجيل مرتجع مشتريات عليها.',
+          ),
+        ),
       );
       return;
     }
@@ -361,6 +456,44 @@ class RecentPurchasesScreen extends ConsumerWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تعذّر إلغاء فاتورة الاستلام.')),
+      );
+    }
+  }
+
+  Future<void> _reprintReturnSlip({
+    required BuildContext context,
+    required WidgetRef ref,
+    required CommittedPurchaseReturn ret,
+  }) async {
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final companyRow = await (db.select(
+        db.company,
+      )..limit(1)).getSingleOrNull();
+      final branchRow = await (db.select(
+        db.branches,
+      )..where((t) => t.id.equals(ret.branchId))).getSingleOrNull();
+      await printPurchaseReturnSlip(
+        ret: ret,
+        renderer: ref.read(receiptRendererProvider),
+        printer: ref.read(receiptPrinterProvider),
+        storeName: companyRow?.tradeName ?? 'تسهيل',
+        storeSubtitle: branchRow?.name,
+        operatorName: ref.read(memberSessionProvider).activeMember?.displayName,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تمت طباعة إذن المرتجع ${ret.returnNo}.')),
+      );
+    } on PrinterException catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('تعذّرت الطباعة: ${e.messageAr}')));
+    } on Object {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذّرت طباعة إذن المرتجع.')),
       );
     }
   }

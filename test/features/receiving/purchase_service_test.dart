@@ -979,5 +979,316 @@ void main() {
         );
       },
     );
+
+    test('commits partial supplier returns at original cost, enforces '
+        'cumulative limits & stock rules, blocks void after return, and '
+        'mirrors ACK (TAS2-43)', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedCatalog(db);
+
+      final service = PurchaseService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+      final stockReader = StockReader(db);
+
+      // 1) Credit purchase: 2 cartons (24 base units) @ 120.00/carton
+      //    (unitCost = 1000, exclusive 14% VAT -> net 24000, tax 3360,
+      //    total 27360).
+      final purchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierId: _supplierId,
+        supplierName: 'شركة الألبان',
+        paymentMethod: PurchasePaymentMethod.credit,
+        pricesIncludeVat: false,
+        lines: const <PurchaseLineInput>[
+          PurchaseLineInput(
+            productId: _prodMilk,
+            productUnitId: _cartonUnitId,
+            quantityMilli: 2000,
+            purchaseUnitCost: 12000,
+            vatRateBp: 1400,
+          ),
+        ],
+      );
+      expect(purchase.total, 27360);
+      expect(
+        await stockReader.available(branchId: _branchId, productId: _prodMilk),
+        24000,
+      );
+
+      // 2) Partial return #1: 1 carton (12 base units) -> net 12000, tax 1680,
+      //    total 13680, preserving original unitCost == 1000.
+      final ret1 = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: purchase.id,
+        reason: 'عبوات تالفة',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      expect(ret1.returnNo, 'PRN-00002');
+      expect(ret1.paymentMethod, PurchasePaymentMethod.credit);
+      expect(ret1.supplierId, _supplierId);
+      expect(ret1.subTotal, 12000);
+      expect(ret1.tax, 1680);
+      expect(ret1.total, 13680);
+      expect(ret1.lines, hasLength(1));
+      expect(ret1.lines.single.baseQuantityMilli, 12000);
+      expect(ret1.lines.single.unitCost, 1000);
+
+      // Stock moved 24000 -> 12000 via PURCHASE_RETURN in local movements.
+      expect(
+        await stockReader.available(branchId: _branchId, productId: _prodMilk),
+        12000,
+      );
+      expect(await service.getReturnedBaseQtyByLine(purchase.id), {1: 12000});
+
+      // Outbox hash chain stays valid and contains `purchaseReturns`.
+      final chain = await OutboxWriter(db).verifyHashChain();
+      expect(chain.isValid, isTrue, reason: chain.failureReason);
+      final outboxRows = await db.select(db.syncOutbox).get();
+      expect(outboxRows.last.collection, 'purchaseReturns');
+      expect(outboxRows.last.docType, 'purchase_return');
+
+      // PushWorker ACK mirrors sync_status = 'synced' on purchase_returns.
+      final worker = PushWorker(
+        db,
+        transport: _FakePushTransport(
+          (req) => SyncPushResponse(
+            serverTimeMs: _nowMs + 8000,
+            clockOffsetMs: 0,
+            clockSkew: false,
+            deviceStatus: 'active',
+            lastAckedSeq: req.items.last.seq,
+            results: [
+              for (final item in req.items)
+                SyncPushItemResult(
+                  seq: item.seq,
+                  status: SyncPushItemStatus.created,
+                ),
+            ],
+          ),
+        ),
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 8000),
+      );
+      await worker.pushOnce();
+      expect(
+        (await service.getPurchaseReturnById(ret1.id))?.syncStatus,
+        'synced',
+      );
+
+      // 3) Over-return (requesting 1.5 cartons when only 1 carton remains)
+      //    is rejected atomically with zero side effects.
+      final outboxCountBefore = (await db.select(db.syncOutbox).get()).length;
+      await expectLater(
+        service.commitPurchaseReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: purchase.id,
+          reason: 'كمية زائدة',
+          lines: const <PurchaseReturnLineInput>[
+            PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1500),
+          ],
+        ),
+        throwsA(isA<PurchaseException>()),
+      );
+      expect((await db.select(db.syncOutbox).get()).length, outboxCountBefore);
+
+      // 4) Voiding a purchase that already has supplier returns is blocked!
+      final voidPrecheck = await service.precheckVoidPurchase(
+        branchId: _branchId,
+        purchaseId: purchase.id,
+      );
+      expect(voidPrecheck.hasReturns, isTrue);
+      expect(voidPrecheck.canProceed, isFalse);
+      await expectLater(
+        service.voidPurchase(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: purchase.id,
+          reason: 'محاولة إلغاء بعد مرتجع',
+        ),
+        throwsA(isA<PurchaseException>()),
+      );
+
+      // 5) Returning from a voided purchase is also blocked!
+      final voidedPurchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierName: 'مورد',
+        lines: const <PurchaseLineInput>[
+          PurchaseLineInput(
+            productId: _prodMilk,
+            quantityMilli: 2000,
+            purchaseUnitCost: 1000,
+          ),
+        ],
+      );
+      await service.voidPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: voidedPurchase.id,
+        reason: 'إلغاء قبل المرتجع',
+      );
+      final retPrecheckOnVoid = await service.precheckPurchaseReturn(
+        branchId: _branchId,
+        purchaseId: voidedPurchase.id,
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      expect(retPrecheckOnVoid.purchaseVoided, isTrue);
+      expect(retPrecheckOnVoid.canProceed, isFalse);
+      await expectLater(
+        service.commitPurchaseReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: voidedPurchase.id,
+          reason: 'مرتجع على ملغاة',
+          lines: const <PurchaseReturnLineInput>[
+            PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+          ],
+        ),
+        throwsA(isA<PurchaseException>()),
+      );
+
+      // 6) Missing product treated as NOT allowing negative stock on return.
+      const prodStrict = '01J0000000PR0DVCT000000006';
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: prodStrict,
+              name: 'صنف مرتجع صارم',
+              baseUnitId: _unitPiece,
+              sellingPrice: 2000,
+              costPrice: const Value(1000),
+              allowNegativeStock: const Value(false),
+              revision: 1,
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+      final strictPurchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierName: 'مورد',
+        lines: const <PurchaseLineInput>[
+          PurchaseLineInput(
+            productId: prodStrict,
+            quantityMilli: 4000,
+            purchaseUnitCost: 1000,
+          ),
+        ],
+      );
+      await db
+          .into(db.stockSnapshot)
+          .insert(
+            StockSnapshotCompanion.insert(
+              branchId: _branchId,
+              productId: prodStrict,
+              quantityMilli: const Value(-3000),
+              appliedSeq: const Value(0),
+              revision: const Value(1),
+              updatedAt: _nowMs,
+            ),
+          );
+      final strictRetPrecheck = await service.precheckPurchaseReturn(
+        branchId: _branchId,
+        purchaseId: strictPurchase.id,
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 2000),
+        ],
+      );
+      expect(strictRetPrecheck.canProceed, isFalse);
+      expect(strictRetPrecheck.blockedProductNames, contains('صنف مرتجع صارم'));
+      await expectLater(
+        service.commitPurchaseReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _memberId,
+          purchaseId: strictPurchase.id,
+          reason: 'مرتجع بدون رصيد',
+          lines: const <PurchaseReturnLineInput>[
+            PurchaseReturnLineInput(lineNo: 1, quantityMilli: 2000),
+          ],
+        ),
+        throwsA(isA<PurchaseException>()),
+      );
+
+      // 7) Cumulative 1+1+1 pro-rata rounding stays exact on final return
+      //    (lineNet 200 for 3 units, exclusive 14% VAT -> tax 28, total 228:
+      //    67 + 67 + 66 = 200, 9 + 9 + 10 = 28, 76 + 76 + 76 = 228;
+      //    never over-credits to 201!).
+      final divPurchase = await service.commitPurchase(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        supplierId: _supplierId,
+        supplierName: 'مورد التقريب',
+        paymentMethod: PurchasePaymentMethod.credit,
+        pricesIncludeVat: false,
+        lines: const <PurchaseLineInput>[
+          PurchaseLineInput(
+            productId: _prodMilk,
+            quantityMilli: 3000,
+            purchaseUnitCost: 67,
+            lineDiscount: 1,
+            vatRateBp: 1400,
+          ),
+        ],
+      );
+      expect(divPurchase.lines.single.lineNet, 200);
+      expect(divPurchase.lines.single.lineTax, 28);
+      expect(divPurchase.total, 228);
+
+      final r1 = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: divPurchase.id,
+        reason: 'مرتجع 1 من 3',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      final r2 = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: divPurchase.id,
+        reason: 'مرتجع 2 من 3',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      final r3 = await service.commitPurchaseReturn(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _memberId,
+        purchaseId: divPurchase.id,
+        reason: 'مرتجع 3 من 3',
+        lines: const <PurchaseReturnLineInput>[
+          PurchaseReturnLineInput(lineNo: 1, quantityMilli: 1000),
+        ],
+      );
+      expect([r1.subTotal, r2.subTotal, r3.subTotal], [67, 67, 66]);
+      expect([r1.tax, r2.tax, r3.tax], [9, 9, 10]);
+      expect(r1.subTotal + r2.subTotal + r3.subTotal, 200);
+      expect(r1.tax + r2.tax + r3.tax, 28);
+      expect(r1.total + r2.total + r3.total, 228);
+    });
   });
 }

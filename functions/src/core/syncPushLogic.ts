@@ -61,7 +61,11 @@ export const SYNC_PUSH_COLLECTION_SPECS: Readonly<
     branchMode: "single",
   },
   purchaseVoids: { module: "receiving", branchMode: "single" },
-  purchaseReturns: { module: "receiving", branchMode: "single" },
+  purchaseReturns: {
+    module: "receiving",
+    printedNumberField: "returnNo",
+    branchMode: "single",
+  },
   // Credit
   vouchers: {
     module: "credit",

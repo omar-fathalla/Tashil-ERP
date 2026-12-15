@@ -17,8 +17,10 @@ import {
   buildStockLevelId,
   computeWeightedAverageCost,
   deriveMovementsForDocument,
+  derivePartyLedgerEntriesForDocument,
   isProjectedCollection,
   listProjectedCollections,
+  type DerivedPartyLedgerEntry,
   type DerivedStockMovement,
 } from "./registry";
 
@@ -135,6 +137,7 @@ interface ValidatedDocToApply {
   readonly data: Record<string, unknown>;
   readonly envelope: ParsedEnvelope;
   readonly movements: DerivedStockMovement[];
+  readonly partyLedgerEntries: DerivedPartyLedgerEntry[];
 }
 
 interface BadPendingDocInfo {
@@ -502,7 +505,7 @@ export async function projectDeviceDocumentCore(
   // Validate the arriving document BEFORE entering the transaction so any
   // permanent error on the arriving doc is always attributed to it alone.
   const envelope = parseDeviceEnvelope(data, collection, docId);
-  const initialMovements = deriveMovementsForDocument({
+  const initialCtx = {
     companyId,
     collection,
     docId,
@@ -511,7 +514,9 @@ export async function projectDeviceDocumentCore(
     occurredAtMs: envelope.occurredAtMs,
     businessDay: envelope.businessDay,
     data,
-  });
+  };
+  const initialMovements = deriveMovementsForDocument(initialCtx);
+  const initialPartyEntries = derivePartyLedgerEntriesForDocument(initialCtx);
 
   const stateRef = projectionStateRef(db, companyId, envelope.deviceId);
   const validatedInitial: ValidatedDocToApply = {
@@ -520,6 +525,7 @@ export async function projectDeviceDocumentCore(
     data,
     envelope,
     movements: initialMovements,
+    partyLedgerEntries: initialPartyEntries,
   };
 
   let totalAppliedDocs = 0;
@@ -787,7 +793,7 @@ async function runSingleOrderedPass(
             pendingEntry.collection,
             pendingEntry.docId
           );
-          const pendingMovements = deriveMovementsForDocument({
+          const pendingCtx = {
             companyId,
             collection: pendingEntry.collection,
             docId: pendingEntry.docId,
@@ -796,13 +802,17 @@ async function runSingleOrderedPass(
             occurredAtMs: pendingEnvelope.occurredAtMs,
             businessDay: pendingEnvelope.businessDay,
             data: pendingData,
-          });
+          };
+          const pendingMovements = deriveMovementsForDocument(pendingCtx);
+          const pendingPartyEntries =
+            derivePartyLedgerEntriesForDocument(pendingCtx);
           docsToApply.push({
             collection: pendingEntry.collection,
             docId: pendingEntry.docId,
             data: pendingData,
             envelope: pendingEnvelope,
             movements: pendingMovements,
+            partyLedgerEntries: pendingPartyEntries,
           });
           delete remainingPending[nextSeqKey];
           cursorSeq = nextSeq;
@@ -841,13 +851,15 @@ async function runSingleOrderedPass(
     }
 
     const allMovements: DerivedStockMovement[] = [];
+    const allPartyEntries: DerivedPartyLedgerEntry[] = [];
     for (const item of docsToApply) {
       allMovements.push(...item.movements);
+      allPartyEntries.push(...item.partyLedgerEntries);
     }
 
     // Phase 1 (READS ONLY): read all products, existing movements, stockLevels,
-    // negative alerts, and (only for PURCHASE/OPENING cost updates) company-wide
-    // stockLevels for purchased products BEFORE issuing any write.
+    // negative alerts, party accountEntries / partyBalances, and (only for
+    // PURCHASE/OPENING cost updates) company-wide stockLevels BEFORE any write.
     const productIds = [...new Set(allMovements.map((m) => m.productId))];
     const productRefs = new Map<string, DocumentReference>();
     for (const productId of productIds) {
@@ -891,6 +903,30 @@ async function runSingleOrderedPass(
       }
     }
 
+    const accountEntryRefs = new Map<string, DocumentReference>();
+    const partyBalanceMeta = new Map<
+      string,
+      { partyType: "supplier" | "customer"; partyId: string }
+    >();
+    const partyBalanceRefs = new Map<string, DocumentReference>();
+    for (const entry of allPartyEntries) {
+      accountEntryRefs.set(
+        entry.entryId,
+        db.doc(`companies/${companyId}/accountEntries/${entry.entryId}`)
+      );
+      if (!partyBalanceRefs.has(entry.partyBalanceId)) {
+        partyBalanceRefs.set(
+          entry.partyBalanceId,
+          db.doc(`companies/${companyId}/partyBalances/${entry.partyBalanceId}`)
+        );
+        partyBalanceMeta.set(entry.partyBalanceId, {
+          partyType: entry.partyType,
+          partyId: entry.partyId,
+        });
+      }
+    }
+    const partyBalanceKeys = [...partyBalanceRefs.keys()];
+
     const costUpdateProductIds = [
       ...new Set(
         allMovements.filter((m) => m.updatesWeightedCost).map((m) => m.productId)
@@ -903,6 +939,8 @@ async function runSingleOrderedPass(
       stockLevelSnaps,
       alertSnaps,
       costBranchStockSnaps,
+      accountEntrySnaps,
+      partyBalanceSnaps,
     ] = await Promise.all([
       Promise.all(productIds.map((id) => tx.get(productRefs.get(id)!))),
       Promise.all(allMovements.map((m) => tx.get(movementRefs.get(m.movementId)!))),
@@ -917,7 +955,57 @@ async function runSingleOrderedPass(
           )
         )
       ),
+      Promise.all(
+        allPartyEntries.map((e) => tx.get(accountEntryRefs.get(e.entryId)!))
+      ),
+      Promise.all(
+        partyBalanceKeys.map((k) => tx.get(partyBalanceRefs.get(k)!))
+      ),
     ]);
+
+    const existingAccountEntryIds = new Set<string>();
+    allPartyEntries.forEach((e, idx) => {
+      if (accountEntrySnaps[idx]!.exists) {
+        existingAccountEntryIds.add(e.entryId);
+      }
+    });
+
+    const partyBalanceAccumulators = new Map<
+      string,
+      {
+        partyType: "supplier" | "customer";
+        partyId: string;
+        balance: number;
+        revision: number;
+      }
+    >();
+    partyBalanceKeys.forEach((key, idx) => {
+      const snap = partyBalanceSnaps[idx]!;
+      const meta = partyBalanceMeta.get(key)!;
+      if (!snap.exists) {
+        partyBalanceAccumulators.set(key, {
+          partyType: meta.partyType,
+          partyId: meta.partyId,
+          balance: 0,
+          revision: 0,
+        });
+        return;
+      }
+      const pData = snap.data() as Record<string, unknown>;
+      partyBalanceAccumulators.set(key, {
+        partyType: meta.partyType,
+        partyId: meta.partyId,
+        balance:
+          typeof pData.balance === "number" && Number.isSafeInteger(pData.balance)
+            ? pData.balance
+            : 0,
+        revision:
+          typeof pData.revision === "number" &&
+          Number.isSafeInteger(pData.revision)
+            ? pData.revision
+            : 0,
+      });
+    });
 
     const otherBranchesQtyByProduct = new Map<string, number>();
     costUpdateProductIds.forEach((pid, idx) => {
@@ -1179,6 +1267,57 @@ async function runSingleOrderedPass(
         {
           costPrice: newCost,
           revision: pInfo.revision + 1,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    // Write idempotent `accountEntries` and update `partyBalances` for credit
+    // supplier documents (`TAS2-43` AC #3).
+    const touchedPartyBalances = new Set<string>();
+    for (const entry of allPartyEntries) {
+      if (existingAccountEntryIds.has(entry.entryId)) {
+        continue;
+      }
+      existingAccountEntryIds.add(entry.entryId);
+      tx.create(accountEntryRefs.get(entry.entryId)!, {
+        id: entry.entryId,
+        companyId,
+        branchId: entry.branchId,
+        partyType: entry.partyType,
+        partyId: entry.partyId,
+        customerId: entry.partyType === "customer" ? entry.partyId : null,
+        supplierId: entry.partyType === "supplier" ? entry.partyId : null,
+        debit: entry.debit,
+        credit: entry.credit,
+        sourceType: entry.sourceType,
+        sourceId: entry.sourceId,
+        deviceId: entry.deviceId,
+        deviceSeq: entry.deviceSeq,
+        createdBy: entry.createdBy,
+        occurredAt: Timestamp.fromMillis(entry.occurredAtMs),
+        businessDay: entry.businessDay,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      const balAcc = partyBalanceAccumulators.get(entry.partyBalanceId)!;
+      balAcc.balance += entry.deltaBalance;
+      touchedPartyBalances.add(entry.partyBalanceId);
+    }
+
+    for (const key of touchedPartyBalances) {
+      const balAcc = partyBalanceAccumulators.get(key)!;
+      tx.set(
+        partyBalanceRefs.get(key)!,
+        {
+          id: key,
+          companyId,
+          partyType: balAcc.partyType,
+          partyId: balAcc.partyId,
+          customerId: balAcc.partyType === "customer" ? balAcc.partyId : null,
+          supplierId: balAcc.partyType === "supplier" ? balAcc.partyId : null,
+          balance: balAcc.balance,
+          revision: balAcc.revision + 1,
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }

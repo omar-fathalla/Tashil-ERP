@@ -316,6 +316,9 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       await setDoc(doc(db, `companies/${CO_A}/purchases/po1`), { branchId: B1 });
       await setDoc(doc(db, `companies/${CO_A}/purchases/po1/items/1`), { quantityMilli: 2000 });
       await setDoc(doc(db, `companies/${CO_A}/purchases/orphan/items/1`), { quantityMilli: 1000 });
+      await setDoc(doc(db, `companies/${CO_A}/purchaseReturns/pr-b1`), { branchId: B1, total: 2000 });
+      await setDoc(doc(db, `companies/${CO_A}/purchaseReturns/pr-b2`), { branchId: B2, total: 3000 });
+      await setDoc(doc(db, `companies/${CO_B}/purchaseReturns/pr-co-b`), { branchId: B1, total: 1500 });
       await setDoc(doc(db, `companies/${CO_A}/accountEntries/ae-global`), { customerId: "c1" });
       await setDoc(doc(db, `companies/${CO_A}/accountEntries/ae-b2`), { customerId: "c1", branchId: B2 });
       await setDoc(doc(db, `companies/${CO_A}/partyBalances/customer_01JPARTY000000000000000001`), {
@@ -1203,6 +1206,101 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       );
       await assertFails(updateDoc(doc(db, globalLogPath), { newPrice: 1 }));
       await assertFails(deleteDoc(doc(db, globalLogPath)));
+    }
+  });
+
+  it("enforces receiving module, branch scope, tenant isolation, active device, and read-only rules on purchaseReturns", async () => {
+    const b1Path = `companies/${CO_A}/purchaseReturns/pr-b1`;
+    const b2Path = `companies/${CO_A}/purchaseReturns/pr-b2`;
+    const coBPath = `companies/${CO_B}/purchaseReturns/pr-co-b`;
+    const receivingMods = [...POS_MODS, "parties", "receiving"];
+
+    const b1StaffWithReceiving = testEnv
+      .authenticatedContext("u-pr-b1", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: receivingMods,
+        pv: 1,
+      })
+      .firestore();
+    const b1StaffWithoutReceiving = testEnv
+      .authenticatedContext("u-pr-no-rec", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const activeDeviceWithReceiving = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: receivingMods,
+        pv: 1,
+      })
+      .firestore();
+    const revokedDeviceWithReceiving = testEnv
+      .authenticatedContext(`device_${DEV_REVOKED}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_REVOKED,
+        bid: B1,
+        mods: receivingMods,
+        pv: 1,
+      })
+      .firestore();
+    const otherCoOwner = testEnv
+      .authenticatedContext("u-pr-co-b", {
+        cid: CO_B,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: receivingMods,
+        pv: 1,
+      })
+      .firestore();
+    const saDb = testEnv.authenticatedContext("sa-pr", { sa: true }).firestore();
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+    // Allowed reads: same company + assigned branch + `receiving` module (staff & active device), plus superAdmin.
+    await assertSucceeds(getDoc(doc(b1StaffWithReceiving, b1Path)));
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(b1StaffWithReceiving, `companies/${CO_A}/purchaseReturns`),
+          where("branchId", "==", B1)
+        )
+      )
+    );
+    await assertSucceeds(getDoc(doc(activeDeviceWithReceiving, b1Path)));
+    await assertSucceeds(getDoc(doc(saDb, b1Path)));
+    await assertSucceeds(getDoc(doc(saDb, b2Path)));
+
+    // Denied reads: wrong branch, missing `receiving` module, revoked device, cross-tenant, unauthenticated.
+    await assertFails(getDoc(doc(b1StaffWithReceiving, b2Path)));
+    await assertFails(getDoc(doc(activeDeviceWithReceiving, b2Path)));
+    await assertFails(getDoc(doc(b1StaffWithoutReceiving, b1Path)));
+    await assertFails(getDoc(doc(revokedDeviceWithReceiving, b1Path)));
+    await assertFails(getDoc(doc(otherCoOwner, b1Path)));
+    await assertFails(getDoc(doc(b1StaffWithReceiving, coBPath)));
+    await assertFails(getDoc(doc(unauthDb, b1Path)));
+
+    // Denied direct client writes (create, update, delete) for staff, device, and superAdmin.
+    for (const db of [b1StaffWithReceiving, activeDeviceWithReceiving, saDb]) {
+      await assertFails(
+        setDoc(doc(db, `companies/${CO_A}/purchaseReturns/pr-new`), {
+          branchId: B1,
+          total: 100,
+        })
+      );
+      await assertFails(updateDoc(doc(db, b1Path), { total: 1 }));
+      await assertFails(deleteDoc(doc(db, b1Path)));
     }
   });
 });

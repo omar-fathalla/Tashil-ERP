@@ -595,6 +595,15 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      match /purchaseReturns/{id} {
+        allow read: if superAdmin()
+          || (tenantOk(cid)
+              && callerActive(cid)
+              && hasModule('receiving')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
+
       // ---- POS (`hasModule('pos')`) ----
 
       match /sales/{id} {

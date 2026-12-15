@@ -131,3 +131,62 @@ class PurchaseVoids extends Table with DocumentColumns {
   @override
   String get tableName => 'purchase_voids';
 }
+
+/// Immutable supplier return documents partially or fully returning goods from
+/// a committed receiving invoice (`purchaseReturns/{id}`, `AGENTS.md` Rule #7,
+/// `docs/plan/steps/10-receiving.md`, `TAS2-43`).
+///
+/// Original `purchases` rows are NEVER updated or deleted; each return inserts
+/// one row here, outbound `PURCHASE_RETURN` rows (`-baseQuantityMilli`) in
+/// `local_stock_movements` at the original purchase `unitCost`, and one
+/// `sync_outbox` row in a single Drift transaction.
+@TableIndex(
+  name: 'idx_purchase_returns_branch_time',
+  columns: {#branchId, #deviceTime},
+)
+@TableIndex(name: 'idx_purchase_returns_purchase', columns: {#purchaseId})
+@DataClassName('PurchaseReturnRow')
+class PurchaseReturns extends Table with DocumentColumns {
+  /// Printed sequential supplier return number (e.g. `PRN-D1-00001`).
+  TextColumn get returnNo => text()();
+
+  /// ULID of the original `purchases` document.
+  TextColumn get purchaseId => text()();
+
+  /// Printed number snapshot of the original purchase (e.g. `PUR-D1-00001`).
+  TextColumn get purchaseNo => text()();
+
+  /// Optional supplier ULID snapshot from the original purchase.
+  TextColumn get supplierId => text().nullable()();
+
+  /// Supplier display name snapshot from the original purchase.
+  TextColumn get supplierName => text()();
+
+  /// Payment method snapshot (`'cash'` or `'credit'`) copied from the purchase.
+  TextColumn get paymentMethod => text().withDefault(const Constant('cash'))();
+
+  /// VAT mode snapshot copied from the original purchase.
+  BoolColumn get pricesIncludeVat =>
+      boolean().withDefault(const Constant(false))();
+
+  /// Mandatory audit reason for returning the goods to the supplier.
+  TextColumn get reason => text()();
+
+  /// Net return subtotal (sum of returned `lineNet`) in integer piastres.
+  IntColumn get subTotal => integer()();
+
+  /// Return VAT total (sum of returned `lineTax`) in integer piastres.
+  IntColumn get tax => integer().withDefault(const Constant(0))();
+
+  /// Return grand total (sum of returned `lineTotal`) in integer piastres.
+  IntColumn get total => integer()();
+
+  /// Canonical JSON array of returned line snapshots (carrying original
+  /// `unitCost`, `unitFactorMilli`, `quantityMilli`, `baseQuantityMilli`).
+  TextColumn get linesJson => text()();
+
+  IntColumn get lineCount => integer()();
+
+  @override
+  String get tableName => 'purchase_returns';
+}

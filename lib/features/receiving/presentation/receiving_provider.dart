@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show StreamProviderFamily;
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
@@ -84,6 +85,12 @@ final canVoidReceivingProvider = Provider<bool>((ref) {
   );
 });
 
+/// Whether the active member can create supplier purchase returns
+/// (`receiving.void`, matching `functions/src/core/receiving.ts`).
+final canReturnReceivingProvider = Provider<bool>(
+  (ref) => ref.watch(canVoidReceivingProvider),
+);
+
 /// Live stream of recent committed receiving invoices for the active branch.
 final recentPurchasesProvider = StreamProvider<List<CommittedPurchase>>((ref) {
   final branchId = ref.watch(
@@ -96,3 +103,12 @@ final recentPurchasesProvider = StreamProvider<List<CommittedPurchase>>((ref) {
       .watch(purchaseServiceProvider)
       .watchRecentPurchases(branchId: branchId);
 });
+
+/// Live stream of committed supplier returns for one purchase invoice.
+final StreamProviderFamily<List<CommittedPurchaseReturn>, String>
+purchaseReturnsForPurchaseProvider = StreamProvider.autoDispose
+    .family<List<CommittedPurchaseReturn>, String>((ref, purchaseId) {
+      return ref
+          .watch(purchaseServiceProvider)
+          .watchReturnsForPurchase(purchaseId);
+    });

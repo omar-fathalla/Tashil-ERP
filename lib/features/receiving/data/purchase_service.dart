@@ -462,6 +462,20 @@ class PurchaseService {
       );
     }
 
+    final existingReturn =
+        await (_db.select(_db.purchaseReturns)
+              ..where((t) => t.purchaseId.equals(purchaseId))
+              ..limit(1))
+            .getSingleOrNull();
+    if (existingReturn != null) {
+      return const PurchaseVoidPrecheck(
+        alreadyVoided: false,
+        hasReturns: true,
+        blockedProductNames: <String>[],
+        negativeStockProductNames: <String>[],
+      );
+    }
+
     final purchase = await getPurchaseById(purchaseId);
     if (purchase == null || purchase.branchId != branchId) {
       throw const PurchaseException('فاتورة الاستلام غير موجودة في هذا الفرع.');
@@ -571,6 +585,16 @@ class PurchaseService {
       if (existingVoid != null) {
         throw const PurchaseException('تم إلغاء فاتورة الاستلام هذه بالفعل.');
       }
+      final existingReturn =
+          await (_db.select(_db.purchaseReturns)
+                ..where((t) => t.purchaseId.equals(purchaseId))
+                ..limit(1))
+              .getSingleOrNull();
+      if (existingReturn != null) {
+        throw const PurchaseException(
+          'لا يمكن إلغاء الفاتورة بعد تسجيل مرتجع مشتريات عليها.',
+        );
+      }
 
       final purchase = _mapPurchaseRow(purchaseRow);
       final trackedProductIds = purchase.lines
@@ -666,6 +690,7 @@ class PurchaseService {
           'createdBy': env.createdBy,
           'supplierId': purchase.supplierId,
           'supplierName': purchase.supplierName,
+          'paymentMethod': purchase.paymentMethod.code,
           'reason': cleanReason,
           'total': purchase.total,
           'lines': voidLinesJsonList,
@@ -738,6 +763,411 @@ class PurchaseService {
       _db.purchaseVoids,
     )..where((t) => t.purchaseId.equals(purchaseId))).getSingleOrNull();
     return row == null ? null : _mapPurchaseVoidRow(row);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Supplier purchase returns (`purchaseReturns/{id}`, TAS2-43)
+  // ---------------------------------------------------------------------------
+
+  /// Returns cumulative already-returned quantities and net/tax amounts keyed
+  /// by original `lineNo` across all committed `purchase_returns` for
+  /// [purchaseId].
+  Future<Map<int, PurchaseLineReturnProgress>> getReturnedProgressByLine(
+    String purchaseId,
+  ) async {
+    final rows = await (_db.select(
+      _db.purchaseReturns,
+    )..where((t) => t.purchaseId.equals(purchaseId))).get();
+    return _sumReturnedProgressByLine(rows);
+  }
+
+  /// Returns cumulative already-returned base quantities (`*Milli`) keyed by
+  /// original `lineNo` across all committed `purchase_returns` for
+  /// [purchaseId].
+  Future<Map<int, int>> getReturnedBaseQtyByLine(String purchaseId) async {
+    final progress = await getReturnedProgressByLine(purchaseId);
+    return <int, int>{
+      for (final entry in progress.entries)
+        entry.key: entry.value.baseQuantityMilli,
+    };
+  }
+
+  /// Loads all committed supplier returns for [purchaseId], newest first.
+  Future<List<CommittedPurchaseReturn>> getReturnsForPurchase(
+    String purchaseId,
+  ) async {
+    final rows =
+        await (_db.select(_db.purchaseReturns)
+              ..where((t) => t.purchaseId.equals(purchaseId))
+              ..orderBy([(t) => OrderingTerm.desc(t.deviceTime)]))
+            .get();
+    return List<CommittedPurchaseReturn>.unmodifiable(
+      rows.map(_mapPurchaseReturnRow),
+    );
+  }
+
+  /// Watches committed supplier returns for [purchaseId], newest first.
+  Stream<List<CommittedPurchaseReturn>> watchReturnsForPurchase(
+    String purchaseId,
+  ) {
+    final query = _db.select(_db.purchaseReturns)
+      ..where((t) => t.purchaseId.equals(purchaseId))
+      ..orderBy([(t) => OrderingTerm.desc(t.deviceTime)]);
+    return query.watch().map(
+      (rows) => List<CommittedPurchaseReturn>.unmodifiable(
+        rows.map(_mapPurchaseReturnRow),
+      ),
+    );
+  }
+
+  /// Loads one committed supplier purchase return by ID, or `null` if absent.
+  Future<CommittedPurchaseReturn?> getPurchaseReturnById(
+    String returnId,
+  ) async {
+    final row = await (_db.select(
+      _db.purchaseReturns,
+    )..where((t) => t.id.equals(returnId))).getSingleOrNull();
+    return row == null ? null : _mapPurchaseReturnRow(row);
+  }
+
+  /// Pre-checks stock availability and eligibility before committing a
+  /// supplier return (`TAS2-43`).
+  Future<PurchaseReturnPrecheck> precheckPurchaseReturn({
+    required String branchId,
+    required String purchaseId,
+    required List<PurchaseReturnLineInput> lines,
+  }) async {
+    final purchase = await getPurchaseById(purchaseId);
+    if (purchase == null || purchase.branchId != branchId) {
+      throw const PurchaseException('فاتورة الاستلام غير موجودة في هذا الفرع.');
+    }
+    if (purchase.isVoided) {
+      return const PurchaseReturnPrecheck(
+        purchaseVoided: true,
+        blockedProductNames: <String>[],
+        negativeStockProductNames: <String>[],
+      );
+    }
+
+    final origByLineNo = <int, PurchaseLineSnapshot>{
+      for (final l in purchase.lines) l.lineNo: l,
+    };
+    final trackedProductIds = <String>{};
+    final neededByProduct = <String, int>{};
+    final nameByProduct = <String, String>{};
+    for (final input in lines) {
+      if (input.quantityMilli <= 0) continue;
+      final orig = origByLineNo[input.lineNo];
+      if (orig == null || !orig.trackStock) continue;
+      final baseQty = computeBaseQuantityMilli(
+        quantityMilli: input.quantityMilli,
+        unitFactorMilli: orig.unitFactorMilli,
+      );
+      trackedProductIds.add(orig.productId);
+      neededByProduct[orig.productId] =
+          (neededByProduct[orig.productId] ?? 0) + baseQty;
+      nameByProduct[orig.productId] = orig.productName;
+    }
+
+    final productRows = trackedProductIds.isEmpty
+        ? const <ProductRow>[]
+        : await (_db.select(
+            _db.products,
+          )..where((t) => t.id.isIn(trackedProductIds.toList()))).get();
+    final productsById = <String, ProductRow>{
+      for (final p in productRows) p.id: p,
+    };
+
+    final blocked = <String>[];
+    final negative = <String>[];
+    for (final entry in neededByProduct.entries) {
+      final available = await _stockReader.available(
+        branchId: branchId,
+        productId: entry.key,
+      );
+      if (available < entry.value) {
+        final allowNeg = productsById[entry.key]?.allowNegativeStock ?? false;
+        final label = nameByProduct[entry.key] ?? entry.key;
+        if (allowNeg) {
+          negative.add(label);
+        } else {
+          blocked.add(label);
+        }
+      }
+    }
+
+    return PurchaseReturnPrecheck(
+      purchaseVoided: false,
+      blockedProductNames: List<String>.unmodifiable(blocked),
+      negativeStockProductNames: List<String>.unmodifiable(negative),
+    );
+  }
+
+  /// Commits an immutable supplier purchase return (`purchaseReturns/{id}`),
+  /// writes outbound `PURCHASE_RETURN` rows (`-baseQuantityMilli`) at the
+  /// original purchase line's `unitCost`, and enqueues one `sync_outbox` row
+  /// atomically in ONE Drift transaction (`AGENTS.md` Rules #7 & #8,
+  /// `TAS2-43`).
+  ///
+  /// - Supports partial or full returns across multiple return documents as
+  ///   long as cumulative returned quantity per line does not exceed the
+  ///   original purchased quantity.
+  /// - Performs purchase lookup, void check, cumulative quantity check,
+  ///   negative-stock check (missing product => `allowNegativeStock == false`),
+  ///   outbound movements, outbox insert, and `purchase_returns` insert inside
+  ///   ONE Drift transaction.
+  /// - Moving weighted-average `products.costPrice` stays unchanged by design
+  ///   (`core-schema §5.3`); when `paymentMethod == 'credit'` and
+  ///   `supplierId != null`, the cloud projector posts `accountEntries` and
+  ///   reduces the supplier payable in `partyBalances/supplier_<id>`.
+  Future<CommittedPurchaseReturn> commitPurchaseReturn({
+    required String branchId,
+    required String deviceId,
+    required String createdBy,
+    required String purchaseId,
+    required String reason,
+    required List<PurchaseReturnLineInput> lines,
+    String returnPrefix = 'PRN',
+  }) async {
+    _requireActorAndBranch(
+      branchId: branchId,
+      deviceId: deviceId,
+      createdBy: createdBy,
+    );
+    if (!isValidUlid(purchaseId)) {
+      throw const PurchaseException('معرّف فاتورة الاستلام غير صالح.');
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      throw const PurchaseException('سبب مرتجع المشتريات مطلوب.');
+    }
+    final nonZeroInputs = lines.where((l) => l.quantityMilli > 0).toList();
+    if (nonZeroInputs.isEmpty) {
+      throw const PurchaseException('حدد صنفاً واحداً على الأقل لإرجاعه.');
+    }
+
+    final returnDoc = await _db.transaction<CommittedPurchaseReturn>(() async {
+      final purchaseRow = await (_db.select(
+        _db.purchases,
+      )..where((t) => t.id.equals(purchaseId))).getSingleOrNull();
+      if (purchaseRow == null || purchaseRow.branchId != branchId) {
+        throw const PurchaseException(
+          'فاتورة الاستلام غير موجودة في هذا الفرع.',
+        );
+      }
+      final existingVoid = await (_db.select(
+        _db.purchaseVoids,
+      )..where((t) => t.purchaseId.equals(purchaseId))).getSingleOrNull();
+      if (existingVoid != null) {
+        throw const PurchaseException(
+          'لا يمكن عمل مرتجع على فاتورة استلام ملغاة.',
+        );
+      }
+
+      final purchase = _mapPurchaseRow(purchaseRow);
+      final pricesIncludeVat = inferPurchasePricesIncludeVat(purchase.lines);
+      final origByLineNo = <int, PurchaseLineSnapshot>{
+        for (final l in purchase.lines) l.lineNo: l,
+      };
+      final priorReturns = await (_db.select(
+        _db.purchaseReturns,
+      )..where((t) => t.purchaseId.equals(purchaseId))).get();
+      final priorProgressByLine = _sumReturnedProgressByLine(priorReturns);
+
+      final seenLineNos = <int>{};
+      final returnLines = <PurchaseReturnLineSnapshot>[];
+      var subTotal = 0;
+      var tax = 0;
+      var total = 0;
+
+      for (final input in nonZeroInputs) {
+        if (!seenLineNos.add(input.lineNo)) {
+          throw const PurchaseException('لا يمكن تكرار نفس السطر في المرتجع.');
+        }
+        final orig = origByLineNo[input.lineNo];
+        if (orig == null) {
+          throw const PurchaseException(
+            'أحد الأصناف المختارة غير موجود في فاتورة الاستلام الأصلية.',
+          );
+        }
+        final prior =
+            priorProgressByLine[orig.lineNo] ??
+            const PurchaseLineReturnProgress();
+        final remainingBase = orig.baseQuantityMilli - prior.baseQuantityMilli;
+        final requestedBase = computeBaseQuantityMilli(
+          quantityMilli: input.quantityMilli,
+          unitFactorMilli: orig.unitFactorMilli,
+        );
+        if (requestedBase > remainingBase) {
+          throw PurchaseException(
+            'الكمية المرتجعة لصنف "${orig.productName}" تتجاوز الكمية '
+            'المتبقية في الفاتورة.',
+          );
+        }
+        final snapshot = computeProRataReturnLine(
+          originalLine: orig,
+          quantityMilli: input.quantityMilli,
+          pricesIncludeVat: pricesIncludeVat,
+          prior: prior,
+        );
+        returnLines.add(snapshot);
+        subTotal += snapshot.lineNet;
+        tax += snapshot.lineTax;
+        total += snapshot.lineTotal;
+      }
+
+      final trackedProductIds = returnLines
+          .where((l) => l.trackStock)
+          .map((l) => l.productId)
+          .toSet()
+          .toList();
+      final productRows = trackedProductIds.isEmpty
+          ? const <ProductRow>[]
+          : await (_db.select(
+              _db.products,
+            )..where((t) => t.id.isIn(trackedProductIds))).get();
+      final productsById = <String, ProductRow>{
+        for (final p in productRows) p.id: p,
+      };
+
+      final neededByProduct = <String, int>{};
+      final nameByProduct = <String, String>{};
+      for (final line in returnLines) {
+        if (!line.trackStock) continue;
+        neededByProduct[line.productId] =
+            (neededByProduct[line.productId] ?? 0) + line.baseQuantityMilli;
+        nameByProduct[line.productId] = line.productName;
+      }
+
+      final negativeProductIds = <String>[];
+      for (final entry in neededByProduct.entries) {
+        final available = await _stockReader.available(
+          branchId: branchId,
+          productId: entry.key,
+        );
+        if (available < entry.value) {
+          final allowNeg = productsById[entry.key]?.allowNegativeStock ?? false;
+          if (!allowNeg) {
+            throw PurchaseException(
+              'لا يمكن إرجاع "${nameByProduct[entry.key]}" لعدم توفر '
+              'رصيد كافٍ والرصيد السالب غير مسموح.',
+            );
+          }
+          negativeProductIds.add(entry.key);
+        }
+      }
+
+      final movements = <LocalMovementInput>[
+        for (final line in returnLines)
+          if (line.trackStock)
+            LocalMovementInput(
+              productId: line.productId,
+              quantityMilli: -line.baseQuantityMilli,
+              sourceType: StockMovementSourceType.purchaseReturn.code,
+              lineNo: line.lineNo,
+            ),
+      ];
+
+      final returnLinesJsonList = [for (final l in returnLines) l.toJson()];
+      final encodedReturnLines = jsonEncode(returnLinesJsonList);
+      final cleanPrefix = returnPrefix.trim().isEmpty
+          ? 'PRN'
+          : returnPrefix.trim();
+
+      final committed = await _committer.commit<CommittedPurchaseReturn>(
+        docType: 'purchase_return',
+        collection: 'purchaseReturns',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        movements: movements,
+        buildPayload: (env) {
+          final returnNo = _formatPurchaseNo(cleanPrefix, env.deviceSeq);
+          return <String, Object?>{
+            'id': env.id,
+            'returnNo': returnNo,
+            'purchaseId': purchase.id,
+            'purchaseNo': purchase.purchaseNo,
+            'branchId': env.branchId,
+            'deviceId': env.deviceId,
+            'deviceSeq': env.deviceSeq,
+            'deviceTime': env.deviceTimeMs,
+            'businessDay': env.businessDay,
+            'createdBy': env.createdBy,
+            'supplierId': purchase.supplierId,
+            'supplierName': purchase.supplierName,
+            'paymentMethod': purchase.paymentMethod.code,
+            'pricesIncludeVat': pricesIncludeVat,
+            'reason': cleanReason,
+            'subTotal': subTotal,
+            'tax': tax,
+            'total': total,
+            'lines': returnLinesJsonList,
+          };
+        },
+        writeDocument: (meta) async {
+          final returnNo = _formatPurchaseNo(cleanPrefix, meta.deviceSeq);
+          await _db
+              .into(_db.purchaseReturns)
+              .insert(
+                PurchaseReturnsCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  returnNo: returnNo,
+                  purchaseId: purchase.id,
+                  purchaseNo: purchase.purchaseNo,
+                  supplierId: Value(purchase.supplierId),
+                  supplierName: purchase.supplierName,
+                  paymentMethod: Value(purchase.paymentMethod.code),
+                  pricesIncludeVat: Value(pricesIncludeVat),
+                  reason: cleanReason,
+                  subTotal: subTotal,
+                  tax: Value(tax),
+                  total: total,
+                  linesJson: encodedReturnLines,
+                  lineCount: returnLines.length,
+                ),
+              );
+
+          return CommittedPurchaseReturn(
+            id: meta.id,
+            returnNo: returnNo,
+            purchaseId: purchase.id,
+            purchaseNo: purchase.purchaseNo,
+            branchId: meta.branchId,
+            deviceId: meta.deviceId,
+            deviceSeq: meta.deviceSeq,
+            deviceTimeMs: meta.deviceTimeMs,
+            businessDay: meta.businessDay,
+            createdBy: meta.createdBy,
+            supplierId: purchase.supplierId,
+            supplierName: purchase.supplierName,
+            paymentMethod: purchase.paymentMethod,
+            pricesIncludeVat: pricesIncludeVat,
+            reason: cleanReason,
+            subTotal: subTotal,
+            tax: tax,
+            total: total,
+            lines: List<PurchaseReturnLineSnapshot>.unmodifiable(returnLines),
+            syncStatus: 'pending',
+            negativeStockProductIds: List<String>.unmodifiable(
+              negativeProductIds,
+            ),
+          );
+        },
+      );
+
+      return committed.value;
+    });
+
+    await _committer.runAfterCommit();
+    return returnDoc;
   }
 
   /// Loads one committed purchase invoice by ID (with derived void status),
@@ -927,6 +1357,67 @@ class PurchaseService {
       lines: List<PurchaseVoidLineSnapshot>.unmodifiable(lines),
       syncStatus: row.syncStatus,
     );
+  }
+
+  static CommittedPurchaseReturn _mapPurchaseReturnRow(PurchaseReturnRow row) {
+    final rawList = jsonDecode(row.linesJson) as List<dynamic>;
+    final lines = <PurchaseReturnLineSnapshot>[
+      for (final entry in rawList)
+        PurchaseReturnLineSnapshot.fromJson(
+          (entry as Map<Object?, Object?>).cast<String, Object?>(),
+        ),
+    ];
+    return CommittedPurchaseReturn(
+      id: row.id,
+      returnNo: row.returnNo,
+      purchaseId: row.purchaseId,
+      purchaseNo: row.purchaseNo,
+      branchId: row.branchId,
+      deviceId: row.deviceId,
+      deviceSeq: row.deviceSeq,
+      deviceTimeMs: row.deviceTime,
+      businessDay: row.businessDay,
+      createdBy: row.createdBy,
+      supplierId: row.supplierId,
+      supplierName: row.supplierName,
+      paymentMethod: PurchasePaymentMethod.parse(row.paymentMethod),
+      pricesIncludeVat: row.pricesIncludeVat,
+      reason: row.reason,
+      subTotal: row.subTotal,
+      tax: row.tax,
+      total: row.total,
+      lines: List<PurchaseReturnLineSnapshot>.unmodifiable(lines),
+      syncStatus: row.syncStatus,
+    );
+  }
+
+  static Map<int, PurchaseLineReturnProgress> _sumReturnedProgressByLine(
+    List<PurchaseReturnRow> rows,
+  ) {
+    final baseByLine = <int, int>{};
+    final netByLine = <int, int>{};
+    final taxByLine = <int, int>{};
+    for (final row in rows) {
+      final rawList = jsonDecode(row.linesJson) as List<dynamic>;
+      for (final entry in rawList) {
+        final map = (entry as Map<Object?, Object?>).cast<String, Object?>();
+        final lineNo = (map['lineNo']! as num).toInt();
+        final baseQty = (map['baseQuantityMilli']! as num).toInt();
+        final lineNet = (map['lineNet'] as num?)?.toInt() ?? 0;
+        final lineTax = (map['lineTax'] as num?)?.toInt() ?? 0;
+        baseByLine[lineNo] = (baseByLine[lineNo] ?? 0) + baseQty;
+        netByLine[lineNo] = (netByLine[lineNo] ?? 0) + lineNet;
+        taxByLine[lineNo] = (taxByLine[lineNo] ?? 0) + lineTax;
+      }
+    }
+    return <int, PurchaseLineReturnProgress>{
+      for (final lineNo in baseByLine.keys)
+        lineNo: PurchaseLineReturnProgress(
+          baseQuantityMilli: baseByLine[lineNo] ?? 0,
+          netPiastres: netByLine[lineNo] ?? 0,
+          taxPiastres: taxByLine[lineNo] ?? 0,
+        ),
+    };
   }
 
   static PurchaseDraft _mapDraftRow(PurchaseDraftRow row) {
