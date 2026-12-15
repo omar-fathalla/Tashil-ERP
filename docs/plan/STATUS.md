@@ -14,7 +14,7 @@ States: `todo` · `in-progress` · `in-review` · `merged` · `blocked (reason)`
 | 07 | Products | TAS2-62, TAS2-12, TAS2-8, TAS2-10, TAS2-11, TAS2-13 | merged | `step/07-barcode-label-printing` | #51 (merged), #52 (merged), #53 (merged), #54 (merged), #55 (merged) |
 | 07b | Mini admin | TAS2-63, TAS2-79 | todo | | |
 | 08 | Customers & suppliers | TAS2-64, TAS2-29 | merged | `step/08-customers-suppliers` | [#56](https://github.com/omar-fathalla/Tashil-ERP/pull/56) |
-| 09 | Inventory | TAS2-65, TAS2-15 | in-review | `step/09-inventory-service` | [#59](https://github.com/omar-fathalla/Tashil-ERP/pull/59) |
+| 09 | Inventory | TAS2-65, TAS2-15, TAS2-16 | in-review | `step/09-stock-balances-movements` | pending |
 | 10 | Receiving | TAS2-66 | todo | | |
 | 11 | POS + shifts | TAS2-67 | todo | | |
 | 12 | Daily report | TAS2-68 | todo | | |
