@@ -316,3 +316,121 @@ export function authorizeOfflineProductActor(options: {
   }
   return { ok: true };
 }
+
+/**
+ * Returns `true` when a Firestore document snapshot exists and is not
+ * tombstoned (`deletedAt == null`).
+ */
+export function isActiveFirestoreDoc(
+  exists: boolean,
+  data?: Record<string, unknown>
+): boolean {
+  return (
+    exists &&
+    data !== undefined &&
+    (data.deletedAt === null || data.deletedAt === undefined)
+  );
+}
+
+/**
+ * Returns `true` when the owning product document exists and is not tombstoned
+ * (`deletedAt == null`), meaning its barcode actively blocks reuse. A deleted
+ * or missing owner product does not block reclaiming an orphaned barcode.
+ */
+export function isActiveConflictOwnerProduct(
+  ownerProductExists: boolean,
+  ownerProductData?: Record<string, unknown>
+): boolean {
+  return isActiveFirestoreDoc(ownerProductExists, ownerProductData);
+}
+
+/**
+ * Checks whether an existing `productBarcodes/{barcode}` document actively
+ * belongs to a different product than [targetProductId]. Returns the owning
+ * `productId` on conflict, or `null` if free / owned by [targetProductId].
+ */
+export function findConflictingBarcodeOwnerId(options: {
+  exists: boolean;
+  data?: Record<string, unknown>;
+  targetProductId: string;
+}): string | null {
+  if (!isActiveFirestoreDoc(options.exists, options.data)) {
+    return null;
+  }
+  const ownerProductId =
+    typeof options.data?.productId === "string" ? options.data.productId : "";
+  if (ownerProductId === options.targetProductId) {
+    return null;
+  }
+  return ownerProductId;
+}
+
+/**
+ * Builds the canonical Firestore document payload for a `productBarcodes/{code}`
+ * record written atomically alongside `products/{id}` (`TAS2-116`).
+ */
+export function buildProductBarcodeDocPayload(options: {
+  companyId: string;
+  productId: string;
+  entry: OfflineProductBarcode;
+  exists: boolean;
+  existingData?: Record<string, unknown>;
+  actorMemberId: string;
+  now: unknown;
+}): Record<string, unknown> {
+  const prevRev =
+    options.exists && typeof options.existingData?.revision === "number"
+      ? options.existingData.revision
+      : 0;
+  return {
+    id: options.entry.barcode,
+    companyId: options.companyId,
+    barcode: options.entry.barcode,
+    productId: options.productId,
+    productUnitId: options.entry.productUnitId,
+    revision: prevRev + 1,
+    deletedAt: null,
+    updatedAt: options.now,
+    updatedBy: options.actorMemberId,
+    createdAt: options.exists
+      ? (options.existingData?.createdAt ?? options.now)
+      : options.now,
+  };
+}
+
+/**
+ * Builds the canonical `syncDeadLetters` document written when an offline
+ * `product_create` conflicts with an existing company barcode (`TAS2-116`).
+ */
+export function buildBarcodeConflictDeadLetterDoc(options: {
+  companyId: string;
+  deviceId: string;
+  branchId: string;
+  seq: number;
+  collection: string;
+  docId: string;
+  conflict: BarcodeConflictDetails;
+  incomingHash: string;
+  incomingPayload: Record<string, unknown>;
+  deviceTime: unknown;
+  deviceTimeMs: number;
+  createdAt: unknown;
+}): Record<string, unknown> {
+  return {
+    id: `${options.deviceId}_${options.seq}`,
+    companyId: options.companyId,
+    deviceId: options.deviceId,
+    branchId: options.branchId,
+    seq: options.seq,
+    collection: options.collection,
+    docId: options.docId,
+    reason: "barcode_already_exists",
+    conflict: options.conflict,
+    incomingHash: options.incomingHash,
+    incomingPayload: options.incomingPayload,
+    deviceTime: options.deviceTime,
+    deviceTimeMs: options.deviceTimeMs,
+    createdAt: options.createdAt,
+  };
+}
+

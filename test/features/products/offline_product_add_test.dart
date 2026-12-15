@@ -17,6 +17,7 @@ import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
+import 'package:tashil_erp/core/database/outbox_writer.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/printing/printing_provider.dart'
@@ -399,6 +400,279 @@ void main() {
       expect(outbox.status, 'synced');
       expect(outbox.lastError, 'resolved_to:$existingProductId');
     });
+
+    test(
+      'pending product sold offline -> PushWorker holds back referencing sale '
+      'until product_create resolves -> conflict re-points outbox payload, '
+      'remaps packaging units, keeps hash chain valid, and pushes cleanly',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedBaseUnit(db);
+
+        const existingProductId = '01J0000000PR0DVCT000000020';
+        const existingCartonUnitId = '01J0000000VN1T000000000020';
+        const sharedBarcode = '6227778889990';
+        final outboxWriter = OutboxWriter(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+        final repo = ProductRepository(
+          db,
+          client: _FakeMasterClient(),
+          outboxWriter: outboxWriter,
+          now: () => _nowMs,
+        );
+
+        // 1. Offline product add with 2 packaging units: carton 12 (matches
+        //    existing product's carton 12) and pack 4 (unmatched -> base unit).
+        final pending = await repo.createProductOffline(
+          const ProductFormDraft(
+            name: 'مياه بركة أوفلاين',
+            baseUnitId: _unitPiece,
+            sellingPrice: 600,
+            units: <ProductUnitDraft>[
+              ProductUnitDraft(name: 'كرتونة 12', factorMilli: 12000),
+              ProductUnitDraft(name: 'باكت 4', factorMilli: 4000),
+            ],
+            barcodes: <ProductBarcodeDraft>[
+              ProductBarcodeDraft(barcode: sharedBarcode),
+            ],
+          ),
+          createdBy: _memberOwnerId,
+          deviceId: _deviceId,
+          branchId: _branchA,
+        );
+        final pendingCartonId = pending.unitIds[0];
+        final pendingPackId = pending.unitIds[1];
+
+        // 2. Offline sale (seq=2) referencing pending product + both units,
+        //    followed by another unrelated sale (seq=3) chained after it.
+        const saleId = '01J0000000SALE000000000002';
+        const sale2Id = '01J0000000SALE000000000003';
+        await db.transaction(() async {
+          await outboxWriter.writeInTransaction(
+            docType: 'sale',
+            collection: 'sales',
+            docId: saleId,
+            buildPayload: (seq) => <String, Object?>{
+              'id': saleId,
+              'branchId': _branchA,
+              'deviceSeq': seq,
+              'lines': <Map<String, Object?>>[
+                <String, Object?>{
+                  'lineNo': 1,
+                  'productId': pending.productId,
+                  'productUnitId': pendingCartonId,
+                  'quantityMilli': 12000,
+                },
+                <String, Object?>{
+                  'lineNo': 2,
+                  'productId': pending.productId,
+                  'productUnitId': pendingPackId,
+                  'quantityMilli': 4000,
+                },
+              ],
+            },
+            createdAtMs: _nowMs + 1000,
+          );
+          await outboxWriter.writeInTransaction(
+            docType: 'sale',
+            collection: 'sales',
+            docId: sale2Id,
+            buildPayload: (seq) => <String, Object?>{
+              'id': sale2Id,
+              'branchId': _branchA,
+              'deviceSeq': seq,
+              'lines': <Map<String, Object?>>[],
+            },
+            createdAtMs: _nowMs + 2000,
+          );
+        });
+
+        // 3. First push: PushWorker sends ONLY seq=1 (`product_create`) and
+        //    holds back seq=2 & seq=3! Server returns duplicate-barcode
+        //    conflict.
+        final sentBatches = <List<SyncPushItem>>[];
+        final worker = PushWorker(
+          db,
+          transport: _FakePushTransport((req) {
+            sentBatches.add(req.items);
+            return SyncPushResponse(
+              serverTimeMs: _nowMs + 3000,
+              clockOffsetMs: 0,
+              clockSkew: false,
+              deviceStatus: 'active',
+              lastAckedSeq: 0,
+              results: [
+                for (final item in req.items)
+                  if (item.collection == 'products')
+                    SyncPushItemResult(
+                      seq: item.seq,
+                      status: SyncPushItemStatus.conflict,
+                      reason: 'barcode_already_exists',
+                      conflict: const BarcodeConflictInfo(
+                        barcode: sharedBarcode,
+                        existingProductId: existingProductId,
+                        existingProductName: 'مياه بركة 600 مل',
+                        existingSellingPrice: 650,
+                      ),
+                    )
+                  else
+                    SyncPushItemResult(
+                      seq: item.seq,
+                      status: SyncPushItemStatus.created,
+                    ),
+              ],
+            );
+          }),
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 3000),
+        );
+
+        final firstSummary = await worker.drain();
+        expect(firstSummary.poisonCount, 1);
+        expect(firstSummary.syncedCount, 0);
+        expect(sentBatches, hasLength(1));
+        expect(sentBatches.single.map((i) => i.seq), [1]);
+
+        // 4. Seed existing product + its matching carton unit
+        //    (`factorMilli=12000`), then resolve conflict!
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: existingProductId,
+                name: 'مياه بركة 600 مل',
+                baseUnitId: _unitPiece,
+                sellingPrice: 650,
+                revision: 2,
+                createdAt: _nowMs,
+                updatedAt: _nowMs,
+              ),
+            );
+        await db
+            .into(db.productUnits)
+            .insert(
+              ProductUnitsCompanion.insert(
+                id: existingCartonUnitId,
+                productId: existingProductId,
+                name: 'كرتونة 12',
+                factorMilli: 12000,
+              ),
+            );
+
+        await repo.resolvePendingProductConflict(
+          pendingProductId: pending.productId,
+          existingProductId: existingProductId,
+        );
+
+        // Hash chain across the entire outbox (seq=1 resolved + seq=2 rewritten
+        // + seq=3 re-chained) is 100% valid!
+        final chainCheck = await outboxWriter.verifyHashChain();
+        expect(chainCheck.isValid, isTrue, reason: chainCheck.failureReason);
+
+        // 5. Next drain pushes seq=2 & seq=3 cleanly; seq=2 arrives at server
+        //    with `existingProductId`, `existingCartonUnitId`, and `null` (base
+        //    unit fallback for unmatched pack 4)!
+        final secondSummary = await worker.drain();
+        expect(secondSummary.syncedCount, 2);
+        expect(sentBatches, hasLength(2));
+        final pushedSale = sentBatches[1].firstWhere((i) => i.seq == 2);
+        final lines = pushedSale.payload['lines']! as List<dynamic>;
+        final line1 = lines[0] as Map<String, dynamic>;
+        final line2 = lines[1] as Map<String, dynamic>;
+        expect(line1['productId'], existingProductId);
+        expect(line1['productUnitId'], existingCartonUnitId);
+        expect(line2['productId'], existingProductId);
+        expect(line2['productUnitId'], isNull);
+      },
+    );
+
+    test(
+      'happy path: PushWorker.drain sends product_create first, clears '
+      'pending flag, then immediately sends held-back sale in next batch',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedBaseUnit(db);
+
+        final outboxWriter = OutboxWriter(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+        final repo = ProductRepository(
+          db,
+          client: _FakeMasterClient(),
+          outboxWriter: outboxWriter,
+          now: () => _nowMs,
+        );
+
+        final pending = await repo.createProductOffline(
+          const ProductFormDraft(
+            name: 'بسكويت أوريو',
+            baseUnitId: _unitPiece,
+            sellingPrice: 1500,
+            barcodes: <ProductBarcodeDraft>[
+              ProductBarcodeDraft(barcode: '6220011223344'),
+            ],
+          ),
+          createdBy: _memberOwnerId,
+          deviceId: _deviceId,
+          branchId: _branchA,
+        );
+
+        await db.transaction(() async {
+          await outboxWriter.writeInTransaction(
+            docType: 'sale',
+            collection: 'sales',
+            docId: '01J0000000SALE000000000010',
+            buildPayload: (seq) => <String, Object?>{
+              'id': '01J0000000SALE000000000010',
+              'branchId': _branchA,
+              'deviceSeq': seq,
+              'lines': <Map<String, Object?>>[
+                <String, Object?>{
+                  'lineNo': 1,
+                  'productId': pending.productId,
+                  'quantityMilli': 1000,
+                },
+              ],
+            },
+            createdAtMs: _nowMs + 1000,
+          );
+        });
+
+        final batchSeqs = <List<int>>[];
+        final worker = PushWorker(
+          db,
+          transport: _FakePushTransport((req) {
+            batchSeqs.add(req.items.map((i) => i.seq).toList());
+            return SyncPushResponse(
+              serverTimeMs: _nowMs + 2000,
+              clockOffsetMs: 0,
+              clockSkew: false,
+              deviceStatus: 'active',
+              lastAckedSeq: req.items.last.seq,
+              results: [
+                for (final i in req.items)
+                  SyncPushItemResult(
+                    seq: i.seq,
+                    status: SyncPushItemStatus.created,
+                  ),
+              ],
+            );
+          }),
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs + 2000),
+        );
+
+        final summary = await worker.drain();
+        expect(summary.syncedCount, 2);
+        expect(batchSeqs, [
+          [1],
+          [2],
+        ]);
+      },
+    );
   });
 
   group('UI: offline add, conflict dialog, Sync Inspector & cashier guard', () {

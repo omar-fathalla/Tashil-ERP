@@ -569,4 +569,171 @@ describe("TAS2-116 Offline product add & duplicate-barcode conflict resolution (
       ).exists
     ).toBe(false);
   });
+
+  it("allows reclaiming a tombstoned barcode or a barcode whose owner product was deleted, and projects a resolved sale onto the existing product", async () => {
+    const db = getFirestore();
+
+    // 1. Reclaim a tombstoned barcode via syncPush (`tx.set`, bumped revision).
+    const tombstonedBarcode = `6229400${String(suffix).slice(-6)}`;
+    const oldProdId = nextUlid();
+    await db.doc(`companies/${companyId}/productBarcodes/${tombstonedBarcode}`).set({
+      id: tombstonedBarcode,
+      companyId,
+      barcode: tombstonedBarcode,
+      productId: oldProdId,
+      productUnitId: null,
+      revision: 3,
+      deletedAt: new Date(),
+    });
+
+    const reclaimProdId = nextUlid();
+    const t1 = Date.now();
+    const reclaimPayload: Record<string, unknown> = {
+      id: reclaimProdId,
+      name: "صنف يستعيد باركود محذوف",
+      baseUnitId: unitId,
+      sellingPrice: 2200,
+      units: [],
+      barcodes: [{ barcode: tombstonedBarcode, productUnitId: null }],
+      createdBy: ownerMemberId,
+    };
+    const reclaimRes = await callFunction<{
+      results: Array<{ seq: number; status: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 4,
+            collection: "products",
+            docType: "product_create",
+            docId: reclaimProdId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(reclaimPayload),
+            prevHash: "",
+            deviceTime: t1,
+            payload: reclaimPayload,
+          },
+        ],
+        deviceNowMs: t1,
+      },
+      deviceToken
+    );
+    expect(reclaimRes.status).toBe(200);
+    expect(reclaimRes.result?.results[0]?.status).toBe("created");
+    const reclaimedBc = await db
+      .doc(`companies/${companyId}/productBarcodes/${tombstonedBarcode}`)
+      .get();
+    expect(reclaimedBc.data()?.productId).toBe(reclaimProdId);
+    expect(reclaimedBc.data()?.revision).toBe(4);
+    expect(reclaimedBc.data()?.deletedAt).toBeNull();
+
+    // 2. Deleted owner product must NOT block reclaiming an orphaned barcode.
+    const orphanedBarcode = `6229500${String(suffix).slice(-6)}`;
+    const deletedOwnerId = nextUlid();
+    await db.doc(`companies/${companyId}/products/${deletedOwnerId}`).set({
+      id: deletedOwnerId,
+      companyId,
+      name: "صنف محذوف",
+      baseUnitId: unitId,
+      sellingPrice: 900,
+      costPrice: 0,
+      revision: 2,
+      deletedAt: new Date(),
+    });
+    await db.doc(`companies/${companyId}/productBarcodes/${orphanedBarcode}`).set({
+      id: orphanedBarcode,
+      companyId,
+      barcode: orphanedBarcode,
+      productId: deletedOwnerId,
+      productUnitId: null,
+      revision: 1,
+      deletedAt: null,
+    });
+
+    const newOwnerId = nextUlid();
+    const t2 = Date.now();
+    const orphanPayload: Record<string, unknown> = {
+      id: newOwnerId,
+      name: "صنف جديد على باركود محذوف المالك",
+      baseUnitId: unitId,
+      sellingPrice: 3100,
+      units: [],
+      barcodes: [{ barcode: orphanedBarcode, productUnitId: null }],
+      createdBy: ownerMemberId,
+    };
+    const orphanRes = await callFunction<{
+      results: Array<{ seq: number; status: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 5,
+            collection: "products",
+            docType: "product_create",
+            docId: newOwnerId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(orphanPayload),
+            prevHash: "",
+            deviceTime: t2,
+            payload: orphanPayload,
+          },
+        ],
+        deviceNowMs: t2,
+      },
+      deviceToken
+    );
+    expect(orphanRes.status).toBe(200);
+    expect(orphanRes.result?.results[0]?.status).toBe("created");
+    const orphanedBcAfter = await db
+      .doc(`companies/${companyId}/productBarcodes/${orphanedBarcode}`)
+      .get();
+    expect(orphanedBcAfter.data()?.productId).toBe(newOwnerId);
+    expect(orphanedBcAfter.data()?.revision).toBe(2);
+
+    // 3. After conflict resolution re-points a held-back offline sale to the
+    //    existing product, syncPush accepts it and server stock lands on the
+    //    existing product.
+    const saleId = nextUlid();
+    const t3 = Date.now();
+    const salePayload: Record<string, unknown> = {
+      id: saleId,
+      invoiceNo: `INV-${String(suffix).slice(-6)}`,
+      branchId,
+      createdBy: ownerMemberId,
+      lines: [
+        {
+          lineNo: 1,
+          productId: newOwnerId,
+          quantityMilli: 2000,
+          unitCost: 0,
+        },
+      ],
+    };
+    const salePush = await callFunction<{
+      results: Array<{ seq: number; status: string }>;
+    }>(
+      "syncPush",
+      {
+        docs: [
+          {
+            seq: 6,
+            collection: "sales",
+            docType: "sale",
+            docId: saleId,
+            hashVersion: HASH_VERSION,
+            hash: computePayloadHash(salePayload),
+            prevHash: "",
+            deviceTime: t3,
+            payload: salePayload,
+          },
+        ],
+        deviceNowMs: t3,
+      },
+      deviceToken
+    );
+    expect(salePush.status).toBe(200);
+    expect(salePush.result?.results[0]?.status).toBe("created");
+  });
 });

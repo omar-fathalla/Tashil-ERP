@@ -211,7 +211,49 @@ class PushWorker {
             return (rows: const <OutboxRow>[], remainingPending: 0);
           }
 
-          final seqs = eligible.map((r) => r.seq).toList(growable: false);
+          // Hold back any outbox document referencing a pending/unresolved
+          // offline product (`revision == 0` or `products` outbox row still
+          // pending/in_flight/poison) until its `product_create` is acked or
+          // resolved (`TAS2-116`, Decision #23). Stopping at the first held
+          // row preserves the `prev_hash` chain so unsent rows can be cleanly
+          // re-pointed and rehashed on duplicate-barcode conflict resolution.
+          final pendingProdRows =
+              await (_db.selectOnly(_db.products)
+                    ..addColumns([_db.products.id])
+                    ..where(_db.products.revision.equals(0)))
+                  .get();
+          final unresolvedProdOutbox =
+              await (_db.selectOnly(_db.syncOutbox)
+                    ..addColumns([_db.syncOutbox.docId])
+                    ..where(
+                      _db.syncOutbox.collection.equals('products') &
+                          _db.syncOutbox.status.isIn(const <String>[
+                            'pending',
+                            'in_flight',
+                            'poison',
+                          ]),
+                    ))
+                  .get();
+          final blockedProductIds = <String>{
+            for (final r in pendingProdRows) r.read(_db.products.id)!,
+            for (final r in unresolvedProdOutbox) r.read(_db.syncOutbox.docId)!,
+          };
+
+          final dispatchable = <OutboxRow>[];
+          for (final row in eligible) {
+            if (blockedProductIds.isNotEmpty &&
+                row.collection != 'products' &&
+                blockedProductIds.any(row.payloadJson.contains)) {
+              break;
+            }
+            dispatchable.add(row);
+          }
+
+          if (dispatchable.isEmpty) {
+            return (rows: const <OutboxRow>[], remainingPending: 0);
+          }
+
+          final seqs = dispatchable.map((r) => r.seq).toList(growable: false);
           await (_db.update(
             _db.syncOutbox,
           )..where((t) => t.seq.isIn(seqs))).write(
@@ -229,7 +271,7 @@ class PushWorker {
                   .getSingle();
           final remainingPending = remainingRow.read(countExp) ?? 0;
 
-          return (rows: eligible, remainingPending: remainingPending);
+          return (rows: dispatchable, remainingPending: remainingPending);
         });
 
     final batchRows = batchSelection.rows;

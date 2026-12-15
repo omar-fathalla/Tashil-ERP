@@ -4,6 +4,10 @@ import { requireCallerPermission } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import {
   buildBarcodeConflictDetails,
+  buildProductBarcodeDocPayload,
+  findConflictingBarcodeOwnerId,
+  isActiveConflictOwnerProduct,
+  isActiveFirestoreDoc,
   type OfflineProductBarcode,
 } from "../core/productsOffline";
 import {
@@ -95,18 +99,14 @@ export const upsertMaster = onCall(
       if (parsed.collection === "productBarcodes" && !parsed.delete) {
         let existingProductName: string | undefined;
         let existingSellingPrice: number | undefined;
-        const isActiveBarcode =
-          exists &&
-          existingData !== undefined &&
-          (existingData.deletedAt === null ||
-            existingData.deletedAt === undefined);
+        let skipGuardForDeletedOwner = false;
+        const incomingProductId = String(parsed.data?.productId ?? "");
         const existingProductId =
           typeof existingData?.productId === "string"
             ? existingData.productId
             : "";
-        const incomingProductId = String(parsed.data?.productId ?? "");
         if (
-          isActiveBarcode &&
+          isActiveFirestoreDoc(exists, existingData) &&
           existingProductId.length > 0 &&
           (existingProductId !== incomingProductId ||
             parsed.expectedRevision === undefined)
@@ -116,25 +116,36 @@ export const upsertMaster = onCall(
               `companies/${caller.companyId}/products/${existingProductId}`
             )
           );
-          const conflictInfo = buildBarcodeConflictDetails({
-            barcode: parsed.id,
-            existingProductId,
-            existingProductData: existingProdSnap.exists
-              ? (existingProdSnap.data() as Record<string, unknown>)
-              : undefined,
-          });
-          existingProductName = conflictInfo.existingProductName;
-          existingSellingPrice = conflictInfo.existingSellingPrice;
+          const ownerData = existingProdSnap.exists
+            ? (existingProdSnap.data() as Record<string, unknown>)
+            : undefined;
+          if (
+            existingProductId !== incomingProductId &&
+            !isActiveConflictOwnerProduct(existingProdSnap.exists, ownerData)
+          ) {
+            // Deleted or missing owner product must not block reclaiming the barcode.
+            skipGuardForDeletedOwner = true;
+          } else {
+            const conflictInfo = buildBarcodeConflictDetails({
+              barcode: parsed.id,
+              existingProductId,
+              existingProductData: ownerData,
+            });
+            existingProductName = conflictInfo.existingProductName;
+            existingSellingPrice = conflictInfo.existingSellingPrice;
+          }
         }
-        enforceBarcodeUniquenessGuard({
-          barcode: parsed.id,
-          exists,
-          existingData,
-          incomingProductId,
-          expectedRevision: parsed.expectedRevision,
-          existingProductName,
-          existingSellingPrice,
-        });
+        if (!skipGuardForDeletedOwner) {
+          enforceBarcodeUniquenessGuard({
+            barcode: parsed.id,
+            exists,
+            existingData,
+            incomingProductId,
+            expectedRevision: parsed.expectedRevision,
+            existingProductName,
+            existingSellingPrice,
+          });
+        }
       }
 
       // Optional atomic barcode registration when creating/updating a product
@@ -160,28 +171,33 @@ export const upsertMaster = onCall(
         const bcData = bcSnap.exists
           ? (bcSnap.data() as Record<string, unknown>)
           : undefined;
-        const isActiveBc =
-          bcSnap.exists &&
-          bcData !== undefined &&
-          (bcData.deletedAt === null || bcData.deletedAt === undefined);
-        if (isActiveBc) {
-          const ownerProductId =
-            typeof bcData.productId === "string" ? bcData.productId : "";
-          if (ownerProductId !== parsed.id) {
-            const ownerProdSnap =
-              ownerProductId.length > 0
-                ? await tx.get(
-                    db.doc(
-                      `companies/${caller.companyId}/products/${ownerProductId}`
-                    )
+        const ownerProductId = findConflictingBarcodeOwnerId({
+          exists: bcSnap.exists,
+          data: bcData,
+          targetProductId: parsed.id,
+        });
+        if (ownerProductId !== null) {
+          const ownerProdSnap =
+            ownerProductId.length > 0
+              ? await tx.get(
+                  db.doc(
+                    `companies/${caller.companyId}/products/${ownerProductId}`
                   )
-                : null;
+                )
+              : null;
+          const ownerData = ownerProdSnap?.exists
+            ? (ownerProdSnap.data() as Record<string, unknown>)
+            : undefined;
+          if (
+            isActiveConflictOwnerProduct(
+              ownerProdSnap?.exists ?? false,
+              ownerData
+            )
+          ) {
             const conflictInfo = buildBarcodeConflictDetails({
               barcode: entry.barcode,
               existingProductId: ownerProductId,
-              existingProductData: ownerProdSnap?.exists
-                ? (ownerProdSnap.data() as Record<string, unknown>)
-                : undefined,
+              existingProductData: ownerData,
             });
             enforceBarcodeUniquenessGuard({
               barcode: entry.barcode,
@@ -371,22 +387,15 @@ export const upsertMaster = onCall(
       }
 
       for (const bc of inlineBarcodeSnaps) {
-        const prevRev =
-          bc.exists && typeof bc.data?.revision === "number"
-            ? bc.data.revision
-            : 0;
-        const bcPayload: Record<string, unknown> = {
-          id: bc.entry.barcode,
+        const bcPayload = buildProductBarcodeDocPayload({
           companyId: caller.companyId,
-          barcode: bc.entry.barcode,
           productId: parsed.id,
-          productUnitId: bc.entry.productUnitId,
-          revision: prevRev + 1,
-          deletedAt: null,
-          updatedAt: now,
-          updatedBy: caller.memberId,
-          createdAt: bc.exists ? (bc.data?.createdAt ?? now) : now,
-        };
+          entry: bc.entry,
+          exists: bc.exists,
+          existingData: bc.data,
+          actorMemberId: caller.memberId,
+          now,
+        });
         if (bc.exists) {
           tx.set(bc.ref, bcPayload);
         } else {

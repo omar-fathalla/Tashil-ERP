@@ -18,7 +18,11 @@ import {
 } from "../core/parties";
 import {
   authorizeOfflineProductActor,
+  buildBarcodeConflictDeadLetterDoc,
   buildBarcodeConflictDetails,
+  buildProductBarcodeDocPayload,
+  findConflictingBarcodeOwnerId,
+  isActiveConflictOwnerProduct,
   type OfflineProductBarcode,
   validateOfflineProductCreate,
 } from "../core/productsOffline";
@@ -354,47 +358,51 @@ export const syncPush = onCall(
                 const bcData = bcSnap.exists
                   ? (bcSnap.data() as Record<string, unknown>)
                   : undefined;
-                const isActiveBc =
-                  bcSnap.exists &&
-                  bcData !== undefined &&
-                  (bcData.deletedAt === null || bcData.deletedAt === undefined);
-                if (isActiveBc) {
-                  const ownerProductId =
-                    typeof bcData.productId === "string"
-                      ? bcData.productId
-                      : "";
-                  if (ownerProductId !== item.docId) {
-                    const ownerProdSnap =
-                      ownerProductId.length > 0
-                        ? await tx.get(
-                            db.doc(
-                              `companies/${claims.companyId}/products/${ownerProductId}`
-                            )
+                const ownerProductId = findConflictingBarcodeOwnerId({
+                  exists: bcSnap.exists,
+                  data: bcData,
+                  targetProductId: item.docId,
+                });
+                if (ownerProductId !== null) {
+                  const ownerProdSnap =
+                    ownerProductId.length > 0
+                      ? await tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/products/${ownerProductId}`
                           )
-                        : null;
+                        )
+                      : null;
+                  const ownerData = ownerProdSnap?.exists
+                    ? (ownerProdSnap.data() as Record<string, unknown>)
+                    : undefined;
+                  if (
+                    isActiveConflictOwnerProduct(
+                      ownerProdSnap?.exists ?? false,
+                      ownerData
+                    )
+                  ) {
                     const conflict = buildBarcodeConflictDetails({
                       barcode: entry.barcode,
                       existingProductId: ownerProductId,
-                      existingProductData: ownerProdSnap?.exists
-                        ? (ownerProdSnap.data() as Record<string, unknown>)
-                        : undefined,
+                      existingProductData: ownerData,
                     });
-                    tx.set(deadLetterRef, {
-                      id: `${claims.deviceId}_${item.seq}`,
-                      companyId: claims.companyId,
-                      deviceId: claims.deviceId,
-                      branchId: claims.branchId,
-                      seq: item.seq,
-                      collection: item.collection,
-                      docId: item.docId,
-                      reason: "barcode_already_exists",
-                      conflict,
-                      incomingHash: item.hash,
-                      incomingPayload: cleanPayload,
-                      deviceTime: Timestamp.fromMillis(item.deviceTime),
-                      deviceTimeMs: item.deviceTime,
-                      createdAt: nowTs,
-                    });
+                    tx.set(
+                      deadLetterRef,
+                      buildBarcodeConflictDeadLetterDoc({
+                        companyId: claims.companyId,
+                        deviceId: claims.deviceId,
+                        branchId: claims.branchId,
+                        seq: item.seq,
+                        collection: item.collection,
+                        docId: item.docId,
+                        conflict,
+                        incomingHash: item.hash,
+                        incomingPayload: cleanPayload,
+                        deviceTime: Timestamp.fromMillis(item.deviceTime),
+                        deviceTimeMs: item.deviceTime,
+                        createdAt: nowTs,
+                      })
+                    );
                     return {
                       seq: item.seq,
                       status: "conflict" as const,
@@ -530,22 +538,15 @@ export const syncPush = onCall(
             tx.create(docRef, docToWrite);
 
             for (const bc of productBarcodesToWrite) {
-              const prevRev =
-                bc.exists && typeof bc.data?.revision === "number"
-                  ? bc.data.revision
-                  : 0;
-              const bcDoc: Record<string, unknown> = {
-                id: bc.entry.barcode,
+              const bcDoc = buildProductBarcodeDocPayload({
                 companyId: claims.companyId,
-                barcode: bc.entry.barcode,
                 productId: item.docId,
-                productUnitId: bc.entry.productUnitId,
-                revision: prevRev + 1,
-                deletedAt: null,
-                updatedAt: nowTs,
-                updatedBy: bc.actorMemberId,
-                createdAt: bc.exists ? (bc.data?.createdAt ?? nowTs) : nowTs,
-              };
+                entry: bc.entry,
+                exists: bc.exists,
+                existingData: bc.data,
+                actorMemberId: bc.actorMemberId,
+                now: nowTs,
+              });
               if (bc.exists) {
                 tx.set(bc.ref, bcDoc);
               } else {

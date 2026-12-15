@@ -1057,13 +1057,24 @@ class ProductRepository {
   /// Resolves a duplicate-barcode conflict for a pending local product
   /// (`revision == 0`) after the user edits [existingProductId] (`TAS2-116`):
   ///
+  /// Note: `stock_snapshot` is server-projected (`PullWorker`-only) and never
+  /// exists for an unconfirmed `revision == 0` pending product.
+  ///
   /// In ONE Drift transaction:
-  /// 1. Re-points local references (`local_stock_movements`,
-  ///    `stock_count_drafts`, `stock_alerts`, `stock_snapshot`) from
-  ///    [pendingProductId] to [existingProductId].
-  /// 2. Discards the pending local product row (`revision == 0`), its pending
+  /// 1. Maps each pending packaging unit (`product_units`) to the matching
+  ///    packaging unit on [existingProductId] (same `factorMilli`, preferring
+  ///    matching name) or `null` (existing product's base unit).
+  /// 2. Re-points local references (`local_stock_movements` via
+  ///    [DocumentCommitter], `stock_count_drafts`, `stock_alerts`, and any
+  ///    unsent local `opening_balances` / `stock_counts` / `stock_waste`
+  ///    documents) from [pendingProductId] to [existingProductId].
+  /// 3. Re-points all held-back **unsent** (`pending`) `sync_outbox` payloads
+  ///    via [OutboxWriter.repointPendingProductInTransaction], recomputing
+  ///    hashes and re-linking `prev_hash` across unsent rows so the server
+  ///    projector applies those documents to [existingProductId].
+  /// 4. Discards the pending local product row (`revision == 0`), its pending
   ///    barcodes (`revision == 0`), packaging units, and FTS entry.
-  /// 3. Marks the `sync_outbox` `product_create` row as resolved (`synced`)
+  /// 5. Marks the `sync_outbox` `product_create` row as resolved (`synced`)
   ///    while preserving `seq` and `prev_hash` chain integrity.
   Future<void> resolvePendingProductConflict({
     required String pendingProductId,
@@ -1073,6 +1084,29 @@ class ProductRepository {
     final nowMs = _now();
 
     await _db.transaction(() async {
+      // 0. Build pending -> existing packaging unit ID mapping before deleting
+      //    pending `product_units`.
+      final pendingUnits = await (_db.select(
+        _db.productUnits,
+      )..where((t) => t.productId.equals(pendingProductId))).get();
+      final existingUnits = await (_db.select(
+        _db.productUnits,
+      )..where((t) => t.productId.equals(existingProductId))).get();
+      final unitIdMap = <String, String?>{};
+      for (final pu in pendingUnits) {
+        final normalizedName = pu.name.trim().toLowerCase();
+        ProductUnitRow? match;
+        for (final eu in existingUnits) {
+          if (eu.factorMilli != pu.factorMilli) continue;
+          match ??= eu;
+          if (eu.name.trim().toLowerCase() == normalizedName) {
+            match = eu;
+            break;
+          }
+        }
+        unitIdMap[pu.id] = match?.id;
+      }
+
       // 1. Re-point local stock movements via DocumentCommitter
       //    (`AGENTS.md` #8).
       await DocumentCommitter.repointLocalMovementsProductInTransaction(
@@ -1084,7 +1118,10 @@ class ProductRepository {
       // 2. Re-point any open local stock-count drafts (`items_json`).
       final drafts = await _db.select(_db.stockCountDrafts).get();
       for (final draft in drafts) {
-        if (!draft.itemsJson.contains(pendingProductId)) continue;
+        if (!draft.itemsJson.contains(pendingProductId) &&
+            !unitIdMap.keys.any(draft.itemsJson.contains)) {
+          continue;
+        }
         try {
           final decoded = jsonDecode(draft.itemsJson);
           if (decoded is! List) continue;
@@ -1101,6 +1138,11 @@ class ProductRepository {
             if (pid == pendingProductId) {
               changed = true;
               item['productId'] = existingProductId;
+            }
+            final rawUnitId = item['productUnitId'];
+            if (rawUnitId is String && unitIdMap.containsKey(rawUnitId)) {
+              item['productUnitId'] = unitIdMap[rawUnitId];
+              changed = true;
             }
             final prev = byProductId[targetPid];
             if (prev != null) {
@@ -1155,7 +1197,21 @@ class ProductRepository {
         }
       }
 
-      // 4. Discard the local pending copy ONLY if it is still unconfirmed
+      // 4. Re-point held-back unsent (`pending`) outbox rows & re-link hashes.
+      await _outboxWriter.repointPendingProductInTransaction(
+        pendingProductId: pendingProductId,
+        existingProductId: existingProductId,
+        unitIdMap: unitIdMap,
+      );
+
+      // 5. Mirror re-pointed IDs in unsent local inventory document tables.
+      await _repointUnsentLocalDocuments(
+        pendingProductId: pendingProductId,
+        existingProductId: existingProductId,
+        unitIdMap: unitIdMap,
+      );
+
+      // 6. Discard the local pending copy ONLY if it is still unconfirmed
       //    (`revision == 0`).
       final pendingProduct =
           await (_db.select(_db.products)..where(
@@ -1183,7 +1239,7 @@ class ProductRepository {
             .go();
       }
 
-      // 5. Mark the `product_create` outbox row as resolved while preserving
+      // 7. Mark the `product_create` outbox row as resolved while preserving
       //    `seq` and `prev_hash` chain continuity.
       await (_db.update(_db.syncOutbox)..where(
             (t) =>
@@ -1200,6 +1256,83 @@ class ProductRepository {
             ),
           );
     });
+
+    // Wake PushSyncScheduler so any held-back outbox rows (now pointing to
+    // `existingProductId`) push immediately.
+    await _notifyAfterOutboxWriteFailOpen();
+  }
+
+  Future<void> _repointUnsentLocalDocuments({
+    required String pendingProductId,
+    required String existingProductId,
+    required Map<String, String?> unitIdMap,
+  }) async {
+    String? rewriteLinesJson(String rawJson) {
+      if (!rawJson.contains(pendingProductId) &&
+          !unitIdMap.keys.any(rawJson.contains)) {
+        return null;
+      }
+      try {
+        final decoded = jsonDecode(rawJson);
+        if (decoded is! List) return null;
+        var changed = false;
+        final out = <Object?>[];
+        for (final raw in decoded) {
+          if (raw is! Map) {
+            out.add(raw);
+            continue;
+          }
+          final map = Map<String, Object?>.of(raw.cast<String, Object?>());
+          if (map['productId'] == pendingProductId) {
+            map['productId'] = existingProductId;
+            changed = true;
+          }
+          final rawUnitId = map['productUnitId'];
+          if (rawUnitId is String && unitIdMap.containsKey(rawUnitId)) {
+            map['productUnitId'] = unitIdMap[rawUnitId];
+            changed = true;
+          }
+          out.add(map);
+        }
+        return changed ? jsonEncode(out) : null;
+      } on Object {
+        return null;
+      }
+    }
+
+    final openings = await (_db.select(
+      _db.openingBalances,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+    for (final row in openings) {
+      final updated = rewriteLinesJson(row.linesJson);
+      if (updated != null) {
+        await (_db.update(_db.openingBalances)
+              ..where((t) => t.id.equals(row.id)))
+            .write(OpeningBalancesCompanion(linesJson: Value(updated)));
+      }
+    }
+
+    final counts = await (_db.select(
+      _db.stockCounts,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+    for (final row in counts) {
+      final updated = rewriteLinesJson(row.linesJson);
+      if (updated != null) {
+        await (_db.update(_db.stockCounts)..where((t) => t.id.equals(row.id)))
+            .write(StockCountsCompanion(linesJson: Value(updated)));
+      }
+    }
+
+    final wastes = await (_db.select(
+      _db.stockWaste,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+    for (final row in wastes) {
+      final updated = rewriteLinesJson(row.linesJson);
+      if (updated != null) {
+        await (_db.update(_db.stockWaste)..where((t) => t.id.equals(row.id)))
+            .write(StockWasteCompanion(linesJson: Value(updated)));
+      }
+    }
   }
 
   /// Watches unresolved offline product duplicate-barcode conflicts from

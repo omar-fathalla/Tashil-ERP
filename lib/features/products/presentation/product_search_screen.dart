@@ -276,7 +276,12 @@ class _ProductSearchScreenState extends ConsumerState<ProductSearchScreen> {
                           onPressed: () => unawaited(
                             _openPendingConflictDialog(pendingConflicts.first),
                           ),
-                          child: const Text('حل التعارض'),
+                          child: const Text(
+                            'حل التعارض',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),

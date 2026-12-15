@@ -575,7 +575,12 @@ class _OutboxSection extends StatelessWidget {
                                   ),
                                 ),
                                 icon: const Icon(Icons.edit_outlined),
-                                label: const Text('حل التعارض'),
+                                label: const Text(
+                                  'حل التعارض',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
                           ),

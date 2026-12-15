@@ -283,6 +283,158 @@ class OutboxWriter {
     );
   }
 
+  /// Re-points all **unsent** (`status == 'pending'`) outbox rows that
+  /// reference [pendingProductId] (or any pending packaging unit in
+  /// [unitIdMap]) to [existingProductId] inside the caller's active Drift
+  /// transaction, then recomputes `payload_hash` and re-links `prev_hash`
+  /// across any subsequent unsent rows so [verifyHashChain] remains valid
+  /// (`TAS2-116`).
+  ///
+  /// Already-sent rows (`status != 'pending'`) are NEVER modified.
+  /// Returns the list of `(collection, docId)` pairs whose payloads were
+  /// rewritten.
+  Future<List<({String collection, String docId})>>
+  repointPendingProductInTransaction({
+    required String pendingProductId,
+    required String existingProductId,
+    Map<String, String?> unitIdMap = const <String, String?>{},
+  }) async {
+    if (!_db.isInTransaction) {
+      throw StateError(
+        'OutboxWriter.repointPendingProductInTransaction must be called '
+        'inside AppDatabase.transaction()',
+      );
+    }
+    if (pendingProductId == existingProductId) {
+      return const <({String collection, String docId})>[];
+    }
+
+    final rows = await (_db.select(
+      _db.syncOutbox,
+    )..orderBy([(t) => OrderingTerm.asc(t.seq)])).get();
+    if (rows.isEmpty) {
+      return const <({String collection, String docId})>[];
+    }
+
+    final rewrittenDocs = <({String collection, String docId})>[];
+    var expectedPrevHash = rows.first.seq == 1 ? '' : rows.first.prevHash;
+    var tailHashChanged = false;
+
+    for (final row in rows) {
+      var currentPayloadJson = row.payloadJson;
+      var currentHash = row.payloadHash;
+      var currentPrevHash = row.prevHash;
+
+      final isUnsentCandidate =
+          row.status == 'pending' &&
+          !(row.collection == 'products' && row.docId == pendingProductId);
+
+      var rowChanged = false;
+      if (isUnsentCandidate) {
+        final mayContainPending =
+            currentPayloadJson.contains(pendingProductId) ||
+            unitIdMap.keys.any(currentPayloadJson.contains);
+        if (mayContainPending) {
+          final decoded = jsonDecode(currentPayloadJson);
+          final replaced = _replaceProductReferences(
+            decoded,
+            pendingProductId: pendingProductId,
+            existingProductId: existingProductId,
+            unitIdMap: unitIdMap,
+          );
+          if (replaced.changed) {
+            currentPayloadJson = canonicalJson(replaced.value);
+            currentHash = sha256Hex(currentPayloadJson);
+            rowChanged = true;
+            rewrittenDocs.add((collection: row.collection, docId: row.docId));
+          }
+        }
+        if (currentPrevHash != expectedPrevHash) {
+          currentPrevHash = expectedPrevHash;
+          rowChanged = true;
+        }
+      }
+
+      if (rowChanged) {
+        await (_db.update(
+          _db.syncOutbox,
+        )..where((t) => t.seq.equals(row.seq))).write(
+          SyncOutboxCompanion(
+            payloadJson: Value(currentPayloadJson),
+            payloadHash: Value(currentHash),
+            prevHash: Value(currentPrevHash),
+          ),
+        );
+        tailHashChanged = true;
+      }
+
+      expectedPrevHash = currentHash;
+    }
+
+    if (tailHashChanged) {
+      await _upsertSyncState(
+        key: SyncStateKeys.lastHash,
+        value: expectedPrevHash,
+        updatedAtMs: _now().toUtc().millisecondsSinceEpoch,
+      );
+    }
+
+    return List<({String collection, String docId})>.unmodifiable(
+      rewrittenDocs,
+    );
+  }
+
+  static ({Object? value, bool changed}) _replaceProductReferences(
+    Object? node, {
+    required String pendingProductId,
+    required String existingProductId,
+    required Map<String, String?> unitIdMap,
+  }) {
+    if (node is List<Object?>) {
+      var changed = false;
+      final out = <Object?>[];
+      for (final item in node) {
+        final next = _replaceProductReferences(
+          item,
+          pendingProductId: pendingProductId,
+          existingProductId: existingProductId,
+          unitIdMap: unitIdMap,
+        );
+        if (next.changed) changed = true;
+        out.add(next.value);
+      }
+      return (value: out, changed: changed);
+    }
+    if (node is Map<Object?, Object?>) {
+      var changed = false;
+      final out = <String, Object?>{};
+      for (final entry in node.entries) {
+        final key = entry.key.toString();
+        final rawVal = entry.value;
+        if (key == 'productId' && rawVal == pendingProductId) {
+          out[key] = existingProductId;
+          changed = true;
+        } else if (key == 'productUnitId' &&
+            rawVal is String &&
+            unitIdMap.containsKey(rawVal)) {
+          out[key] = unitIdMap[rawVal];
+          changed = true;
+        } else {
+          final next = _replaceProductReferences(
+            rawVal,
+            pendingProductId: pendingProductId,
+            existingProductId: existingProductId,
+            unitIdMap: unitIdMap,
+          );
+          if (next.changed) changed = true;
+          out[key] = next.value;
+        }
+      }
+      return (value: out, changed: changed);
+    }
+    return (value: node, changed: false);
+  }
+
   Future<int> _allocateNextSeq() async {
     final storedNext = await _readStoredNextSeq();
     final maxExp = _db.syncOutbox.seq.max();
