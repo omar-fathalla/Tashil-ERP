@@ -325,5 +325,58 @@ describe("upsertRole callable — fine-grained roles, discount caps & auditLogs 
       delegatedToken
     );
     expect(escalate.error?.status).toBe("PERMISSION_DENIED");
+
+    // Non-owner with 15% cap (1500 bp) cannot raise own role or cashier to 10000 bp.
+    const escalateOwnCap = await callFunction(
+      "upsertRole",
+      {
+        roleId: customRoleId,
+        name: "مشرف وردية",
+        maxDiscountBp: 10000,
+      },
+      delegatedToken
+    );
+    expect(escalateOwnCap.error?.status).toBe("PERMISSION_DENIED");
+
+    const escalateOtherCap = await callFunction(
+      "upsertRole",
+      {
+        roleId: "cashier",
+        name: "كاشير",
+        permissions: [PERMISSIONS.posSell, PERMISSIONS.posDiscount],
+        maxDiscountBp: 2000,
+      },
+      delegatedToken
+    );
+    expect(escalateOtherCap.error?.status).toBe("PERMISSION_DENIED");
+  });
+
+  it("preserves existing permissions on rename-only update", async () => {
+    const ownerToken = await freshIdTokenForUid(ownerUid);
+    const renameRes = await callFunction<{
+      roleId: string;
+      name: string;
+      permissions: string[];
+      maxDiscountBp: number;
+      revision: number;
+    }>(
+      "upsertRole",
+      {
+        roleId: "cashier",
+        name: "كاشير مسائي",
+      },
+      ownerToken
+    );
+    expect(renameRes.status).toBe(200);
+    expect(renameRes.result!.name).toBe("كاشير مسائي");
+    expect(renameRes.result!.maxDiscountBp).toBe(500);
+    expect(renameRes.result!.permissions).toEqual(
+      [
+        PERMISSIONS.inventoryView,
+        PERMISSIONS.posDiscount,
+        PERMISSIONS.posSell,
+        PERMISSIONS.productsView,
+      ].sort()
+    );
   });
 });

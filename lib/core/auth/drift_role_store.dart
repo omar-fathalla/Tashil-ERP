@@ -5,6 +5,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/auth/role_repository.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/hash/canonical_json.dart';
 
 /// Drift/SQLite-backed [RoleRepository] (`local_roles` table, `TAS2-36`).
 ///
@@ -96,35 +97,102 @@ class DriftRoleRepository implements RoleRepository {
   }
 }
 
-/// Drift/SQLite-backed append-only [SensitiveAuditRepository]
-/// (`sensitive_audit_logs` table, `TAS2-36`).
+/// Drift/SQLite-backed append-only Document store for sensitive operations and
+/// Manager PIN Overrides (`sensitive_audit_logs` + `sync_outbox`, `TAS2-36`).
+///
+/// Every [append] executes inside ONE Drift transaction writing:
+/// 1. One `sync_outbox` row (`EntityType.auditLog`, canonical JSON `hash_v1`).
+/// 2. One immutable `sensitive_audit_logs` document row carrying
+///    `DocumentColumns` (`branchId`, `deviceId`, `deviceSeq`, `deviceTime`,
+///    `businessDay`, `createdBy`, `payloadHash`, `syncStatus='pending'`).
 class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
-  new(this._db);
+  new(
+    this._db, {
+    String Function()? branchId,
+    String Function()? deviceId,
+    DateTime Function()? now,
+  }) : _branchId = branchId ?? _defaultLocalId,
+       _deviceId = deviceId ?? _defaultLocalId,
+       _now = now ?? DateTime.now;
+
+  static String _defaultLocalId() => 'local';
 
   final AppDatabase _db;
+  final String Function() _branchId;
+  final String Function() _deviceId;
+  final DateTime Function() _now;
 
   @override
-  Future<void> append(SensitiveAuditEntry entry) async {
-    await _db
-        .into(_db.sensitiveAuditLogs)
-        .insert(
-          SensitiveAuditLogsCompanion.insert(
-            id: entry.id,
-            action: entry.action,
-            permission: entry.permission,
-            actorMemberId: entry.actorMemberId,
-            actorName: entry.actorName,
-            approvedByMemberId: Value(entry.approvedByMemberId),
-            approvedByName: Value(entry.approvedByName),
-            entityType: Value(entry.entityType),
-            entityId: Value(entry.entityId),
-            detailsJson: Value(
-              entry.details == null ? null : jsonEncode(entry.details),
+  Future<void> append(SensitiveAuditEntry entry) {
+    return _db.transaction(() async {
+      final branchId = _branchId();
+      final deviceId = _deviceId();
+      final occurredUtc = DateTime.fromMillisecondsSinceEpoch(
+        entry.occurredAtMs,
+        isUtc: true,
+      );
+
+      final payload = <String, Object?>{
+        'id': entry.id,
+        'collection': 'auditLogs',
+        'docType': 'audit_log',
+        'branchId': branchId,
+        'deviceId': deviceId,
+        'deviceTime': occurredUtc,
+        'businessDay': entry.businessDay,
+        'createdBy': entry.actorMemberId,
+        'action': entry.action,
+        'permission': entry.permission,
+        'actorMemberId': entry.actorMemberId,
+        'actorName': entry.actorName,
+        'approvedByMemberId': entry.approvedByMemberId,
+        'approvedByName': entry.approvedByName,
+        'entityType': entry.entityType,
+        'entityId': entry.entityId,
+        'details': entry.details,
+        'hashVersion': hashVersion,
+      };
+      final canonical = canonicalJson(payload);
+      final payloadHash = sha256Hex(canonical);
+
+      final outboxSeq = await _db
+          .into(_db.syncOutbox)
+          .insert(
+            SyncOutboxCompanion.insert(
+              entityType: EntityType.auditLog,
+              entityUuid: entry.id,
+              operation: OutboxOperation.create,
+              payloadJson: canonical,
+              createdAt: _now(),
             ),
-            occurredAtMs: entry.occurredAtMs,
-            businessDay: entry.businessDay,
-          ),
-        );
+          );
+
+      await _db
+          .into(_db.sensitiveAuditLogs)
+          .insert(
+            SensitiveAuditLogsCompanion.insert(
+              id: entry.id,
+              branchId: branchId,
+              deviceId: deviceId,
+              deviceSeq: outboxSeq,
+              deviceTime: entry.occurredAtMs,
+              businessDay: entry.businessDay,
+              createdBy: entry.actorMemberId,
+              payloadHash: payloadHash,
+              action: entry.action,
+              permission: entry.permission,
+              actorMemberId: entry.actorMemberId,
+              actorName: entry.actorName,
+              approvedByMemberId: Value(entry.approvedByMemberId),
+              approvedByName: Value(entry.approvedByName),
+              entityType: Value(entry.entityType),
+              entityId: Value(entry.entityId),
+              detailsJson: Value(
+                entry.details == null ? null : jsonEncode(entry.details),
+              ),
+            ),
+          );
+    });
   }
 
   @override
@@ -134,7 +202,7 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
   }) async {
     final query = _db.select(_db.sensitiveAuditLogs)
       ..orderBy([
-        (t) => OrderingTerm.desc(t.occurredAtMs),
+        (t) => OrderingTerm.desc(t.deviceTime),
         (t) => OrderingTerm.desc(t.id),
       ])
       ..limit(limit);
@@ -166,7 +234,7 @@ class DriftSensitiveAuditRepository implements SensitiveAuditRepository {
       entityType: row.entityType,
       entityId: row.entityId,
       details: details,
-      occurredAtMs: row.occurredAtMs,
+      occurredAtMs: row.deviceTime,
       businessDay: row.businessDay,
     );
   }

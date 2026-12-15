@@ -22,6 +22,7 @@ import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
+import 'package:tashil_erp/core/hash/canonical_json.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/providers.dart'
     show lowStockProvider, pendingSyncCountProvider;
@@ -290,10 +291,16 @@ void main() {
         ),
       );
 
-      final auditRepo1 = DriftSensitiveAuditRepository(db);
+      final auditRepo1 = DriftSensitiveAuditRepository(
+        db,
+        branchId: () => _branchId,
+        deviceId: () => _deviceId,
+        now: () => _baseTime,
+      );
+      final auditId = UlidFactory().next(_baseTime.millisecondsSinceEpoch);
       await auditRepo1.append(
         SensitiveAuditEntry(
-          id: UlidFactory().next(_baseTime.millisecondsSinceEpoch),
+          id: auditId,
           action: 'sale.cancel',
           permission: AppPermission.posCancel,
           actorMemberId: _cashierId,
@@ -307,13 +314,38 @@ void main() {
         ),
       );
 
+      // Verify DocumentColumns + atomic sync_outbox row were written together.
+      final docRows = await db.select(db.sensitiveAuditLogs).get();
+      expect(docRows, hasLength(1));
+      final doc = docRows.single;
+      expect(doc.id, auditId);
+      expect(doc.branchId, _branchId);
+      expect(doc.deviceId, _deviceId);
+      expect(doc.createdBy, _cashierId);
+      expect(doc.syncStatus, 'pending');
+      expect(doc.payloadHash, hasLength(64));
+
+      final outboxRows = await db.select(db.syncOutbox).get();
+      expect(outboxRows, hasLength(1));
+      final outbox = outboxRows.single;
+      expect(outbox.id, doc.deviceSeq);
+      expect(outbox.entityType, EntityType.auditLog);
+      expect(outbox.entityUuid, auditId);
+      expect(outbox.operation, OutboxOperation.create);
+      expect(sha256Hex(outbox.payloadJson), doc.payloadHash);
+
       // Re-instantiate repositories over the same SQLite database (cold start).
       final roleRepo2 = DriftRoleRepository(db, now: () => _baseTime);
       final reloadedCashier = await roleRepo2.findById(SystemRoleId.cashier);
       expect(reloadedCashier?.maxDiscountBp, 1000);
       expect(reloadedCashier?.permissions, contains(AppPermission.posDiscount));
 
-      final auditRepo2 = DriftSensitiveAuditRepository(db);
+      final auditRepo2 = DriftSensitiveAuditRepository(
+        db,
+        branchId: () => _branchId,
+        deviceId: () => _deviceId,
+        now: () => _baseTime,
+      );
       final logs = await auditRepo2.listRecent(onlyManagerOverrides: true);
       expect(logs, hasLength(1));
       expect(logs.first.actorMemberId, _cashierId);
@@ -351,6 +383,19 @@ void main() {
                 member_id TEXT NOT NULL PRIMARY KEY,
                 failed_attempts INTEGER NOT NULL DEFAULT 0,
                 locked_until_ms INTEGER
+              );
+            ''')
+            ..execute('''
+              CREATE TABLE sync_outbox (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                entity_type TEXT NOT NULL,
+                entity_uuid TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                created_at INTEGER NOT NULL
               );
             ''');
         },
@@ -564,8 +609,71 @@ void main() {
       expect(renamedOwner.permissions, isEmpty);
       expect(renamedOwner.maxDiscountBp, 10000);
 
+      // Non-owner with `admin.roles` and 5% cap (500 bp) cannot escalate
+      // discount cap above 500 bp for self or another role.
+      final supervisorRole = await authService.saveLocalRole(
+        actor: owner,
+        name: 'مشرف محدود',
+        permissions: const [
+          AppPermission.adminRoles,
+          AppPermission.posSell,
+          AppPermission.posDiscount,
+        ],
+        maxDiscountBp: 500,
+        deviceActivated: false,
+      );
+      final supervisor = Member(
+        id: '01J00000000000000000000009',
+        displayName: 'مشرف 5%',
+        roleId: supervisorRole.id,
+        pinHash: hashPin('3333', iterations: kMinPinIterations),
+        status: MemberStatus.active,
+        createdAtMs: _baseTime.millisecondsSinceEpoch,
+        updatedAtMs: _baseTime.millisecondsSinceEpoch,
+      );
+
+      // Escalating own role to 10000 bp is blocked.
+      await expectLater(
+        () => authService.saveLocalRole(
+          actor: supervisor,
+          roleId: supervisorRole.id,
+          name: 'مشرف محدود',
+          permissions: const [
+            AppPermission.adminRoles,
+            AppPermission.posSell,
+            AppPermission.posDiscount,
+          ],
+          maxDiscountBp: 10000,
+          deviceActivated: false,
+        ),
+        throwsStateError,
+      );
+
+      // Escalating another role above 500 bp is blocked.
+      await expectLater(
+        () => authService.saveLocalRole(
+          actor: supervisor,
+          roleId: SystemRoleId.cashier,
+          name: 'كاشير',
+          permissions: const [AppPermission.posSell, AppPermission.posDiscount],
+          maxDiscountBp: 1000,
+          deviceActivated: false,
+        ),
+        throwsStateError,
+      );
+
+      // Setting a new role within 500 bp cap succeeds.
+      final subCashier = await authService.saveLocalRole(
+        actor: supervisor,
+        name: 'كاشير 5%',
+        permissions: const [AppPermission.posSell, AppPermission.posDiscount],
+        maxDiscountBp: 500,
+        deviceActivated: false,
+      );
+      expect(subCashier.maxDiscountBp, 500);
+
       final logs = await auditRepo.listRecent();
-      expect(logs, hasLength(2));
+      expect(logs, hasLength(4));
       expect(
         logs.map((e) => e.action),
         containsAll(['role.create', 'role.update']),

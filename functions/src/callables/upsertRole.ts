@@ -3,16 +3,12 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { requireCallerPermission } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { PERMISSIONS } from "../core/permissions";
-import {
-  computeRoleMutation,
-  UpsertRoleSchema,
-  validateAndNormalizeRolePermissions,
-} from "../core/roleLogic";
+import { computeRoleMutation, UpsertRoleSchema } from "../core/roleLogic";
 import { nextUlid } from "../core/ulid";
 
 /**
- * Creates a custom role or updates permissions/display name of an existing
- * role (`core-schema §2.4`, `TAS2-36`).
+ * Creates a custom role or updates permissions/display name/discount cap of an
+ * existing role (`core-schema §2.4`, `TAS2-36`).
  */
 export const upsertRole = onCall(
   {
@@ -42,15 +38,9 @@ export const upsertRole = onCall(
     });
 
     const input = parsed.data;
-    const normalizedPermissions = validateAndNormalizeRolePermissions({
-      input,
-      callerRoleId: caller.roleId,
-      callerPermissions: caller.rolePermissions,
-      callerIsSuperAdmin: caller.isSuperAdmin,
-    });
-
     const roleId = input.roleId ?? nextUlid();
     const auditId = nextUlid();
+    const isPrivilegedOwner = caller.roleId === "owner" || caller.isSuperAdmin;
 
     const txResult = await db.runTransaction(async (tx) => {
       const companyRef = db.doc(`companies/${caller.companyId}`);
@@ -58,10 +48,18 @@ export const upsertRole = onCall(
       const auditRef = db.doc(
         `companies/${caller.companyId}/auditLogs/${auditId}`
       );
+      const callerRoleRef = db.doc(
+        `companies/${caller.companyId}/roles/${caller.roleId}`
+      );
 
-      const [companySnap, existingSnap] = await Promise.all([
+      const [companySnap, existingSnap, callerRoleSnap] = await Promise.all([
         tx.get(companyRef),
         tx.get(roleRef),
+        isPrivilegedOwner
+          ? Promise.resolve(null)
+          : callerRoleRef.path === roleRef.path
+            ? Promise.resolve(null)
+            : tx.get(callerRoleRef),
       ]);
 
       const companyData = companySnap.data();
@@ -69,11 +67,37 @@ export const upsertRole = onCall(
         throw new HttpsError("failed-precondition", "Company is not active.");
       }
 
+      const existing = existingSnap.exists ? existingSnap.data() : undefined;
+      let callerMaxDiscountBp = 10000;
+      let callerPermissions = caller.rolePermissions;
+      if (!isPrivilegedOwner) {
+        const effectiveCallerRoleData =
+          callerRoleRef.path === roleRef.path
+            ? existing
+            : callerRoleSnap?.exists
+              ? callerRoleSnap.data()
+              : undefined;
+        if (!effectiveCallerRoleData || effectiveCallerRoleData.deletedAt != null) {
+          throw new HttpsError("permission-denied", "Caller role not found.");
+        }
+        callerMaxDiscountBp =
+          typeof effectiveCallerRoleData.maxDiscountBp === "number"
+            ? effectiveCallerRoleData.maxDiscountBp
+            : 0;
+        const rawPerms = effectiveCallerRoleData.permissions;
+        callerPermissions = Array.isArray(rawPerms)
+          ? rawPerms.filter((p): p is string => typeof p === "string")
+          : [];
+      }
+
       const mutation = computeRoleMutation({
         roleId,
         input,
-        normalizedPermissions,
-        existing: existingSnap.exists ? existingSnap.data() : undefined,
+        existing,
+        callerRoleId: caller.roleId,
+        callerPermissions,
+        callerMaxDiscountBp,
+        callerIsSuperAdmin: caller.isSuperAdmin,
       });
 
       const now = FieldValue.serverTimestamp();
@@ -83,7 +107,7 @@ export const upsertRole = onCall(
         name: input.name,
         nameEn: mutation.nameEn,
         isSystem: mutation.isSystem,
-        permissions: normalizedPermissions,
+        permissions: mutation.permissions,
         maxDiscountBp: mutation.maxDiscountBp,
         revision: mutation.revision,
         updatedAt: now,
@@ -128,7 +152,7 @@ export const upsertRole = onCall(
       roleId,
       name: input.name,
       isSystem: txResult.isSystem,
-      permissions: normalizedPermissions,
+      permissions: txResult.permissions,
       maxDiscountBp: txResult.maxDiscountBp,
       revision: txResult.revision,
       permissionsVersion: txResult.permissionsVersion,

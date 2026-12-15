@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tashil_erp/core/auth/authorization_service.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/drift_role_store.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
@@ -18,10 +19,17 @@ final roleRepositoryProvider = Provider<RoleRepository>(
   ),
 );
 
-/// Persistent append-only sensitive operation audit log repository
-/// (`sensitive_audit_logs` SQLite table, `TAS2-36`).
+/// Persistent append-only Document audit log repository (`sensitive_audit_logs`
+/// + `sync_outbox` in one Drift transaction, `TAS2-36`).
 final sensitiveAuditRepositoryProvider = Provider<SensitiveAuditRepository>(
-  (ref) => DriftSensitiveAuditRepository(ref.watch(appDatabaseProvider)),
+  (ref) => DriftSensitiveAuditRepository(
+    ref.watch(appDatabaseProvider),
+    branchId: () =>
+        ref.read(deviceActivationProvider).identity?.branchId ?? 'local',
+    deviceId: () =>
+        ref.read(deviceActivationProvider).identity?.deviceId ?? 'local',
+    now: ref.watch(clockProvider),
+  ),
 );
 
 /// Enabled modules for the active company (`core-schema §2.1`).

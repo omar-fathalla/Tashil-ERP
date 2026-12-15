@@ -48,7 +48,7 @@ class AppDatabase extends _$AppDatabase {
       );
       await customStatement(
         'CREATE INDEX idx_sensitive_audit_occurred '
-        'ON sensitive_audit_logs (occurred_at_ms DESC, id DESC)',
+        'ON sensitive_audit_logs (device_time DESC, id DESC)',
       );
     },
     onUpgrade: (m, from, to) async {
@@ -63,7 +63,7 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(sensitiveAuditLogs);
         await customStatement(
           'CREATE INDEX IF NOT EXISTS idx_sensitive_audit_occurred '
-          'ON sensitive_audit_logs (occurred_at_ms DESC, id DESC)',
+          'ON sensitive_audit_logs (device_time DESC, id DESC)',
         );
       }
     },

@@ -243,8 +243,9 @@ invoice.total    = Σ lineTotal
 | `name` | string | |
 | `isSystem` | bool | الأدوار الخمسة الأساسية، اسمها بيتغير بس الـ id لأ |
 | `permissions` | string[] | `module.action`. `owner` عنده كل حاجة من غير ما تتكتب |
+| `maxDiscountBp` | int | حد الخصم المسموح بدون موافقة المدير بالـ PIN (`0..10000` basis points، `1000 = 10%`). `owner = 10000`، `manager = 10000`، وباقي الأدوار الافتراضية `0` |
 
-قايمة الـ permissions الأولية في `lib/core/auth/permissions.dart` و`functions/src/core/permissions.ts` (ملف واحد مصدر). أي permission لموديول مش مفعّل بتتجاهل.
+قايمة الـ permissions الأولية في `lib/core/auth/permissions.dart` و`functions/src/core/permissions.ts` (ملف واحد مصدر). أي permission لموديول مش مفعّل بتتجاهل. تعديل الأدوار online عبر `upsertRole` (يتحقق من `admin.roles`، ويمنع غير المالك من منح صلاحية أو `maxDiscountBp` أعلى من صلاحيات/حد دوره).
 
 ### 2.5 الموظفين — `members/{memberId}` · Drift: `members` · مرجعي (**متعدل**)
 
@@ -444,8 +445,9 @@ available(product) = snapshot.quantity_milli
 |---|---|---|
 | `company` | مرجعي (صف واحد) | `companies/{cid}` |
 | `branches` | مرجعي | `branches` |
-| `roles` | مرجعي | `roles` (`permissions` كـ JSON text) |
-| `members` | مرجعي | `members` (`branch_ids` كـ JSON text) |
+| `roles` | مرجعي | `roles` (`permissions` كـ JSON text + `max_discount_bp`) — حالياً `local_roles` لحين ترحيل schema v1 في Step 04 (`TAS2-107`) |
+| `members` | مرجعي | `members` (`branch_ids` كـ JSON text) — حالياً `local_members` لحين Step 04 (`TAS2-107`) |
+| `sensitive_audit_logs` | مستند (`DocumentColumns`) | يترفع عبر `sync_outbox` إلى `companies/{cid}/auditLogs` (ثابت لا يُعدّل، `TAS2-36` / `TAS2-112`) |
 | `categories`, `units`, `products`, `product_units`, `product_barcodes`, `product_branch_prices` | مرجعي | Products |
 | `customers`, `suppliers` | مرجعي | Customers & Suppliers |
 | `party_balances` | projection cache | `partyBalances` |
@@ -539,7 +541,7 @@ class SyncOutbox extends Table {
 | **Receiving** | `purchases` (+ `items` subcollection), `purchaseVoids`, `purchaseReturns` | مستندات | المنتجات، الموردين، الدفتر |
 | **POS** | `sales` (بنود ومدفوعات جوه)، `saleReturns`, `documentNumbers`, `heldCarts` (محلي بس) | مستندات | المنتجات، العملاء، الوردية، قاعدة التقريب |
 | **Customers & Suppliers** | (الجداول نفسها في القسم 4) + `partyBalances` | مرجعي + projection | — |
-| **Sync & Admin** | `devices` (+ `projection/state`), `syncDeadLetters`, `projectionFailures`, `auditLogs` | function | القسم 2 |
+| **Sync & Admin** | `devices` (+ `projection/state`), `syncDeadLetters`, `projectionFailures`, `auditLogs` (مستندات من الجهاز عبر `syncPush` + قيود إدارية من الـ Functions) | مستند / function | القسم 2 |
 | **Cash drawer & Shifts** | `shifts`, `shiftCloses`, `cashMovements` | مستندات | الفروع، الموظفين |
 | **Credit accounts** | `vouchers`, `accountEntries` | مستندات + مشتق | العملاء والموردين، `partyBalances` |
 | **Expenses** | `expenseCategories`, `expenses` | مرجعي + مستندات | الوردية (لو اتدفع من الدرج) |

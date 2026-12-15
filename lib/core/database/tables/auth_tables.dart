@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/database/tables/document_columns.dart';
 
 /// Local persistence for company staff members (`core-schema §2.5`, `TAS2-6`).
 ///
@@ -63,14 +64,13 @@ class LocalRoles extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Append-only local audit log of sensitive operations and Manager PIN
-/// Overrides (`TAS2-36`, `core-schema §7`).
+/// Immutable Document table for sensitive operations and Manager PIN Overrides
+/// (`core-schema §1.6(b)`, `§6.2`, `TAS2-36`).
 ///
-/// Records who requested/performed each sensitive operation, who authorized it
-/// via Manager PIN Override (if different from the actor), the affected entity,
-/// and exact Cairo business day + UTC timestamp.
-class SensitiveAuditLogs extends Table {
-  TextColumn get id => text()();
+/// Data kind: **Document** (created once, never updated, persisted atomically
+/// alongside one `sync_outbox` row in a single Drift transaction; pushed to
+/// `companies/{cid}/auditLogs` via `syncPush` in `TAS2-112` / Step 05).
+class SensitiveAuditLogs extends Table with DocumentColumns {
   TextColumn get action => text()();
   TextColumn get permission => text()();
   TextColumn get actorMemberId => text()();
@@ -80,9 +80,4 @@ class SensitiveAuditLogs extends Table {
   TextColumn get entityType => text().nullable()();
   TextColumn get entityId => text().nullable()();
   TextColumn get detailsJson => text().nullable()();
-  IntColumn get occurredAtMs => integer()();
-  TextColumn get businessDay => text()();
-
-  @override
-  Set<Column> get primaryKey => {id};
 }

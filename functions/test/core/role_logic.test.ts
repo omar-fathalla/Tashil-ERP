@@ -7,11 +7,7 @@ import {
   PERMISSIONS,
   SYSTEM_ROLES,
 } from "../../src/core/permissions";
-import {
-  computeRoleMutation,
-  UpsertRoleSchema,
-  validateAndNormalizeRolePermissions,
-} from "../../src/core/roleLogic";
+import { computeRoleMutation, UpsertRoleSchema } from "../../src/core/roleLogic";
 import { nextUlid } from "../../src/core/ulid";
 
 describe("Core roleLogic & permissions unit tests (TAS2-36)", () => {
@@ -31,19 +27,21 @@ describe("Core roleLogic & permissions unit tests (TAS2-36)", () => {
     ).toBe(false);
   });
 
-  it("parses valid and invalid UpsertRoleSchema inputs", () => {
-    const valid = UpsertRoleSchema.safeParse({
+  it("parses valid and invalid UpsertRoleSchema inputs (permissions optional)", () => {
+    const renameOnly = UpsertRoleSchema.safeParse({
       roleId: "cashier",
-      name: "كاشير",
-      permissions: [PERMISSIONS.posSell, PERMISSIONS.posDiscount],
-      maxDiscountBp: 1000,
+      name: "كاشير مسائي",
     });
-    expect(valid.success).toBe(true);
+    expect(renameOnly.success).toBe(true);
+    if (renameOnly.success) {
+      expect(renameOnly.data.permissions).toBeUndefined();
+    }
 
     const customUlid = UpsertRoleSchema.safeParse({
       roleId: nextUlid(),
       name: "مشرف",
       permissions: [PERMISSIONS.posCancel],
+      maxDiscountBp: 1000,
     });
     expect(customUlid.success).toBe(true);
 
@@ -63,42 +61,114 @@ describe("Core roleLogic & permissions unit tests (TAS2-36)", () => {
     ).toBe(false);
   });
 
-  it("enforces owner immutability and blocks privilege escalation", () => {
-    const ownerNormalized = validateAndNormalizeRolePermissions({
+  it("enforces owner immutability, permission escalation, and discount cap escalation", () => {
+    // Owner keeps permissions=[] and maxDiscountBp=10000.
+    const ownerUpdated = computeRoleMutation({
+      roleId: "owner",
       input: {
         roleId: "owner",
-        name: "المالك",
+        name: "صاحب الشركة",
         permissions: [PERMISSIONS.posSell],
+        maxDiscountBp: 0,
       },
+      existing: { isSystem: true, revision: 1, deletedAt: null },
       callerRoleId: "owner",
       callerPermissions: [],
+      callerMaxDiscountBp: 10000,
       callerIsSuperAdmin: false,
     });
-    expect(ownerNormalized).toEqual([]);
+    expect(ownerUpdated.permissions).toEqual([]);
+    expect(ownerUpdated.maxDiscountBp).toBe(10000);
 
+    // Non-owner cannot modify owner role.
     expect(() =>
-      validateAndNormalizeRolePermissions({
+      computeRoleMutation({
+        roleId: "owner",
         input: { roleId: "owner", name: "المالك", permissions: [] },
+        existing: { isSystem: true, revision: 1, deletedAt: null },
         callerRoleId: "manager",
         callerPermissions: [PERMISSIONS.adminRoles],
+        callerMaxDiscountBp: 10000,
         callerIsSuperAdmin: false,
       })
     ).toThrow(/owner/i);
 
+    // Non-owner cannot grant a permission they don't hold.
     expect(() =>
-      validateAndNormalizeRolePermissions({
+      computeRoleMutation({
+        roleId: "cashier",
         input: {
           roleId: "cashier",
           name: "كاشير",
           permissions: [PERMISSIONS.posSell, PERMISSIONS.adminSettings],
         },
+        existing: {
+          name: "كاشير",
+          isSystem: true,
+          permissions: [PERMISSIONS.posSell],
+          maxDiscountBp: 0,
+          revision: 1,
+          deletedAt: null,
+        },
         callerRoleId: "supervisor",
         callerPermissions: [PERMISSIONS.adminRoles, PERMISSIONS.posSell],
+        callerMaxDiscountBp: 500,
         callerIsSuperAdmin: false,
       })
     ).toThrow(/admin\.settings/);
 
-    const sortedUnique = validateAndNormalizeRolePermissions({
+    // Non-owner with 5% cap (500 bp) cannot raise own role or another role above 500 bp.
+    expect(() =>
+      computeRoleMutation({
+        roleId: "cashier",
+        input: {
+          roleId: "cashier",
+          name: "كاشير",
+          permissions: [PERMISSIONS.posSell, PERMISSIONS.posDiscount],
+          maxDiscountBp: 10000,
+        },
+        existing: {
+          name: "كاشير",
+          isSystem: true,
+          permissions: [PERMISSIONS.posSell],
+          maxDiscountBp: 0,
+          revision: 1,
+          deletedAt: null,
+        },
+        callerRoleId: "supervisor",
+        callerPermissions: [
+          PERMISSIONS.adminRoles,
+          PERMISSIONS.posSell,
+          PERMISSIONS.posDiscount,
+        ],
+        callerMaxDiscountBp: 500,
+        callerIsSuperAdmin: false,
+      })
+    ).toThrow(/maxDiscountBp/);
+
+    // Non-owner cannot modify an existing role whose cap exceeds caller's cap.
+    expect(() =>
+      computeRoleMutation({
+        roleId: "manager",
+        input: { roleId: "manager", name: "مدير معدل" },
+        existing: {
+          name: "مدير",
+          isSystem: true,
+          permissions: [PERMISSIONS.posSell],
+          maxDiscountBp: 10000,
+          revision: 1,
+          deletedAt: null,
+        },
+        callerRoleId: "supervisor",
+        callerPermissions: [PERMISSIONS.adminRoles, PERMISSIONS.posSell],
+        callerMaxDiscountBp: 500,
+        callerIsSuperAdmin: false,
+      })
+    ).toThrow(/maxDiscountBp/);
+
+    // Setting within caller's cap (<= 500 bp) succeeds and deduplicates/sorts permissions.
+    const withinCap = computeRoleMutation({
+      roleId: "cashier",
       input: {
         roleId: "cashier",
         name: "كاشير",
@@ -107,6 +177,15 @@ describe("Core roleLogic & permissions unit tests (TAS2-36)", () => {
           PERMISSIONS.posDiscount,
           PERMISSIONS.posSell,
         ],
+        maxDiscountBp: 500,
+      },
+      existing: {
+        name: "كاشير",
+        isSystem: true,
+        permissions: [PERMISSIONS.posSell],
+        maxDiscountBp: 0,
+        revision: 1,
+        deletedAt: null,
       },
       callerRoleId: "supervisor",
       callerPermissions: [
@@ -114,88 +193,81 @@ describe("Core roleLogic & permissions unit tests (TAS2-36)", () => {
         PERMISSIONS.posSell,
         PERMISSIONS.posDiscount,
       ],
+      callerMaxDiscountBp: 500,
       callerIsSuperAdmin: false,
     });
-    expect(sortedUnique).toEqual([
+    expect(withinCap.permissions).toEqual([
       PERMISSIONS.posDiscount,
       PERMISSIONS.posSell,
     ]);
+    expect(withinCap.maxDiscountBp).toBe(500);
   });
 
-  it("computes create, update, owner, missing system role, and deleted role mutations", () => {
-    const customId = nextUlid();
-    const created = computeRoleMutation({
-      roleId: customId,
-      input: {
-        name: "مشرف",
-        nameEn: "Supervisor",
-        permissions: [PERMISSIONS.posCancel],
-        maxDiscountBp: 1500,
-      },
-      normalizedPermissions: [PERMISSIONS.posCancel],
-      existing: undefined,
-    });
-    expect(created.isCreate).toBe(true);
-    expect(created.isSystem).toBe(false);
-    expect(created.revision).toBe(1);
-    expect(created.maxDiscountBp).toBe(1500);
-    expect(created.action).toBe("role.create");
-    expect(created.beforeSnapshot).toBeNull();
-
-    const updated = computeRoleMutation({
+  it("preserves existing permissions on rename-only and discount-only updates", () => {
+    const renameOnly = computeRoleMutation({
       roleId: "cashier",
       input: {
         roleId: "cashier",
-        name: "كاشير 2",
-        permissions: [PERMISSIONS.posSell],
+        name: "كاشير صباحي",
       },
-      normalizedPermissions: [PERMISSIONS.posSell],
       existing: {
         name: "كاشير",
         nameEn: "Cashier",
         isSystem: true,
-        permissions: [PERMISSIONS.posSell],
+        permissions: [PERMISSIONS.posSell, PERMISSIONS.productsView],
         maxDiscountBp: 500,
         revision: 3,
         deletedAt: null,
       },
+      callerRoleId: "owner",
+      callerPermissions: [],
+      callerMaxDiscountBp: 10000,
+      callerIsSuperAdmin: false,
     });
-    expect(updated.isCreate).toBe(false);
-    expect(updated.isSystem).toBe(true);
-    expect(updated.revision).toBe(4);
-    expect(updated.maxDiscountBp).toBe(500);
-    expect(updated.nameEn).toBe("Cashier");
-    expect(updated.action).toBe("role.update");
-    expect(updated.beforeSnapshot).toMatchObject({ name: "كاشير" });
+    expect(renameOnly.isCreate).toBe(false);
+    expect(renameOnly.revision).toBe(4);
+    expect(renameOnly.permissions).toEqual([
+      PERMISSIONS.posSell,
+      PERMISSIONS.productsView,
+    ]);
+    expect(renameOnly.maxDiscountBp).toBe(500);
+    expect(renameOnly.nameEn).toBe("Cashier");
 
-    const ownerUpdated = computeRoleMutation({
-      roleId: "owner",
-      input: {
-        roleId: "owner",
-        name: "صاحب الشركة",
-        permissions: [],
-        maxDiscountBp: 0,
-      },
-      normalizedPermissions: [],
-      existing: { isSystem: true, revision: 1, deletedAt: null },
+    const customId = nextUlid();
+    const createNoPerms = computeRoleMutation({
+      roleId: customId,
+      input: { name: "متدرب" },
+      existing: undefined,
+      callerRoleId: "owner",
+      callerPermissions: [],
+      callerMaxDiscountBp: 10000,
+      callerIsSuperAdmin: false,
     });
-    expect(ownerUpdated.maxDiscountBp).toBe(10000);
+    expect(createNoPerms.isCreate).toBe(true);
+    expect(createNoPerms.permissions).toEqual([]);
+    expect(createNoPerms.maxDiscountBp).toBe(0);
 
     expect(() =>
       computeRoleMutation({
         roleId: "cashier",
-        input: { roleId: "cashier", name: "كاشير", permissions: [] },
-        normalizedPermissions: [],
+        input: { roleId: "cashier", name: "كاشير" },
         existing: undefined,
+        callerRoleId: "owner",
+        callerPermissions: [],
+        callerMaxDiscountBp: 10000,
+        callerIsSuperAdmin: false,
       })
     ).toThrow(/does not exist/);
 
     expect(() =>
       computeRoleMutation({
         roleId: customId,
-        input: { roleId: customId, name: "مشرف", permissions: [] },
-        normalizedPermissions: [],
+        input: { roleId: customId, name: "مشرف" },
         existing: { deletedAt: 1700000000000 },
+        callerRoleId: "owner",
+        callerPermissions: [],
+        callerMaxDiscountBp: 10000,
+        callerIsSuperAdmin: false,
       })
     ).toThrow(/deleted/);
   });

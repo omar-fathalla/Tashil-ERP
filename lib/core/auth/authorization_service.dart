@@ -351,10 +351,32 @@ class AuthorizationService {
       if (effectiveAuthorizer.roleId != SystemRoleId.owner) {
         final authorizerRole = await roleForMember(effectiveAuthorizer);
         final held = authorizerRole?.permissions.toSet() ?? const <String>{};
+        final authorizerCap = authorizerRole?.maxDiscountBp ?? 0;
         for (final perm in validPermissions) {
           if (!held.contains(perm)) {
             throw StateError('لا يمكنك منح صلاحية لا تملكها ($perm).');
           }
+        }
+        if (existing != null) {
+          for (final perm in existing.permissions) {
+            if (!held.contains(perm)) {
+              throw StateError(
+                'لا يمكنك تعديل دور يملك صلاحية أعلى من صلاحياتك ($perm).',
+              );
+            }
+          }
+          if (existing.maxDiscountBp > authorizerCap) {
+            throw StateError(
+              'لا يمكنك تعديل دور يملك حد خصم أعلى من حد دورك '
+              '(${formatDiscountBp(authorizerCap)}).',
+            );
+          }
+        }
+        if (maxDiscountBp > authorizerCap) {
+          throw StateError(
+            'لا يمكنك منح حد خصم أعلى من حد دورك '
+            '(${formatDiscountBp(authorizerCap)}).',
+          );
         }
       }
     }

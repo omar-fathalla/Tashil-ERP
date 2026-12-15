@@ -1648,6 +1648,106 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _actionMeta = const VerificationMeta('action');
   @override
   late final GeneratedColumn<String> action = GeneratedColumn<String>(
@@ -1745,31 +1845,18 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _occurredAtMsMeta = const VerificationMeta(
-    'occurredAtMs',
-  );
-  @override
-  late final GeneratedColumn<int> occurredAtMs = GeneratedColumn<int>(
-    'occurred_at_ms',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _businessDayMeta = const VerificationMeta(
-    'businessDay',
-  );
-  @override
-  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
-    'business_day',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
     action,
     permission,
     actorMemberId,
@@ -1779,8 +1866,6 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
     entityType,
     entityId,
     detailsJson,
-    occurredAtMs,
-    businessDay,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1798,6 +1883,80 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
       context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
     }
     if (data.containsKey('action')) {
       context.handle(
@@ -1873,28 +2032,6 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
         ),
       );
     }
-    if (data.containsKey('occurred_at_ms')) {
-      context.handle(
-        _occurredAtMsMeta,
-        occurredAtMs.isAcceptableOrUnknown(
-          data['occurred_at_ms']!,
-          _occurredAtMsMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_occurredAtMsMeta);
-    }
-    if (data.containsKey('business_day')) {
-      context.handle(
-        _businessDayMeta,
-        businessDay.isAcceptableOrUnknown(
-          data['business_day']!,
-          _businessDayMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_businessDayMeta);
-    }
     return context;
   }
 
@@ -1908,6 +2045,42 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
         DriftSqlType.string,
         data['${effectivePrefix}id'],
       )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
       action: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}action'],
@@ -1944,14 +2117,6 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
         DriftSqlType.string,
         data['${effectivePrefix}details_json'],
       ),
-      occurredAtMs: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}occurred_at_ms'],
-      )!,
-      businessDay: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}business_day'],
-      )!,
     );
   }
 
@@ -1963,7 +2128,31 @@ class $SensitiveAuditLogsTable extends SensitiveAuditLogs
 
 class SensitiveAuditLog extends DataClass
     implements Insertable<SensitiveAuditLog> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
   final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
   final String action;
   final String permission;
   final String actorMemberId;
@@ -1973,10 +2162,17 @@ class SensitiveAuditLog extends DataClass
   final String? entityType;
   final String? entityId;
   final String? detailsJson;
-  final int occurredAtMs;
-  final String businessDay;
   const SensitiveAuditLog({
     required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
     required this.action,
     required this.permission,
     required this.actorMemberId,
@@ -1986,13 +2182,22 @@ class SensitiveAuditLog extends DataClass
     this.entityType,
     this.entityId,
     this.detailsJson,
-    required this.occurredAtMs,
-    required this.businessDay,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
     map['action'] = Variable<String>(action);
     map['permission'] = Variable<String>(permission);
     map['actor_member_id'] = Variable<String>(actorMemberId);
@@ -2012,14 +2217,23 @@ class SensitiveAuditLog extends DataClass
     if (!nullToAbsent || detailsJson != null) {
       map['details_json'] = Variable<String>(detailsJson);
     }
-    map['occurred_at_ms'] = Variable<int>(occurredAtMs);
-    map['business_day'] = Variable<String>(businessDay);
     return map;
   }
 
   SensitiveAuditLogsCompanion toCompanion(bool nullToAbsent) {
     return SensitiveAuditLogsCompanion(
       id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
       action: Value(action),
       permission: Value(permission),
       actorMemberId: Value(actorMemberId),
@@ -2039,8 +2253,6 @@ class SensitiveAuditLog extends DataClass
       detailsJson: detailsJson == null && nullToAbsent
           ? const Value.absent()
           : Value(detailsJson),
-      occurredAtMs: Value(occurredAtMs),
-      businessDay: Value(businessDay),
     );
   }
 
@@ -2051,6 +2263,15 @@ class SensitiveAuditLog extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return SensitiveAuditLog(
       id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
       action: serializer.fromJson<String>(json['action']),
       permission: serializer.fromJson<String>(json['permission']),
       actorMemberId: serializer.fromJson<String>(json['actorMemberId']),
@@ -2062,8 +2283,6 @@ class SensitiveAuditLog extends DataClass
       entityType: serializer.fromJson<String?>(json['entityType']),
       entityId: serializer.fromJson<String?>(json['entityId']),
       detailsJson: serializer.fromJson<String?>(json['detailsJson']),
-      occurredAtMs: serializer.fromJson<int>(json['occurredAtMs']),
-      businessDay: serializer.fromJson<String>(json['businessDay']),
     );
   }
   @override
@@ -2071,6 +2290,15 @@ class SensitiveAuditLog extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
       'action': serializer.toJson<String>(action),
       'permission': serializer.toJson<String>(permission),
       'actorMemberId': serializer.toJson<String>(actorMemberId),
@@ -2080,13 +2308,20 @@ class SensitiveAuditLog extends DataClass
       'entityType': serializer.toJson<String?>(entityType),
       'entityId': serializer.toJson<String?>(entityId),
       'detailsJson': serializer.toJson<String?>(detailsJson),
-      'occurredAtMs': serializer.toJson<int>(occurredAtMs),
-      'businessDay': serializer.toJson<String>(businessDay),
     };
   }
 
   SensitiveAuditLog copyWith({
     String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
     String? action,
     String? permission,
     String? actorMemberId,
@@ -2096,10 +2331,17 @@ class SensitiveAuditLog extends DataClass
     Value<String?> entityType = const Value.absent(),
     Value<String?> entityId = const Value.absent(),
     Value<String?> detailsJson = const Value.absent(),
-    int? occurredAtMs,
-    String? businessDay,
   }) => SensitiveAuditLog(
     id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
     action: action ?? this.action,
     permission: permission ?? this.permission,
     actorMemberId: actorMemberId ?? this.actorMemberId,
@@ -2113,12 +2355,27 @@ class SensitiveAuditLog extends DataClass
     entityType: entityType.present ? entityType.value : this.entityType,
     entityId: entityId.present ? entityId.value : this.entityId,
     detailsJson: detailsJson.present ? detailsJson.value : this.detailsJson,
-    occurredAtMs: occurredAtMs ?? this.occurredAtMs,
-    businessDay: businessDay ?? this.businessDay,
   );
   SensitiveAuditLog copyWithCompanion(SensitiveAuditLogsCompanion data) {
     return SensitiveAuditLog(
       id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
       action: data.action.present ? data.action.value : this.action,
       permission: data.permission.present
           ? data.permission.value
@@ -2140,12 +2397,6 @@ class SensitiveAuditLog extends DataClass
       detailsJson: data.detailsJson.present
           ? data.detailsJson.value
           : this.detailsJson,
-      occurredAtMs: data.occurredAtMs.present
-          ? data.occurredAtMs.value
-          : this.occurredAtMs,
-      businessDay: data.businessDay.present
-          ? data.businessDay.value
-          : this.businessDay,
     );
   }
 
@@ -2153,6 +2404,15 @@ class SensitiveAuditLog extends DataClass
   String toString() {
     return (StringBuffer('SensitiveAuditLog(')
           ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
           ..write('action: $action, ')
           ..write('permission: $permission, ')
           ..write('actorMemberId: $actorMemberId, ')
@@ -2161,9 +2421,7 @@ class SensitiveAuditLog extends DataClass
           ..write('approvedByName: $approvedByName, ')
           ..write('entityType: $entityType, ')
           ..write('entityId: $entityId, ')
-          ..write('detailsJson: $detailsJson, ')
-          ..write('occurredAtMs: $occurredAtMs, ')
-          ..write('businessDay: $businessDay')
+          ..write('detailsJson: $detailsJson')
           ..write(')'))
         .toString();
   }
@@ -2171,6 +2429,15 @@ class SensitiveAuditLog extends DataClass
   @override
   int get hashCode => Object.hash(
     id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
     action,
     permission,
     actorMemberId,
@@ -2180,14 +2447,21 @@ class SensitiveAuditLog extends DataClass
     entityType,
     entityId,
     detailsJson,
-    occurredAtMs,
-    businessDay,
   );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SensitiveAuditLog &&
           other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
           other.action == this.action &&
           other.permission == this.permission &&
           other.actorMemberId == this.actorMemberId &&
@@ -2196,13 +2470,20 @@ class SensitiveAuditLog extends DataClass
           other.approvedByName == this.approvedByName &&
           other.entityType == this.entityType &&
           other.entityId == this.entityId &&
-          other.detailsJson == this.detailsJson &&
-          other.occurredAtMs == this.occurredAtMs &&
-          other.businessDay == this.businessDay);
+          other.detailsJson == this.detailsJson);
 }
 
 class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
   final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
   final Value<String> action;
   final Value<String> permission;
   final Value<String> actorMemberId;
@@ -2212,11 +2493,18 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
   final Value<String?> entityType;
   final Value<String?> entityId;
   final Value<String?> detailsJson;
-  final Value<int> occurredAtMs;
-  final Value<String> businessDay;
   final Value<int> rowid;
   const SensitiveAuditLogsCompanion({
     this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
     this.action = const Value.absent(),
     this.permission = const Value.absent(),
     this.actorMemberId = const Value.absent(),
@@ -2226,12 +2514,19 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
     this.entityType = const Value.absent(),
     this.entityId = const Value.absent(),
     this.detailsJson = const Value.absent(),
-    this.occurredAtMs = const Value.absent(),
-    this.businessDay = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SensitiveAuditLogsCompanion.insert({
     required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
     required String action,
     required String permission,
     required String actorMemberId,
@@ -2241,18 +2536,30 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
     this.entityType = const Value.absent(),
     this.entityId = const Value.absent(),
     this.detailsJson = const Value.absent(),
-    required int occurredAtMs,
-    required String businessDay,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
        action = Value(action),
        permission = Value(permission),
        actorMemberId = Value(actorMemberId),
-       actorName = Value(actorName),
-       occurredAtMs = Value(occurredAtMs),
-       businessDay = Value(businessDay);
+       actorName = Value(actorName);
   static Insertable<SensitiveAuditLog> custom({
     Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
     Expression<String>? action,
     Expression<String>? permission,
     Expression<String>? actorMemberId,
@@ -2262,12 +2569,19 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
     Expression<String>? entityType,
     Expression<String>? entityId,
     Expression<String>? detailsJson,
-    Expression<int>? occurredAtMs,
-    Expression<String>? businessDay,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
       if (action != null) 'action': action,
       if (permission != null) 'permission': permission,
       if (actorMemberId != null) 'actor_member_id': actorMemberId,
@@ -2278,14 +2592,21 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
       if (entityType != null) 'entity_type': entityType,
       if (entityId != null) 'entity_id': entityId,
       if (detailsJson != null) 'details_json': detailsJson,
-      if (occurredAtMs != null) 'occurred_at_ms': occurredAtMs,
-      if (businessDay != null) 'business_day': businessDay,
       if (rowid != null) 'rowid': rowid,
     });
   }
 
   SensitiveAuditLogsCompanion copyWith({
     Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
     Value<String>? action,
     Value<String>? permission,
     Value<String>? actorMemberId,
@@ -2295,12 +2616,19 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
     Value<String?>? entityType,
     Value<String?>? entityId,
     Value<String?>? detailsJson,
-    Value<int>? occurredAtMs,
-    Value<String>? businessDay,
     Value<int>? rowid,
   }) {
     return SensitiveAuditLogsCompanion(
       id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
       action: action ?? this.action,
       permission: permission ?? this.permission,
       actorMemberId: actorMemberId ?? this.actorMemberId,
@@ -2310,8 +2638,6 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
       entityType: entityType ?? this.entityType,
       entityId: entityId ?? this.entityId,
       detailsJson: detailsJson ?? this.detailsJson,
-      occurredAtMs: occurredAtMs ?? this.occurredAtMs,
-      businessDay: businessDay ?? this.businessDay,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2321,6 +2647,33 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
     }
     if (action.present) {
       map['action'] = Variable<String>(action.value);
@@ -2349,12 +2702,6 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
     if (detailsJson.present) {
       map['details_json'] = Variable<String>(detailsJson.value);
     }
-    if (occurredAtMs.present) {
-      map['occurred_at_ms'] = Variable<int>(occurredAtMs.value);
-    }
-    if (businessDay.present) {
-      map['business_day'] = Variable<String>(businessDay.value);
-    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2365,6 +2712,15 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
   String toString() {
     return (StringBuffer('SensitiveAuditLogsCompanion(')
           ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
           ..write('action: $action, ')
           ..write('permission: $permission, ')
           ..write('actorMemberId: $actorMemberId, ')
@@ -2374,8 +2730,6 @@ class SensitiveAuditLogsCompanion extends UpdateCompanion<SensitiveAuditLog> {
           ..write('entityType: $entityType, ')
           ..write('entityId: $entityId, ')
           ..write('detailsJson: $detailsJson, ')
-          ..write('occurredAtMs: $occurredAtMs, ')
-          ..write('businessDay: $businessDay, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8984,6 +9338,15 @@ typedef $$LocalRolesTableProcessedTableManager =
 typedef $$SensitiveAuditLogsTableCreateCompanionBuilder =
     SensitiveAuditLogsCompanion Function({
       required String id,
+      required String branchId,
+      required String deviceId,
+      required int deviceSeq,
+      required int deviceTime,
+      required String businessDay,
+      required String createdBy,
+      required String payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
       required String action,
       required String permission,
       required String actorMemberId,
@@ -8993,13 +9356,20 @@ typedef $$SensitiveAuditLogsTableCreateCompanionBuilder =
       Value<String?> entityType,
       Value<String?> entityId,
       Value<String?> detailsJson,
-      required int occurredAtMs,
-      required String businessDay,
       Value<int> rowid,
     });
 typedef $$SensitiveAuditLogsTableUpdateCompanionBuilder =
     SensitiveAuditLogsCompanion Function({
       Value<String> id,
+      Value<String> branchId,
+      Value<String> deviceId,
+      Value<int> deviceSeq,
+      Value<int> deviceTime,
+      Value<String> businessDay,
+      Value<String> createdBy,
+      Value<String> payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
       Value<String> action,
       Value<String> permission,
       Value<String> actorMemberId,
@@ -9009,8 +9379,6 @@ typedef $$SensitiveAuditLogsTableUpdateCompanionBuilder =
       Value<String?> entityType,
       Value<String?> entityId,
       Value<String?> detailsJson,
-      Value<int> occurredAtMs,
-      Value<String> businessDay,
       Value<int> rowid,
     });
 
@@ -9025,6 +9393,51 @@ class $$SensitiveAuditLogsTableFilterComposer
   });
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9072,16 +9485,6 @@ class $$SensitiveAuditLogsTableFilterComposer
     column: $table.detailsJson,
     builder: (column) => ColumnFilters(column),
   );
-
-  ColumnFilters<int> get occurredAtMs => $composableBuilder(
-    column: $table.occurredAtMs,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get businessDay => $composableBuilder(
-    column: $table.businessDay,
-    builder: (column) => ColumnFilters(column),
-  );
 }
 
 class $$SensitiveAuditLogsTableOrderingComposer
@@ -9095,6 +9498,51 @@ class $$SensitiveAuditLogsTableOrderingComposer
   });
   ColumnOrderings<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -9142,16 +9590,6 @@ class $$SensitiveAuditLogsTableOrderingComposer
     column: $table.detailsJson,
     builder: (column) => ColumnOrderings(column),
   );
-
-  ColumnOrderings<int> get occurredAtMs => $composableBuilder(
-    column: $table.occurredAtMs,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get businessDay => $composableBuilder(
-    column: $table.businessDay,
-    builder: (column) => ColumnOrderings(column),
-  );
 }
 
 class $$SensitiveAuditLogsTableAnnotationComposer
@@ -9165,6 +9603,41 @@ class $$SensitiveAuditLogsTableAnnotationComposer
   });
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
 
   GeneratedColumn<String> get action =>
       $composableBuilder(column: $table.action, builder: (column) => column);
@@ -9202,16 +9675,6 @@ class $$SensitiveAuditLogsTableAnnotationComposer
 
   GeneratedColumn<String> get detailsJson => $composableBuilder(
     column: $table.detailsJson,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get occurredAtMs => $composableBuilder(
-    column: $table.occurredAtMs,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get businessDay => $composableBuilder(
-    column: $table.businessDay,
     builder: (column) => column,
   );
 }
@@ -9257,6 +9720,15 @@ class $$SensitiveAuditLogsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
                 Value<String> action = const Value.absent(),
                 Value<String> permission = const Value.absent(),
                 Value<String> actorMemberId = const Value.absent(),
@@ -9266,11 +9738,18 @@ class $$SensitiveAuditLogsTableTableManager
                 Value<String?> entityType = const Value.absent(),
                 Value<String?> entityId = const Value.absent(),
                 Value<String?> detailsJson = const Value.absent(),
-                Value<int> occurredAtMs = const Value.absent(),
-                Value<String> businessDay = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SensitiveAuditLogsCompanion(
                 id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
                 action: action,
                 permission: permission,
                 actorMemberId: actorMemberId,
@@ -9280,13 +9759,20 @@ class $$SensitiveAuditLogsTableTableManager
                 entityType: entityType,
                 entityId: entityId,
                 detailsJson: detailsJson,
-                occurredAtMs: occurredAtMs,
-                businessDay: businessDay,
                 rowid: rowid,
               ),
           createCompanionCallback:
               ({
                 required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
                 required String action,
                 required String permission,
                 required String actorMemberId,
@@ -9296,11 +9782,18 @@ class $$SensitiveAuditLogsTableTableManager
                 Value<String?> entityType = const Value.absent(),
                 Value<String?> entityId = const Value.absent(),
                 Value<String?> detailsJson = const Value.absent(),
-                required int occurredAtMs,
-                required String businessDay,
                 Value<int> rowid = const Value.absent(),
               }) => SensitiveAuditLogsCompanion.insert(
                 id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
                 action: action,
                 permission: permission,
                 actorMemberId: actorMemberId,
@@ -9310,8 +9803,6 @@ class $$SensitiveAuditLogsTableTableManager
                 entityType: entityType,
                 entityId: entityId,
                 detailsJson: detailsJson,
-                occurredAtMs: occurredAtMs,
-                businessDay: businessDay,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
