@@ -662,9 +662,173 @@ void main() {
             .getEffectiveBalance(PartyKind.customer, _customerId);
         expect(newBal, 0);
 
+        // Open 58mm receipt preview sheet and reprint from preview
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('voucher_result_preview_button')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(
+          find.byKey(const Key('voucher_result_preview_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('voucher_receipt_preview')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('voucher_preview_reprint_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(printer.printedCount, 2);
+
+        // Switch to supplier payment ("سداد مورد"), pick supplier, pay via bank
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('voucher_kind_selector')),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('سداد مورد'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('voucher_pick_party_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('مورد الجملة الرئيسي'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('voucher_amount_field')),
+          '100',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('بنك'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('voucher_reference_field')),
+          'BNK-77',
+        );
+        await tester.enterText(
+          find.byKey(const Key('voucher_note_field')),
+          'تحويل بنكي للمورد',
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('voucher_commit_button')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byKey(const Key('voucher_commit_button')));
+        await tester.pumpAndSettle();
+
+        expect(printer.printedCount, 3);
+        final suppBal = await PartyBalanceCalculator(db)
+            .getEffectiveBalance(PartyKind.supplier, _supplierId);
+        expect(suppBal, -40000); // -50000 + 10000 = -40000
+
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
       },
     );
+
+    test('VoucherService validates edge errors and VoucherPrinterService loads '
+        'company profile', () async {
+      final service = VoucherService(db);
+      final disabledService = VoucherService(
+        db,
+        enabledModules: () => const <String>{AppModule.core},
+      );
+
+      await expectLater(
+        () => service.commitVoucher(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _collectorId,
+          kind: VoucherKind.receipt,
+          partyId: _customerId,
+          amount: 0,
+          method: VoucherPaymentMethod.cash,
+        ),
+        throwsA(
+          isA<VoucherException>().having(
+            (e) => e.code,
+            'code',
+            'invalid_amount',
+          ),
+        ),
+      );
+      await expectLater(
+        () => disabledService.commitVoucher(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _collectorId,
+          kind: VoucherKind.receipt,
+          partyId: _customerId,
+          amount: 1000,
+          method: VoucherPaymentMethod.bank,
+        ),
+        throwsA(
+          isA<VoucherException>().having(
+            (e) => e.code,
+            'code',
+            'credit_module_disabled',
+          ),
+        ),
+      );
+      await expectLater(
+        () => service.voidVoucher(
+          voucherId: '01J0000000N0TV0VCH00000001',
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _collectorId,
+          reason: '   ',
+        ),
+        throwsA(
+          isA<VoucherException>().having(
+            (e) => e.code,
+            'code',
+            'reason_required',
+          ),
+        ),
+      );
+      await expectLater(
+        () => service.voidVoucher(
+          voucherId: '01J0000000N0TV0VCH00000001',
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _collectorId,
+          reason: 'سبب صحيح',
+        ),
+        throwsA(
+          isA<VoucherException>().having(
+            (e) => e.code,
+            'code',
+            'voucher_not_found',
+          ),
+        ),
+      );
+
+      final v = await service.commitVoucher(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _collectorId,
+        kind: VoucherKind.payment,
+        partyId: _supplierId,
+        amount: 2500,
+        method: VoucherPaymentMethod.wallet,
+        reference: 'W-1',
+        note: 'محفظة',
+      );
+      final settingsRepo = DriftLocalSettingsRepository(db);
+      final printerSvc = VoucherPrinterService(
+        renderer: _FakeRenderer(),
+        printer: _FakePrinter(),
+        settingsRepository: settingsRepo,
+      );
+      final doc = await printerSvc.buildDocument(v, isCopy: true);
+      expect(doc.storeName, 'متجر تسهيل');
+      expect(doc.branchName, 'الفرع الرئيسي');
+      expect(doc.isCopy, isTrue);
+      expect(v.ledgerDelta, 2500);
+    });
   });
 }
