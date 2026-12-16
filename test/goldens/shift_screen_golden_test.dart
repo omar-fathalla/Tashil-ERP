@@ -98,6 +98,7 @@ void main() {
                   canOpenCloseShiftProvider.overrideWithValue(true),
                   canCashInShiftProvider.overrideWithValue(true),
                   canCashOutShiftProvider.overrideWithValue(false),
+                  canViewAllShiftsHistoryProvider.overrideWithValue(true),
                   activeShiftProvider.overrideWith(
                     (_) => Stream<ShiftView?>.value(openShift),
                   ),
