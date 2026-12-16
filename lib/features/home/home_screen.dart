@@ -17,6 +17,8 @@ import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/categories_units_screen.dart';
+import 'package:tashil_erp/features/credit/presentation/credit_provider.dart';
+import 'package:tashil_erp/features/credit/presentation/vouchers_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/inventory_operations_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_balance_screen.dart';
@@ -80,6 +82,7 @@ class HomeScreen extends ConsumerWidget {
     final hasPartiesModule = enabledModules.contains(AppModule.parties);
     final canSellPos = ref.watch(canSellPosProvider);
     final canManageOffers = ref.watch(canManageOffersProvider);
+    final canCollectCredit = ref.watch(canCollectCreditProvider);
     final canViewSalesReports = ref.watch(canViewSalesReportsProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
@@ -234,6 +237,25 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ],
+            const SizedBox(height: TashilSpacing.md),
+          ],
+          if (canCollectCredit) ...[
+            Card(
+              child: ListTile(
+                key: const Key('home_vouchers_tile'),
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: const Text('السندات والتحصيل'),
+                subtitle: const Text(
+                  'تحصيل من العملاء وسداد للموردين وطباعة الإيصال',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const VouchersScreen(),
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: TashilSpacing.md),
           ],
           if (canViewSalesReports) ...[

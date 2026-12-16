@@ -368,6 +368,11 @@ void main() {
             refundMethod: (data['refundMethod'] as String?) ?? 'cash',
             total: (data['total'] as int?) ?? 0,
           );
+        } else if (collection == 'vouchers') {
+          final amount = (data['amount'] as int?) ?? 0;
+          final voidOfId = data['voidOfId'] as String?;
+          final isVoid = voidOfId != null && voidOfId.trim().isNotEmpty;
+          delta = isVoid ? amount : -amount;
         }
         expect(
           delta,
@@ -395,6 +400,11 @@ void main() {
             refundMethod: (data['refundMethod'] as String?) ?? 'cash',
             total: (data['total'] as int?) ?? 0,
           );
+        } else if (collection == 'vouchers') {
+          final amount = (data['amount'] as int?) ?? 0;
+          final voidOfId = data['voidOfId'] as String?;
+          final isVoid = voidOfId != null && voidOfId.trim().isNotEmpty;
+          effective += isVoid ? amount : -amount;
         }
       }
       expect(effective, cutoff['expectedEffectiveBalance']);

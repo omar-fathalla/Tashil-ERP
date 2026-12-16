@@ -129,13 +129,56 @@
           ]
         },
         "expectedEntry": null
+      },
+      {
+        "label": "Customer receipt voucher (50.00 EGP collected)",
+        "collection": "vouchers",
+        "docId": "01J0000000VCH0000000000001",
+        "deviceSeq": 7,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "kind": "receipt",
+          "customerId": "01J0000000CVST0MER00000001",
+          "amount": 5000,
+          "method": "cash"
+        },
+        "expectedEntry": {
+          "entryId": "VOUCHER_01J0000000VCH0000000000001",
+          "partyType": "customer",
+          "sourceType": "VOUCHER",
+          "debit": 0,
+          "credit": 5000,
+          "deltaBalance": -5000
+        }
+      },
+      {
+        "label": "Void of customer receipt voucher (20.00 EGP reversed)",
+        "collection": "vouchers",
+        "docId": "01J0000000VCH0000000000002",
+        "deviceSeq": 8,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "kind": "receipt",
+          "customerId": "01J0000000CVST0MER00000001",
+          "amount": 2000,
+          "method": "cash",
+          "voidOfId": "01J0000000VCH0000000000001"
+        },
+        "expectedEntry": {
+          "entryId": "VOUCHER_01J0000000VCH0000000000002",
+          "partyType": "customer",
+          "sourceType": "VOUCHER",
+          "debit": 2000,
+          "credit": 0,
+          "deltaBalance": 2000
+        }
       }
     ],
-    "expectedFinalBalance": 11500,
+    "expectedFinalBalance": 8500,
     "offlineCutoffCheck": {
       "cachedServerBalance": 19000,
       "cachedAppliedSeq": 2,
-      "expectedEffectiveBalance": 11500
+      "expectedEffectiveBalance": 8500
     }
   },
   "supplierLedgerScenario": {
@@ -213,13 +256,34 @@
           "credit": 0,
           "deltaBalance": 8000
         }
+      },
+      {
+        "label": "Supplier payment voucher (150.00 EGP paid to supplier)",
+        "collection": "vouchers",
+        "docId": "01J0000000VCH0000000000003",
+        "deviceSeq": 5,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "kind": "payment",
+          "supplierId": "01J0000000SVPP71ER00000001",
+          "amount": 15000,
+          "method": "cash"
+        },
+        "expectedEntry": {
+          "entryId": "VOUCHER_01J0000000VCH0000000000003",
+          "partyType": "supplier",
+          "sourceType": "VOUCHER",
+          "debit": 15000,
+          "credit": 0,
+          "deltaBalance": 15000
+        }
       }
     ],
-    "expectedFinalBalance": -30000,
+    "expectedFinalBalance": -15000,
     "offlineCutoffCheck": {
       "cachedServerBalance": -50000,
       "cachedAppliedSeq": 2,
-      "expectedEffectiveBalance": -30000
+      "expectedEffectiveBalance": -15000
     }
   },
   "creditLimitCases": [

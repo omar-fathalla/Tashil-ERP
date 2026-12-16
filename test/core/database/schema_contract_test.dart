@@ -65,6 +65,7 @@ void main() {
           'shifts',
           'shift_closes',
           'cash_movements',
+          'vouchers',
           'sync_outbox',
           'sync_cursors',
           'sync_state',
@@ -72,7 +73,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 12);
+      expect(db.schemaVersion, 13);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '

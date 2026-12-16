@@ -15,34 +15,34 @@ void main() {
     });
 
     test(
-      'drift_schema_v12.json matches live AppDatabase at version 12',
+      'drift_schema_v13.json matches live AppDatabase at version 13',
       () async {
-        final connection = await verifier.startAt(12);
+        final connection = await verifier.startAt(13);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 12);
+        await verifier.migrateAndValidate(db, 13);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v12 preserving existing data (TAS2-39)',
+      'migrates cleanly from v1 to v13 preserving existing data (TAS2-46)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 12);
+        await verifier.migrateAndValidate(db, 13);
       },
     );
 
-    test('migrates cleanly from v11 to v12 adding party_balances.applied_seq '
-        '(TAS2-39)', () async {
-      final connection = await verifier.startAt(11);
+    test('migrates cleanly from v12 to v13 adding vouchers table '
+        '(TAS2-46)', () async {
+      final connection = await verifier.startAt(12);
       final db = AppDatabase(connection);
       addTearDown(db.close);
 
-      await verifier.migrateAndValidate(db, 12);
+      await verifier.migrateAndValidate(db, 13);
     });
 
     test(

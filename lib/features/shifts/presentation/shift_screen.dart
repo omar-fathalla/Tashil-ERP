@@ -385,6 +385,17 @@ class _ActiveShiftCard extends ConsumerWidget {
                 piastres: -summary.cashOut,
                 isNegativeHighlight: true,
               ),
+            if (summary.cashVoucherReceipts > 0)
+              _ShiftMetricRow(
+                label: 'تحصيل عملاء نقدي (${summary.voucherReceiptsCount})',
+                piastres: summary.cashVoucherReceipts,
+              ),
+            if (summary.cashVoucherPayments > 0)
+              _ShiftMetricRow(
+                label: 'سداد موردين نقدي (${summary.voucherPaymentsCount})',
+                piastres: -summary.cashVoucherPayments,
+                isNegativeHighlight: true,
+              ),
             if (summary.cardSales > 0)
               _ShiftMetricRow(
                 label: 'مبيعات بطاقة (خارج الدرج)',

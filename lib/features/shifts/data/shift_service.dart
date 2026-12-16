@@ -259,6 +259,8 @@ class ShiftService {
           'cashRefunds': summary.cashRefunds,
           'cashIn': summary.cashIn,
           'cashOut': summary.cashOut,
+          'cashVoucherReceipts': summary.cashVoucherReceipts,
+          'cashVoucherPayments': summary.cashVoucherPayments,
           'cashExpenses': summary.cashExpenses,
           'expectedCash': expectedCash,
           'countedCash': countedCash,
@@ -760,6 +762,8 @@ class ShiftService {
       creditRefunds: summary.creditRefunds,
       cashIn: summary.cashIn,
       cashOut: summary.cashOut,
+      cashVoucherReceipts: summary.cashVoucherReceipts,
+      cashVoucherPayments: summary.cashVoucherPayments,
       cashExpenses: shift.cashExpenses,
       salesCount: summary.salesCount,
       returnsCount: summary.returnsCount,
@@ -767,6 +771,8 @@ class ShiftService {
       partialReturnsCount: summary.partialReturnsCount,
       cashInCount: summary.cashInCount,
       cashOutCount: summary.cashOutCount,
+      voucherReceiptsCount: summary.voucherReceiptsCount,
+      voucherPaymentsCount: summary.voucherPaymentsCount,
     );
 
     return ShiftZReportData(
@@ -806,8 +812,11 @@ class ShiftService {
           'SELECT id FROM sale_returns WHERE shift_id = ? '
           'UNION ALL '
           'SELECT id FROM cash_movements WHERE shift_id = ? '
+          'UNION ALL '
+          'SELECT id FROM vouchers WHERE shift_id = ? '
           ')',
           variables: <Variable<Object>>[
+            Variable.withString(shiftId),
             Variable.withString(shiftId),
             Variable.withString(shiftId),
             Variable.withString(shiftId),
@@ -817,6 +826,7 @@ class ShiftService {
             _db.sales,
             _db.saleReturns,
             _db.cashMovements,
+            _db.vouchers,
           },
         )
         .watch()
@@ -842,6 +852,14 @@ class ShiftService {
         await (_db.select(_db.cashMovements)..where(
               (t) =>
                   t.shiftId.equals(shiftRow.id) &
+                  t.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ))
+            .get();
+    final voucherRows =
+        await (_db.select(_db.vouchers)..where(
+              (t) =>
+                  t.shiftId.equals(shiftRow.id) &
+                  t.method.equals('cash') &
                   t.syncStatus.isNotIn(_rejectedSyncStatuses),
             ))
             .get();
@@ -925,6 +943,30 @@ class ShiftService {
       }
     }
 
+    var cashVoucherReceipts = 0;
+    var cashVoucherPayments = 0;
+    var voucherReceiptsCount = 0;
+    var voucherPaymentsCount = 0;
+    for (final v in voucherRows) {
+      if (v.amount <= 0) continue;
+      final isVoid = v.voidOfId != null && v.voidOfId!.trim().isNotEmpty;
+      if (v.kind == 'receipt') {
+        if (isVoid) {
+          cashVoucherPayments += v.amount;
+        } else {
+          cashVoucherReceipts += v.amount;
+          voucherReceiptsCount++;
+        }
+      } else if (v.kind == 'payment') {
+        if (isVoid) {
+          cashVoucherReceipts += v.amount;
+        } else {
+          cashVoucherPayments += v.amount;
+          voucherPaymentsCount++;
+        }
+      }
+    }
+
     return ShiftCashSummary(
       openingCash: shiftRow.openingCash,
       cashSalesNet: cashSalesNet,
@@ -939,12 +981,16 @@ class ShiftService {
       creditRefunds: creditRefunds,
       cashIn: cashIn,
       cashOut: cashOut,
+      cashVoucherReceipts: cashVoucherReceipts,
+      cashVoucherPayments: cashVoucherPayments,
       salesCount: saleRows.length,
       returnsCount: returnRows.length,
       voidsCount: voidsCount,
       partialReturnsCount: partialReturnsCount,
       cashInCount: cashInCount,
       cashOutCount: cashOutCount,
+      voucherReceiptsCount: voucherReceiptsCount,
+      voucherPaymentsCount: voucherPaymentsCount,
     );
   }
 

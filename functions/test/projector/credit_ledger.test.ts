@@ -259,6 +259,8 @@ describe.skipIf(!hasFirestoreEmulator)(
       const sale1Id = ulids.next();
       const sale2Id = ulids.next();
       const saleReturnId = ulids.next();
+      const receiptVoucherId = ulids.next();
+      const paymentVoucherId = ulids.next();
 
       const purchaseData: Record<string, unknown> = {
         id: purchaseId,
@@ -375,6 +377,40 @@ describe.skipIf(!hasFirestoreEmulator)(
         ],
       };
 
+      const receiptVoucherData: Record<string, unknown> = {
+        id: receiptVoucherId,
+        voucherNo: "RCV-D1-00005",
+        companyId,
+        branchId,
+        deviceId,
+        deviceSeq: 5,
+        deviceTime: baseMs + 240_000,
+        businessDay: "20261216",
+        createdBy: cashierId,
+        kind: "receipt",
+        customerId,
+        supplierId: null,
+        amount: 5000,
+        method: "cash",
+      };
+
+      const paymentVoucherData: Record<string, unknown> = {
+        id: paymentVoucherId,
+        voucherNo: "PAY-D1-00006",
+        companyId,
+        branchId,
+        deviceId,
+        deviceSeq: 6,
+        deviceTime: baseMs + 300_000,
+        businessDay: "20261216",
+        createdBy: cashierId,
+        kind: "payment",
+        customerId: null,
+        supplierId,
+        amount: 20000,
+        method: "cash",
+      };
+
       // Write source documents into Firestore (simulating syncPush)
       await Promise.all([
         db.doc(`companies/${companyId}/purchases/${purchaseId}`).set(purchaseData),
@@ -383,9 +419,15 @@ describe.skipIf(!hasFirestoreEmulator)(
         db
           .doc(`companies/${companyId}/saleReturns/${saleReturnId}`)
           .set(saleReturnData),
+        db
+          .doc(`companies/${companyId}/vouchers/${receiptVoucherId}`)
+          .set(receiptVoucherData),
+        db
+          .doc(`companies/${companyId}/vouchers/${paymentVoucherId}`)
+          .set(paymentVoucherData),
       ]);
 
-      // Deliver seq 3 out-of-order BEFORE seq 1 & 2, then seq 1, seq 2, seq 4
+      // Deliver seq 3 out-of-order BEFORE seq 1 & 2, then seq 1, 2, 4, 5, 6
       await projectDeviceDocumentCore(db, {
         companyId,
         collection: "sales",
@@ -410,43 +452,70 @@ describe.skipIf(!hasFirestoreEmulator)(
         docId: saleReturnId,
         data: saleReturnData,
       });
+      await projectDeviceDocumentCore(db, {
+        companyId,
+        collection: "vouchers",
+        docId: receiptVoucherId,
+        data: receiptVoucherData,
+      });
+      await projectDeviceDocumentCore(db, {
+        companyId,
+        collection: "vouchers",
+        docId: paymentVoucherId,
+        data: paymentVoucherData,
+      });
 
-      // Re-projecting sale1Id must be 100% idempotent
+      // Re-projecting sale1Id and receiptVoucherId must be 100% idempotent
       await projectDeviceDocumentCore(db, {
         companyId,
         collection: "sales",
         docId: sale1Id,
         data: sale1Data,
       });
+      await projectDeviceDocumentCore(db, {
+        companyId,
+        collection: "vouchers",
+        docId: receiptVoucherId,
+        data: receiptVoucherData,
+      });
 
       const custBalSnap = await db
         .doc(`companies/${companyId}/partyBalances/customer_${customerId}`)
         .get();
       expect(custBalSnap.exists).toBe(true);
-      // 15000 + 4000 - 4000 = 15000
-      expect(custBalSnap.data()?.balance).toBe(15000);
-      expect(custBalSnap.data()?.lastSeqByDevice).toEqual({ [deviceId]: 4 });
+      // 15000 + 4000 - 4000 - 5000 = 10000
+      expect(custBalSnap.data()?.balance).toBe(10000);
+      expect(custBalSnap.data()?.lastSeqByDevice).toEqual({ [deviceId]: 5 });
 
       const suppBalSnap = await db
         .doc(`companies/${companyId}/partyBalances/supplier_${supplierId}`)
         .get();
       expect(suppBalSnap.exists).toBe(true);
-      expect(suppBalSnap.data()?.balance).toBe(-50000);
-      expect(suppBalSnap.data()?.lastSeqByDevice).toEqual({ [deviceId]: 1 });
+      // -50000 + 20000 = -30000
+      expect(suppBalSnap.data()?.balance).toBe(-30000);
+      expect(suppBalSnap.data()?.lastSeqByDevice).toEqual({ [deviceId]: 6 });
 
       // Account entries exist with deterministic IDs
-      const [e1, e2, e3, e4] = await Promise.all([
+      const [e1, e2, e3, e4, e5, e6] = await Promise.all([
         db.doc(`companies/${companyId}/accountEntries/PURCHASE_${purchaseId}`).get(),
         db.doc(`companies/${companyId}/accountEntries/SALE_${sale1Id}`).get(),
         db.doc(`companies/${companyId}/accountEntries/SALE_${sale2Id}`).get(),
         db
           .doc(`companies/${companyId}/accountEntries/SALE_RETURN_${saleReturnId}`)
           .get(),
+        db
+          .doc(`companies/${companyId}/accountEntries/VOUCHER_${receiptVoucherId}`)
+          .get(),
+        db
+          .doc(`companies/${companyId}/accountEntries/VOUCHER_${paymentVoucherId}`)
+          .get(),
       ]);
       expect(e1.exists && e1.data()?.credit === 50000).toBe(true);
       expect(e2.exists && e2.data()?.debit === 15000).toBe(true);
       expect(e3.exists && e3.data()?.debit === 4000).toBe(true);
       expect(e4.exists && e4.data()?.credit === 4000).toBe(true);
+      expect(e5.exists && e5.data()?.credit === 5000).toBe(true);
+      expect(e6.exists && e6.data()?.debit === 20000).toBe(true);
 
       // Full rebuild wipes and reproduces identical balances & entries
       await rebuildCompanyStockLevels(db, companyId);
@@ -457,10 +526,10 @@ describe.skipIf(!hasFirestoreEmulator)(
       const rebuiltSupp = await db
         .doc(`companies/${companyId}/partyBalances/supplier_${supplierId}`)
         .get();
-      expect(rebuiltCust.data()?.balance).toBe(15000);
-      expect(rebuiltCust.data()?.lastSeqByDevice).toEqual({ [deviceId]: 4 });
-      expect(rebuiltSupp.data()?.balance).toBe(-50000);
-      expect(rebuiltSupp.data()?.lastSeqByDevice).toEqual({ [deviceId]: 1 });
+      expect(rebuiltCust.data()?.balance).toBe(10000);
+      expect(rebuiltCust.data()?.lastSeqByDevice).toEqual({ [deviceId]: 5 });
+      expect(rebuiltSupp.data()?.balance).toBe(-30000);
+      expect(rebuiltSupp.data()?.lastSeqByDevice).toEqual({ [deviceId]: 6 });
     });
   }
 );

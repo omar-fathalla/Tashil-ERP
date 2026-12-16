@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/tables/core_tables.dart';
+import 'package:tashil_erp/core/database/tables/credit_tables.dart';
 import 'package:tashil_erp/core/database/tables/inventory_tables.dart';
 import 'package:tashil_erp/core/database/tables/parties_tables.dart';
 import 'package:tashil_erp/core/database/tables/pos_tables.dart';
@@ -65,6 +66,7 @@ part 'app_database.g.dart';
     Shifts,
     ShiftCloses,
     CashMovements,
+    Vouchers,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -112,8 +114,10 @@ class AppDatabase extends _$AppDatabase {
   /// reference table.
   /// Version `12` (`TAS2-39`, Step 13): adds `party_balances.applied_seq`
   /// tracking the highest projected `device_seq` for this device.
+  /// Version `13` (`TAS2-46`, Step 13): adds `vouchers` immutable receipt and
+  /// payment documents table.
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -186,6 +190,13 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 12 && to >= 12) {
         await m.addColumn(partyBalances, partyBalances.appliedSeq);
+      }
+      if (from < 13 && to >= 13) {
+        await m.createTable(vouchers);
+        await m.createIndex(idxVouchersBranchTime);
+        await m.createIndex(idxVouchersCustomerTime);
+        await m.createIndex(idxVouchersSupplierTime);
+        await m.createIndex(idxVouchersShiftTime);
       }
     },
     beforeOpen: (details) async {

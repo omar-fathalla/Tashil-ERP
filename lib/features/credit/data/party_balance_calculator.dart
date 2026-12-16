@@ -126,6 +126,25 @@ class PartyBalanceCalculator {
         }
       }
 
+      final customerVoucherRows =
+          await (_db.select(_db.vouchers)..where(
+                (t) =>
+                    t.kind.equals('receipt') &
+                    t.customerId.isNotNull() &
+                    t.customerId.isNotValue(kCashCustomerId) &
+                    t.syncStatus.isNotIn(_excludedSyncStatuses),
+              ))
+              .get();
+      for (final row in customerVoucherRows) {
+        final cid = row.customerId;
+        if (cid == null || cid.isEmpty || cid == kCashCustomerId) continue;
+        final cutoff = appliedSeqByParty[cid] ?? 0;
+        if (row.deviceSeq <= cutoff || row.amount <= 0) continue;
+        final isVoid = row.voidOfId != null && row.voidOfId!.trim().isNotEmpty;
+        balances[cid] =
+            (balances[cid] ?? 0) + (isVoid ? row.amount : -row.amount);
+      }
+
       balances.remove(kCashCustomerId);
       return balances;
     }
@@ -189,6 +208,24 @@ class PartyBalanceCalculator {
       }
     }
 
+    final supplierVoucherRows =
+        await (_db.select(_db.vouchers)..where(
+              (t) =>
+                  t.kind.equals('payment') &
+                  t.supplierId.isNotNull() &
+                  t.syncStatus.isNotIn(_excludedSyncStatuses),
+            ))
+            .get();
+    for (final row in supplierVoucherRows) {
+      final sid = row.supplierId;
+      if (sid == null || sid.isEmpty) continue;
+      final cutoff = appliedSeqByParty[sid] ?? 0;
+      if (row.deviceSeq <= cutoff || row.amount <= 0) continue;
+      final isVoid = row.voidOfId != null && row.voidOfId!.trim().isNotEmpty;
+      balances[sid] =
+          (balances[sid] ?? 0) + (isVoid ? -row.amount : row.amount);
+    }
+
     return balances;
   }
 
@@ -200,12 +237,14 @@ class PartyBalanceCalculator {
             _db.partyBalances,
             _db.sales,
             _db.saleReturns,
+            _db.vouchers,
           ]
         : <TableInfo<Table, Object?>>[
             _db.partyBalances,
             _db.purchases,
             _db.purchaseReturns,
             _db.purchaseVoids,
+            _db.vouchers,
           ];
     await for (final _ in _db.tableUpdates(
       TableUpdateQuery.onAllTables(watchedTables),
@@ -246,6 +285,21 @@ class PartyBalanceCalculator {
         refundMethod: row.refundMethod,
         total: row.total,
       );
+    }
+
+    final voucherRows =
+        await (_db.select(_db.vouchers)..where(
+              (t) =>
+                  t.kind.equals('receipt') &
+                  t.customerId.equals(customerId) &
+                  t.deviceSeq.isBiggerThanValue(appliedSeq) &
+                  t.syncStatus.isNotIn(_excludedSyncStatuses),
+            ))
+            .get();
+    for (final row in voucherRows) {
+      if (row.amount <= 0) continue;
+      final isVoid = row.voidOfId != null && row.voidOfId!.trim().isNotEmpty;
+      delta += isVoid ? row.amount : -row.amount;
     }
 
     return delta;
@@ -298,6 +352,21 @@ class PartyBalanceCalculator {
     for (final joined in await voidQuery.get()) {
       final row = joined.readTable(_db.purchaseVoids);
       if (row.total > 0) delta += row.total;
+    }
+
+    final voucherRows =
+        await (_db.select(_db.vouchers)..where(
+              (t) =>
+                  t.kind.equals('payment') &
+                  t.supplierId.equals(supplierId) &
+                  t.deviceSeq.isBiggerThanValue(appliedSeq) &
+                  t.syncStatus.isNotIn(_excludedSyncStatuses),
+            ))
+            .get();
+    for (final row in voucherRows) {
+      if (row.amount <= 0) continue;
+      final isVoid = row.voidOfId != null && row.voidOfId!.trim().isNotEmpty;
+      delta += isVoid ? -row.amount : row.amount;
     }
 
     return delta;
