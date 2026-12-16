@@ -1199,13 +1199,43 @@ class SalesService {
     return _mapSaleRow(row, voidRow: voidRow);
   }
 
+  /// Extracts a printed invoice number from a raw search query or scanned
+  /// receipt QR payload (`tashil://inv/<invoiceNo>?...`, `TAS2-25`, `TAS2-34`).
+  static String extractInvoiceNoFromQuery(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null &&
+        uri.scheme == 'tashil' &&
+        uri.host == 'inv' &&
+        uri.pathSegments.isNotEmpty) {
+      final segment = uri.pathSegments.first.trim();
+      if (segment.isNotEmpty) return segment;
+    }
+    return trimmed;
+  }
+
   /// Watches recent committed sales for [branchId], joining active void rows
   /// so voided invoices immediately display as cancelled without ever mutating
   /// `sales`.
   Stream<List<CommittedSale>> watchRecentSales({
     required String branchId,
     int limit = 50,
+  }) => watchSales(branchId: branchId, limit: limit);
+
+  /// Watches committed sales for [branchId] with optional Cairo [businessDay]
+  /// (`yyyyMMdd`) and [searchQuery] (matches invoice number — including scanned
+  /// `tashil://inv/...` QR strings — or customer name) (`TAS2-25`).
+  Stream<List<CommittedSale>> watchSales({
+    required String branchId,
+    String? businessDay,
+    String? searchQuery,
+    int limit = 100,
   }) {
+    final cleanDay = _cleanOptional(businessDay);
+    final extractedQuery = extractInvoiceNoFromQuery(searchQuery ?? '');
+    final normalizedQuery = extractedQuery.toLowerCase();
+
     final query =
         _db.select(_db.sales).join(<Join<HasResultSet, Object?>>[
             leftOuterJoin(
@@ -1215,9 +1245,15 @@ class SalesService {
                   _db.saleReturns.syncStatus.isNotIn(_rejectedSyncStatuses),
             ),
           ])
-          ..where(_db.sales.branchId.equals(branchId))
+          ..where(
+            cleanDay == null
+                ? _db.sales.branchId.equals(branchId)
+                : (_db.sales.branchId.equals(branchId) &
+                      _db.sales.businessDay.equals(cleanDay)),
+          )
           ..orderBy(<OrderingTerm>[OrderingTerm.desc(_db.sales.deviceTime)])
-          ..limit(limit);
+          ..limit(normalizedQuery.isEmpty ? limit : limit * 3);
+
     return query.watch().map((rows) {
       // Deduplicate by sale.id in case a malformed local fixture ever had two
       // void rows; keep newest ordering.
@@ -1226,9 +1262,19 @@ class SalesService {
       for (final r in rows) {
         final saleRow = r.readTable(_db.sales);
         if (!seen.add(saleRow.id)) continue;
+        if (normalizedQuery.isNotEmpty) {
+          final invMatch = saleRow.invoiceNo.toLowerCase().contains(
+            normalizedQuery,
+          );
+          final custMatch = saleRow.customerName.toLowerCase().contains(
+            normalizedQuery,
+          );
+          if (!invMatch && !custMatch) continue;
+        }
         out.add(
           _mapSaleRow(saleRow, voidRow: r.readTableOrNull(_db.saleReturns)),
         );
+        if (out.length >= limit) break;
       }
       return List<CommittedSale>.unmodifiable(out);
     });

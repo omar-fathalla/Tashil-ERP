@@ -24,6 +24,7 @@ import 'package:tashil_erp/features/parties/presentation/parties_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_screen.dart';
+import 'package:tashil_erp/features/pos/presentation/sales_history_screen.dart';
 import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_screen.dart';
@@ -189,6 +190,21 @@ class HomeScreen extends ConsumerWidget {
                 ),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const PosScreen()),
+                ),
+              ),
+            ),
+            const SizedBox(height: TashilSpacing.sm),
+            Card(
+              child: ListTile(
+                key: const Key('home_sales_history_tile'),
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('سجل الفواتير'),
+                subtitle: const Text('فواتير اليوم وإعادة الطباعة والإلغاء'),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SalesHistoryScreen(),
+                  ),
                 ),
               ),
             ),
