@@ -1199,13 +1199,64 @@ class SalesService {
     return _mapSaleRow(row, voidRow: voidRow);
   }
 
+  /// Extracts a printed invoice number from a raw search query or scanned
+  /// receipt QR payload (`tashil://inv/<invoiceNo>?...`, `TAS2-25`, `TAS2-34`).
+  static String extractInvoiceNoFromQuery(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null &&
+        uri.scheme == 'tashil' &&
+        uri.host == 'inv' &&
+        uri.pathSegments.isNotEmpty) {
+      final segment = uri.pathSegments.first.trim();
+      if (segment.isNotEmpty) return segment;
+    }
+    return trimmed;
+  }
+
   /// Watches recent committed sales for [branchId], joining active void rows
   /// so voided invoices immediately display as cancelled without ever mutating
   /// `sales`.
   Stream<List<CommittedSale>> watchRecentSales({
     required String branchId,
     int limit = 50,
+  }) => watchSales(branchId: branchId, limit: limit);
+
+  /// Watches committed sales for [branchId] with optional Cairo [businessDay]
+  /// (`yyyyMMdd`) and [searchQuery] (matches invoice number — including scanned
+  /// `tashil://inv/...` QR strings — or customer name) (`TAS2-25`).
+  ///
+  /// The search filter is pushed into the SQL `WHERE` clause before `LIMIT` so
+  /// older invoices beyond the newest [limit] rows are always discoverable.
+  Stream<List<CommittedSale>> watchSales({
+    required String branchId,
+    String? businessDay,
+    String? searchQuery,
+    int limit = 100,
   }) {
+    final cleanDay = _cleanOptional(businessDay);
+    final rawTrimmed = searchQuery?.trim() ?? '';
+    final isQrInvoiceLookup = rawTrimmed.startsWith('tashil://inv/');
+    final extractedQuery = extractInvoiceNoFromQuery(rawTrimmed);
+    final normalizedQuery = extractedQuery.toLowerCase();
+
+    var predicate = _db.sales.branchId.equals(branchId);
+    if (cleanDay != null) {
+      predicate = predicate & _db.sales.businessDay.equals(cleanDay);
+    }
+    if (normalizedQuery.isNotEmpty) {
+      if (isQrInvoiceLookup) {
+        predicate =
+            predicate & _db.sales.invoiceNo.lower().equals(normalizedQuery);
+      } else {
+        predicate =
+            predicate &
+            (_db.sales.invoiceNo.lower().contains(normalizedQuery) |
+                _db.sales.customerName.lower().contains(normalizedQuery));
+      }
+    }
+
     final query =
         _db.select(_db.sales).join(<Join<HasResultSet, Object?>>[
             leftOuterJoin(
@@ -1215,9 +1266,10 @@ class SalesService {
                   _db.saleReturns.syncStatus.isNotIn(_rejectedSyncStatuses),
             ),
           ])
-          ..where(_db.sales.branchId.equals(branchId))
+          ..where(predicate)
           ..orderBy(<OrderingTerm>[OrderingTerm.desc(_db.sales.deviceTime)])
           ..limit(limit);
+
     return query.watch().map((rows) {
       // Deduplicate by sale.id in case a malformed local fixture ever had two
       // void rows; keep newest ordering.

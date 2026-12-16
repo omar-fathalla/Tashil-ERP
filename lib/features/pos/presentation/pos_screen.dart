@@ -28,6 +28,7 @@ import 'package:tashil_erp/features/pos/presentation/pos_invoice_discount_sheet.
 import 'package:tashil_erp/features/pos/presentation/pos_line_editor_sheet.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_payment_screen.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
+import 'package:tashil_erp/features/pos/presentation/sales_history_screen.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
 import 'package:tashil_erp/features/scanning/barcode_scanner_listener.dart';
@@ -506,6 +507,16 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               tooltip: 'مسح باركود بالكاميرا',
               icon: const Icon(Icons.qr_code_scanner_outlined),
               onPressed: _openCameraScanner,
+            ),
+            IconButton(
+              key: const Key('pos_sales_history_button'),
+              tooltip: 'سجل الفواتير',
+              icon: const Icon(Icons.receipt_long_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SalesHistoryScreen(),
+                ),
+              ),
             ),
             IconButton(
               key: const Key('pos_held_carts_button'),

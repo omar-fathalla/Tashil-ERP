@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/misc.dart' show StreamProviderFamily;
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/role.dart' show cairoBusinessDay;
 import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/document_committer.dart';
@@ -251,4 +252,72 @@ final StreamProviderFamily<List<CommittedSaleReturn>, String>
 saleReturnsForSaleProvider = StreamProvider.autoDispose
     .family<List<CommittedSaleReturn>, String>((ref, saleId) {
       return ref.watch(salesServiceProvider).watchReturnsForSale(saleId);
+    });
+
+/// Date filter mode on the sales history screen (`TAS2-25`).
+enum SalesHistoryRange {
+  today('اليوم'),
+  all('الكل');
+
+  new(this.labelAr);
+
+  final String labelAr;
+}
+
+/// Active date range filter on the sales history screen (`TAS2-25`).
+class SalesHistoryRangeNotifier extends Notifier<SalesHistoryRange> {
+  @override
+  SalesHistoryRange build() => SalesHistoryRange.today;
+
+  void select(SalesHistoryRange range) {
+    if (state != range) state = range;
+  }
+}
+
+final NotifierProvider<SalesHistoryRangeNotifier, SalesHistoryRange>
+salesHistoryRangeProvider =
+    NotifierProvider.autoDispose<SalesHistoryRangeNotifier, SalesHistoryRange>(
+      SalesHistoryRangeNotifier.new,
+    );
+
+/// Active invoice search query on the sales history screen (`TAS2-25`).
+class SalesHistoryQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void update(String value) {
+    if (state != value) state = value;
+  }
+
+  void clear() => state = '';
+}
+
+final NotifierProvider<SalesHistoryQueryNotifier, String>
+salesHistoryQueryProvider =
+    NotifierProvider.autoDispose<SalesHistoryQueryNotifier, String>(
+      SalesHistoryQueryNotifier.new,
+    );
+
+/// Live filtered stream of committed POS invoices for the active branch
+/// (`TAS2-25`).
+final StreamProvider<List<CommittedSale>> filteredSalesHistoryProvider =
+    StreamProvider.autoDispose<List<CommittedSale>>((ref) {
+      final branchId = ref.watch(
+        deviceActivationProvider.select((s) => s.identity?.branchId),
+      );
+      if (branchId == null || branchId.isEmpty) {
+        return Stream<List<CommittedSale>>.value(const <CommittedSale>[]);
+      }
+      final range = ref.watch(salesHistoryRangeProvider);
+      final query = ref.watch(salesHistoryQueryProvider);
+      final businessDay = range == SalesHistoryRange.today
+          ? cairoBusinessDay(ref.watch(clockProvider)().toUtc())
+          : null;
+      return ref
+          .watch(salesServiceProvider)
+          .watchSales(
+            branchId: branchId,
+            businessDay: businessDay,
+            searchQuery: query,
+          );
     });
