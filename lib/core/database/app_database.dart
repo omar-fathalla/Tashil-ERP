@@ -105,8 +105,10 @@ class AppDatabase extends _$AppDatabase {
   /// Version `7` (`TAS2-21`, Step 11): adds `sales` and `sale_returns`.
   /// Version `8` (`TAS2-35`, Step 11): adds `shifts` and `shift_closes`.
   /// Version `9` (`TAS2-44`, Step 11): adds `cash_movements`.
+  /// Version `10` (`TAS2-44` hardening): adds nullable
+  /// `members.pin_approval_params` (public salt + iterations only, no secret).
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -168,6 +170,9 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(cashMovements);
         await m.createIndex(idxCashMovementsShiftTime);
         await m.createIndex(idxCashMovementsBranchTime);
+      }
+      if (from < 10 && to >= 10) {
+        await m.addColumn(members, members.pinApprovalParams);
       }
     },
     beforeOpen: (details) async {

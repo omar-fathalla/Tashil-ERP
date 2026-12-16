@@ -1,8 +1,15 @@
+import * as crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { SYSTEM_ROLES } from "../../src/core/permissions";
 import {
+  derivePinApprovalKeyFromParams,
+  derivePinApprovalSecret,
+  hashPin,
+} from "../../src/core/pin";
+import {
   authorizeCashMovementActor,
   authorizeShiftActor,
+  buildCashMovementApprovalSigningMessage,
   computeCashMovementApprovalSignature,
   isShiftDocumentCollection,
   MAX_MANAGER_APPROVAL_TTL_MS,
@@ -22,7 +29,6 @@ const OWNER_ID = "01J0000000MEMBER0000000001";
 const CASHIER_ID = "01J0000000MEMBER0000000002";
 const STOREKEEPER_ID = "01J0000000MEMBER0000000003";
 const MANAGER_ID = "01J0000000MEMBER0000000004";
-const PIN_HASH = "pbkdf2-sha256$100000$c2FsdA==$aGFzaA==";
 const NOW_MS = 1797415200000;
 
 const cashierRole = SYSTEM_ROLES.find((r) => r.id === "cashier")!;
@@ -271,6 +277,23 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       roleExists: true,
       roleData: { permissions: [...cashierRole.permissions] },
     };
+    // Separate PIN-derived approval secret (stored ONLY in server-only
+    // `memberApprovalSecrets/{id}`, NEVER synced to devices) vs synced `pinHash`.
+    const syncedPinHash = hashPin("1234", Buffer.from("fedcba9876543210", "utf8"));
+    const approvalSecret = derivePinApprovalSecret("1234", {
+      salt: Buffer.from("0123456789abcdef", "utf8"),
+      iterations: 10_000,
+    });
+    expect(approvalSecret.pinApprovalParams).toBe(
+      "pbkdf2-sha256$10000$MDEyMzQ1Njc4OWFiY2RlZg=="
+    );
+    expect(approvalSecret.approvalKeyB64).toBe(
+      "ixxYM1J8PQqA5j6d5jAkX8XLxDakMhAO4cNeFjzkuVE="
+    );
+    expect(
+      derivePinApprovalKeyFromParams("1234", approvalSecret.pinApprovalParams)
+    ).toBe(approvalSecret.approvalKeyB64);
+
     // Owner with missing role doc still passes via aligned `roleId === "owner"` shortcut.
     const ownerSnap = {
       memberExists: true,
@@ -279,7 +302,8 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
         status: "active",
         roleId: "owner",
         branchIds: [BRANCH_ID],
-        pinHash: PIN_HASH,
+        pinHash: syncedPinHash,
+        pinApprovalParams: approvalSecret.pinApprovalParams,
       },
       roleExists: false,
       roleData: undefined,
@@ -291,14 +315,15 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
         status: "active",
         roleId: "manager",
         branchIds: [BRANCH_ID],
-        pinHash: PIN_HASH,
+        pinHash: syncedPinHash,
+        pinApprovalParams: approvalSecret.pinApprovalParams,
       },
       roleExists: true,
       roleData: { permissions: [...managerRole.permissions] },
     };
 
     const validSignature = computeCashMovementApprovalSignature({
-      approverPinHash: PIN_HASH,
+      approvalKeyB64: approvalSecret.approvalKeyB64,
       branchId: BRANCH_ID,
       deviceId: DEVICE_ID,
       shiftId: SHIFT_ID,
@@ -312,7 +337,7 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       expiresAtMs: NOW_MS + MAX_MANAGER_APPROVAL_TTL_MS,
     });
     expect(validSignature).toBe(
-      "a81fcdcf8cdde65d7f45c2a5eba8608a0cc9677fba6756d1832a01ec9faaa54d"
+      "0fc518e8fdc9a9face28b7be5f4813a95a9db4e275a819aa8d1863438df4b207"
     );
     const validProof = {
       version: 1 as const,
@@ -330,11 +355,18 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       entityId: MOVEMENT_ID,
       deviceId: DEVICE_ID,
       branchId: BRANCH_ID,
+      details: {
+        shiftId: SHIFT_ID,
+        type: "cash_out",
+        amount: 15000,
+        reason: "توريد للمالك",
+      },
     };
 
     const baseCashOut = {
       actor: cashierSnap,
       approver: ownerSnap,
+      approverApprovalKeyB64: approvalSecret.approvalKeyB64,
       branchId: BRANCH_ID,
       deviceId: DEVICE_ID,
       docId: MOVEMENT_ID,
@@ -354,6 +386,7 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       authorizeCashMovementActor({
         ...baseCashOut,
         approver: null,
+        approverApprovalKeyB64: null,
         approvedBy: null,
         approvalProof: null,
         auditLogExists: false,
@@ -365,6 +398,7 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       authorizeCashMovementActor({
         ...baseCashOut,
         approver: null,
+        approverApprovalKeyB64: null,
         approvedBy: null,
         approvalProof: null,
         auditLogExists: false,
@@ -380,6 +414,54 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       })
     ).toEqual({ ok: false, reason: "manager_approval_proof_required" });
 
+    // CRITICAL: Proof signed with the device-synced `pinHash` (string OR raw
+    // derived bytes from `pinHash`) MUST be rejected!
+    const signingMessage = buildCashMovementApprovalSigningMessage({
+      branchId: BRANCH_ID,
+      deviceId: DEVICE_ID,
+      shiftId: SHIFT_ID,
+      movementId: MOVEMENT_ID,
+      type: "cash_out",
+      amount: 15000,
+      actorId: CASHIER_ID,
+      approverId: OWNER_ID,
+      auditLogId: AUDIT_LOG_ID,
+      approvedAtMs: NOW_MS,
+      expiresAtMs: NOW_MS + MAX_MANAGER_APPROVAL_TTL_MS,
+    });
+    const forgedWithPinHashString = crypto
+      .createHmac("sha256", Buffer.from(syncedPinHash, "utf8"))
+      .update(Buffer.from(signingMessage, "utf8"))
+      .digest("hex");
+    expect(
+      authorizeCashMovementActor({
+        ...baseCashOut,
+        approvalProof: { ...validProof, signature: forgedWithPinHashString },
+      })
+    ).toEqual({ ok: false, reason: "approval_proof_invalid" });
+
+    const pinHashDerivedPartB64 = syncedPinHash.split("$")[3]!;
+    const forgedWithPinHashBytes = computeCashMovementApprovalSignature({
+      approvalKeyB64: pinHashDerivedPartB64,
+      branchId: BRANCH_ID,
+      deviceId: DEVICE_ID,
+      shiftId: SHIFT_ID,
+      movementId: MOVEMENT_ID,
+      type: "cash_out",
+      amount: 15000,
+      actorId: CASHIER_ID,
+      approverId: OWNER_ID,
+      auditLogId: AUDIT_LOG_ID,
+      approvedAtMs: NOW_MS,
+      expiresAtMs: NOW_MS + MAX_MANAGER_APPROVAL_TTL_MS,
+    });
+    expect(
+      authorizeCashMovementActor({
+        ...baseCashOut,
+        approvalProof: { ...validProof, signature: forgedWithPinHashBytes },
+      })
+    ).toEqual({ ok: false, reason: "approval_proof_invalid" });
+
     // Tampered amount/signature MUST be rejected.
     expect(
       authorizeCashMovementActor({
@@ -388,7 +470,7 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       })
     ).toEqual({ ok: false, reason: "approval_proof_invalid" });
 
-    // Expired proof MUST be rejected.
+    // Sanity-check timestamp window rejection.
     expect(
       authorizeCashMovementActor({
         ...baseCashOut,
@@ -396,14 +478,11 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       })
     ).toEqual({ ok: false, reason: "approval_proof_expired" });
 
-    // Approver without stored pinHash MUST be rejected.
+    // Approver without server-only approvalKey MUST be rejected.
     expect(
       authorizeCashMovementActor({
         ...baseCashOut,
-        approver: {
-          ...ownerSnap,
-          memberData: { ...ownerSnap.memberData, pinHash: null },
-        },
+        approverApprovalKeyB64: null,
       })
     ).toEqual({ ok: false, reason: "approver_pin_not_configured" });
 
@@ -418,7 +497,8 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       })
     ).toEqual({ ok: false, reason: "approver_inactive" });
 
-    // Missing or mismatched server auditLogs record MUST be rejected.
+    // Missing or mismatched server auditLogs record (including amount/type)
+    // MUST be rejected.
     expect(
       authorizeCashMovementActor({
         ...baseCashOut,
@@ -429,7 +509,28 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
     expect(
       authorizeCashMovementActor({
         ...baseCashOut,
-        auditLogData: { ...validAuditLog, entityId: "01J0000000CASHMV0000000099" },
+        auditLogData: {
+          ...validAuditLog,
+          entityId: "01J0000000CASHMV0000000099",
+        },
+      })
+    ).toEqual({ ok: false, reason: "approval_audit_record_mismatch" });
+    expect(
+      authorizeCashMovementActor({
+        ...baseCashOut,
+        auditLogData: {
+          ...validAuditLog,
+          details: { ...validAuditLog.details, amount: 99999 },
+        },
+      })
+    ).toEqual({ ok: false, reason: "approval_audit_record_mismatch" });
+    expect(
+      authorizeCashMovementActor({
+        ...baseCashOut,
+        auditLogData: {
+          ...validAuditLog,
+          details: { ...validAuditLog.details, type: "cash_in" },
+        },
       })
     ).toEqual({ ok: false, reason: "approval_audit_record_mismatch" });
 
@@ -438,7 +539,7 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
 
     // Valid manager override also succeeds.
     const managerSig = computeCashMovementApprovalSignature({
-      approverPinHash: PIN_HASH,
+      approvalKeyB64: approvalSecret.approvalKeyB64,
       branchId: BRANCH_ID,
       deviceId: DEVICE_ID,
       shiftId: SHIFT_ID,

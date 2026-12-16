@@ -2872,6 +2872,18 @@ class $MembersTable extends Members with TableInfo<$MembersTable, MemberRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _pinApprovalParamsMeta = const VerificationMeta(
+    'pinApprovalParams',
+  );
+  @override
+  late final GeneratedColumn<String> pinApprovalParams =
+      GeneratedColumn<String>(
+        'pin_approval_params',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -2895,6 +2907,7 @@ class $MembersTable extends Members with TableInfo<$MembersTable, MemberRow> {
     roleId,
     branchIdsJson,
     pinHash,
+    pinApprovalParams,
     status,
   ];
   @override
@@ -2990,6 +3003,15 @@ class $MembersTable extends Members with TableInfo<$MembersTable, MemberRow> {
         pinHash.isAcceptableOrUnknown(data['pin_hash']!, _pinHashMeta),
       );
     }
+    if (data.containsKey('pin_approval_params')) {
+      context.handle(
+        _pinApprovalParamsMeta,
+        pinApprovalParams.isAcceptableOrUnknown(
+          data['pin_approval_params']!,
+          _pinApprovalParamsMeta,
+        ),
+      );
+    }
     if (data.containsKey('status')) {
       context.handle(
         _statusMeta,
@@ -3049,6 +3071,10 @@ class $MembersTable extends Members with TableInfo<$MembersTable, MemberRow> {
         DriftSqlType.string,
         data['${effectivePrefix}pin_hash'],
       ),
+      pinApprovalParams: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pin_approval_params'],
+      ),
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -3086,6 +3112,11 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
   final String branchIdsJson;
   final String? pinHash;
 
+  /// Public PBKDF2 salt + iteration parameters (`pbkdf2-sha256$<iter>$<salt>`)
+  /// used on-device to derive the ephemeral Manager PIN Override signing key
+  /// from the typed PIN; contains NO secret (`TAS2-44`).
+  final String? pinApprovalParams;
+
   /// `invited | active | disabled`.
   final String status;
   const MemberRow({
@@ -3100,6 +3131,7 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
     required this.roleId,
     required this.branchIdsJson,
     this.pinHash,
+    this.pinApprovalParams,
     required this.status,
   });
   @override
@@ -3124,6 +3156,9 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
     if (!nullToAbsent || pinHash != null) {
       map['pin_hash'] = Variable<String>(pinHash);
     }
+    if (!nullToAbsent || pinApprovalParams != null) {
+      map['pin_approval_params'] = Variable<String>(pinApprovalParams);
+    }
     map['status'] = Variable<String>(status);
     return map;
   }
@@ -3147,6 +3182,9 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
       pinHash: pinHash == null && nullToAbsent
           ? const Value.absent()
           : Value(pinHash),
+      pinApprovalParams: pinApprovalParams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinApprovalParams),
       status: Value(status),
     );
   }
@@ -3168,6 +3206,9 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
       roleId: serializer.fromJson<String>(json['roleId']),
       branchIdsJson: serializer.fromJson<String>(json['branchIdsJson']),
       pinHash: serializer.fromJson<String?>(json['pinHash']),
+      pinApprovalParams: serializer.fromJson<String?>(
+        json['pinApprovalParams'],
+      ),
       status: serializer.fromJson<String>(json['status']),
     );
   }
@@ -3186,6 +3227,7 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
       'roleId': serializer.toJson<String>(roleId),
       'branchIdsJson': serializer.toJson<String>(branchIdsJson),
       'pinHash': serializer.toJson<String?>(pinHash),
+      'pinApprovalParams': serializer.toJson<String?>(pinApprovalParams),
       'status': serializer.toJson<String>(status),
     };
   }
@@ -3202,6 +3244,7 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
     String? roleId,
     String? branchIdsJson,
     Value<String?> pinHash = const Value.absent(),
+    Value<String?> pinApprovalParams = const Value.absent(),
     String? status,
   }) => MemberRow(
     id: id ?? this.id,
@@ -3215,6 +3258,9 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
     roleId: roleId ?? this.roleId,
     branchIdsJson: branchIdsJson ?? this.branchIdsJson,
     pinHash: pinHash.present ? pinHash.value : this.pinHash,
+    pinApprovalParams: pinApprovalParams.present
+        ? pinApprovalParams.value
+        : this.pinApprovalParams,
     status: status ?? this.status,
   );
   MemberRow copyWithCompanion(MembersCompanion data) {
@@ -3234,6 +3280,9 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
           ? data.branchIdsJson.value
           : this.branchIdsJson,
       pinHash: data.pinHash.present ? data.pinHash.value : this.pinHash,
+      pinApprovalParams: data.pinApprovalParams.present
+          ? data.pinApprovalParams.value
+          : this.pinApprovalParams,
       status: data.status.present ? data.status.value : this.status,
     );
   }
@@ -3252,6 +3301,7 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
           ..write('roleId: $roleId, ')
           ..write('branchIdsJson: $branchIdsJson, ')
           ..write('pinHash: $pinHash, ')
+          ..write('pinApprovalParams: $pinApprovalParams, ')
           ..write('status: $status')
           ..write(')'))
         .toString();
@@ -3270,6 +3320,7 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
     roleId,
     branchIdsJson,
     pinHash,
+    pinApprovalParams,
     status,
   );
   @override
@@ -3287,6 +3338,7 @@ class MemberRow extends DataClass implements Insertable<MemberRow> {
           other.roleId == this.roleId &&
           other.branchIdsJson == this.branchIdsJson &&
           other.pinHash == this.pinHash &&
+          other.pinApprovalParams == this.pinApprovalParams &&
           other.status == this.status);
 }
 
@@ -3302,6 +3354,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
   final Value<String> roleId;
   final Value<String> branchIdsJson;
   final Value<String?> pinHash;
+  final Value<String?> pinApprovalParams;
   final Value<String> status;
   final Value<int> rowid;
   const MembersCompanion({
@@ -3316,6 +3369,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
     this.roleId = const Value.absent(),
     this.branchIdsJson = const Value.absent(),
     this.pinHash = const Value.absent(),
+    this.pinApprovalParams = const Value.absent(),
     this.status = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -3331,6 +3385,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
     required String roleId,
     this.branchIdsJson = const Value.absent(),
     this.pinHash = const Value.absent(),
+    this.pinApprovalParams = const Value.absent(),
     this.status = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -3351,6 +3406,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
     Expression<String>? roleId,
     Expression<String>? branchIdsJson,
     Expression<String>? pinHash,
+    Expression<String>? pinApprovalParams,
     Expression<String>? status,
     Expression<int>? rowid,
   }) {
@@ -3366,6 +3422,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
       if (roleId != null) 'role_id': roleId,
       if (branchIdsJson != null) 'branch_ids_json': branchIdsJson,
       if (pinHash != null) 'pin_hash': pinHash,
+      if (pinApprovalParams != null) 'pin_approval_params': pinApprovalParams,
       if (status != null) 'status': status,
       if (rowid != null) 'rowid': rowid,
     });
@@ -3383,6 +3440,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
     Value<String>? roleId,
     Value<String>? branchIdsJson,
     Value<String?>? pinHash,
+    Value<String?>? pinApprovalParams,
     Value<String>? status,
     Value<int>? rowid,
   }) {
@@ -3398,6 +3456,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
       roleId: roleId ?? this.roleId,
       branchIdsJson: branchIdsJson ?? this.branchIdsJson,
       pinHash: pinHash ?? this.pinHash,
+      pinApprovalParams: pinApprovalParams ?? this.pinApprovalParams,
       status: status ?? this.status,
       rowid: rowid ?? this.rowid,
     );
@@ -3439,6 +3498,9 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
     if (pinHash.present) {
       map['pin_hash'] = Variable<String>(pinHash.value);
     }
+    if (pinApprovalParams.present) {
+      map['pin_approval_params'] = Variable<String>(pinApprovalParams.value);
+    }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
@@ -3462,6 +3524,7 @@ class MembersCompanion extends UpdateCompanion<MemberRow> {
           ..write('roleId: $roleId, ')
           ..write('branchIdsJson: $branchIdsJson, ')
           ..write('pinHash: $pinHash, ')
+          ..write('pinApprovalParams: $pinApprovalParams, ')
           ..write('status: $status, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -28944,6 +29007,7 @@ typedef $$MembersTableCreateCompanionBuilder = MembersCompanion Function({
   required String roleId,
   Value<String> branchIdsJson,
   Value<String?> pinHash,
+  Value<String?> pinApprovalParams,
   Value<String> status,
   Value<int> rowid,
 });
@@ -28959,6 +29023,7 @@ typedef $$MembersTableUpdateCompanionBuilder = MembersCompanion Function({
   Value<String> roleId,
   Value<String> branchIdsJson,
   Value<String?> pinHash,
+  Value<String?> pinApprovalParams,
   Value<String> status,
   Value<int> rowid,
 });
@@ -29024,6 +29089,11 @@ class $$MembersTableFilterComposer
 
   ColumnFilters<String> get pinHash => $composableBuilder(
     column: $table.pinHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pinApprovalParams => $composableBuilder(
+    column: $table.pinApprovalParams,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -29097,6 +29167,11 @@ class $$MembersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pinApprovalParams => $composableBuilder(
+    column: $table.pinApprovalParams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -29149,6 +29224,11 @@ class $$MembersTableAnnotationComposer
   GeneratedColumn<String> get pinHash =>
       $composableBuilder(column: $table.pinHash, builder: (column) => column);
 
+  GeneratedColumn<String> get pinApprovalParams => $composableBuilder(
+    column: $table.pinApprovalParams,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
 }
@@ -29192,6 +29272,7 @@ class $$MembersTableTableManager
                 Value<String> roleId = const Value.absent(),
                 Value<String> branchIdsJson = const Value.absent(),
                 Value<String?> pinHash = const Value.absent(),
+                Value<String?> pinApprovalParams = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MembersCompanion(
@@ -29206,6 +29287,7 @@ class $$MembersTableTableManager
                 roleId: roleId,
                 branchIdsJson: branchIdsJson,
                 pinHash: pinHash,
+                pinApprovalParams: pinApprovalParams,
                 status: status,
                 rowid: rowid,
               ),
@@ -29222,6 +29304,7 @@ class $$MembersTableTableManager
                 required String roleId,
                 Value<String> branchIdsJson = const Value.absent(),
                 Value<String?> pinHash = const Value.absent(),
+                Value<String?> pinApprovalParams = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MembersCompanion.insert(
@@ -29236,6 +29319,7 @@ class $$MembersTableTableManager
                 roleId: roleId,
                 branchIdsJson: branchIdsJson,
                 pinHash: pinHash,
+                pinApprovalParams: pinApprovalParams,
                 status: status,
                 rowid: rowid,
               ),

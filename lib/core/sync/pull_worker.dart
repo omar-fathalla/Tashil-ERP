@@ -730,6 +730,9 @@ class PullWorker {
             roleId: _readString(d['roleId']),
             branchIdsJson: Value(jsonEncode(branchIds)),
             pinHash: Value(_readNullableString(d['pinHash'])),
+            pinApprovalParams: Value(
+              _readNullableString(d['pinApprovalParams']),
+            ),
             status: Value(_readString(d['status'], fallback: 'active')),
             revision: doc.revision,
             createdAt: doc.createdAtMs,

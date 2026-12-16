@@ -1136,15 +1136,31 @@ export const syncPush = onCall(
 
                 if (checked.collection === "cashMovements") {
                   let approverSnapshot = null;
+                  let approverApprovalKeyB64: string | null = null;
                   if (checked.approvedBy) {
-                    const approverMemberSnap = await tx.get(
-                      db.doc(
-                        `companies/${claims.companyId}/members/${checked.approvedBy}`
-                      )
-                    );
+                    const [approverMemberSnap, approverSecretSnap] =
+                      await Promise.all([
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/members/${checked.approvedBy}`
+                          )
+                        ),
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/memberApprovalSecrets/${checked.approvedBy}`
+                          )
+                        ),
+                      ]);
                     const approverMemberData = approverMemberSnap.exists
                       ? (approverMemberSnap.data() as Record<string, unknown>)
                       : undefined;
+                    const approverSecretData = approverSecretSnap.exists
+                      ? (approverSecretSnap.data() as Record<string, unknown>)
+                      : undefined;
+                    approverApprovalKeyB64 =
+                      typeof approverSecretData?.approvalKeyB64 === "string"
+                        ? approverSecretData.approvalKeyB64
+                        : null;
                     const approverRoleId =
                       typeof approverMemberData?.roleId === "string"
                         ? approverMemberData.roleId
@@ -1178,6 +1194,7 @@ export const syncPush = onCall(
                   const movementAuthz = authorizeCashMovementActor({
                     actor: actorSnapshot,
                     approver: approverSnapshot,
+                    approverApprovalKeyB64,
                     branchId: resolvedShiftBranch,
                     deviceId: claims.deviceId,
                     docId: item.docId,

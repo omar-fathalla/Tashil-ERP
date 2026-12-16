@@ -32,6 +32,7 @@ class Member {
     this.phone,
     this.branchIds = const <String>[],
     this.pinHash,
+    this.pinApprovalParams,
     this.revision = 1,
     this.deletedAtMs,
   });
@@ -55,6 +56,11 @@ class Member {
 
   /// Server-compatible PBKDF2-SHA256 PIN hash (`core-schema §2.5`).
   final String? pinHash;
+
+  /// Public PBKDF2 salt + iteration params (`pbkdf2-sha256$<iter>$<salt>`)
+  /// synced from Firestore for deriving ephemeral Manager PIN Override signing
+  /// keys from the typed PIN; contains NO secret (`TAS2-44`).
+  final String? pinApprovalParams;
 
   final MemberStatus status;
 
@@ -107,6 +113,7 @@ class Member {
     String? roleId,
     List<String>? branchIds,
     String? pinHash,
+    String? pinApprovalParams,
     MemberStatus? status,
     int? revision,
     int? updatedAtMs,
@@ -120,6 +127,7 @@ class Member {
       roleId: roleId ?? this.roleId,
       branchIds: branchIds ?? this.branchIds,
       pinHash: pinHash ?? this.pinHash,
+      pinApprovalParams: pinApprovalParams ?? this.pinApprovalParams,
       status: status ?? this.status,
       revision: revision ?? this.revision,
       createdAtMs: createdAtMs,

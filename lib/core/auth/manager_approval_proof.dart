@@ -6,35 +6,46 @@ import 'package:flutter/foundation.dart' show immutable;
 /// Schema version for cryptographic manager PIN override proofs (`TAS2-44`).
 const int kManagerApprovalProofVersion = 1;
 
-/// Maximum lifetime of an on-device Manager PIN Override verification before
-/// the operation must be committed (5 minutes, offline-safe against
-/// `deviceTime`).
+/// Client-clock sanity window for an on-device Manager PIN Override
+/// verification before committing the operation (5 minutes).
+///
+/// Note: replay and substitution protection is enforced cryptographically by
+/// binding `movementId` + `auditLogId` + `shiftId` + `amount` + `type` into
+/// the HMAC signature (paired with immutable Firestore `tx.create`), NOT by
+/// comparing client-supplied timestamps.
 const int kManagerApprovalTtlMs = 5 * 60 * 1000;
 
 /// Small backward clock tolerance between verification and commit (1 minute).
 const int kManagerApprovalClockSlackMs = 60 * 1000;
 
-/// Short-lived proof issued exclusively by `AuthorizationService` immediately
-/// after verifying a manager/owner's PIN against their stored PBKDF2
-/// `pinHash` on-device (`TAS2-44`).
+/// Ephemeral in-memory proof issued exclusively by `AuthorizationService`
+/// immediately after verifying a manager/owner's PIN on-device (`TAS2-44`).
+///
+/// Holds [approvalKeyB64] — a 32-byte key derived from the plaintext PIN the
+/// manager just typed and the member's public `pinApprovalParams` salt. This
+/// key is NEVER stored on the device; it is used once to sign the movement
+/// payload and dropped immediately.
 @immutable
 class ManagerPinVerification {
   const new({
     required this.approverMemberId,
     required this.approverName,
-    required this.approverPinHash,
+    required this.approvalKeyB64,
     required this.verifiedAtMs,
     required this.expiresAtMs,
   });
 
   final String approverMemberId;
   final String approverName;
-  final String approverPinHash;
+
+  /// Ephemeral 32-byte base64 key derived from the typed PIN + separate
+  /// `approvalSalt`. Never persisted to Drift or disk.
+  final String approvalKeyB64;
   final int verifiedAtMs;
   final int expiresAtMs;
 
-  /// Returns `true` when this verification window is invalid or expired at
-  /// [nowMs].
+  /// Client-clock sanity check for whether this ephemeral verification is
+  /// still within its commit window at [nowMs].
   bool isExpiredAt(int nowMs) =>
       expiresAtMs <= verifiedAtMs ||
       expiresAtMs - verifiedAtMs > kManagerApprovalTtlMs ||
@@ -44,7 +55,8 @@ class ManagerPinVerification {
 
 /// Serializable, movement-bound cryptographic approval proof embedded in the
 /// `cashMovements/{id}` outbox payload and verified server-side by `syncPush`
-/// (`functions/src/core/shifts.ts`).
+/// (`functions/src/core/shifts.ts`) against the server-only
+/// `companies/{cid}/memberApprovalSecrets/{approverId}.approvalKeyB64`.
 @immutable
 class ManagerApprovalProof {
   const new({
@@ -102,11 +114,14 @@ String buildCashMovementApprovalSigningMessage({
       '|$expiresAtMs';
 }
 
-/// Computes the hex HMAC-SHA256 signature binding a verified manager PIN
-/// override (`approverPinHash`) to one specific cash movement and its
+/// Computes the hex HMAC-SHA256 signature binding the manager's ephemeral
+/// PIN-derived 32-byte [approvalKeyB64] to one specific cash movement and its
 /// accompanying `auditLogs/{auditLogId}` entry.
+///
+/// Mirrors `computeCashMovementApprovalSignature` in
+/// `functions/src/core/shifts.ts` byte-for-byte.
 String computeCashMovementApprovalSignature({
-  required String approverPinHash,
+  required String approvalKeyB64,
   required String branchId,
   required String deviceId,
   required String shiftId,
@@ -119,6 +134,7 @@ String computeCashMovementApprovalSignature({
   required int approvedAtMs,
   required int expiresAtMs,
 }) {
+  final keyBytes = base64Decode(approvalKeyB64);
   final message = buildCashMovementApprovalSigningMessage(
     branchId: branchId,
     deviceId: deviceId,
@@ -132,7 +148,7 @@ String computeCashMovementApprovalSignature({
     approvedAtMs: approvedAtMs,
     expiresAtMs: expiresAtMs,
   );
-  final hmac = Hmac(sha256, utf8.encode(approverPinHash));
+  final hmac = Hmac(sha256, keyBytes);
   return hmac.convert(utf8.encode(message)).toString();
 }
 
@@ -149,7 +165,7 @@ ManagerApprovalProof buildCashMovementApprovalProof({
   required String auditLogId,
 }) {
   final signature = computeCashMovementApprovalSignature(
-    approverPinHash: verification.approverPinHash,
+    approvalKeyB64: verification.approvalKeyB64,
     branchId: branchId,
     deviceId: deviceId,
     shiftId: shiftId,

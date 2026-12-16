@@ -122,6 +122,77 @@ Future<String> hashPinAsync(
 Future<bool> verifyPinAsync(String pin, String encodedHash) =>
     Isolate.run(() => verifyPin(pin, encodedHash));
 
+/// Generates public PBKDF2 derivation parameters
+/// (`pbkdf2-sha256$<iter>$<salt>`) for an independent Manager PIN Override
+/// approval key (`TAS2-44`).
+///
+/// Contains NO secret — only the salt and iteration count.
+String generatePinApprovalParams({
+  Uint8List? salt,
+  int iterations = kDefaultPinIterations,
+  Random? random,
+}) {
+  if (iterations < kMinPinIterations || iterations > kMaxPinIterations) {
+    throw ArgumentError.value(
+      iterations,
+      'iterations',
+      'Iterations must be between $kMinPinIterations and $kMaxPinIterations.',
+    );
+  }
+  final actualSalt = salt ?? _randomBytes(_kSaltBytes, random);
+  if (actualSalt.isEmpty) {
+    throw ArgumentError.value(salt, 'salt', 'Salt must not be empty.');
+  }
+  return '$kPinHashScheme\$$iterations\$${base64Encode(actualSalt)}';
+}
+
+/// Derives the ephemeral base64 32-byte Manager PIN Override approval key from
+/// a manager's just-typed plaintext [pin] and the public [pinApprovalParams]
+/// (`pbkdf2-sha256$<iterations>$<approvalSaltB64>`).
+///
+/// Mirrors `derivePinApprovalKeyFromParams` in `functions/src/core/pin.ts`
+/// byte-for-byte. The returned key MUST remain ephemeral in memory and MUST
+/// NEVER be persisted to SQLite or disk (`TAS2-44`).
+String? derivePinApprovalKey(String pin, String pinApprovalParams) {
+  if (!isValidPin(pin)) return null;
+  final parts = pinApprovalParams.split(r'$');
+  if (parts.length != 3) return null;
+  final scheme = parts[0];
+  final iterStr = parts[1];
+  final saltB64 = parts[2];
+  if (scheme != kPinHashScheme) return null;
+
+  final iterations = int.tryParse(iterStr);
+  if (iterations == null ||
+      iterations < kMinPinIterations ||
+      iterations > kMaxPinIterations) {
+    return null;
+  }
+
+  final Uint8List salt;
+  try {
+    salt = base64Decode(saltB64);
+  } on FormatException {
+    return null;
+  }
+  if (salt.isEmpty) return null;
+
+  final derived = _pbkdf2HmacSha256(
+    password: utf8.encode(pin),
+    salt: salt,
+    iterations: iterations,
+    keyLength: _kKeyLength,
+  );
+  return base64Encode(derived);
+}
+
+/// Runs [derivePinApprovalKey] on a background worker isolate so 100k PBKDF2
+/// iterations never freeze the UI on SUNMI V3 hardware.
+Future<String?> derivePinApprovalKeyAsync(
+  String pin,
+  String pinApprovalParams,
+) => Isolate.run(() => derivePinApprovalKey(pin, pinApprovalParams));
+
 Uint8List _randomBytes(int length, Random? random) {
   final rng = random ?? Random.secure();
   final bytes = Uint8List(length);

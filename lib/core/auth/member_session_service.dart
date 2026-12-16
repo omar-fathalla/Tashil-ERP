@@ -207,12 +207,16 @@ class MemberSessionService {
 
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
     final hashed = await _hashPin(pin, iterations: hashIterations);
+    final approvalParams = generatePinApprovalParams(
+      iterations: hashIterations,
+    );
     final member = Member(
       id: _ulidFactory.next(nowMs),
       displayName: trimmedName,
       phone: phone?.trim().isEmpty ?? true ? null : phone!.trim(),
       roleId: SystemRoleId.owner,
       pinHash: hashed,
+      pinApprovalParams: approvalParams,
       status: MemberStatus.active,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,

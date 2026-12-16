@@ -4,6 +4,7 @@ import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/drift_role_store.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/pin_hasher.dart';
 import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/auth/role_repository.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
@@ -40,6 +41,13 @@ final sensitiveAuditRepositoryProvider = Provider<SensitiveAuditRepository>(
 /// company claims (`mods`) once Step 05 sync lands.
 final enabledModulesProvider = Provider<Set<String>>((ref) => AppModule.all);
 
+/// Off-UI-thread PIN-to-approval-key deriver (`Isolate.run` in production;
+/// overridable in widget tests so fake-async `pumpAndSettle` never stalls on an
+/// OS isolate).
+final pinApprovalKeyDeriverProvider = Provider<PinApprovalKeyDeriverFn>(
+  (ref) => derivePinApprovalKeyAsync,
+);
+
 /// Central fine-grained authorization, Manager PIN Override, and sensitive
 /// audit logging service (`TAS2-36`).
 final authorizationServiceProvider = Provider<AuthorizationService>(
@@ -49,6 +57,7 @@ final authorizationServiceProvider = Provider<AuthorizationService>(
     sessionService: ref.watch(memberSessionServiceProvider),
     enabledModules: () => ref.read(enabledModulesProvider),
     now: ref.watch(clockProvider),
+    approvalKeyDeriver: ref.watch(pinApprovalKeyDeriverProvider),
   ),
 );
 

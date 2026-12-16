@@ -116,13 +116,20 @@ _seedDb(AppDatabase db) async {
   }
 
   final ownerPinHash = hashPin('1234', iterations: kMinPinIterations);
+  final ownerApprovalParams = generatePinApprovalParams(
+    iterations: kMinPinIterations,
+  );
   final cashierPinHash = hashPin('5678', iterations: kMinPinIterations);
+  final cashierApprovalParams = generatePinApprovalParams(
+    iterations: kMinPinIterations,
+  );
   final owner = Member(
     id: _ownerId,
     displayName: 'محمد المدير',
     roleId: SystemRoleId.owner,
     branchIds: const [_branchId],
     pinHash: ownerPinHash,
+    pinApprovalParams: ownerApprovalParams,
     status: MemberStatus.active,
     createdAtMs: _nowMs,
     updatedAtMs: _nowMs,
@@ -133,6 +140,7 @@ _seedDb(AppDatabase db) async {
     roleId: SystemRoleId.cashier,
     branchIds: const [_branchId],
     pinHash: cashierPinHash,
+    pinApprovalParams: cashierApprovalParams,
     status: MemberStatus.active,
     createdAtMs: _nowMs,
     updatedAtMs: _nowMs,
@@ -143,6 +151,7 @@ _seedDb(AppDatabase db) async {
     roleId: SystemRoleId.storekeeper,
     branchIds: const [_branchId],
     pinHash: cashierPinHash,
+    pinApprovalParams: cashierApprovalParams,
     status: MemberStatus.active,
     createdAtMs: _nowMs,
     updatedAtMs: _nowMs,
@@ -157,6 +166,7 @@ _seedDb(AppDatabase db) async {
             roleId: m.roleId,
             branchIdsJson: const Value('["$_branchId"]'),
             pinHash: Value(m.pinHash),
+            pinApprovalParams: Value(m.pinApprovalParams),
             revision: 1,
             createdAt: _nowMs,
             updatedAt: _nowMs,
@@ -289,7 +299,13 @@ void main() {
           ),
         );
 
-        // 2c) Expired or forged pinHash verification is rejected.
+        final ownerApprovalKey = derivePinApprovalKey(
+          '1234',
+          owner.pinApprovalParams!,
+        )!;
+        expect(ownerApprovalKey, isNot(equals(owner.pinHash)));
+
+        // 2c) Expired or malformed approval key is rejected.
         await expectLater(
           service.recordCashMovement(
             shiftId: openShift.id,
@@ -300,7 +316,7 @@ void main() {
             managerApproval: ManagerPinVerification(
               approverMemberId: _ownerId,
               approverName: owner.displayName,
-              approverPinHash: owner.pinHash!,
+              approvalKeyB64: ownerApprovalKey,
               verifiedAtMs: _nowMs - kManagerApprovalTtlMs - 1000,
               expiresAtMs: _nowMs - 1000,
             ),
@@ -316,6 +332,7 @@ void main() {
             ),
           ),
         );
+        // Synced `pinHash` is NOT a valid 32-byte base64 approval key.
         await expectLater(
           service.recordCashMovement(
             shiftId: openShift.id,
@@ -326,7 +343,7 @@ void main() {
             managerApproval: ManagerPinVerification(
               approverMemberId: _ownerId,
               approverName: owner.displayName,
-              approverPinHash: r'pbkdf2-sha256$10000$ZmFrZQ==$ZmFrZQ==',
+              approvalKeyB64: owner.pinHash!,
               verifiedAtMs: _nowMs,
               expiresAtMs: _nowMs + kManagerApprovalTtlMs,
             ),
@@ -343,12 +360,12 @@ void main() {
           ),
         );
 
-        // 3) Cashier withdraws 150.00 EGP with verified manager PIN proof ->
+        // 3) Cashier withdraws 150.00 EGP with PIN-derived approval key ->
         //    succeeds, commits auditLogs BEFORE cashMovements in one tx.
         final validApproval = ManagerPinVerification(
           approverMemberId: _ownerId,
           approverName: owner.displayName,
-          approverPinHash: owner.pinHash!,
+          approvalKeyB64: ownerApprovalKey,
           verifiedAtMs: _nowMs,
           expiresAtMs: _nowMs + kManagerApprovalTtlMs,
         );
@@ -384,7 +401,7 @@ void main() {
         expect(
           proof['signature'],
           computeCashMovementApprovalSignature(
-            approverPinHash: owner.pinHash!,
+            approvalKeyB64: ownerApprovalKey,
             branchId: _branchId,
             deviceId: _deviceId,
             shiftId: openShift.id,
@@ -473,6 +490,10 @@ void main() {
         );
         expect(directOut.amount, 5000);
 
+        final ownerApprovalKey = derivePinApprovalKey(
+          '1234',
+          owner.pinApprovalParams!,
+        )!;
         final approvedOut = await service.recordCashMovement(
           shiftId: openShift.id,
           branchId: _branchId,
@@ -482,7 +503,7 @@ void main() {
           managerApproval: ManagerPinVerification(
             approverMemberId: _ownerId,
             approverName: owner.displayName,
-            approverPinHash: owner.pinHash!,
+            approvalKeyB64: ownerApprovalKey,
             verifiedAtMs: _nowMs,
             expiresAtMs: _nowMs + kManagerApprovalTtlMs,
           ),
@@ -505,7 +526,7 @@ void main() {
             managerApproval: ManagerPinVerification(
               approverMemberId: _ownerId,
               approverName: owner.displayName,
-              approverPinHash: owner.pinHash!,
+              approvalKeyB64: ownerApprovalKey,
               verifiedAtMs: _nowMs,
               expiresAtMs: _nowMs + kManagerApprovalTtlMs,
             ),
@@ -524,27 +545,34 @@ void main() {
       },
     );
 
-    test('matches canonical TypeScript HMAC approval signature vector', () {
-      final sig = computeCashMovementApprovalSignature(
-        approverPinHash: r'pbkdf2-sha256$100000$c2FsdA==$aGFzaA==',
-        branchId: _branchId,
-        deviceId: _deviceId,
-        shiftId: '01J0000000SH1FT00000000001',
-        movementId: '01J0000000CASHMV0000000001',
-        typeCode: 'cash_out',
-        amount: 15000,
-        actorId: _cashierId,
-        approverId: _ownerId,
-        auditLogId: '01J0000000AUD1T00000000001',
-        approvedAtMs: 1797415200000,
-        expiresAtMs: 1797415500000,
-      );
-      expect(sig, hasLength(64));
-      expect(
-        sig,
-        'a81fcdcf8cdde65d7f45c2a5eba8608a0cc9677fba6756d1832a01ec9faaa54d',
-      );
-    });
+    test(
+      'matches canonical TypeScript PIN-derived approvalKey & HMAC vector',
+      () {
+        const params = r'pbkdf2-sha256$10000$MDEyMzQ1Njc4OWFiY2RlZg==';
+        final keyB64 = derivePinApprovalKey('1234', params);
+        expect(keyB64, 'ixxYM1J8PQqA5j6d5jAkX8XLxDakMhAO4cNeFjzkuVE=');
+
+        final sig = computeCashMovementApprovalSignature(
+          approvalKeyB64: keyB64!,
+          branchId: _branchId,
+          deviceId: _deviceId,
+          shiftId: '01J0000000SH1FT00000000001',
+          movementId: '01J0000000CASHMV0000000001',
+          typeCode: 'cash_out',
+          amount: 15000,
+          actorId: _cashierId,
+          approverId: _ownerId,
+          auditLogId: '01J0000000AUD1T00000000001',
+          approvedAtMs: 1797415200000,
+          expiresAtMs: 1797415500000,
+        );
+        expect(sig, hasLength(64));
+        expect(
+          sig,
+          '0fc518e8fdc9a9face28b7be5f4813a95a9db4e275a819aa8d1863438df4b207',
+        );
+      },
+    );
 
     test('validates positive amount and non-empty reason', () async {
       await expectLater(
@@ -630,6 +658,9 @@ void main() {
               ),
               sensitiveAuditRepositoryProvider.overrideWithValue(auditRepo),
               memberSessionServiceProvider.overrideWithValue(sessionService),
+              pinApprovalKeyDeriverProvider.overrideWithValue(
+                (pin, params) async => derivePinApprovalKey(pin, params),
+              ),
               memberSessionProvider.overrideWith(
                 () => _FixedMemberSessionNotifier(seeded.cashier, allMembers),
               ),

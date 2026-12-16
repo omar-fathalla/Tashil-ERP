@@ -391,11 +391,18 @@ export function buildCashMovementApprovalSigningMessage(options: {
 }
 
 /**
- * Computes the hex HMAC-SHA256 signature for a cash-movement manager PIN
- * override proof (`TAS2-44`).
+ * Computes the hex HMAC-SHA256 signature for a cash-movement Manager PIN
+ * Override proof using the server-only 32-byte PIN-derived approval key
+ * (`approvalKeyB64`, derived from the manager's PIN + separate `approvalSalt`
+ * and NEVER synced to devices).
+ *
+ * Replay and substitution prevention is enforced cryptographically by binding
+ * `branchId`, `deviceId`, `shiftId`, `movementId`, `type`, `amount`,
+ * `actorId`, `approverId`, and `auditLogId` into the signed message (paired
+ * with Firestore `tx.create` immutability on `cashMovements/{movementId}`).
  */
 export function computeCashMovementApprovalSignature(options: {
-  readonly approverPinHash: string;
+  readonly approvalKeyB64: string;
   readonly branchId: string;
   readonly deviceId: string;
   readonly shiftId: string;
@@ -408,26 +415,38 @@ export function computeCashMovementApprovalSignature(options: {
   readonly approvedAtMs: number;
   readonly expiresAtMs: number;
 }): string {
+  const keyBytes = Buffer.from(options.approvalKeyB64, "base64");
   const message = buildCashMovementApprovalSigningMessage(options);
   return crypto
-    .createHmac("sha256", Buffer.from(options.approverPinHash, "utf8"))
+    .createHmac("sha256", keyBytes)
     .update(Buffer.from(message, "utf8"))
     .digest("hex");
 }
 
 /**
- * Authorizes a `cashMovements` (`cash_in` or `cash_out`) actor or verifies
- * cryptographic Manager PIN Override proof + accompanying server `auditLogs`
- * record (`shifts.cash_in` / `shifts.cash_out`, `TAS2-44`).
+ * Authorizes a `cashMovements` (`cash_in` or `cash_out`) actor or verifies a
+ * Manager PIN Override proof signed with the approver's server-only
+ * PIN-derived `approvalKeyB64` (`companies/{cid}/memberApprovalSecrets/{id}`,
+ * `shifts.cash_in` / `shifts.cash_out`, `TAS2-44`).
  *
- * Server NEVER trusts a bare client-sent `approvedBy`: when the actor lacks
- * direct permission, the movement MUST carry a valid short-lived
- * `approvalProof` signed with the approver's stored `pinHash` AND a matching
- * `companies/{cid}/auditLogs/{auditLogId}` record.
+ * Security notes:
+ * - Server NEVER trusts a bare client-sent `approvedBy` and NEVER uses the
+ *   device-synced `pinHash` as the HMAC key. Only someone who entered the
+ *   manager's plaintext PIN on-device can derive `approvalKeyB64` from the
+ *   public `pinApprovalParams` salt.
+ * - Replay/substitution protection comes from binding `movementId` +
+ *   `auditLogId` + `shiftId` + `amount` + `type` into the HMAC signature
+ *   combined with immutable `tx.create`. The `approvedAtMs`/`expiresAtMs`
+ *   comparison against `deviceTimeMs` is a client-clock sanity check only
+ *   (since the offline client supplies all three timestamps).
+ * - Cross-checking `companies/{cid}/auditLogs/{auditLogId}` (including
+ *   `amount`, `type`, and `shiftId`) is defense-in-depth audit-trail
+ *   consistency so the audit log cannot disagree with the movement.
  */
 export function authorizeCashMovementActor(options: {
   readonly actor: PosActorSnapshot;
   readonly approver: PosActorSnapshot | null;
+  readonly approverApprovalKeyB64: string | null;
   readonly branchId: string;
   readonly deviceId: string;
   readonly docId: string;
@@ -484,7 +503,10 @@ export function authorizeCashMovementActor(options: {
     permission
   );
   if (!approverCheck.ok) {
-    if (approverCheck.reason === "actor_inactive" || approverCheck.reason === "actor_not_found") {
+    if (
+      approverCheck.reason === "actor_inactive" ||
+      approverCheck.reason === "actor_not_found"
+    ) {
       return { ok: false, reason: "approver_inactive" };
     }
     if (approverCheck.reason === "actor_branch_forbidden") {
@@ -493,16 +515,22 @@ export function authorizeCashMovementActor(options: {
     return { ok: false, reason: deniedCode };
   }
 
-  // Verify approver has a configured PBKDF2 PIN hash on the server.
-  const storedPinHash =
-    typeof options.approver.memberData?.pinHash === "string"
-      ? options.approver.memberData.pinHash.trim()
+  // Verify approver has a server-only PIN-derived approval key (NEVER synced
+  // to devices; distinct from offline `pinHash`).
+  const approvalKeyB64 =
+    typeof options.approverApprovalKeyB64 === "string"
+      ? options.approverApprovalKeyB64.trim()
       : "";
-  if (storedPinHash.length === 0) {
+  if (
+    approvalKeyB64.length === 0 ||
+    Buffer.from(approvalKeyB64, "base64").length !== 32
+  ) {
     return { ok: false, reason: "approver_pin_not_configured" };
   }
 
-  // Verify short-lived approval timing window against movement `deviceTimeMs`.
+  // Client-clock sanity check on approval timestamps (not a server-enforced
+  // expiry guarantee; replay protection is enforced by the movementId +
+  // auditLogId signature binding and immutable tx.create).
   const ttlMs = proof.expiresAtMs - proof.approvedAtMs;
   if (
     ttlMs <= 0 ||
@@ -513,9 +541,9 @@ export function authorizeCashMovementActor(options: {
     return { ok: false, reason: "approval_proof_expired" };
   }
 
-  // Verify constant-time HMAC-SHA256 signature bound to every movement field.
+  // Verify constant-time HMAC-SHA256 signature using the server-only key.
   const expectedSig = computeCashMovementApprovalSignature({
-    approverPinHash: storedPinHash,
+    approvalKeyB64,
     branchId: options.branchId,
     deviceId: options.deviceId,
     shiftId: options.shiftId,
@@ -537,7 +565,8 @@ export function authorizeCashMovementActor(options: {
     return { ok: false, reason: "approval_proof_invalid" };
   }
 
-  // Cross-check the synced PIN-verification audit record server-side.
+  // Defense-in-depth audit-trail consistency check so the audit log cannot
+  // disagree with the movement's actor, approver, amount, or type.
   if (!options.auditLogExists || !options.auditLogData) {
     return { ok: false, reason: "approval_audit_record_missing" };
   }
@@ -550,6 +579,21 @@ export function authorizeCashMovementActor(options: {
     audit.entityId !== options.docId ||
     audit.deviceId !== options.deviceId ||
     audit.branchId !== options.branchId
+  ) {
+    return { ok: false, reason: "approval_audit_record_mismatch" };
+  }
+
+  const auditDetails =
+    audit.details && typeof audit.details === "object" && !Array.isArray(audit.details)
+      ? (audit.details as Record<string, unknown>)
+      : null;
+  const auditAmount = auditDetails?.amount ?? audit.amount;
+  const auditType = auditDetails?.type ?? audit.type;
+  const auditShiftId = auditDetails?.shiftId ?? audit.shiftId;
+  if (
+    (auditAmount !== undefined && auditAmount !== options.amount) ||
+    (auditType !== undefined && auditType !== options.type) ||
+    (auditShiftId !== undefined && auditShiftId !== options.shiftId)
   ) {
     return { ok: false, reason: "approval_audit_record_mismatch" };
   }

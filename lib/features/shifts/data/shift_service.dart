@@ -1044,14 +1044,15 @@ class ShiftService {
       );
     }
 
-    final storedPinHash = approverCheck.member.pinHash?.trim() ?? '';
-    if (storedPinHash.isEmpty) {
+    final approvalParams = approverCheck.member.pinApprovalParams?.trim() ?? '';
+    if (approvalParams.isEmpty) {
       throw const ShiftException(
-        'لا يوجد رمز PIN مفعّل لهذا المدير.',
+        'لا توجد إعدادات اعتماد PIN مفعّلة لهذا المدير.',
         code: 'approver_pin_not_configured',
       );
     }
-    if (managerApproval.approverPinHash != storedPinHash) {
+    final keyB64 = managerApproval.approvalKeyB64.trim();
+    if (keyB64.isEmpty || _decodedKeyLength(keyB64) != 32) {
       throw const ShiftException(
         'إثبات موافقة المدير غير صالح.',
         code: 'approval_proof_invalid',
@@ -1240,6 +1241,14 @@ class ShiftService {
       ];
     } on Object {
       return const <String>[];
+    }
+  }
+
+  static int _decodedKeyLength(String b64) {
+    try {
+      return base64Decode(b64).length;
+    } on FormatException {
+      return -1;
     }
   }
 

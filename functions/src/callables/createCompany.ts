@@ -10,7 +10,7 @@ import {
 } from "../core/modules";
 import { buildCashCustomerDoc, CASH_CUSTOMER_ID } from "../core/parties";
 import { SYSTEM_ROLES } from "../core/permissions";
-import { hashPin, PIN_REGEX } from "../core/pin";
+import { derivePinApprovalSecret, hashPin, PIN_REGEX } from "../core/pin";
 import { nextUlid } from "../core/ulid";
 
 const CreateCompanySchema = z.object({
@@ -83,6 +83,9 @@ export const createCompany = onCall(
     const branchId = nextUlid();
     const memberId = nextUlid();
     const pinHash = input.ownerPin ? hashPin(input.ownerPin) : null;
+    const pinApprovalSecret = input.ownerPin
+      ? derivePinApprovalSecret(input.ownerPin)
+      : null;
 
     let ownerUserRecord;
     try {
@@ -185,6 +188,7 @@ export const createCompany = onCall(
         roleId: "owner",
         branchIds: [],
         pinHash,
+        pinApprovalParams: pinApprovalSecret?.pinApprovalParams ?? null,
         status: "active",
         revision: 1,
         createdAt: now,
@@ -192,6 +196,19 @@ export const createCompany = onCall(
         deletedAt: null,
         updatedBy: memberId,
       });
+
+      if (pinApprovalSecret) {
+        tx.create(
+          db.doc(`companies/${companyId}/memberApprovalSecrets/${memberId}`),
+          {
+            memberId,
+            companyId,
+            approvalKeyB64: pinApprovalSecret.approvalKeyB64,
+            pinApprovalParams: pinApprovalSecret.pinApprovalParams,
+            updatedAt: now,
+          }
+        );
+      }
 
       tx.create(db.doc(`companies/${companyId}/counters/devicePrefix`), {
         nextValue: 1,

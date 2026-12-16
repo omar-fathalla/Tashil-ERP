@@ -15,37 +15,35 @@ void main() {
     });
 
     test(
-      'drift_schema_v9.json matches live AppDatabase at version 9',
+      'drift_schema_v10.json matches live AppDatabase at version 10',
       () async {
-        final connection = await verifier.startAt(9);
+        final connection = await verifier.startAt(10);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 9);
+        await verifier.migrateAndValidate(db, 10);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v9 preserving existing data (TAS2-44)',
+      'migrates cleanly from v1 to v10 preserving existing data (TAS2-44)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 9);
+        await verifier.migrateAndValidate(db, 10);
       },
     );
 
-    test(
-      'migrates cleanly from v8 to v9 adding cash_movements (TAS2-44)',
-      () async {
-        final connection = await verifier.startAt(8);
-        final db = AppDatabase(connection);
-        addTearDown(db.close);
+    test('migrates cleanly from v9 to v10 adding members.pin_approval_params '
+        '(TAS2-44)', () async {
+      final connection = await verifier.startAt(9);
+      final db = AppDatabase(connection);
+      addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 9);
-      },
-    );
+      await verifier.migrateAndValidate(db, 10);
+    });
 
     test(
       'migrates cleanly from v2 to v3 preserving legacy local_stock_movements '
