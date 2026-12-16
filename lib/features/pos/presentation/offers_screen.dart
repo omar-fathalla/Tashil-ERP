@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show BooleanExpressionOperators, OrderingTerm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/auth/role.dart' show formatCairoTimestamp;
+import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
@@ -15,8 +17,6 @@ import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/snackbars.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/sync/master_data_client.dart';
-import 'package:tashil_erp/features/catalog/domain/catalog_models.dart';
-import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/pos/data/offer_repository.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
 import 'package:tashil_erp/features/pos/domain/offer_models.dart';
@@ -467,16 +467,22 @@ class _OfferFormSheetState extends ConsumerState<OfferFormSheet> {
         _errorAr = null;
       });
     } else {
+      final db = ref.read(appDatabaseProvider);
       final categories =
-          ref.read(activeCategoriesStreamProvider).value ??
-          const <CatalogCategory>[];
+          await (db.select(db.categories)
+                ..where((t) => t.deletedAt.isNull() & t.isActive.equals(true))
+                ..orderBy([
+                  (t) => OrderingTerm(expression: t.sortOrder),
+                  (t) => OrderingTerm(expression: t.name),
+                ]))
+              .get();
       if (!mounted) return;
-      final picked = await showModalBottomSheet<CatalogCategory>(
+      final picked = await showModalBottomSheet<CategoryRow>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
-        builder: (_) => _TargetPickerSheet<CatalogCategory>(
+        builder: (_) => _TargetPickerSheet<CategoryRow>(
           title: 'اختر التصنيف',
           items: categories,
           labelOf: (c) => c.name,
@@ -901,11 +907,19 @@ class _OfferFormSheetState extends ConsumerState<OfferFormSheet> {
                   ),
                 ),
               Row(
-                spacing: TashilSpacing.sm,
+                spacing: TashilSpacing.xs,
                 children: [
                   if (widget.existing != null)
                     TextButton(
                       key: const Key('offer_delete_button'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TashilSpacing.xs,
+                        ),
+                        minimumSize: Size.zero,
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       onPressed: _isSaving
                           ? null
                           : () => unawaited(_confirmDelete()),
@@ -920,6 +934,14 @@ class _OfferFormSheetState extends ConsumerState<OfferFormSheet> {
                   const Spacer(),
                   TextButton(
                     key: const Key('offer_cancel_button'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TashilSpacing.xs,
+                      ),
+                      minimumSize: Size.zero,
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                     onPressed: _isSaving
                         ? null
                         : () => Navigator.of(context).pop(false),
@@ -932,6 +954,11 @@ class _OfferFormSheetState extends ConsumerState<OfferFormSheet> {
                   ),
                   FilledButton(
                     key: const Key('offer_save_button'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TashilSpacing.md,
+                      ),
+                    ),
                     onPressed: _isSaving ? null : () => unawaited(_submit()),
                     child: _isSaving
                         ? const LoadingIndicator(size: 24)

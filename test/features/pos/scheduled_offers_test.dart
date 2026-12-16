@@ -24,12 +24,16 @@ import 'package:tashil_erp/core/sync/pull_models.dart';
 import 'package:tashil_erp/core/sync/pull_worker.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
+import 'package:tashil_erp/features/pos/data/offer_repository.dart';
 import 'package:tashil_erp/features/pos/data/sales_service.dart';
+import 'package:tashil_erp/features/pos/domain/cart_models.dart';
 import 'package:tashil_erp/features/pos/domain/offer_engine.dart';
 import 'package:tashil_erp/features/pos/domain/offer_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_receipt_builder.dart';
 import 'package:tashil_erp/features/pos/presentation/offers_screen.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_invoice_discount_sheet.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_line_editor_sheet.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_screen.dart';
 import 'package:tashil_erp/features/shifts/data/shift_service.dart';
 
@@ -85,6 +89,7 @@ class _FixedMemberSessionNotifier extends MemberSessionNotifier {
 class _FakeMasterDataClient implements MasterDataClient {
   final List<Map<String, Object?>> calls = <Map<String, Object?>>[];
   final Map<String, int> _revisions = <String, int>{};
+  UpsertMasterException? nextError;
 
   @override
   Future<UpsertMasterResult> upsert({
@@ -93,6 +98,11 @@ class _FakeMasterDataClient implements MasterDataClient {
     required Map<String, Object?> data,
     int? expectedRevision,
   }) async {
+    final err = nextError;
+    if (err != null) {
+      nextError = null;
+      throw err;
+    }
     calls.add(<String, Object?>{
       'collection': collection,
       'id': id,
@@ -116,6 +126,11 @@ class _FakeMasterDataClient implements MasterDataClient {
     required String id,
     required int expectedRevision,
   }) async {
+    final err = nextError;
+    if (err != null) {
+      nextError = null;
+      throw err;
+    }
     calls.add(<String, Object?>{
       'collection': collection,
       'id': id,
@@ -951,5 +966,436 @@ void main() {
       expect(find.byKey(const Key('offers_add_fab')), findsNothing);
       expect(find.text('اشتري 2 والتالت ببلاش'), findsOneWidget);
     });
+
+    test('OfferRepository CRUD, validation, conflict refresh, and '
+        'ScheduledOffer model helpers', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedDb(db);
+      final client = _FakeMasterDataClient();
+      var refreshedCount = 0;
+      final repo = OfferRepository(
+        db,
+        client: client,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        onAfterMutation: () async => refreshedCount++,
+      );
+
+      // Validation checks
+      await expectLater(
+        repo.createOffer(
+          const OfferDraftInput(
+            name: '   ',
+            kind: OfferKind.percent,
+            targetType: OfferTargetType.product,
+            targetId: _prodMilk,
+            discountBp: 1000,
+            startsAtMs: _nowMs,
+            endsAtMs: _nowMs + _dayMs,
+          ),
+        ),
+        throwsA(isA<UpsertMasterException>()),
+      );
+      await expectLater(
+        repo.createOffer(
+          const OfferDraftInput(
+            name: 'bad target',
+            kind: OfferKind.percent,
+            targetType: OfferTargetType.product,
+            targetId: 'not-a-ulid',
+            discountBp: 1000,
+            startsAtMs: _nowMs,
+            endsAtMs: _nowMs + _dayMs,
+          ),
+        ),
+        throwsA(isA<UpsertMasterException>()),
+      );
+      await expectLater(
+        repo.createOffer(
+          const OfferDraftInput(
+            name: 'bad schedule',
+            kind: OfferKind.percent,
+            targetType: OfferTargetType.product,
+            targetId: _prodMilk,
+            discountBp: 1000,
+            startsAtMs: _nowMs,
+            endsAtMs: _nowMs,
+          ),
+        ),
+        throwsA(isA<UpsertMasterException>()),
+      );
+      await expectLater(
+        repo.createOffer(
+          const OfferDraftInput(
+            name: 'bad pct',
+            kind: OfferKind.percent,
+            targetType: OfferTargetType.product,
+            targetId: _prodMilk,
+            startsAtMs: _nowMs,
+            endsAtMs: _nowMs + _dayMs,
+          ),
+        ),
+        throwsA(isA<UpsertMasterException>()),
+      );
+      await expectLater(
+        repo.createOffer(
+          const OfferDraftInput(
+            name: 'bad fixed',
+            kind: OfferKind.fixedAmount,
+            targetType: OfferTargetType.product,
+            targetId: _prodMilk,
+            startsAtMs: _nowMs,
+            endsAtMs: _nowMs + _dayMs,
+          ),
+        ),
+        throwsA(isA<UpsertMasterException>()),
+      );
+      await expectLater(
+        repo.createOffer(
+          const OfferDraftInput(
+            name: 'bad bxgy',
+            kind: OfferKind.buyXGetY,
+            targetType: OfferTargetType.product,
+            targetId: _prodMilk,
+            startsAtMs: _nowMs,
+            endsAtMs: _nowMs + _dayMs,
+          ),
+        ),
+        throwsA(isA<UpsertMasterException>()),
+      );
+
+      // Create percent offer
+      final created = await repo.createOffer(
+        const OfferDraftInput(
+          name: 'خصم 12.5%',
+          kind: OfferKind.percent,
+          targetType: OfferTargetType.category,
+          targetId: _catDairy,
+          discountBp: 1250,
+          startsAtMs: _nowMs - _dayMs,
+          endsAtMs: _nowMs + _dayMs,
+        ),
+      );
+      expect(created.benefitSummaryAr, 'خصم 12.5%');
+      expect(created.scheduleStateAt(_nowMs), OfferScheduleState.active);
+      expect(
+        created.scheduleStateAt(_nowMs - 2 * _dayMs),
+        OfferScheduleState.scheduled,
+      );
+      expect(
+        created.scheduleStateAt(_nowMs + 2 * _dayMs),
+        OfferScheduleState.expired,
+      );
+      expect(
+        created.copyWith(isActive: false).scheduleStateAt(_nowMs),
+        OfferScheduleState.inactive,
+      );
+      expect(created.toMasterDataJson()['discountBp'], 1250);
+      expect(created == created.copyWith(), isTrue);
+      expect(created.hashCode, created.copyWith().hashCode);
+
+      // Update to fixed amount
+      final updated = await repo.updateOffer(
+        existing: created,
+        input: const OfferDraftInput(
+          name: 'خصم 5 جنيه',
+          kind: OfferKind.fixedAmount,
+          targetType: OfferTargetType.product,
+          targetId: _prodMilk,
+          discountAmountPiastres: 500,
+          startsAtMs: _nowMs - _dayMs,
+          endsAtMs: _nowMs + _dayMs,
+        ),
+      );
+      expect(updated.revision, 2);
+      expect(updated.benefitSummaryAr, contains('5.00'));
+      expect((await repo.watchOffers().first).single.name, 'خصم 5 جنيه');
+
+      // Conflict triggers refresh
+      client.nextError = const UpsertMasterException(
+        kind: UpsertMasterErrorKind.revisionConflict,
+        code: 'failed-precondition',
+        message: 'conflict',
+        messageAr: 'تعارض',
+      );
+      final beforeConflict = refreshedCount;
+      await expectLater(
+        repo.deleteOffer(updated),
+        throwsA(isA<UpsertMasterException>()),
+      );
+      expect(refreshedCount, beforeConflict + 1);
+
+      // Delete succeeds and tombstones row
+      await repo.deleteOffer(updated);
+      expect(await repo.watchOffers(branchId: _branchA).first, isEmpty);
+
+      // Tie-breaker: equal discount prefers product over category, then id
+      const prodTie = ScheduledOffer(
+        id: '01J00000000FFER00000000099',
+        name: 'صنف',
+        kind: OfferKind.fixedAmount,
+        targetType: OfferTargetType.product,
+        targetId: _prodMilk,
+        discountAmountPiastres: 500,
+        startsAtMs: _nowMs - _dayMs,
+        endsAtMs: _nowMs + _dayMs,
+      );
+      const catTie = ScheduledOffer(
+        id: '01J00000000FFER00000000001',
+        name: 'تصنيف',
+        kind: OfferKind.percent,
+        targetType: OfferTargetType.category,
+        targetId: _catDairy,
+        discountBp: 1000,
+        startsAtMs: _nowMs - _dayMs,
+        endsAtMs: _nowMs + _dayMs,
+      );
+      final winner = OfferEngine.evaluateBestOffer(
+        offers: const [catTie, prodTie],
+        productId: _prodMilk,
+        categoryId: _catDairy,
+        unitPrice: 5000,
+        quantityMilli: 1000,
+        lineGross: 5000,
+        nowMs: _nowMs,
+        branchId: _branchA,
+      );
+      expect(winner!.offerId, prodTie.id);
+    });
+
+    testWidgets(
+      'OffersScreen filters, category/fixed form paths, edit, delete, and '
+      'POS discount sheets show offer banner & manual cap hint',
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(Duration.zero);
+          await db.close();
+        });
+        final seeded = await _seedDb(db);
+        final client = _FakeMasterDataClient();
+
+        // Seed 3 offers across active, scheduled, and expired states.
+        await db
+            .into(db.offers)
+            .insert(
+              OffersCompanion.insert(
+                id: _offerCatPercent,
+                name: 'خصم الألبان 15%',
+                kind: 'percent',
+                targetType: 'category',
+                targetId: _catDairy,
+                discountBp: const Value(1500),
+                startsAt: _nowMs - _dayMs,
+                endsAt: _nowMs + _dayMs,
+                revision: 1,
+                createdAt: _nowMs,
+                updatedAt: _nowMs,
+              ),
+            );
+        await db
+            .into(db.offers)
+            .insert(
+              OffersCompanion.insert(
+                id: _offerFixed,
+                name: 'عرض مجدول',
+                kind: 'fixed_amount',
+                targetType: 'product',
+                targetId: _prodCheese,
+                discountAmountPiastres: const Value(500),
+                startsAt: _nowMs + _dayMs,
+                endsAt: _nowMs + 5 * _dayMs,
+                revision: 1,
+                createdAt: _nowMs,
+                updatedAt: _nowMs,
+              ),
+            );
+        await db
+            .into(db.offers)
+            .insert(
+              OffersCompanion.insert(
+                id: _offerBuy2Get1,
+                name: 'عرض منتهي',
+                kind: 'buy_x_get_y',
+                targetType: 'product',
+                targetId: _prodMilk,
+                buyQtyMilli: const Value(2000),
+                freeQtyMilli: const Value(1000),
+                startsAt: _nowMs - 5 * _dayMs,
+                endsAt: _nowMs - _dayMs,
+                revision: 1,
+                createdAt: _nowMs,
+                updatedAt: _nowMs,
+              ),
+            );
+
+        await _pumpApp(
+          tester,
+          db: db,
+          activeMember: seeded.owner,
+          allMembers: [seeded.owner, seeded.cashier, seeded.supervisor],
+          roles: seeded.roles,
+          masterClient: client,
+          home: const OffersScreen(),
+        );
+
+        // Filter chips: active, scheduled, expired, all
+        await tester.tap(find.byKey(const Key('offers_filter_active')));
+        await tester.pumpAndSettle();
+        expect(find.text('خصم الألبان 15%'), findsOneWidget);
+        expect(find.text('عرض مجدول'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('offers_filter_scheduled')));
+        await tester.pumpAndSettle();
+        expect(find.text('عرض مجدول'), findsOneWidget);
+        expect(find.text('خصم الألبان 15%'), findsNothing);
+
+        await tester.ensureVisible(
+          find.byKey(const Key('offers_filter_expired')),
+        );
+        await tester.tap(find.byKey(const Key('offers_filter_expired')));
+        await tester.pumpAndSettle();
+        expect(find.text('عرض منتهي'), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('offers_filter_all')));
+        await tester.tap(find.byKey(const Key('offers_filter_all')));
+        await tester.pumpAndSettle();
+
+        // Tap active offer card -> edit form -> toggle switch + duration ->
+        // save update
+        await tester.tap(find.byKey(const Key('offer_card_$_offerCatPercent')));
+        await tester.pumpAndSettle();
+        expect(find.text('تعديل العرض'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('offer_duration_30d')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('offer_name_field')),
+          'خصم الألبان المحدّث',
+        );
+        await tester.ensureVisible(find.byKey(const Key('offer_save_button')));
+        await tester.tap(find.byKey(const Key('offer_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('خصم الألبان المحدّث'), findsOneWidget);
+
+        // Re-open and delete via confirmation dialog
+        await tester.tap(find.byKey(const Key('offer_card_$_offerCatPercent')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('offer_delete_button')),
+        );
+        await tester.tap(find.byKey(const Key('offer_delete_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('حذف').last);
+        await tester.pumpAndSettle();
+        expect(find.text('خصم الألبان المحدّث'), findsNothing);
+
+        // Create category percent offer + exercise validation + fixed mode
+        await tester.tap(find.byKey(const Key('offers_add_fab')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('offer_save_button')));
+        await tester.tap(find.byKey(const Key('offer_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('offer_form_error')), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('offer_name_field')));
+        await tester.enterText(
+          find.byKey(const Key('offer_name_field')),
+          'خصم 5 جنيه',
+        );
+        await tester.ensureVisible(find.text('مبلغ'));
+        await tester.tap(find.text('مبلغ'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('تصنيف'));
+        await tester.tap(find.text('تصنيف'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('offer_pick_target_button')),
+        );
+        await tester.tap(find.byKey(const Key('offer_pick_target_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('offer_pick_category_$_catDairy')),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('offer_save_button')));
+        await tester.tap(find.byKey(const Key('offer_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('خصم 5 جنيه'), findsOneWidget);
+
+        // Verify PosLineEditorSheet & PosInvoiceDiscountSheet offer banner &
+        // manual discount cap hint (AC #4).
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        const offeredLine = PosCartLine(
+          productId: _prodMilk,
+          productName: 'لبن جهينة 1 لتر',
+          categoryId: _catDairy,
+          unitName: 'قطعة',
+          unitFactorMilli: 1000,
+          quantityMilli: 3000,
+          catalogUnitPrice: 5000,
+          unitPrice: 5000,
+          offerId: _offerBuy2Get1,
+          offerName: 'اشتري 2 والتالت ببلاش',
+          offerDiscount: 5000,
+          vatRateBp: 1400,
+        );
+        await _pumpApp(
+          tester,
+          db: db,
+          activeMember: seeded.supervisor,
+          allMembers: [seeded.owner, seeded.cashier, seeded.supervisor],
+          roles: seeded.roles,
+          masterClient: client,
+          home: const Scaffold(
+            body: PosLineEditorSheet(
+              line: offeredLine,
+              unitChoices: [
+                PosUnitChoice(
+                  name: 'قطعة',
+                  factorMilli: 1000,
+                  catalogPricePiastres: 5000,
+                ),
+              ],
+              pricesIncludeVat: true,
+              canOverridePrice: false,
+              canDiscount: true,
+              maxDiscountBp: 1000,
+            ),
+          ),
+        );
+        expect(
+          find.byKey(const Key('pos_line_editor_offer_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('pos_line_discount_cap_hint')),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await _pumpApp(
+          tester,
+          db: db,
+          activeMember: seeded.supervisor,
+          allMembers: [seeded.owner, seeded.cashier, seeded.supervisor],
+          roles: seeded.roles,
+          masterClient: client,
+          home: const Scaffold(
+            body: PosInvoiceDiscountSheet(
+              cart: PosCartState(lines: [offeredLine]),
+              canDiscount: true,
+              maxDiscountBp: 1000,
+            ),
+          ),
+        );
+        expect(
+          find.byKey(const Key('pos_invoice_discount_cap_hint')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
