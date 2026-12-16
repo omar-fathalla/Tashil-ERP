@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:tashil_erp/core/auth/role.dart' show formatCairoTimestamp;
-import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/design/widgets/z_report_preview.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/core/printing/receipt_renderer.dart';
@@ -28,6 +27,7 @@ class ShiftZReportPrintResult {
   const new({
     required this.outcome,
     required this.isCopy,
+    this.bitmapSent = false,
     this.report,
     this.metrics,
     this.printerStatus,
@@ -37,6 +37,12 @@ class ShiftZReportPrintResult {
 
   final ShiftZReportPrintOutcome outcome;
   final bool isCopy;
+
+  /// Whether [ReceiptPrinter.printBitmap] completed before any post-print
+  /// failure (such as [ReceiptPrinter.feed] or [ReceiptPrinter.cut]). When
+  /// `true`, the original slip has already been printed and any subsequent
+  /// retry must be watermarked as a copy (`نسخة`).
+  final bool bitmapSent;
   final ShiftZReportData? report;
   final PrintJobMetrics? metrics;
   final ReceiptPrinterStatus? printerStatus;
@@ -57,9 +63,12 @@ class ShiftZReportPrintResult {
 /// - Checks hardware [ReceiptPrinter.status] before rasterizing so
 ///   out-of-paper / cover-open / offline errors return clear Arabic messages
 ///   while the shift close remains safely committed.
+/// - Marks a shift's original Z-Report as printed as soon as
+///   [ReceiptPrinter.printBitmap] succeeds, so if a post-print step (`feed` or
+///   `cut`) fails, any retry prints as a `نسخة` copy rather than a second
+///   original.
 class ShiftZReportPrinterService {
-  const new({
-    required this.db,
+  new({
     required this.shiftService,
     required this.settingsRepository,
     required this.renderer,
@@ -67,12 +76,18 @@ class ShiftZReportPrinterService {
     this.telemetry,
   });
 
-  final AppDatabase db;
   final ShiftService shiftService;
   final LocalSettingsRepository settingsRepository;
   final ReceiptRenderer renderer;
   final ReceiptPrinter printer;
   final TelemetryService? telemetry;
+
+  final Set<String> _printedOriginalShiftIds = <String>{};
+
+  /// Whether an original Z-Report bitmap has already been sent to the printer
+  /// for [shiftId] during this session.
+  bool hasSentOriginalForShift(String shiftId) =>
+      _printedOriginalShiftIds.contains(shiftId);
 
   /// Checks current 58mm printer hardware status without throwing.
   Future<ReceiptPrinterStatus> checkPrinterStatus() async {
@@ -183,15 +198,18 @@ class ShiftZReportPrinterService {
     int attemptCount = 1,
     ShiftZReportData? prebuiltReport,
   }) async {
-    final docType = isCopy ? 'z_report_copy' : 'z_report';
+    final effectiveIsCopy =
+        isCopy || _printedOriginalShiftIds.contains(shift.id);
+    final docType = effectiveIsCopy ? 'z_report_copy' : 'z_report';
     ShiftZReportData? report;
+    var bitmapSent = false;
     try {
       report = prebuiltReport != null
-          ? prebuiltReport.copyWith(isCopy: isCopy)
+          ? prebuiltReport.copyWith(isCopy: effectiveIsCopy)
           : await buildReportForShiftId(
               shift.id,
               branchId: shift.branchId,
-              isCopy: isCopy,
+              isCopy: effectiveIsCopy,
             );
 
       final status = await checkPrinterStatus();
@@ -204,7 +222,7 @@ class ShiftZReportPrinterService {
         );
         return ShiftZReportPrintResult(
           outcome: ShiftZReportPrintOutcome.failed,
-          isCopy: isCopy,
+          isCopy: effectiveIsCopy,
           report: report,
           printerStatus: status,
           errorMessageAr: status.labelAr,
@@ -222,6 +240,8 @@ class ShiftZReportPrinterService {
 
       final printWatch = Stopwatch()..start();
       await printer.printBitmap(raster.pngBytes);
+      bitmapSent = true;
+      _printedOriginalShiftIds.add(shift.id);
       await printer.feed();
       await printer.cut();
       printWatch.stop();
@@ -240,7 +260,8 @@ class ShiftZReportPrinterService {
       );
       return ShiftZReportPrintResult(
         outcome: ShiftZReportPrintOutcome.printed,
-        isCopy: isCopy,
+        isCopy: effectiveIsCopy,
+        bitmapSent: true,
         report: report,
         metrics: metrics,
         printerStatus: ReceiptPrinterStatus.ready,
@@ -253,7 +274,8 @@ class ShiftZReportPrinterService {
       );
       return ShiftZReportPrintResult(
         outcome: ShiftZReportPrintOutcome.failed,
-        isCopy: isCopy,
+        isCopy: effectiveIsCopy,
+        bitmapSent: bitmapSent,
         report: report,
         printerStatus: error.status,
         errorMessageAr: error.messageAr,
@@ -267,7 +289,8 @@ class ShiftZReportPrinterService {
       );
       return ShiftZReportPrintResult(
         outcome: ShiftZReportPrintOutcome.failed,
-        isCopy: isCopy,
+        isCopy: effectiveIsCopy,
+        bitmapSent: bitmapSent,
         report: report,
         printerStatus: ReceiptPrinterStatus.error,
         errorMessageAr:

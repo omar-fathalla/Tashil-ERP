@@ -1249,7 +1249,7 @@ class _ShiftClosedSummaryViewState
     setState(() {
       _isPrinting = false;
       _lastPrintResult = result;
-      if (result.isPrinted) {
+      if (result.isPrinted || result.bitmapSent) {
         _hasPrintedOnce = true;
       }
     });
