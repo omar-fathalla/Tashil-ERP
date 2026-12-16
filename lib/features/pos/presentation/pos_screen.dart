@@ -22,9 +22,11 @@ import 'package:tashil_erp/features/catalog/domain/catalog_models.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/parties/presentation/party_picker_sheet.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
+import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_held_carts_sheet.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_invoice_discount_sheet.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_line_editor_sheet.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_payment_screen.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
@@ -462,19 +464,23 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   Future<void> _handleCheckout() async {
     final cart = ref.read(posCartProvider);
     if (cart.isEmpty || _isBusy) return;
-    if (widget.onCheckout != null) {
-      setState(() => _isBusy = true);
-      try {
+    setState(() => _isBusy = true);
+    try {
+      if (widget.onCheckout != null) {
         await widget.onCheckout!(context, cart);
-      } finally {
-        if (mounted) setState(() => _isBusy = false);
+      } else {
+        final completed = await Navigator.of(context).push<CommittedSale>(
+          MaterialPageRoute<CommittedSale>(
+            builder: (_) => PosPaymentScreen(cart: cart),
+          ),
+        );
+        if (mounted && completed != null) {
+          setState(() => _compactTab = PosCompactTab.catalog);
+        }
       }
-      return;
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
     }
-    showTashilSnackBar(
-      context,
-      'السلة جاهزة للدفع (${Money.format(cart.totals.total)}).',
-    );
   }
 
   @override
