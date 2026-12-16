@@ -964,5 +964,205 @@ void main() {
         ),
       );
     });
+
+    test(
+      'cashier without pos.price_override commits price-embedded scale '
+      'barcode sale at exact label price and deducts derived weight stock',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await _seedPosFixture(db);
+        final service = SalesService(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_day1Ms, isUtc: true),
+        );
+
+        const cheeseId = '01J0000000PR0DVCT000000009';
+        const kgUnitId = '01J000000000000000000000U9';
+        await db
+            .into(db.units)
+            .insert(
+              UnitsCompanion.insert(
+                id: kgUnitId,
+                name: 'كجم',
+                decimals: const Value(3),
+                revision: 1,
+                createdAt: _day1Ms,
+                updatedAt: _day1Ms,
+              ),
+            );
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: cheeseId,
+                name: 'جبنة رومي قديم',
+                baseUnitId: kgUnitId,
+                sellingPrice: 24000,
+                costPrice: const Value(19000),
+                vatRateBp: const Value(0),
+                isWeighed: const Value(true),
+                revision: 1,
+                createdAt: _day1Ms,
+                updatedAt: _day1Ms,
+              ),
+            );
+        await db
+            .into(db.productBarcodes)
+            .insert(
+              ProductBarcodesCompanion.insert(
+                barcode: '2012345',
+                productId: cheeseId,
+                revision: const Value(1),
+                createdAt: _day1Ms,
+                updatedAt: _day1Ms,
+              ),
+            );
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: _branchId,
+                productId: cheeseId,
+                quantityMilli: const Value(5000),
+                updatedAt: _day1Ms,
+              ),
+            );
+
+        // 1) Cashier (NO pos.price_override, NO approvedBy) sells 100.01 EGP
+        //    sticker (`2012345100011`) -> exact total 10001, stock delta -417!
+        final sale = await service.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(
+              productId: cheeseId,
+              quantityMilli: 417,
+              barcode: '2012345100011',
+              scaleLabelPricePiastres: 10001,
+              scaleLabelCount: 1,
+            ),
+          ],
+          payments: const <SalePaymentInput>[
+            SalePaymentInput(method: SalePaymentMethod.cash, amount: 10001),
+          ],
+        );
+
+        expect(sale.subTotal, 10001);
+        expect(sale.total, 10001);
+        expect(sale.items.single.unitPrice, 24000);
+        expect(sale.items.single.quantityMilli, 417);
+        expect(sale.items.single.baseQuantityMilli, 417);
+        expect(sale.items.single.lineGross, 10001);
+        expect(sale.items.single.lineTotal, 10001);
+        expect(sale.items.single.priceOverridden, isFalse);
+        expect(sale.items.single.scaleLabelPricePiastres, 10001);
+        expect(sale.items.single.scaleLabelCount, 1);
+
+        final movements = await (db.select(
+          db.localStockMovements,
+        )..where((t) => t.sourceId.equals(sale.id))).get();
+        expect(movements, hasLength(1));
+        expect(movements.single.productId, cheeseId);
+        expect(movements.single.quantityMilli, -417);
+        expect(
+          await StockReader(db)
+              .available(branchId: _branchId, productId: cheeseId),
+          5000 - 417,
+        );
+
+        // 2) Two identical 100.01 stickers on one line -> 20002 total, -834 kg.
+        final dupSale = await service.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(
+              productId: cheeseId,
+              quantityMilli: 834,
+              barcode: '2012345100011',
+              scaleLabelPricePiastres: 20002,
+              scaleLabelCount: 2,
+            ),
+          ],
+        );
+        expect(dupSale.total, 20002);
+        expect(
+          await StockReader(db)
+              .available(branchId: _branchId, productId: cheeseId),
+          5000 - 417 - 834,
+        );
+
+        // 3) Rejects forged/tampered scale label price, wrong product, or
+        //    wrong derived weight.
+        await expectLater(
+          service.commitSale(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _cashierId,
+            lines: const <SaleLineInput>[
+              SaleLineInput(
+                productId: cheeseId,
+                quantityMilli: 417,
+                barcode: '2012345100011',
+                scaleLabelPricePiastres: 5000,
+              ),
+            ],
+          ),
+          throwsA(
+            isA<SaleException>().having(
+              (e) => e.code,
+              'code',
+              'scale_label_price_mismatch',
+            ),
+          ),
+        );
+        await expectLater(
+          service.commitSale(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _cashierId,
+            lines: const <SaleLineInput>[
+              SaleLineInput(
+                productId: _prodMilk,
+                quantityMilli: 417,
+                barcode: '2012345100011',
+                scaleLabelPricePiastres: 10001,
+              ),
+            ],
+          ),
+          throwsA(
+            isA<SaleException>().having(
+              (e) => e.code,
+              'code',
+              'scale_label_not_weighed',
+            ),
+          ),
+        );
+        await expectLater(
+          service.commitSale(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _cashierId,
+            lines: const <SaleLineInput>[
+              SaleLineInput(
+                productId: cheeseId,
+                quantityMilli: 1000,
+                barcode: '2012345100011',
+                scaleLabelPricePiastres: 10001,
+              ),
+            ],
+          ),
+          throwsA(
+            isA<SaleException>().having(
+              (e) => e.code,
+              'code',
+              'scale_label_quantity_mismatch',
+            ),
+          ),
+        );
+      },
+    );
   });
 }

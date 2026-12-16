@@ -15,12 +15,18 @@ class LinePriceInput {
     required this.quantityMilli,
     required this.vatRateBp,
     this.lineDiscount = 0,
+    this.lineGrossOverride,
   });
 
   final int unitPrice;
   final int quantityMilli;
   final int lineDiscount;
   final int vatRateBp;
+
+  /// Optional exact integer piastres gross for price-embedded scale barcode
+  /// lines (`core-schema §3.5`), keeping `unitPrice` as the per-kg catalog
+  /// price and `quantityMilli` as derived weight for accurate stock deduction.
+  final int? lineGrossOverride;
 }
 
 class LinePriceResult {
@@ -90,7 +96,9 @@ LinePriceResult computeLine(
     throw RangeError.value(input.vatRateBp, 'vatRateBp', 'must be >= 0');
   }
 
-  final lineGross = roundMulDiv(input.unitPrice, input.quantityMilli, 1000);
+  final lineGross =
+      input.lineGrossOverride ??
+      roundMulDiv(input.unitPrice, input.quantityMilli, 1000);
   final lineNet = lineGross - input.lineDiscount;
   final lineTax = pricesIncludeVat
       ? roundMulDiv(lineNet, input.vatRateBp, 10000 + input.vatRateBp)
@@ -159,7 +167,8 @@ InvoicePriceResult computeInvoice({
 }) {
   final lineGrosses = [
     for (final line in lines)
-      roundMulDiv(line.unitPrice, line.quantityMilli, 1000),
+      line.lineGrossOverride ??
+          roundMulDiv(line.unitPrice, line.quantityMilli, 1000),
   ];
   final preNets = [
     for (var i = 0; i < lines.length; i++)
@@ -181,6 +190,7 @@ InvoicePriceResult computeInvoice({
         quantityMilli: line.quantityMilli,
         lineDiscount: line.lineDiscount + allocatedDiscounts[i],
         vatRateBp: line.vatRateBp,
+        lineGrossOverride: line.lineGrossOverride,
       ),
       pricesIncludeVat: pricesIncludeVat,
     );

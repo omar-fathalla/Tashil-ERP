@@ -181,7 +181,15 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
 
   int? get _parsedUnitPrice => Money.parsePiastres(_priceController.text);
 
+  bool get _keepsScaleLabelLock {
+    if (!widget.line.isScalePriceLabel) return false;
+    return _parsedQtyMilli == widget.line.quantityMilli &&
+        _parsedUnitPrice == widget.line.unitPrice &&
+        _selectedUnit.productUnitId == widget.line.productUnitId;
+  }
+
   int get _previewGross {
+    if (_keepsScaleLabelLock) return widget.line.scaleLabelPricePiastres!;
     final qty = _parsedQtyMilli;
     final price = _parsedUnitPrice;
     if (qty == null || qty <= 0 || price == null || price < 0) return 0;
@@ -211,6 +219,9 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
         quantityMilli: qty,
         lineDiscount: clampedDisc,
         vatRateBp: widget.line.vatRateBp,
+        lineGrossOverride: _keepsScaleLabelLock
+            ? widget.line.scaleLabelPricePiastres
+            : null,
       ),
       pricesIncludeVat: widget.pricesIncludeVat,
     );
@@ -305,7 +316,9 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
       setState(() => _errorText = 'أدخل قيمة خصم صحيحة.');
       return;
     }
-    final gross = roundMulDiv(unitPrice, qtyMilli, 1000);
+    final gross = _keepsScaleLabelLock
+        ? widget.line.scaleLabelPricePiastres!
+        : roundMulDiv(unitPrice, qtyMilli, 1000);
     if (lineDiscount > gross) {
       setState(() => _errorText = 'الخصم لا يمكن أن يتجاوز إجمالي السطر.');
       return;

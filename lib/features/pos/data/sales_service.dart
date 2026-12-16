@@ -10,6 +10,7 @@ import 'package:tashil_erp/core/errors.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
 import 'package:tashil_erp/core/pricing/price_resolver.dart';
+import 'package:tashil_erp/core/scanning/scale_barcode_parser.dart';
 import 'package:tashil_erp/features/inventory/domain/inventory_models.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
@@ -44,12 +45,17 @@ class SalesService {
     DocumentCommitter? committer,
     StockReader? stockReader,
     Set<String> Function()? enabledModules,
+    ScaleBarcodeConfig Function()? scaleBarcodeConfig,
     DateTime Function()? now,
   }) : _committer = committer ?? DocumentCommitter(_db, now: now),
        _stockReader = stockReader ?? StockReader(_db),
-       _enabledModules = enabledModules ?? _defaultEnabledModules;
+       _enabledModules = enabledModules ?? _defaultEnabledModules,
+       _scaleBarcodeConfig = scaleBarcodeConfig ?? _defaultScaleBarcodeConfig;
 
   static Set<String> _defaultEnabledModules() => AppModule.all;
+
+  static ScaleBarcodeConfig _defaultScaleBarcodeConfig() =>
+      ScaleBarcodeConfig.defaultConfig;
 
   static const List<String> _rejectedSyncStatuses = <String>[
     'failed',
@@ -60,6 +66,7 @@ class SalesService {
   final DocumentCommitter _committer;
   final StockReader _stockReader;
   final Set<String> Function() _enabledModules;
+  final ScaleBarcodeConfig Function() _scaleBarcodeConfig;
 
   /// Commits an immutable POS sale (`sales/{id}`), outbound `SALE` local stock
   /// movements, and one `sync_outbox` row inside ONE Drift transaction
@@ -348,19 +355,124 @@ class SalesService {
           branchUnitPrice: branchUnitPrice,
         ).pricePiastres;
 
-        final effectiveUnitPrice = input.unitPriceOverride ?? catalogPrice;
+        final cleanBarcode = _cleanOptional(input.barcode);
+        int? validatedScaleLabelPrice;
+        int? validatedScaleLabelCount;
+        if (input.scaleLabelPricePiastres != null) {
+          final labelPrice = input.scaleLabelPricePiastres!;
+          final labelCount = input.scaleLabelCount ?? 1;
+          if (labelPrice <= 0) {
+            throw const SaleException(
+              'سعر باركود الميزان يجب أن يكون أكبر من صفر.',
+              code: 'invalid_scale_label_price',
+            );
+          }
+          if (labelCount <= 0 || labelCount > 1000) {
+            throw const SaleException(
+              'عدد ملصقات الميزان غير صالح.',
+              code: 'invalid_scale_label_count',
+            );
+          }
+          if (input.unitPriceOverride != null) {
+            throw const SaleException(
+              'لا يمكن الجمع بين تعديل السعر وسعر باركود الميزان.',
+              code: 'scale_label_price_override_conflict',
+            );
+          }
+          if (!product.isWeighed) {
+            throw const SaleException(
+              'باركود الميزان السعري مسموح فقط للأصناف الموزونة.',
+              code: 'scale_label_not_weighed',
+            );
+          }
+          if (resolvedUnitId != null) {
+            throw const SaleException(
+              'باركود الميزان السعري يُطبّق على الوحدة الأساسية فقط.',
+              code: 'scale_label_unit_not_allowed',
+            );
+          }
+          if (cleanBarcode == null) {
+            throw const SaleException(
+              'باركود الميزان مطلوب للتحقق من سعر الملصق.',
+              code: 'scale_label_missing_barcode',
+            );
+          }
+          final baseCfg = _scaleBarcodeConfig();
+          final priceCfg = ScaleBarcodeConfig(
+            prefixes: baseCfg.prefixes,
+            itemDigits: baseCfg.itemDigits,
+            valueType: ScaleValueType.price,
+            valueDigits: baseCfg.valueDigits,
+            valueDecimals: baseCfg.valueType == ScaleValueType.price
+                ? baseCfg.valueDecimals
+                : 2,
+            validateCheckDigit: baseCfg.validateCheckDigit,
+          );
+          final parsedScale = parseScaleBarcode(cleanBarcode, config: priceCfg);
+          if (parsedScale == null ||
+              parsedScale.pricePiastres == null ||
+              parsedScale.pricePiastres! <= 0) {
+            throw const SaleException(
+              'باركود الميزان السعري غير صالح.',
+              code: 'invalid_scale_label_barcode',
+            );
+          }
+          if (parsedScale.pricePiastres! * labelCount != labelPrice) {
+            throw const SaleException(
+              'سعر ملصق الميزان لا يطابق الباركود الممسوح.',
+              code: 'scale_label_price_mismatch',
+            );
+          }
+          final barcodeRow =
+              await (_db.select(_db.productBarcodes)..where(
+                    (t) =>
+                        t.barcode.equals(parsedScale.lookupBarcode) &
+                        t.productId.equals(product.id) &
+                        t.deletedAt.isNull(),
+                  ))
+                  .getSingleOrNull();
+          if (barcodeRow == null) {
+            throw const SaleException(
+              'باركود الميزان غير مرتبط بهذا الصنف.',
+              code: 'scale_label_barcode_mismatch',
+            );
+          }
+          if (catalogPrice <= 0) {
+            throw const SaleException(
+              'سعر الكيلو للصنف غير مضبوط لحساب الوزن من باركود الميزان.',
+              code: 'scale_label_zero_catalog_price',
+            );
+          }
+          final rawUnitWeight = roundMulDiv(
+            parsedScale.pricePiastres!,
+            1000,
+            catalogPrice,
+          );
+          final expectedUnitWeight = rawUnitWeight > 0 ? rawUnitWeight : 1;
+          if (input.quantityMilli != expectedUnitWeight * labelCount) {
+            throw const SaleException(
+              'الوزن المحسوب لملصق الميزان غير متطابق.',
+              code: 'scale_label_quantity_mismatch',
+            );
+          }
+          validatedScaleLabelPrice = labelPrice;
+          validatedScaleLabelCount = labelCount;
+        }
+
+        final effectiveUnitPrice = validatedScaleLabelPrice != null
+            ? catalogPrice
+            : (input.unitPriceOverride ?? catalogPrice);
         final isPriceOverridden =
+            validatedScaleLabelPrice == null &&
             input.unitPriceOverride != null &&
             input.unitPriceOverride != catalogPrice;
         if (isPriceOverridden) {
           anyPriceOverridden = true;
         }
 
-        final lineGross = roundMulDiv(
-          effectiveUnitPrice,
-          input.quantityMilli,
-          1000,
-        );
+        final lineGross =
+            validatedScaleLabelPrice ??
+            roundMulDiv(effectiveUnitPrice, input.quantityMilli, 1000);
         if (input.lineDiscount > lineGross) {
           throw const SaleException(
             'خصم السطر لا يمكن أن يتجاوز إجمالي السطر.',
@@ -392,6 +504,7 @@ class SalesService {
             quantityMilli: input.quantityMilli,
             lineDiscount: input.lineDiscount,
             vatRateBp: vatBp,
+            lineGrossOverride: validatedScaleLabelPrice,
           ),
         );
         resolvedLines.add(
@@ -399,8 +512,10 @@ class SalesService {
             lineNo: i + 1,
             product: product,
             baseUnit: baseUnit,
-            barcode: _cleanOptional(input.barcode),
+            barcode: cleanBarcode,
             productUnitId: resolvedUnitId,
+            scaleLabelPricePiastres: validatedScaleLabelPrice,
+            scaleLabelCount: validatedScaleLabelCount,
             unitName: resolvedUnitName,
             unitFactorMilli: resolvedFactorMilli,
             quantityMilli: input.quantityMilli,
@@ -611,6 +726,8 @@ class SalesService {
             productName: item.product.name,
             barcode: item.barcode,
             productUnitId: item.productUnitId,
+            scaleLabelPricePiastres: item.scaleLabelPricePiastres,
+            scaleLabelCount: item.scaleLabelCount,
             unitName: item.unitName,
             unitFactorMilli: item.unitFactorMilli,
             quantityMilli: item.quantityMilli,
@@ -1500,6 +1617,8 @@ class _ResolvedSaleLine {
     required this.priceOverridden,
     required this.lineDiscount,
     required this.vatRateBp,
+    this.scaleLabelPricePiastres,
+    this.scaleLabelCount,
   });
 
   final int lineNo;
@@ -1507,6 +1626,8 @@ class _ResolvedSaleLine {
   final UnitRow? baseUnit;
   final String? barcode;
   final String? productUnitId;
+  final int? scaleLabelPricePiastres;
+  final int? scaleLabelCount;
   final String unitName;
   final int unitFactorMilli;
   final int quantityMilli;

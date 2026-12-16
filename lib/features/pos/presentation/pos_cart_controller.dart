@@ -62,22 +62,23 @@ class PosCartController extends Notifier<PosCartState> {
   PosCartAddResult addProductHit(
     ProductSearchHit hit, {
     int? quantityMilliOverride,
-    int? scalePriceLabelPiastres,
+    int? scaleLabelPricePiastres,
     String? scannedBarcodeOverride,
     int? vatRateBpOverride,
     bool allowNegativeStock = true,
   }) {
     final isScalePrice =
-        scalePriceLabelPiastres != null && scalePriceLabelPiastres > 0;
-    final deltaMilli = isScalePrice
-        ? 1000
-        : ((quantityMilliOverride != null && quantityMilliOverride > 0)
-              ? quantityMilliOverride
-              : 1000);
+        scaleLabelPricePiastres != null && scaleLabelPricePiastres > 0;
+    final deltaMilli =
+        (quantityMilliOverride != null && quantityMilliOverride > 0)
+        ? quantityMilliOverride
+        : 1000;
     final lineKey = buildPosCartLineKey(
       hit.productId,
       hit.matchedUnitId,
-      scalePriceLabelPiastres: isScalePrice ? scalePriceLabelPiastres : null,
+      scaleUnitLabelPricePiastres: isScalePrice
+          ? scaleLabelPricePiastres
+          : null,
     );
     final existingIdx = state.lines.indexWhere((l) => l.lineKey == lineKey);
 
@@ -89,6 +90,12 @@ class PosCartController extends Notifier<PosCartState> {
       final current = updatedLines[existingIdx];
       resultLine = current.copyWith(
         quantityMilli: current.quantityMilli + deltaMilli,
+        scaleLabelPricePiastres: isScalePrice
+            ? (current.scaleLabelPricePiastres ?? 0) + scaleLabelPricePiastres
+            : current.scaleLabelPricePiastres,
+        scaleLabelCount: isScalePrice
+            ? (current.scaleLabelCount ?? 1) + 1
+            : current.scaleLabelCount,
         availableStockMilli:
             hit.availableStockMilli ?? current.availableStockMilli,
         allowNegativeStock: allowNegativeStock,
@@ -96,9 +103,6 @@ class PosCartController extends Notifier<PosCartState> {
       updatedLines[existingIdx] = resultLine;
       incremented = true;
     } else {
-      final effectiveUnitPrice = isScalePrice
-          ? scalePriceLabelPiastres
-          : hit.resolvedPrice;
       resultLine = PosCartLine(
         productId: hit.productId,
         productName: hit.name,
@@ -107,9 +111,10 @@ class PosCartController extends Notifier<PosCartState> {
         unitName: hit.displayUnitName,
         unitFactorMilli: hit.matchedFactorMilli,
         quantityMilli: deltaMilli,
-        catalogUnitPrice: effectiveUnitPrice,
-        unitPrice: effectiveUnitPrice,
-        scalePriceLabelPiastres: isScalePrice ? scalePriceLabelPiastres : null,
+        catalogUnitPrice: hit.resolvedPrice,
+        unitPrice: hit.resolvedPrice,
+        scaleLabelPricePiastres: isScalePrice ? scaleLabelPricePiastres : null,
+        scaleLabelCount: isScalePrice ? 1 : null,
         vatRateBp: vatRateBpOverride ?? state.defaultVatRateBp,
         allowsFractional: hit.allowsFractionalQuantity,
         isWeighed: hit.isWeighed,
@@ -180,7 +185,7 @@ class PosCartController extends Notifier<PosCartState> {
     }
 
     int? scaleQtyMilli;
-    int? scalePricePiastres;
+    int? scaleLabelPricePiastres;
     if (usedScale) {
       final parsed = event.parsedScale!;
       if (parsed.valueType == ScaleValueType.weight &&
@@ -189,13 +194,19 @@ class PosCartController extends Notifier<PosCartState> {
         scaleQtyMilli = parsed.weightMilli;
       } else if (parsed.valueType == ScaleValueType.price &&
           parsed.pricePiastres != null &&
-          parsed.pricePiastres! > 0) {
-        // Price-embedded scale barcodes carry the exact sticker price in
-        // integer piastres. Keep `quantityMilli = 1000` (1 labeled pack) and
-        // `unitPrice = parsed.pricePiastres` so `lineGross == labelPrice`
-        // exactly with zero rounding drift (a customer must always pay the
-        // exact amount printed on the scale label).
-        scalePricePiastres = parsed.pricePiastres;
+          parsed.pricePiastres! > 0 &&
+          hit.resolvedPrice > 0) {
+        // Price-embedded scale barcodes keep `unitPrice` as the per-kg catalog
+        // price, derive `quantityMilli` from `labelPrice / resolvedPrice` for
+        // accurate stock deduction, and lock `lineGross` to `pricePiastres` so
+        // the customer pays the exact printed sticker price with zero drift.
+        final derived = roundMulDiv(
+          parsed.pricePiastres!,
+          1000,
+          hit.resolvedPrice,
+        );
+        scaleQtyMilli = derived > 0 ? derived : 1;
+        scaleLabelPricePiastres = parsed.pricePiastres;
       }
     }
 
@@ -206,7 +217,7 @@ class PosCartController extends Notifier<PosCartState> {
     final addResult = addProductHit(
       hit,
       quantityMilliOverride: scaleQtyMilli,
-      scalePriceLabelPiastres: scalePricePiastres,
+      scaleLabelPricePiastres: scaleLabelPricePiastres,
       scannedBarcodeOverride: usedScale ? event.normalizedCode : null,
       vatRateBpOverride: details?.vatRateBp,
       allowNegativeStock: details?.allowNegativeStock ?? true,
@@ -216,6 +227,9 @@ class PosCartController extends Notifier<PosCartState> {
 
   /// Sets the exact quantity (`*Milli`) for [lineKey]. Removes the line if
   /// `quantityMilli <= 0`.
+  ///
+  /// Manually editing quantity on a price-embedded scale line clears the
+  /// sticker-price lock so `lineGross` reverts to `quantityMilli × unitPrice`.
   void setLineQuantity(String lineKey, int quantityMilli) {
     if (quantityMilli <= 0) {
       removeLine(lineKey);
@@ -230,18 +244,40 @@ class PosCartController extends Notifier<PosCartState> {
     final clampedLineDiscount = line.lineDiscount > nextGross
         ? nextGross
         : line.lineDiscount;
-    updatedLines[idx] = line.copyWith(
+    final edited = line.copyWith(
       quantityMilli: quantityMilli,
       lineDiscount: clampedLineDiscount,
+      clearScaleLabel: true,
     );
+    final mergeIdx = edited.lineKey == lineKey
+        ? -1
+        : updatedLines.indexWhere((l) => l.lineKey == edited.lineKey);
+    if (mergeIdx != -1) {
+      final target = updatedLines[mergeIdx];
+      final combinedQty = target.quantityMilli + edited.quantityMilli;
+      final combinedGross = roundMulDiv(edited.unitPrice, combinedQty, 1000);
+      final combinedDiscount = target.lineDiscount + edited.lineDiscount;
+      updatedLines[mergeIdx] = edited.copyWith(
+        quantityMilli: combinedQty,
+        lineDiscount: combinedDiscount > combinedGross
+            ? combinedGross
+            : combinedDiscount,
+      );
+      updatedLines.removeAt(idx);
+    } else {
+      updatedLines[idx] = edited;
+    }
     state = _normalizeState(state.copyWith(lines: updatedLines));
   }
 
   /// Updates an existing cart line's quantity, unit, unit price, and/or line
   /// discount after validation and permission/override checks.
   ///
-  /// If changing unit collides with another line already in the cart for the
-  /// same `(productId, productUnitId)`, merges quantities into the target row.
+  /// Editing quantity, unit, or unit price on a price-embedded scale line
+  /// clears the sticker-price lock so totals never silently keep a stale label
+  /// price. If the resulting row collides with another line already in the cart
+  /// for the same `(productId, productUnitId)`, merges quantities into the
+  /// target row.
   void updateLine({
     required String lineKey,
     required int quantityMilli,
@@ -264,7 +300,17 @@ class PosCartController extends Notifier<PosCartState> {
 
     final current = state.lines[idx];
     final safePrice = unitPrice < 0 ? 0 : unitPrice;
-    final nextGross = roundMulDiv(safePrice, quantityMilli, 1000);
+    final nextUnitId = clearProductUnitId
+        ? null
+        : (productUnitId ?? current.productUnitId);
+    final breaksScaleLock =
+        current.isScalePriceLabel &&
+        (quantityMilli != current.quantityMilli ||
+            safePrice != current.unitPrice ||
+            nextUnitId != current.productUnitId);
+    final nextGross = (!breaksScaleLock && current.isScalePriceLabel)
+        ? current.scaleLabelPricePiastres!
+        : roundMulDiv(safePrice, quantityMilli, 1000);
     final safeDiscount = lineDiscount < 0
         ? 0
         : (lineDiscount > nextGross ? nextGross : lineDiscount);
@@ -278,6 +324,7 @@ class PosCartController extends Notifier<PosCartState> {
       catalogUnitPrice: catalogUnitPrice,
       unitPrice: safePrice,
       lineDiscount: safeDiscount,
+      clearScaleLabel: breaksScaleLock,
     );
 
     final updatedLines = List<PosCartLine>.of(state.lines);

@@ -7,11 +7,14 @@ import {
   computeDiscountBp,
   computeExpectedSaleReturnLineAmounts,
   detectCatalogPriceOverride,
+  extractScalePriceBarcodeConfig,
   formatExpectedSaleInvoiceNo,
   formatExpectedSaleReturnNo,
   isPosDocumentCollection,
+  parseScalePriceBarcode,
   validatePosDocumentPayload,
   validateSaleReturnTarget,
+  validateScalePriceCatalogLines,
 } from "../../src/core/sales";
 import { computeDocumentFlags } from "../../src/core/syncPushLogic";
 
@@ -1058,5 +1061,222 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
         branchUnitPrices: new Map([[`${PROD_ID}:${unitId}`, 16500]]),
       })
     ).toBe(true);
+  });
+
+  it("allows cashier scale-price barcode sales at exact label price without pos.price_override and rejects tampered labels", () => {
+    const cfg = extractScalePriceBarcodeConfig({
+      settings: {
+        scaleBarcode: {
+          prefixes: ["20", "21"],
+          itemDigits: 5,
+          valueType: "price",
+          valueDigits: 5,
+          valueDecimals: 2,
+          validateCheckDigit: false,
+        },
+      },
+    });
+    expect(parseScalePriceBarcode("2012345100011", cfg)).toEqual({
+      rawBarcode: "2012345100011",
+      lookupBarcode: "2012345",
+      pricePiastres: 10001,
+    });
+    expect(parseScalePriceBarcode("6221112223334", cfg)).toBeNull();
+    expect(extractScalePriceBarcodeConfig(undefined).prefixes).toEqual([
+      "20",
+      "21",
+    ]);
+
+    // Cashier (no pos.price_override) sells 100.01 EGP sticker @ 240.00/kg
+    // -> derived weight 417 milli (0.417 kg), exact lineGross = total = 10001.
+    const scaleSalePayload = makeSalePayload({
+      createdBy: CASHIER_ID,
+      cashierMemberId: CASHIER_ID,
+      subTotal: 10001,
+      discount: 0,
+      invoiceDiscount: 0,
+      tax: 0,
+      total: 10001,
+      paidTotal: 10001,
+      changeDue: 0,
+      items: [
+        {
+          lineNo: 1,
+          productId: PROD_ID,
+          productName: "جبنة رومي قديم",
+          barcode: "2012345100011",
+          productUnitId: null,
+          scaleLabelPricePiastres: 10001,
+          scaleLabelCount: 1,
+          unitName: "كجم",
+          unitFactorMilli: 1000,
+          quantityMilli: 417,
+          baseQuantityMilli: 417,
+          unitPrice: 24000,
+          unitCost: 19000,
+          costPrice: 19000,
+          priceOverridden: false,
+          lineDiscount: 0,
+          vatRateBp: 0,
+          lineGross: 10001,
+          lineNet: 10001,
+          lineTax: 0,
+          lineTotal: 10001,
+          trackStock: true,
+        },
+      ],
+      payments: [{ lineNo: 1, method: "cash", amount: 10001 }],
+    });
+
+    const checked = validatePosDocumentPayload("sales", scaleSalePayload, {
+      expectedInvoicePrefix: "POS1",
+      deviceSeq: 1,
+      scaleBarcodeConfig: cfg,
+    });
+    expect(checked.ok).toBe(true);
+    if (!checked.ok || checked.collection !== "sales") return;
+    expect(checked.hasPriceOverride).toBe(false);
+    expect(checked.linePriceChecks[0]?.scaleLookupBarcode).toBe("2012345");
+    expect(checked.linePriceChecks[0]?.scaleLabelPricePiastres).toBe(10001);
+
+    const weighedProducts = new Map<string, Record<string, unknown>>([
+      [PROD_ID, { sellingPrice: 24000, isWeighed: true, deletedAt: null }],
+    ]);
+    const barcodes = new Map<string, Record<string, unknown>>([
+      ["2012345", { productId: PROD_ID, deletedAt: null }],
+    ]);
+
+    expect(
+      validateScalePriceCatalogLines({
+        items: checked.linePriceChecks,
+        productsById: weighedProducts,
+        barcodesByCode: barcodes,
+      })
+    ).toEqual({ ok: true });
+
+    const catalogOverride = detectCatalogPriceOverride({
+      items: checked.linePriceChecks,
+      productsById: weighedProducts,
+      branchBasePrices: new Map(),
+      branchUnitPrices: new Map(),
+    });
+    expect(catalogOverride).toBe(false);
+
+    const cashierRole = SYSTEM_ROLES.find((r) => r.id === "cashier")!;
+    const authz = authorizeSaleActor({
+      branchId: BRANCH_ID,
+      actor: {
+        memberExists: true,
+        memberData: {
+          roleId: "cashier",
+          status: "active",
+          branchIds: [BRANCH_ID],
+          deletedAt: null,
+        },
+        roleExists: true,
+        roleData: {
+          id: "cashier",
+          permissions: cashierRole.permissions,
+          maxDiscountBp: 0,
+          deletedAt: null,
+        },
+      },
+      approver: null,
+      enabledModules: ALL_MODULE_IDS,
+      hasDiscount: checked.hasDiscount,
+      discountBp: checked.discountBp,
+      hasPriceOverride: checked.hasPriceOverride || catalogOverride,
+      hasCreditPayment: checked.hasCreditPayment,
+    });
+    expect(authz).toEqual({ ok: true });
+
+    // Duplicate identical stickers (count = 2 -> total 20002, qty 834).
+    const dupScaleSale = makeSalePayload({
+      ...scaleSalePayload,
+      subTotal: 20002,
+      total: 20002,
+      paidTotal: 20002,
+      items: [
+        {
+          ...scaleSalePayload.items[0]!,
+          scaleLabelPricePiastres: 20002,
+          scaleLabelCount: 2,
+          quantityMilli: 834,
+          baseQuantityMilli: 834,
+          lineGross: 20002,
+          lineNet: 20002,
+          lineTotal: 20002,
+        },
+      ],
+      payments: [{ lineNo: 1, method: "cash", amount: 20002 }],
+    });
+    expect(
+      validatePosDocumentPayload("sales", dupScaleSale, {
+        scaleBarcodeConfig: cfg,
+      }).ok
+    ).toBe(true);
+
+    // Tampered sticker price mismatch rejected.
+    expect(
+      validatePosDocumentPayload(
+        "sales",
+        makeSalePayload({
+          ...scaleSalePayload,
+          subTotal: 5000,
+          total: 5000,
+          paidTotal: 5000,
+          items: [
+            {
+              ...scaleSalePayload.items[0]!,
+              scaleLabelPricePiastres: 5000,
+              lineGross: 5000,
+              lineNet: 5000,
+              lineTotal: 5000,
+            },
+          ],
+          payments: [{ lineNo: 1, method: "cash", amount: 5000 }],
+        }),
+        { scaleBarcodeConfig: cfg }
+      )
+    ).toEqual({ ok: false, reason: "scale_label_price_mismatch" });
+
+    // Tampered weight rejected.
+    expect(
+      validatePosDocumentPayload(
+        "sales",
+        makeSalePayload({
+          ...scaleSalePayload,
+          items: [
+            {
+              ...scaleSalePayload.items[0]!,
+              quantityMilli: 1000,
+              baseQuantityMilli: 1000,
+            },
+          ],
+        }),
+        { scaleBarcodeConfig: cfg }
+      )
+    ).toEqual({ ok: false, reason: "scale_label_quantity_mismatch" });
+
+    // Non-weighed product or mismatched product barcode rejected.
+    expect(
+      validateScalePriceCatalogLines({
+        items: checked.linePriceChecks,
+        productsById: new Map([
+          [PROD_ID, { sellingPrice: 24000, isWeighed: false, deletedAt: null }],
+        ]),
+        barcodesByCode: barcodes,
+      })
+    ).toEqual({ ok: false, reason: "scale_label_not_weighed" });
+
+    expect(
+      validateScalePriceCatalogLines({
+        items: checked.linePriceChecks,
+        productsById: weighedProducts,
+        barcodesByCode: new Map([
+          ["2012345", { productId: OWNER_ID, deletedAt: null }],
+        ]),
+      })
+    ).toEqual({ ok: false, reason: "scale_label_barcode_mismatch" });
   });
 });
