@@ -166,9 +166,13 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
       _submitErrorAr = null;
     });
 
+    // 1) Commit atomically FIRST (`AGENTS.md` Rule #10: Commit, then print).
+    //    Only `commitSale` runs in this pre-commit try block so any post-commit
+    //    failure can NEVER show "تعذّر حفظ الفاتورة" or allow re-submitting the
+    //    same cart.
+    final CommittedSale sale;
     try {
-      // 1) Commit atomically FIRST (`AGENTS.md` Rule #10: Commit, then print).
-      final sale = await ref
+      sale = await ref
           .read(salesServiceProvider)
           .commitSale(
             branchId: identity.branchId,
@@ -184,113 +188,157 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
             pricesIncludeVat: widget.cart.pricesIncludeVat,
             defaultVatRateBp: widget.cart.defaultVatRateBp,
           );
-
-      // 2) Clear cart immediately so the committed sale can NEVER duplicate.
-      ref.read(posCartProvider.notifier).clearCart();
-      widget.onSaleCompleted?.call(sale);
-
-      if (!mounted) return;
-      unawaited(HapticFeedback.mediumImpact());
-      setState(() {
-        _isCommitting = false;
-        _committedSale = sale;
-        _printStatus = PosSalePrintStatus.printing;
-        _printErrorAr = null;
-      });
-
-      // 3) Print 58mm thermal receipt AFTER commit.
-      await _printCommittedSale(sale);
     } on SaleException catch (e) {
       if (!mounted) return;
       setState(() {
         _isCommitting = false;
         _submitErrorAr = e.messageAr;
       });
+      return;
     } on InsufficientStockException catch (e) {
       if (!mounted) return;
       setState(() {
         _isCommitting = false;
         _submitErrorAr = e.toString();
       });
+      return;
     } on Object {
       if (!mounted) return;
       setState(() {
         _isCommitting = false;
         _submitErrorAr = 'تعذّر حفظ الفاتورة. يرجى المحاولة مرة أخرى.';
       });
+      return;
     }
+
+    // 2) Sale is committed in Drift. Lock `_committedSale` immediately and
+    //    isolate post-commit side effects so a callback or cart error can NEVER
+    //    revert to the payment form or duplicate the sale.
+    try {
+      ref.read(posCartProvider.notifier).clearCart();
+    } on Object {
+      // Cart cleanup is best-effort; never revert past the committed sale.
+    }
+
+    if (mounted) {
+      setState(() {
+        _isCommitting = false;
+        _committedSale = sale;
+        _printStatus = PosSalePrintStatus.printing;
+        _printErrorAr = null;
+      });
+    } else {
+      _isCommitting = false;
+      _committedSale = sale;
+    }
+
+    try {
+      widget.onSaleCompleted?.call(sale);
+    } on Object {
+      // External completion hooks must never roll back or block post-commit UI.
+    }
+
+    if (!mounted) return;
+    unawaited(HapticFeedback.mediumImpact());
+
+    // 3) Print 58mm thermal receipt AFTER commit.
+    await _printCommittedSale(sale);
   }
 
   Future<void> _printCommittedSale(CommittedSale sale) async {
     if (!mounted) return;
     final attempt = ++_printAttempts;
     final isCopy = _hasPrintedOnce;
+    final docType = isCopy ? 'sale_receipt_copy' : 'sale_receipt';
 
     setState(() {
       _printStatus = PosSalePrintStatus.printing;
       _printErrorAr = null;
     });
 
-    final renderer = ref.read(receiptRendererProvider);
-    final printer = ref.read(receiptPrinterProvider);
-    final telemetry = ref.read(telemetryServiceProvider);
-    final company = ref.read(companyProfileProvider).value;
-    final cashierName = ref
-        .read(memberSessionProvider)
-        .activeMember
-        ?.displayName;
-
-    final document = buildSaleReceiptDocument(
-      sale: sale,
-      company: company,
-      cashierName: cashierName,
-      isCopy: isCopy,
-    );
+    var nextStatus = PosSalePrintStatus.failed;
+    String? nextErrorAr =
+        'تعذّرت طباعة الإيصال. الفاتورة محفوظة ويمكنك الإعادة.';
+    var printedSuccessfully = false;
 
     try {
+      final renderer = ref.read(receiptRendererProvider);
+      final printer = ref.read(receiptPrinterProvider);
+      final company = ref.read(companyProfileProvider).value;
+      final cashierName = ref
+          .read(memberSessionProvider)
+          .activeMember
+          ?.displayName;
+
+      final document = buildSaleReceiptDocument(
+        sale: sale,
+        company: company,
+        cashierName: cashierName,
+        isCopy: isCopy,
+      );
+
       final metrics = await renderer.renderAndPrint(
         document: document,
         printer: printer,
       );
-      unawaited(
-        telemetry.logReceiptPrinted(
-          documentType: isCopy ? 'sale_receipt_copy' : 'sale_receipt',
-          attemptCount: attempt,
-          durationMs: metrics.totalDuration.inMilliseconds,
-        ),
-      );
-      if (!mounted) return;
-      setState(() {
-        _hasPrintedOnce = true;
-        _printStatus = PosSalePrintStatus.printed;
-        _printErrorAr = null;
-      });
+      printedSuccessfully = true;
+      nextStatus = PosSalePrintStatus.printed;
+      nextErrorAr = null;
+
+      try {
+        final telemetry = ref.read(telemetryServiceProvider);
+        unawaited(
+          telemetry.logReceiptPrinted(
+            documentType: docType,
+            attemptCount: attempt,
+            durationMs: metrics.totalDuration.inMilliseconds,
+          ),
+        );
+      } on Object {
+        // Telemetry failure must never overwrite a successful print.
+      }
     } on PrinterException catch (error) {
-      unawaited(
-        telemetry.logPrintFailed(
-          documentType: isCopy ? 'sale_receipt_copy' : 'sale_receipt',
-          errorCode: error.status.name.toUpperCase(),
-          attemptCount: attempt,
-        ),
-      );
-      if (!mounted) return;
-      setState(() {
-        _printStatus = PosSalePrintStatus.failed;
-        _printErrorAr = error.messageAr;
-      });
+      nextStatus = PosSalePrintStatus.failed;
+      nextErrorAr = error.messageAr;
+      try {
+        final telemetry = ref.read(telemetryServiceProvider);
+        unawaited(
+          telemetry.logPrintFailed(
+            documentType: docType,
+            errorCode: error.status.name.toUpperCase(),
+            attemptCount: attempt,
+          ),
+        );
+      } on Object {
+        // Best-effort telemetry.
+      }
     } on Object {
-      unawaited(
-        telemetry.logPrintFailed(
-          documentType: isCopy ? 'sale_receipt_copy' : 'sale_receipt',
-          errorCode: 'RENDER_OR_PRINT_ERROR',
-          attemptCount: attempt,
-        ),
-      );
-      if (!mounted) return;
-      setState(() {
-        _printStatus = PosSalePrintStatus.failed;
-        _printErrorAr = 'تعذّرت طباعة الإيصال. الفاتورة محفوظة ويمكنك الإعادة.';
-      });
+      nextStatus = PosSalePrintStatus.failed;
+      nextErrorAr = 'تعذّرت طباعة الإيصال. الفاتورة محفوظة ويمكنك الإعادة.';
+      try {
+        final telemetry = ref.read(telemetryServiceProvider);
+        unawaited(
+          telemetry.logPrintFailed(
+            documentType: docType,
+            errorCode: 'RENDER_OR_PRINT_ERROR',
+            attemptCount: attempt,
+          ),
+        );
+      } on Object {
+        // Best-effort telemetry.
+      }
+    } finally {
+      // Always leave `printing` state so PopScope and retry/new-sale buttons
+      // are never left stuck even if receipt building or printing throws.
+      if (mounted) {
+        setState(() {
+          if (printedSuccessfully) {
+            _hasPrintedOnce = true;
+          }
+          _printStatus = nextStatus;
+          _printErrorAr = nextErrorAr;
+        });
+      }
     }
   }
 

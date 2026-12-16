@@ -469,6 +469,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       if (widget.onCheckout != null) {
         await widget.onCheckout!(context, cart);
       } else {
+        // TODO(TAS2-35): wire active open shiftId into PosPaymentScreen.
         final completed = await Navigator.of(context).push<CommittedSale>(
           MaterialPageRoute<CommittedSale>(
             builder: (_) => PosPaymentScreen(cart: cart),

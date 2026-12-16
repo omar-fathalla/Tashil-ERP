@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
@@ -68,6 +69,7 @@ class _StubMemberSessionNotifier extends MemberSessionNotifier {
 
 class _RecordingReceiptRenderer extends ReceiptRenderer {
   final List<ReceiptDocument> renderedDocuments = <ReceiptDocument>[];
+  bool failNextRender = false;
 
   @override
   Future<ReceiptRasterResult> renderDocument(
@@ -76,6 +78,9 @@ class _RecordingReceiptRenderer extends ReceiptRenderer {
     double pixelRatio = 1.0,
     ThemeData? theme,
   }) async {
+    if (failNextRender) {
+      throw StateError('Simulated receipt raster failure');
+    }
     renderedDocuments.add(document);
     return ReceiptRasterResult(
       pngBytes: Uint8List.fromList(<int>[137, 80, 78, 71]),
@@ -324,6 +329,7 @@ Widget _buildPaymentHarness({
   required _RecordingReceiptRenderer renderer,
   required _StubReceiptPrinter printer,
   required Widget home,
+  Override? receiptPrinterOverride,
 }) {
   final memberRepo = InMemoryMemberRepository([cashier]);
   final roleRepo = InMemoryRoleRepository(roles);
@@ -362,7 +368,8 @@ Widget _buildPaymentHarness({
         ),
       ),
       receiptRendererProvider.overrideWithValue(renderer),
-      receiptPrinterProvider.overrideWithValue(printer),
+      receiptPrinterOverride ??
+          receiptPrinterProvider.overrideWithValue(printer),
     ],
     child: MaterialApp(
       locale: TashilLocale.arabic,
@@ -825,6 +832,183 @@ void main() {
           findsOneWidget,
         );
         expect(await db.select(db.sales).get(), isEmpty);
+
+        await _disposeTree(tester);
+      },
+    );
+
+    testWidgets(
+      'post-commit callback failure never shows save error, clears cart, and '
+      'shows completed screen so sale can never be duplicated',
+      (tester) async {
+        tester.view.physicalSize = const Size(720, 1600);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final seeded = await _seedPaymentDb(db);
+        final renderer = _RecordingReceiptRenderer();
+        final printer = _StubReceiptPrinter();
+
+        await tester.pumpWidget(
+          _buildPaymentHarness(
+            db: db,
+            cashier: seeded.cashier,
+            roles: seeded.roles,
+            renderer: renderer,
+            printer: printer,
+            home: PosPaymentScreen(
+              cart: _sampleCart(),
+              onSaleCompleted: (_) =>
+                  throw StateError('Simulated post-commit listener failure'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Populate cart provider to verify it is cleared after commit.
+        final container = ProviderScope.containerOf(
+          tester.element(find.byKey(const Key('pos_payment_screen'))),
+        );
+        container
+            .read(posCartProvider.notifier)
+            .setCustomer(PosCartCustomer.cashCustomer);
+
+        await tester.tap(find.byKey(const Key('pos_commit_and_print_button')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const Key('pos_payment_completed_screen')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('pos_payment_screen')), findsNothing);
+        expect(find.textContaining('تعذّر حفظ الفاتورة'), findsNothing);
+        expect(find.byKey(const Key('pos_reprint_button')), findsOneWidget);
+        expect(container.read(posCartProvider).isEmpty, isTrue);
+        expect(await db.select(db.sales).get(), hasLength(1));
+
+        await _disposeTree(tester);
+      },
+    );
+
+    testWidgets(
+      'synchronous receipt-build exception leaves printing state via finally, '
+      'unlocks PopScope and buttons, and keeps sale saved',
+      (tester) async {
+        tester.view.physicalSize = const Size(720, 1600);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final seeded = await _seedPaymentDb(db);
+        final renderer = _RecordingReceiptRenderer();
+        final printer = _StubReceiptPrinter();
+
+        await tester.pumpWidget(
+          _buildPaymentHarness(
+            db: db,
+            cashier: seeded.cashier,
+            roles: seeded.roles,
+            renderer: renderer,
+            printer: printer,
+            receiptPrinterOverride: receiptPrinterProvider.overrideWith(
+              (_) => throw StateError('Simulated printer provider crash'),
+            ),
+            home: PosPaymentScreen(cart: _sampleCart()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('pos_commit_and_print_button')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        // Sale committed once and screen is NOT stuck in `printing`.
+        expect(await db.select(db.sales).get(), hasLength(1));
+        expect(
+          find.byKey(const Key('pos_payment_completed_screen')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('pos_print_status_printing')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('pos_print_status_failed')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('تعذّر حفظ الفاتورة'), findsNothing);
+
+        // Both action buttons and PopScope must be unlocked.
+        final reprintBtn = tester.widget<OutlinedButton>(
+          find.byKey(const Key('pos_reprint_button')),
+        );
+        final newSaleBtn = tester.widget<FilledButton>(
+          find.byKey(const Key('pos_new_sale_button')),
+        );
+        final popScope = tester.widget<PopScope>(find.byType(PopScope).first);
+        expect(reprintBtn.onPressed, isNotNull);
+        expect(newSaleBtn.onPressed, isNotNull);
+        expect(popScope.canPop, isTrue);
+
+        await _disposeTree(tester);
+      },
+    );
+
+    testWidgets(
+      'non-PrinterException during render leaves printing state and allows '
+      'clean reprint without duplicating sale',
+      (tester) async {
+        tester.view.physicalSize = const Size(720, 1600);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final seeded = await _seedPaymentDb(db);
+        final renderer = _RecordingReceiptRenderer()..failNextRender = true;
+        final printer = _StubReceiptPrinter();
+
+        await tester.pumpWidget(
+          _buildPaymentHarness(
+            db: db,
+            cashier: seeded.cashier,
+            roles: seeded.roles,
+            renderer: renderer,
+            printer: printer,
+            home: PosPaymentScreen(cart: _sampleCart()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('pos_commit_and_print_button')));
+        await tester.pumpAndSettle();
+
+        expect(await db.select(db.sales).get(), hasLength(1));
+        expect(printer.printCount, 0);
+        expect(
+          find.byKey(const Key('pos_print_status_printing')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('pos_print_status_failed')),
+          findsOneWidget,
+        );
+
+        // Renderer recovers -> tapping `إعادة طباعة` prints without duplicate!
+        renderer.failNextRender = false;
+        await tester.tap(find.byKey(const Key('pos_reprint_button')));
+        await tester.pumpAndSettle();
+
+        expect(printer.printCount, 1);
+        expect(
+          find.byKey(const Key('pos_print_status_printed')),
+          findsOneWidget,
+        );
+        expect(await db.select(db.sales).get(), hasLength(1));
 
         await _disposeTree(tester);
       },
