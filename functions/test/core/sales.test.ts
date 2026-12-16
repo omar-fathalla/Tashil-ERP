@@ -6,6 +6,9 @@ import {
   authorizeSaleReturnActor,
   computeDiscountBp,
   computeExpectedSaleReturnLineAmounts,
+  detectCatalogPriceOverride,
+  formatExpectedSaleInvoiceNo,
+  formatExpectedSaleReturnNo,
   isPosDocumentCollection,
   validatePosDocumentPayload,
   validateSaleReturnTarget,
@@ -30,6 +33,7 @@ function makeSalePayload(overrides?: Record<string, unknown>) {
     id: SALE_ID,
     invoiceNo: "POS1-20261216-0001",
     branchId: BRANCH_ID,
+    businessDay: "20261216",
     createdBy: CASHIER_ID,
     cashierMemberId: CASHIER_ID,
     customerId: CASH_CUST,
@@ -83,8 +87,11 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
   });
 
   it("validates canonical sale payloads and rejects mismatched math or credit on cash customer", () => {
-    const ok = validatePosDocumentPayload("sales", makeSalePayload());
-    expect(ok).toEqual({
+    const ok = validatePosDocumentPayload("sales", makeSalePayload(), {
+      expectedInvoicePrefix: "POS1",
+      deviceSeq: 1,
+    });
+    expect(ok).toMatchObject({
       ok: true,
       collection: "sales",
       createdBy: CASHIER_ID,
@@ -94,6 +101,20 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
       hasPriceOverride: false,
       hasCreditPayment: false,
     });
+
+    // Wrong device prefix or seq fails invoiceNo check
+    expect(
+      validatePosDocumentPayload("sales", makeSalePayload(), {
+        expectedInvoicePrefix: "D9",
+        deviceSeq: 1,
+      })
+    ).toEqual({ ok: false, reason: "sale_invoice_no_mismatch" });
+    expect(formatExpectedSaleInvoiceNo("d9", "20261216", 7)).toBe(
+      "D9-20261216-0007"
+    );
+    expect(formatExpectedSaleReturnNo("d9", "20261216", 8)).toBe(
+      "D9-20261216-R-0008"
+    );
 
     // Tampered tax fails
     expect(
@@ -293,6 +314,7 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
       saleId: SALE_ID,
       invoiceNo: "POS1-20261216-0001",
       branchId: BRANCH_ID,
+      businessDay: "20261216",
       createdBy: OWNER_ID,
       kind: "void",
       restock: true,
@@ -300,6 +322,7 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
       pricesIncludeVat: false,
       reason: "إلغاء فاتورة",
       refundMethod: "cash",
+      refunds: [{ lineNo: 1, method: "cash", amount: 228 }],
       subTotal: 200,
       tax: 28,
       total: 228,
@@ -544,6 +567,7 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
       saleId: SALE_ID,
       invoiceNo: "POS1-20261216-0001",
       branchId: BRANCH_ID,
+      businessDay: "20261216",
       createdBy: OWNER_ID,
       kind: "return",
       restock: true,
@@ -551,6 +575,7 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
       pricesIncludeVat: false,
       reason: "مرتجع جزئي",
       refundMethod: "cash",
+      refunds: [{ lineNo: 1, method: "cash", amount: 76 }],
       subTotal: 67,
       tax: 9,
       total: 76,
@@ -886,5 +911,152 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
         enabledModules: ALL_MODULE_IDS,
       })
     ).toEqual({ ok: false, reason: "approver_actor_inactive" });
+
+    // Split-payment void refunds validation & catalog price override detection
+    const splitSaleData = makeSalePayload({
+      total: 10000,
+      subTotal: 10000,
+      tax: 0,
+      paidTotal: 11000,
+      changeDue: 1000,
+      items: [{ ...baseItem, unitPrice: 10000, vatRateBp: 0, lineGross: 10000, lineNet: 10000, lineTax: 0, lineTotal: 10000 }],
+      payments: [
+        { lineNo: 1, method: "card", amount: 6000 },
+        { lineNo: 2, method: "cash", amount: 5000 },
+      ],
+    });
+    const splitVoidBase = {
+      returnNo: "POS1-20261216-R-0002",
+      saleId: SALE_ID,
+      invoiceNo: "POS1-20261216-0001",
+      branchId: BRANCH_ID,
+      businessDay: "20261216",
+      createdBy: OWNER_ID,
+      kind: "void",
+      restock: true,
+      customerName: "عميل نقدي",
+      pricesIncludeVat: true,
+      reason: "إلغاء مقسم",
+      refundMethod: "card",
+      subTotal: 10000,
+      tax: 0,
+      total: 10000,
+      items: [
+        {
+          lineNo: 1,
+          saleLineNo: 1,
+          productId: PROD_ID,
+          productName: "لبن 1 لتر",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 1000,
+          baseQuantityMilli: 1000,
+          unitPrice: 10000,
+          unitCost: 8000,
+          vatRateBp: 0,
+          lineNet: 10000,
+          lineTax: 0,
+          lineTotal: 10000,
+          trackStock: true,
+          restock: true,
+        },
+      ],
+    };
+    expect(
+      validateSaleReturnTarget({
+        saleExists: true,
+        saleData: splitSaleData,
+        voidLockExists: false,
+        voidLockData: undefined,
+        returnProgressExists: false,
+        returnProgressData: undefined,
+        returnDocId: RET_ID,
+        branchId: BRANCH_ID,
+        returnPayload: {
+          ...splitVoidBase,
+          refunds: [{ lineNo: 1, method: "card", amount: 10000 }],
+        },
+      })
+    ).toEqual({ ok: false, reason: "sale_void_refund_split_mismatch" });
+    expect(
+      validateSaleReturnTarget({
+        saleExists: true,
+        saleData: splitSaleData,
+        voidLockExists: false,
+        voidLockData: undefined,
+        returnProgressExists: false,
+        returnProgressData: undefined,
+        returnDocId: RET_ID,
+        branchId: BRANCH_ID,
+        returnPayload: {
+          ...splitVoidBase,
+          refunds: [
+            { lineNo: 1, method: "card", amount: 6000 },
+            { lineNo: 2, method: "cash", amount: 4000 },
+          ],
+        },
+      })
+    ).toEqual({ ok: true, kind: "void" });
+
+    // Catalog price override detection catches forged priceOverridden: false
+    const unitId = "01J0000000PR0DVN1T00000001";
+    const prodMap = new Map<string, Record<string, unknown>>([
+      [
+        PROD_ID,
+        {
+          sellingPrice: 1500,
+          deletedAt: null,
+          units: [{ id: unitId, factorMilli: 12000, sellingPrice: 17000 }],
+        },
+      ],
+    ]);
+    expect(
+      detectCatalogPriceOverride({
+        items: [
+          {
+            productId: PROD_ID,
+            productUnitId: null,
+            unitFactorMilli: 1000,
+            unitPrice: 1400,
+            priceOverridden: false,
+          },
+        ],
+        productsById: prodMap,
+        branchBasePrices: new Map(),
+        branchUnitPrices: new Map(),
+      })
+    ).toBe(true);
+    expect(
+      detectCatalogPriceOverride({
+        items: [
+          {
+            productId: PROD_ID,
+            productUnitId: unitId,
+            unitFactorMilli: 12000,
+            unitPrice: 16500,
+            priceOverridden: false,
+          },
+        ],
+        productsById: prodMap,
+        branchBasePrices: new Map(),
+        branchUnitPrices: new Map([[`${PROD_ID}:${unitId}`, 16500]]),
+      })
+    ).toBe(false);
+    expect(
+      detectCatalogPriceOverride({
+        items: [
+          {
+            productId: PROD_ID,
+            productUnitId: unitId,
+            unitFactorMilli: 12000,
+            unitPrice: 16000,
+            priceOverridden: false,
+          },
+        ],
+        productsById: prodMap,
+        branchBasePrices: new Map(),
+        branchUnitPrices: new Map([[`${PROD_ID}:${unitId}`, 16500]]),
+      })
+    ).toBe(true);
   });
 });

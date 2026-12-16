@@ -4295,6 +4295,16 @@
             "dsl_features": []
           },
           {
+            "name": "refunds_json",
+            "getter_name": "refundsJson",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": "const CustomExpression('\\'[]\\'')",
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
             "name": "approved_by",
             "getter_name": "approvedBy",
             "moor_type": "string",
@@ -5498,7 +5508,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"sale_returns\" (\"id\" TEXT NOT NULL, \"branch_id\" TEXT NOT NULL, \"device_id\" TEXT NOT NULL, \"device_seq\" INTEGER NOT NULL, \"device_time\" INTEGER NOT NULL, \"business_day\" TEXT NOT NULL, \"created_by\" TEXT NOT NULL, \"payload_hash\" TEXT NOT NULL, \"sync_status\" TEXT NOT NULL DEFAULT 'pending', \"synced_at\" INTEGER NULL, \"return_no\" TEXT NOT NULL, \"sale_id\" TEXT NOT NULL, \"invoice_no\" TEXT NOT NULL, \"shift_id\" TEXT NULL, \"kind\" TEXT NOT NULL, \"restock\" INTEGER NOT NULL DEFAULT 1 CHECK (\"restock\" IN (0, 1)), \"customer_id\" TEXT NULL, \"customer_name\" TEXT NOT NULL, \"prices_include_vat\" INTEGER NOT NULL DEFAULT 1 CHECK (\"prices_include_vat\" IN (0, 1)), \"reason\" TEXT NOT NULL, \"refund_method\" TEXT NOT NULL DEFAULT 'cash', \"approved_by\" TEXT NULL, \"sub_total\" INTEGER NOT NULL, \"tax\" INTEGER NOT NULL DEFAULT 0, \"total\" INTEGER NOT NULL, \"items_json\" TEXT NOT NULL, \"line_count\" INTEGER NOT NULL, PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"sale_returns\" (\"id\" TEXT NOT NULL, \"branch_id\" TEXT NOT NULL, \"device_id\" TEXT NOT NULL, \"device_seq\" INTEGER NOT NULL, \"device_time\" INTEGER NOT NULL, \"business_day\" TEXT NOT NULL, \"created_by\" TEXT NOT NULL, \"payload_hash\" TEXT NOT NULL, \"sync_status\" TEXT NOT NULL DEFAULT 'pending', \"synced_at\" INTEGER NULL, \"return_no\" TEXT NOT NULL, \"sale_id\" TEXT NOT NULL, \"invoice_no\" TEXT NOT NULL, \"shift_id\" TEXT NULL, \"kind\" TEXT NOT NULL, \"restock\" INTEGER NOT NULL DEFAULT 1 CHECK (\"restock\" IN (0, 1)), \"customer_id\" TEXT NULL, \"customer_name\" TEXT NOT NULL, \"prices_include_vat\" INTEGER NOT NULL DEFAULT 1 CHECK (\"prices_include_vat\" IN (0, 1)), \"reason\" TEXT NOT NULL, \"refund_method\" TEXT NOT NULL DEFAULT 'cash', \"refunds_json\" TEXT NOT NULL DEFAULT '[]', \"approved_by\" TEXT NULL, \"sub_total\" INTEGER NOT NULL, \"tax\" INTEGER NOT NULL DEFAULT 0, \"total\" INTEGER NOT NULL, \"items_json\" TEXT NOT NULL, \"line_count\" INTEGER NOT NULL, PRIMARY KEY (\"id\"));"
         }
       ]
     },

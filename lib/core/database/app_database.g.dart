@@ -21554,6 +21554,18 @@ class $SaleReturnsTable extends SaleReturns
     requiredDuringInsert: false,
     defaultValue: const Constant('cash'),
   );
+  static const VerificationMeta _refundsJsonMeta = const VerificationMeta(
+    'refundsJson',
+  );
+  @override
+  late final GeneratedColumn<String> refundsJson = GeneratedColumn<String>(
+    'refunds_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _approvedByMeta = const VerificationMeta(
     'approvedBy',
   );
@@ -21640,6 +21652,7 @@ class $SaleReturnsTable extends SaleReturns
     pricesIncludeVat,
     reason,
     refundMethod,
+    refundsJson,
     approvedBy,
     subTotal,
     tax,
@@ -21825,6 +21838,15 @@ class $SaleReturnsTable extends SaleReturns
         ),
       );
     }
+    if (data.containsKey('refunds_json')) {
+      context.handle(
+        _refundsJsonMeta,
+        refundsJson.isAcceptableOrUnknown(
+          data['refunds_json']!,
+          _refundsJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('approved_by')) {
       context.handle(
         _approvedByMeta,
@@ -21962,6 +21984,10 @@ class $SaleReturnsTable extends SaleReturns
         DriftSqlType.string,
         data['${effectivePrefix}refund_method'],
       )!,
+      refundsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}refunds_json'],
+      )!,
       approvedBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}approved_by'],
@@ -22052,8 +22078,12 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
   /// Mandatory audit reason for cancelling or returning the sale.
   final String reason;
 
-  /// Refund tender method (`'cash' | 'card' | 'wallet' | 'credit'`).
+  /// Refund tender method summary (`'cash' | 'card' | 'wallet' | 'credit'`).
   final String refundMethod;
+
+  /// Canonical JSON array of `SaleRefundSnapshot` objects (mirrors original
+  /// `sales.payments` with cash reduced by `changeDue` for voids).
+  final String refundsJson;
 
   /// Optional manager member ULID when Manager PIN Override authorized the
   /// void or return.
@@ -22093,6 +22123,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
     required this.pricesIncludeVat,
     required this.reason,
     required this.refundMethod,
+    required this.refundsJson,
     this.approvedBy,
     required this.subTotal,
     required this.tax,
@@ -22130,6 +22161,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
     map['prices_include_vat'] = Variable<bool>(pricesIncludeVat);
     map['reason'] = Variable<String>(reason);
     map['refund_method'] = Variable<String>(refundMethod);
+    map['refunds_json'] = Variable<String>(refundsJson);
     if (!nullToAbsent || approvedBy != null) {
       map['approved_by'] = Variable<String>(approvedBy);
     }
@@ -22170,6 +22202,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
       pricesIncludeVat: Value(pricesIncludeVat),
       reason: Value(reason),
       refundMethod: Value(refundMethod),
+      refundsJson: Value(refundsJson),
       approvedBy: approvedBy == null && nullToAbsent
           ? const Value.absent()
           : Value(approvedBy),
@@ -22208,6 +22241,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
       pricesIncludeVat: serializer.fromJson<bool>(json['pricesIncludeVat']),
       reason: serializer.fromJson<String>(json['reason']),
       refundMethod: serializer.fromJson<String>(json['refundMethod']),
+      refundsJson: serializer.fromJson<String>(json['refundsJson']),
       approvedBy: serializer.fromJson<String?>(json['approvedBy']),
       subTotal: serializer.fromJson<int>(json['subTotal']),
       tax: serializer.fromJson<int>(json['tax']),
@@ -22241,6 +22275,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
       'pricesIncludeVat': serializer.toJson<bool>(pricesIncludeVat),
       'reason': serializer.toJson<String>(reason),
       'refundMethod': serializer.toJson<String>(refundMethod),
+      'refundsJson': serializer.toJson<String>(refundsJson),
       'approvedBy': serializer.toJson<String?>(approvedBy),
       'subTotal': serializer.toJson<int>(subTotal),
       'tax': serializer.toJson<int>(tax),
@@ -22272,6 +22307,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
     bool? pricesIncludeVat,
     String? reason,
     String? refundMethod,
+    String? refundsJson,
     Value<String?> approvedBy = const Value.absent(),
     int? subTotal,
     int? tax,
@@ -22300,6 +22336,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
     pricesIncludeVat: pricesIncludeVat ?? this.pricesIncludeVat,
     reason: reason ?? this.reason,
     refundMethod: refundMethod ?? this.refundMethod,
+    refundsJson: refundsJson ?? this.refundsJson,
     approvedBy: approvedBy.present ? approvedBy.value : this.approvedBy,
     subTotal: subTotal ?? this.subTotal,
     tax: tax ?? this.tax,
@@ -22346,6 +22383,9 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
       refundMethod: data.refundMethod.present
           ? data.refundMethod.value
           : this.refundMethod,
+      refundsJson: data.refundsJson.present
+          ? data.refundsJson.value
+          : this.refundsJson,
       approvedBy: data.approvedBy.present
           ? data.approvedBy.value
           : this.approvedBy,
@@ -22381,6 +22421,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
           ..write('pricesIncludeVat: $pricesIncludeVat, ')
           ..write('reason: $reason, ')
           ..write('refundMethod: $refundMethod, ')
+          ..write('refundsJson: $refundsJson, ')
           ..write('approvedBy: $approvedBy, ')
           ..write('subTotal: $subTotal, ')
           ..write('tax: $tax, ')
@@ -22414,6 +22455,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
     pricesIncludeVat,
     reason,
     refundMethod,
+    refundsJson,
     approvedBy,
     subTotal,
     tax,
@@ -22446,6 +22488,7 @@ class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
           other.pricesIncludeVat == this.pricesIncludeVat &&
           other.reason == this.reason &&
           other.refundMethod == this.refundMethod &&
+          other.refundsJson == this.refundsJson &&
           other.approvedBy == this.approvedBy &&
           other.subTotal == this.subTotal &&
           other.tax == this.tax &&
@@ -22476,6 +22519,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
   final Value<bool> pricesIncludeVat;
   final Value<String> reason;
   final Value<String> refundMethod;
+  final Value<String> refundsJson;
   final Value<String?> approvedBy;
   final Value<int> subTotal;
   final Value<int> tax;
@@ -22505,6 +22549,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
     this.pricesIncludeVat = const Value.absent(),
     this.reason = const Value.absent(),
     this.refundMethod = const Value.absent(),
+    this.refundsJson = const Value.absent(),
     this.approvedBy = const Value.absent(),
     this.subTotal = const Value.absent(),
     this.tax = const Value.absent(),
@@ -22535,6 +22580,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
     this.pricesIncludeVat = const Value.absent(),
     required String reason,
     this.refundMethod = const Value.absent(),
+    this.refundsJson = const Value.absent(),
     this.approvedBy = const Value.absent(),
     required int subTotal,
     this.tax = const Value.absent(),
@@ -22582,6 +22628,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
     Expression<bool>? pricesIncludeVat,
     Expression<String>? reason,
     Expression<String>? refundMethod,
+    Expression<String>? refundsJson,
     Expression<String>? approvedBy,
     Expression<int>? subTotal,
     Expression<int>? tax,
@@ -22612,6 +22659,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
       if (pricesIncludeVat != null) 'prices_include_vat': pricesIncludeVat,
       if (reason != null) 'reason': reason,
       if (refundMethod != null) 'refund_method': refundMethod,
+      if (refundsJson != null) 'refunds_json': refundsJson,
       if (approvedBy != null) 'approved_by': approvedBy,
       if (subTotal != null) 'sub_total': subTotal,
       if (tax != null) 'tax': tax,
@@ -22644,6 +22692,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
     Value<bool>? pricesIncludeVat,
     Value<String>? reason,
     Value<String>? refundMethod,
+    Value<String>? refundsJson,
     Value<String?>? approvedBy,
     Value<int>? subTotal,
     Value<int>? tax,
@@ -22674,6 +22723,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
       pricesIncludeVat: pricesIncludeVat ?? this.pricesIncludeVat,
       reason: reason ?? this.reason,
       refundMethod: refundMethod ?? this.refundMethod,
+      refundsJson: refundsJson ?? this.refundsJson,
       approvedBy: approvedBy ?? this.approvedBy,
       subTotal: subTotal ?? this.subTotal,
       tax: tax ?? this.tax,
@@ -22750,6 +22800,9 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
     if (refundMethod.present) {
       map['refund_method'] = Variable<String>(refundMethod.value);
     }
+    if (refundsJson.present) {
+      map['refunds_json'] = Variable<String>(refundsJson.value);
+    }
     if (approvedBy.present) {
       map['approved_by'] = Variable<String>(approvedBy.value);
     }
@@ -22798,6 +22851,7 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
           ..write('pricesIncludeVat: $pricesIncludeVat, ')
           ..write('reason: $reason, ')
           ..write('refundMethod: $refundMethod, ')
+          ..write('refundsJson: $refundsJson, ')
           ..write('approvedBy: $approvedBy, ')
           ..write('subTotal: $subTotal, ')
           ..write('tax: $tax, ')
@@ -34749,6 +34803,7 @@ typedef $$SaleReturnsTableCreateCompanionBuilder =
       Value<bool> pricesIncludeVat,
       required String reason,
       Value<String> refundMethod,
+      Value<String> refundsJson,
       Value<String?> approvedBy,
       required int subTotal,
       Value<int> tax,
@@ -34780,6 +34835,7 @@ typedef $$SaleReturnsTableUpdateCompanionBuilder =
       Value<bool> pricesIncludeVat,
       Value<String> reason,
       Value<String> refundMethod,
+      Value<String> refundsJson,
       Value<String?> approvedBy,
       Value<int> subTotal,
       Value<int> tax,
@@ -34900,6 +34956,11 @@ class $$SaleReturnsTableFilterComposer
 
   ColumnFilters<String> get refundMethod => $composableBuilder(
     column: $table.refundMethod,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get refundsJson => $composableBuilder(
+    column: $table.refundsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -35048,6 +35109,11 @@ class $$SaleReturnsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get refundsJson => $composableBuilder(
+    column: $table.refundsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get approvedBy => $composableBuilder(
     column: $table.approvedBy,
     builder: (column) => ColumnOrderings(column),
@@ -35167,6 +35233,11 @@ class $$SaleReturnsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get refundsJson => $composableBuilder(
+    column: $table.refundsJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get approvedBy => $composableBuilder(
     column: $table.approvedBy,
     builder: (column) => column,
@@ -35240,6 +35311,7 @@ class $$SaleReturnsTableTableManager
                 Value<bool> pricesIncludeVat = const Value.absent(),
                 Value<String> reason = const Value.absent(),
                 Value<String> refundMethod = const Value.absent(),
+                Value<String> refundsJson = const Value.absent(),
                 Value<String?> approvedBy = const Value.absent(),
                 Value<int> subTotal = const Value.absent(),
                 Value<int> tax = const Value.absent(),
@@ -35269,6 +35341,7 @@ class $$SaleReturnsTableTableManager
                 pricesIncludeVat: pricesIncludeVat,
                 reason: reason,
                 refundMethod: refundMethod,
+                refundsJson: refundsJson,
                 approvedBy: approvedBy,
                 subTotal: subTotal,
                 tax: tax,
@@ -35300,6 +35373,7 @@ class $$SaleReturnsTableTableManager
                 Value<bool> pricesIncludeVat = const Value.absent(),
                 required String reason,
                 Value<String> refundMethod = const Value.absent(),
+                Value<String> refundsJson = const Value.absent(),
                 Value<String?> approvedBy = const Value.absent(),
                 required int subTotal,
                 Value<int> tax = const Value.absent(),
@@ -35329,6 +35403,7 @@ class $$SaleReturnsTableTableManager
                 pricesIncludeVat: pricesIncludeVat,
                 reason: reason,
                 refundMethod: refundMethod,
+                refundsJson: refundsJson,
                 approvedBy: approvedBy,
                 subTotal: subTotal,
                 tax: tax,

@@ -3,6 +3,7 @@ import type { ModuleId } from "./modules";
 import { computeLine, roundMulDiv } from "./money";
 import { CASH_CUSTOMER_ID } from "./parties";
 import { hasPermission, PERMISSIONS, type Permission } from "./permissions";
+import { resolveProductPrice } from "./priceResolver";
 import { isValidUlid } from "./ulid";
 
 const ulidSchema = z.string().trim().refine(isValidUlid, "Invalid ULID");
@@ -62,6 +63,7 @@ const SalePaymentSchema = z.object({
 const SalePayloadSchema = z.object({
   invoiceNo: z.string().trim().min(1).max(64),
   branchId: ulidSchema,
+  businessDay: z.string().regex(/^\d{8}$/).optional(),
   createdBy: ulidSchema,
   cashierMemberId: ulidSchema.optional(),
   shiftId: ulidSchema.nullable().optional(),
@@ -108,6 +110,7 @@ const SaleReturnPayloadSchema = z.object({
   saleId: ulidSchema,
   invoiceNo: z.string().trim().min(1).max(64),
   branchId: ulidSchema,
+  businessDay: z.string().regex(/^\d{8}$/).optional(),
   createdBy: ulidSchema,
   shiftId: ulidSchema.nullable().optional(),
   kind: z.enum(SALE_RETURN_KINDS),
@@ -117,6 +120,7 @@ const SaleReturnPayloadSchema = z.object({
   pricesIncludeVat: z.boolean().default(true),
   reason: z.string().trim().min(1).max(500),
   refundMethod: z.enum(SALE_PAYMENT_METHODS).default("cash"),
+  refunds: z.array(SalePaymentSchema).max(20),
   approvedBy: ulidSchema.nullable().optional(),
   subTotal: z.number().int().min(0),
   tax: z.number().int().min(0).default(0),
@@ -150,6 +154,14 @@ export function computeDiscountBp(
   return Number(ceilBp > 10000n ? 10000n : ceilBp);
 }
 
+export interface SaleLinePriceCheckInput {
+  readonly productId: string;
+  readonly productUnitId: string | null;
+  readonly unitFactorMilli: number;
+  readonly unitPrice: number;
+  readonly priceOverridden: boolean;
+}
+
 export type PosPayloadValidation =
   | {
       readonly ok: true;
@@ -160,6 +172,7 @@ export type PosPayloadValidation =
       readonly discountBp: number;
       readonly hasPriceOverride: boolean;
       readonly hasCreditPayment: boolean;
+      readonly linePriceChecks: readonly SaleLinePriceCheckInput[];
     }
   | {
       readonly ok: true;
@@ -172,12 +185,40 @@ export type PosPayloadValidation =
   | { readonly ok: false; readonly reason: string };
 
 /**
+ * Formats the authoritative expected invoice number (`sync-strategy §2.1`):
+ * `{prefix}-{yyyyMMdd}-{pad4(deviceSeq)}`.
+ */
+export function formatExpectedSaleInvoiceNo(
+  prefix: string,
+  businessDay: string,
+  deviceSeq: number
+): string {
+  return `${prefix.trim().toUpperCase()}-${businessDay}-${String(deviceSeq).padStart(4, "0")}`;
+}
+
+/**
+ * Formats the authoritative expected return number (`tashil-erp.dbml`):
+ * `{prefix}-{yyyyMMdd}-R-{pad4(deviceSeq)}`.
+ */
+export function formatExpectedSaleReturnNo(
+  prefix: string,
+  businessDay: string,
+  deviceSeq: number
+): string {
+  return `${prefix.trim().toUpperCase()}-${businessDay}-R-${String(deviceSeq).padStart(4, "0")}`;
+}
+
+/**
  * Validates canonical POS document payloads (`sales`, `saleReturns`) pushed
- * via `syncPush` (`core-schema §1.4`, `§1.6`, `TAS2-21`).
+ * via `syncPush` (`core-schema §1.4`, `§1.6`, `sync-strategy §2.1`, `TAS2-21`).
  */
 export function validatePosDocumentPayload(
   collection: PosDocumentCollection,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  options?: {
+    readonly expectedInvoicePrefix?: string;
+    readonly deviceSeq?: number;
+  }
 ): PosPayloadValidation {
   if (collection === "sales") {
     const parsed = SalePayloadSchema.safeParse(payload);
@@ -187,6 +228,22 @@ export function validatePosDocumentPayload(
     const data = parsed.data;
     if (data.invoiceNo.includes("/")) {
       return { ok: false, reason: "invalid_invoice_no" };
+    }
+    if (
+      options?.expectedInvoicePrefix &&
+      options.deviceSeq !== undefined
+    ) {
+      if (!data.businessDay) {
+        return { ok: false, reason: "missing_business_day" };
+      }
+      const expectedNo = formatExpectedSaleInvoiceNo(
+        options.expectedInvoicePrefix,
+        data.businessDay,
+        options.deviceSeq
+      );
+      if (data.invoiceNo !== expectedNo) {
+        return { ok: false, reason: "sale_invoice_no_mismatch" };
+      }
     }
     if (
       data.cashierMemberId !== undefined &&
@@ -323,6 +380,13 @@ export function validatePosDocumentPayload(
       discountBp,
       hasPriceOverride,
       hasCreditPayment,
+      linePriceChecks: data.items.map((l) => ({
+        productId: l.productId,
+        productUnitId: l.productUnitId ?? null,
+        unitFactorMilli: l.unitFactorMilli,
+        unitPrice: l.unitPrice,
+        priceOverridden: l.priceOverridden,
+      })),
     };
   }
 
@@ -334,6 +398,22 @@ export function validatePosDocumentPayload(
   const data = parsed.data;
   if (data.returnNo.includes("/")) {
     return { ok: false, reason: "invalid_return_no" };
+  }
+  if (
+    options?.expectedInvoicePrefix &&
+    options.deviceSeq !== undefined
+  ) {
+    if (!data.businessDay) {
+      return { ok: false, reason: "missing_business_day" };
+    }
+    const expectedNo = formatExpectedSaleReturnNo(
+      options.expectedInvoicePrefix,
+      data.businessDay,
+      options.deviceSeq
+    );
+    if (data.returnNo !== expectedNo) {
+      return { ok: false, reason: "sale_return_no_mismatch" };
+    }
   }
 
   const seenLines = new Set<number>();
@@ -389,6 +469,22 @@ export function validatePosDocumentPayload(
     return { ok: false, reason: "sale_return_total_mismatch" };
   }
 
+  const seenRefunds = new Set<number>();
+  let refundSum = 0;
+  for (const refund of data.refunds) {
+    if (seenRefunds.has(refund.lineNo)) {
+      return { ok: false, reason: "duplicate_refund_line_no" };
+    }
+    seenRefunds.add(refund.lineNo);
+    if (refund.amount === 0 && data.total > 0) {
+      return { ok: false, reason: "zero_refund_amount" };
+    }
+    refundSum += refund.amount;
+  }
+  if (refundSum !== data.total) {
+    return { ok: false, reason: "sale_return_refunds_total_mismatch" };
+  }
+
   return {
     ok: true,
     collection: "saleReturns",
@@ -397,6 +493,87 @@ export function validatePosDocumentPayload(
     saleId: data.saleId,
     kind: data.kind,
   };
+}
+
+/**
+ * Checks whether any sale line's `unitPrice` is below the authoritative
+ * Firestore catalog price (`products` + `productUnits` +
+ * `productBranchPrices`), so a client forging `priceOverridden: false` cannot
+ * bypass server-side `pos.price_override` enforcement (`TAS2-21`).
+ */
+export function detectCatalogPriceOverride(options: {
+  readonly items: readonly SaleLinePriceCheckInput[];
+  readonly productsById: ReadonlyMap<string, Record<string, unknown>>;
+  readonly branchBasePrices: ReadonlyMap<string, number>;
+  readonly branchUnitPrices: ReadonlyMap<string, number>;
+}): boolean {
+  for (const line of options.items) {
+    if (line.priceOverridden) return true;
+    const productData = options.productsById.get(line.productId);
+    if (!productData) continue;
+    if (productData.deletedAt !== null && productData.deletedAt !== undefined) {
+      continue;
+    }
+    const companyBasePrice = productData.sellingPrice;
+    if (
+      typeof companyBasePrice !== "number" ||
+      !Number.isSafeInteger(companyBasePrice) ||
+      companyBasePrice < 0
+    ) {
+      continue;
+    }
+
+    let productUnitPrice: number | null = null;
+    let resolvedFactorMilli = line.unitFactorMilli;
+    if (line.productUnitId !== null && Array.isArray(productData.units)) {
+      for (const rawUnit of productData.units) {
+        if (
+          typeof rawUnit === "object" &&
+          rawUnit !== null &&
+          (rawUnit as Record<string, unknown>).id === line.productUnitId
+        ) {
+          const unitObj = rawUnit as Record<string, unknown>;
+          if (
+            typeof unitObj.sellingPrice === "number" &&
+            Number.isSafeInteger(unitObj.sellingPrice) &&
+            unitObj.sellingPrice >= 0
+          ) {
+            productUnitPrice = unitObj.sellingPrice;
+          }
+          if (
+            typeof unitObj.factorMilli === "number" &&
+            Number.isSafeInteger(unitObj.factorMilli) &&
+            unitObj.factorMilli > 0
+          ) {
+            resolvedFactorMilli = unitObj.factorMilli;
+          }
+          break;
+        }
+      }
+    }
+
+    const branchBasePrice = options.branchBasePrices.get(line.productId) ?? null;
+    const branchUnitPrice =
+      line.productUnitId !== null
+        ? (options.branchUnitPrices.get(
+            `${line.productId}:${line.productUnitId}`
+          ) ?? null)
+        : null;
+
+    const resolved = resolveProductPrice({
+      companyBasePrice,
+      branchBasePrice,
+      isPackagingUnit: line.productUnitId !== null,
+      factorMilli: resolvedFactorMilli,
+      productUnitPrice,
+      branchUnitPrice,
+    });
+
+    if (line.unitPrice < resolved.pricePiastres) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export interface PosActorSnapshot {
@@ -803,6 +980,59 @@ export function validateSaleReturnTarget(options: {
       }
       if (orig.lineNet !== item.lineNet || orig.lineTax !== item.lineTax) {
         return { ok: false, reason: "sale_void_amount_mismatch" };
+      }
+    }
+
+    // Verify void refunds mirror the original sale's net payment split (with
+    // cash reduced by changeDue) so shift expected_cash stays exact.
+    const rawOrigPayments = options.saleData.payments;
+    if (Array.isArray(rawOrigPayments)) {
+      const expectedByMethod = new Map<string, number>();
+      let remainingChange =
+        typeof options.saleData.changeDue === "number" &&
+        Number.isSafeInteger(options.saleData.changeDue) &&
+        options.saleData.changeDue > 0
+          ? options.saleData.changeDue
+          : 0;
+      for (const rawPay of rawOrigPayments) {
+        if (typeof rawPay !== "object" || rawPay === null) continue;
+        const payObj = rawPay as Record<string, unknown>;
+        const method =
+          typeof payObj.method === "string" ? payObj.method : "cash";
+        let amount =
+          typeof payObj.amount === "number" && Number.isSafeInteger(payObj.amount)
+            ? payObj.amount
+            : 0;
+        if (method === "cash" && remainingChange > 0) {
+          const deduction = Math.min(amount, remainingChange);
+          amount -= deduction;
+          remainingChange -= deduction;
+        }
+        if (amount > 0) {
+          expectedByMethod.set(
+            method,
+            (expectedByMethod.get(method) ?? 0) + amount
+          );
+        }
+      }
+
+      const actualByMethod = new Map<string, number>();
+      for (const refund of ret.refunds) {
+        if (refund.amount > 0) {
+          actualByMethod.set(
+            refund.method,
+            (actualByMethod.get(refund.method) ?? 0) + refund.amount
+          );
+        }
+      }
+
+      if (expectedByMethod.size !== actualByMethod.size) {
+        return { ok: false, reason: "sale_void_refund_split_mismatch" };
+      }
+      for (const [method, expectedAmt] of expectedByMethod.entries()) {
+        if (actualByMethod.get(method) !== expectedAmt) {
+          return { ok: false, reason: "sale_void_refund_split_mismatch" };
+        }
       }
     }
 

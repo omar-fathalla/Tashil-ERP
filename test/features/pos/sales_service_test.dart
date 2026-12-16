@@ -5,6 +5,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/outbox_writer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
+import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/errors.dart';
 import 'package:tashil_erp/core/sync/push_worker.dart';
 import 'package:tashil_erp/core/sync/sync_models.dart';
@@ -239,6 +240,17 @@ Future<void> _seedPosFixture(AppDatabase db) async {
         ),
       );
 
+  // Seed reserved device invoice prefix in sync_state (`sync-strategy §2.1`).
+  await db
+      .into(db.syncState)
+      .insert(
+        SyncStateCompanion.insert(
+          key: SyncStateKeys.invoicePrefix,
+          value: 'POS1',
+          updatedAt: _day1Ms,
+        ),
+      );
+
   // Seed opening stock snapshots: 30 milk, 10 rice, 2 strict oil
   for (final s in const <(String, int)>[
     (_prodMilk, 30000),
@@ -465,14 +477,14 @@ void main() {
       );
       expect(await db.select(db.sales).get(), isEmpty);
 
-      // Explicit allowNegativeStockOverride: false rejects even a product with
+      // Explicit strictNoNegativeStock: true rejects even a product with
       // allowNegativeStock == true.
       await expectLater(
         service.commitSale(
           branchId: _branchId,
           deviceId: _deviceId,
           createdBy: _cashierId,
-          allowNegativeStockOverride: false,
+          strictNoNegativeStock: true,
           lines: const <SaleLineInput>[
             SaleLineInput(productId: _prodMilk, quantityMilli: 35000),
           ],
@@ -828,6 +840,128 @@ void main() {
       expect(
         await stockReader.available(branchId: _branchId, productId: _prodRice),
         8000,
+      );
+    });
+
+    test('requires reserved sync_state.invoice_prefix, mirrors split-payment '
+        'refunds minus changeDue on void, and blocks voiding failed sales '
+        '(TAS2-21 review findings)', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedPosFixture(db);
+
+      final service = SalesService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_day1Ms, isUtc: true),
+      );
+
+      // 1) Missing sync_state.invoice_prefix throws missing_invoice_prefix.
+      await (db.delete(
+        db.syncState,
+      )..where((t) => t.key.equals(SyncStateKeys.invoicePrefix))).go();
+      await expectLater(
+        service.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(productId: _prodRice, quantityMilli: 1000),
+          ],
+        ),
+        throwsA(
+          isA<SaleException>().having(
+            (e) => e.code,
+            'code',
+            'missing_invoice_prefix',
+          ),
+        ),
+      );
+
+      // Restore device's reserved prefix (`D7`) -> invoiceNo uses `D7`, never
+      // a hard-coded default.
+      await db
+          .into(db.syncState)
+          .insert(
+            SyncStateCompanion.insert(
+              key: SyncStateKeys.invoicePrefix,
+              value: 'D7',
+              updatedAt: _day1Ms,
+            ),
+          );
+
+      // 2) Split-payment sale: 2 rice (7000) + 1 service (2000) + 1000 = 10000
+      //    (actually 3 rice = 10500), paid 6000 card + 5000 cash -> change 500.
+      const closedShiftId = '01J0000000SH1FT00000000001';
+      final splitSale = await service.commitSale(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _cashierId,
+        shiftId: closedShiftId,
+        lines: const <SaleLineInput>[
+          SaleLineInput(productId: _prodRice, quantityMilli: 3000),
+        ],
+        payments: const <SalePaymentInput>[
+          SalePaymentInput(method: SalePaymentMethod.card, amount: 6000),
+          SalePaymentInput(method: SalePaymentMethod.cash, amount: 5000),
+        ],
+      );
+      expect(splitSale.invoiceNo, 'D7-20261216-0001');
+      expect(splitSale.total, 10500);
+      expect(splitSale.paidTotal, 11000);
+      expect(splitSale.changeDue, 500);
+
+      // Void mirrors exact net split: 6000 card + 4500 cash (5000 - 500 change)
+      // == 10500 total, and does NOT inherit the original closed shiftId!
+      final splitVoid = await service.voidSale(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _ownerId,
+        saleId: splitSale.id,
+        reason: 'إلغاء فاتورة مقسمة',
+      );
+      expect(splitVoid.returnNo, 'D7-20261216-R-0002');
+      expect(splitVoid.shiftId, isNull);
+      expect(splitVoid.refunds, hasLength(2));
+      expect(splitVoid.refunds[0].method, SalePaymentMethod.card);
+      expect(splitVoid.refunds[0].amount, 6000);
+      expect(splitVoid.refunds[1].method, SalePaymentMethod.cash);
+      expect(splitVoid.refunds[1].amount, 4500);
+      expect(
+        splitVoid.refunds.fold<int>(0, (sum, r) => sum + r.amount),
+        splitSale.total,
+      );
+
+      // Reload from Drift verifies refundsJson round-trips cleanly.
+      final reloadedVoid = await service.getSaleReturnById(splitVoid.id);
+      expect(reloadedVoid?.refunds, hasLength(2));
+      expect(reloadedVoid?.refunds[1].amount, 4500);
+
+      // 3) Voiding a server-rejected (`failed`) sale is blocked locally.
+      final failedSale = await service.commitSale(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _cashierId,
+        lines: const <SaleLineInput>[
+          SaleLineInput(productId: _prodRice, quantityMilli: 1000),
+        ],
+      );
+      await (db.update(db.sales)..where((t) => t.id.equals(failedSale.id)))
+          .write(const SalesCompanion(syncStatus: Value('failed')));
+      await expectLater(
+        service.voidSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _ownerId,
+          saleId: failedSale.id,
+          reason: 'محاولة إلغاء فاتورة مرفوضة',
+        ),
+        throwsA(
+          isA<SaleException>().having(
+            (e) => e.code,
+            'code',
+            'sale_sync_failed',
+          ),
+        ),
       );
     });
   });

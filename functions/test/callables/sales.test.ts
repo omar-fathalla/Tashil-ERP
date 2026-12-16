@@ -155,12 +155,26 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
     deviceId = activated.result!.deviceId;
     devicePrefix = activated.result!.invoicePrefix;
     deviceToken = await signInWithCustomToken(activated.result!.customToken);
+
+    // Seed product doc in Firestore so server-side catalog price check runs.
+    await getFirestore()
+      .doc(`companies/${companyId}/products/${prodId}`)
+      .set({
+        id: prodId,
+        companyId,
+        name: "لبن 1 لتر",
+        sellingPrice: 11400,
+        costPrice: 8000,
+        deletedAt: null,
+        revision: 1,
+      });
   });
 
-  it("enforces cashier discount/override/void boundaries on syncPush and locks double-void atomically", async () => {
+  it("enforces cashier discount/override/void boundaries, forged priceOverridden=false, prefix match, split-payment void refunds, and double-void locks", async () => {
     const db = getFirestore();
 
-    // 1) Cashier pushes a clean catalog sale -> created + claims documentNumbers!
+    // 1) Cashier pushes a clean split-payment catalog sale -> created + claims documentNumbers!
+    //    Total 11400 paid 6000 card + 6000 cash -> changeDue 600.
     const saleId = ulids.next();
     const invoiceNo = `${devicePrefix}-20261216-0001`;
     const okRes = await pushDoc(
@@ -202,7 +216,10 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
             trackStock: true,
           },
         ],
-        payments: [{ lineNo: 1, method: "cash", amount: 12000 }],
+        payments: [
+          { lineNo: 1, method: "card", amount: 6000 },
+          { lineNo: 2, method: "cash", amount: 6000 },
+        ],
       },
       saleId
     );
@@ -225,12 +242,12 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
         customerId: "00000000000000000000000000",
         customerName: "عميل نقدي",
         pricesIncludeVat: true,
-        subTotal: 10000,
+        subTotal: 11400,
         discount: 500,
         invoiceDiscount: 0,
         tax: 0,
-        total: 9500,
-        paidTotal: 9500,
+        total: 10900,
+        paidTotal: 10900,
         changeDue: 0,
         items: [
           {
@@ -241,20 +258,20 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
             unitFactorMilli: 1000,
             quantityMilli: 1000,
             baseQuantityMilli: 1000,
-            unitPrice: 10000,
+            unitPrice: 11400,
             unitCost: 8000,
             costPrice: 8000,
             priceOverridden: false,
             lineDiscount: 500,
             vatRateBp: 0,
-            lineGross: 10000,
-            lineNet: 9500,
+            lineGross: 11400,
+            lineNet: 10900,
             lineTax: 0,
-            lineTotal: 9500,
+            lineTotal: 10900,
             trackStock: true,
           },
         ],
-        payments: [{ lineNo: 1, method: "cash", amount: 9500 }],
+        payments: [{ lineNo: 1, method: "cash", amount: 10900 }],
       },
       badDiscId
     );
@@ -264,6 +281,109 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
       reason: "pos_discount_forbidden",
     });
 
+    // 2b) Cashier forges priceOverridden: false with lowered unitPrice (9000 < 11400)
+    //     -> server catalog check STILL catches it and rejects with pos_price_override_forbidden!
+    const forgedId = ulids.next();
+    const forgedRes = await pushDoc(
+      "sales",
+      "sale",
+      {
+        invoiceNo: `${devicePrefix}-20261216-0003`,
+        createdBy: cashierMemberId,
+        cashierMemberId,
+        customerId: "00000000000000000000000000",
+        customerName: "عميل نقدي",
+        pricesIncludeVat: true,
+        subTotal: 9000,
+        discount: 0,
+        invoiceDiscount: 0,
+        tax: 0,
+        total: 9000,
+        paidTotal: 9000,
+        changeDue: 0,
+        items: [
+          {
+            lineNo: 1,
+            productId: prodId,
+            productName: "لبن 1 لتر",
+            unitName: "قطعة",
+            unitFactorMilli: 1000,
+            quantityMilli: 1000,
+            baseQuantityMilli: 1000,
+            unitPrice: 9000,
+            unitCost: 8000,
+            costPrice: 8000,
+            priceOverridden: false,
+            lineDiscount: 0,
+            vatRateBp: 0,
+            lineGross: 9000,
+            lineNet: 9000,
+            lineTax: 0,
+            lineTotal: 9000,
+            trackStock: true,
+          },
+        ],
+        payments: [{ lineNo: 1, method: "cash", amount: 9000 }],
+      },
+      forgedId
+    );
+    expect(forgedRes.status).toBe(200);
+    expect(forgedRes.result?.results[0]).toMatchObject({
+      status: "failed",
+      reason: "pos_price_override_forbidden",
+    });
+
+    // 2c) Wrong invoice prefix (POS1 instead of device's reserved prefix) -> FAILED!
+    const badPrefixId = ulids.next();
+    const badPrefixRes = await pushDoc(
+      "sales",
+      "sale",
+      {
+        invoiceNo: "WRONG-20261216-0004",
+        createdBy: cashierMemberId,
+        cashierMemberId,
+        customerId: "00000000000000000000000000",
+        customerName: "عميل نقدي",
+        pricesIncludeVat: true,
+        subTotal: 11400,
+        discount: 0,
+        invoiceDiscount: 0,
+        tax: 0,
+        total: 11400,
+        paidTotal: 11400,
+        changeDue: 0,
+        items: [
+          {
+            lineNo: 1,
+            productId: prodId,
+            productName: "لبن 1 لتر",
+            unitName: "قطعة",
+            unitFactorMilli: 1000,
+            quantityMilli: 1000,
+            baseQuantityMilli: 1000,
+            unitPrice: 11400,
+            unitCost: 8000,
+            costPrice: 8000,
+            priceOverridden: false,
+            lineDiscount: 0,
+            vatRateBp: 0,
+            lineGross: 11400,
+            lineNet: 11400,
+            lineTax: 0,
+            lineTotal: 11400,
+            trackStock: true,
+          },
+        ],
+        payments: [{ lineNo: 1, method: "cash", amount: 11400 }],
+      },
+      badPrefixId
+    );
+    expect(badPrefixRes.status).toBe(200);
+    expect(badPrefixRes.result?.results[0]).toMatchObject({
+      status: "failed",
+      reason: "sale_invoice_no_mismatch",
+    });
+
     // 3) Cashier pushes discounted sale WITH manager approvedBy + below cost
     //    -> created with price_below_cost flag!
     const okDiscId = ulids.next();
@@ -271,7 +391,7 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
       "sales",
       "sale",
       {
-        invoiceNo: `${devicePrefix}-20261216-0003`,
+        invoiceNo: `${devicePrefix}-20261216-0005`,
         createdBy: cashierMemberId,
         cashierMemberId,
         approvedBy: managerMemberId,
@@ -318,7 +438,7 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
     // 4) Cashier tries to void sale WITHOUT approvedBy -> FAILED!
     const badVoidId = ulids.next();
     const voidBody = {
-      returnNo: `${devicePrefix}-20261216-R-0004`,
+      returnNo: `${devicePrefix}-20261216-R-0006`,
       saleId,
       invoiceNo,
       createdBy: cashierMemberId,
@@ -328,7 +448,11 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
       customerName: "عميل نقدي",
       pricesIncludeVat: true,
       reason: "إلغاء غير مصرح",
-      refundMethod: "cash",
+      refundMethod: "card",
+      refunds: [
+        { lineNo: 1, method: "card", amount: 6000 },
+        { lineNo: 2, method: "cash", amount: 5400 },
+      ],
       subTotal: 11400,
       tax: 1400,
       total: 11400,
@@ -361,7 +485,27 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
       reason: "pos_cancel_forbidden",
     });
 
-    // 5) Owner (or cashier with manager approvedBy) voids sale -> created +
+    // 4b) Owner tries to void split sale refunding 100% to card instead of
+    //     6000 card + 5400 cash -> rejected with sale_void_refund_split_mismatch!
+    const badSplitVoidId = ulids.next();
+    const badSplitVoidRes = await pushDoc(
+      "saleReturns",
+      "sale_return",
+      {
+        ...voidBody,
+        returnNo: `${devicePrefix}-20261216-R-0007`,
+        createdBy: ownerMemberId,
+        refunds: [{ lineNo: 1, method: "card", amount: 11400 }],
+      },
+      badSplitVoidId
+    );
+    expect(badSplitVoidRes.status).toBe(200);
+    expect(badSplitVoidRes.result?.results[0]).toMatchObject({
+      status: "failed",
+      reason: "sale_void_refund_split_mismatch",
+    });
+
+    // 5) Owner voids split sale with exact 6000 card + 5400 cash -> created +
     //    writes saleVoidLocks/{saleId}!
     const okVoidId = ulids.next();
     const okVoidRes = await pushDoc(
@@ -369,7 +513,7 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
       "sale_return",
       {
         ...voidBody,
-        returnNo: `${devicePrefix}-20261216-R-0005`,
+        returnNo: `${devicePrefix}-20261216-R-0008`,
         createdBy: ownerMemberId,
         reason: "إلغاء معتمد",
       },
@@ -389,7 +533,7 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
       "sale_return",
       {
         ...voidBody,
-        returnNo: `${devicePrefix}-20261216-R-0006`,
+        returnNo: `${devicePrefix}-20261216-R-0009`,
         createdBy: ownerMemberId,
         reason: "محاولة إلغاء ثانية",
       },

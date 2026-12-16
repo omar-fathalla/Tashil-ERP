@@ -94,7 +94,6 @@ class SaleLineInput {
     this.barcode,
     this.unitPriceOverride,
     this.lineDiscount = 0,
-    this.vatRateBp,
   });
 
   final String productId;
@@ -116,10 +115,6 @@ class SaleLineInput {
   /// Line-level discount in integer piastres (`>= 0`). Requires `pos.discount`
   /// on `createdBy` or `approvedBy` when `> 0`.
   final int lineDiscount;
-
-  /// Optional VAT rate override in basis points; falls back to product or
-  /// company default.
-  final int? vatRateBp;
 }
 
 /// Payment tender input for a POS sale (`sales.payments[]`).
@@ -504,6 +499,70 @@ class SaleReturnLineSnapshot {
   };
 }
 
+/// Immutable refund tender snapshot persisted in `sale_returns.refundsJson`
+/// and `saleReturns.refunds[]` (`TAS2-21`, `TAS2-34`).
+@immutable
+class SaleRefundSnapshot {
+  const new({
+    required this.lineNo,
+    required this.method,
+    required this.amount,
+    this.reference,
+  });
+
+  factory fromJson(Map<String, Object?> json) {
+    return SaleRefundSnapshot(
+      lineNo: (json['lineNo']! as num).toInt(),
+      method: SalePaymentMethod.parse((json['method'] as String?) ?? 'cash'),
+      amount: (json['amount']! as num).toInt(),
+      reference: json['reference'] as String?,
+    );
+  }
+
+  final int lineNo;
+  final SalePaymentMethod method;
+  final int amount;
+  final String? reference;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'lineNo': lineNo,
+    'method': method.code,
+    'amount': amount,
+    'reference': reference,
+  };
+}
+
+/// Builds the exact refund split for a full void of [sale] by mirroring
+/// `sale.payments` and subtracting `sale.changeDue` from cash tenders so the
+/// refund total equals `sale.total` (`TAS2-21`).
+List<SaleRefundSnapshot> buildVoidRefundsFromSale(CommittedSale sale) {
+  var remainingChange = sale.changeDue;
+  final refunds = <SaleRefundSnapshot>[];
+  var lineNo = 0;
+
+  for (final payment in sale.payments) {
+    var netAmount = payment.amount;
+    if (payment.method == SalePaymentMethod.cash && remainingChange > 0) {
+      final deduction = netAmount < remainingChange
+          ? netAmount
+          : remainingChange;
+      netAmount -= deduction;
+      remainingChange -= deduction;
+    }
+    if (netAmount <= 0) continue;
+    lineNo++;
+    refunds.add(
+      SaleRefundSnapshot(
+        lineNo: lineNo,
+        method: payment.method,
+        amount: netAmount,
+        reference: payment.reference,
+      ),
+    );
+  }
+  return List<SaleRefundSnapshot>.unmodifiable(refunds);
+}
+
 /// Immutable committed POS void or partial return (`saleReturns/{id}`,
 /// `TAS2-21`, `TAS2-34`).
 @immutable
@@ -525,6 +584,7 @@ class CommittedSaleReturn {
     required this.pricesIncludeVat,
     required this.reason,
     required this.refundMethod,
+    required this.refunds,
     required this.subTotal,
     required this.tax,
     required this.total,
@@ -554,6 +614,7 @@ class CommittedSaleReturn {
   final bool pricesIncludeVat;
   final String reason;
   final SalePaymentMethod refundMethod;
+  final List<SaleRefundSnapshot> refunds;
   final String? approvedBy;
   final int subTotal;
   final int tax;

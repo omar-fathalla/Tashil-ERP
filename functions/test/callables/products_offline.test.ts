@@ -697,10 +697,15 @@ describe("TAS2-116 Offline product add & duplicate-barcode conflict resolution (
     //    existing product.
     const saleId = nextUlid();
     const t3 = Date.now();
+    const deviceSnap = await db
+      .doc(`companies/${companyId}/devices/${deviceId}`)
+      .get();
+    const activePrefix = String(deviceSnap.data()?.invoicePrefix ?? "POS1");
     const salePayload: Record<string, unknown> = {
       id: saleId,
-      invoiceNo: `INV-${String(suffix).slice(-6)}`,
+      invoiceNo: `${activePrefix}-20261215-0006`,
       branchId,
+      businessDay: "20261215",
       createdBy: ownerMemberId,
       cashierMemberId: ownerMemberId,
       customerId: "00000000000000000000000000",

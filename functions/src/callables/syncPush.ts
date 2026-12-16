@@ -36,6 +36,7 @@ import {
 import {
   authorizeSaleActor,
   authorizeSaleReturnActor,
+  detectCatalogPriceOverride,
   isPosDocumentCollection,
   validatePosDocumentPayload,
   validateSaleReturnTarget,
@@ -155,6 +156,10 @@ export const syncPush = onCall(
       deviceStatus === "revoked"
         ? timestampToMillis(deviceData.revokedAt) ?? 0
         : null;
+    const deviceInvoicePrefix =
+      typeof deviceData.invoicePrefix === "string"
+        ? deviceData.invoicePrefix.trim().toUpperCase()
+        : "";
     const enabledModules = new Set(enabledModulesList);
     const serverNowMs = Date.now();
 
@@ -700,7 +705,11 @@ export const syncPush = onCall(
                 // `pos.refund` + atomic void/return guards, `TAS2-21`).
                 const checked = validatePosDocumentPayload(
                   item.collection,
-                  cleanPayload
+                  cleanPayload,
+                  {
+                    expectedInvoicePrefix: deviceInvoicePrefix || undefined,
+                    deviceSeq: item.seq,
+                  }
                 );
                 if (!checked.ok) {
                   return {
@@ -788,6 +797,103 @@ export const syncPush = onCall(
                 const resolvedPosBranch =
                   item.resolvedBranchId ?? claims.branchId;
                 if (checked.collection === "sales") {
+                  // Verify every line's unitPrice against Firestore catalog
+                  // (`products` + `productBranchPrices`) inside the transaction
+                  // so a forged `priceOverridden: false` cannot bypass
+                  // `pos.price_override` enforcement (`TAS2-21`).
+                  const uniqueProductIds = Array.from(
+                    new Set(checked.linePriceChecks.map((l) => l.productId))
+                  );
+                  const uniqueUnitKeys = Array.from(
+                    new Set(
+                      checked.linePriceChecks
+                        .filter((l) => l.productUnitId !== null)
+                        .map((l) => `${l.productId}:${l.productUnitId!}`)
+                    )
+                  );
+                  const [prodSnaps, basePriceSnaps, unitPriceSnaps] =
+                    await Promise.all([
+                      Promise.all(
+                        uniqueProductIds.map((pid) =>
+                          tx.get(
+                            db.doc(
+                              `companies/${claims.companyId}/products/${pid}`
+                            )
+                          )
+                        )
+                      ),
+                      Promise.all(
+                        uniqueProductIds.map((pid) =>
+                          tx.get(
+                            db.doc(
+                              `companies/${claims.companyId}/productBranchPrices/${resolvedPosBranch}_${pid}_base`
+                            )
+                          )
+                        )
+                      ),
+                      Promise.all(
+                        uniqueUnitKeys.map((key) => {
+                          const [pid, uid] = key.split(":");
+                          return tx.get(
+                            db.doc(
+                              `companies/${claims.companyId}/productBranchPrices/${resolvedPosBranch}_${pid}_${uid}`
+                            )
+                          );
+                        })
+                      ),
+                    ]);
+
+                  const productsById = new Map<
+                    string,
+                    Record<string, unknown>
+                  >();
+                  for (let i = 0; i < uniqueProductIds.length; i++) {
+                    const snap = prodSnaps[i];
+                    if (snap?.exists) {
+                      productsById.set(
+                        uniqueProductIds[i]!,
+                        snap.data() as Record<string, unknown>
+                      );
+                    }
+                  }
+                  const branchBasePrices = new Map<string, number>();
+                  for (let i = 0; i < uniqueProductIds.length; i++) {
+                    const snap = basePriceSnaps[i];
+                    const d = snap?.exists
+                      ? (snap.data() as Record<string, unknown>)
+                      : null;
+                    if (
+                      d &&
+                      (d.deletedAt === null || d.deletedAt === undefined) &&
+                      typeof d.sellingPrice === "number" &&
+                      Number.isSafeInteger(d.sellingPrice)
+                    ) {
+                      branchBasePrices.set(uniqueProductIds[i]!, d.sellingPrice);
+                    }
+                  }
+                  const branchUnitPrices = new Map<string, number>();
+                  for (let i = 0; i < uniqueUnitKeys.length; i++) {
+                    const snap = unitPriceSnaps[i];
+                    const d = snap?.exists
+                      ? (snap.data() as Record<string, unknown>)
+                      : null;
+                    if (
+                      d &&
+                      (d.deletedAt === null || d.deletedAt === undefined) &&
+                      typeof d.sellingPrice === "number" &&
+                      Number.isSafeInteger(d.sellingPrice)
+                    ) {
+                      branchUnitPrices.set(uniqueUnitKeys[i]!, d.sellingPrice);
+                    }
+                  }
+
+                  const catalogPriceOverride = detectCatalogPriceOverride({
+                    items: checked.linePriceChecks,
+                    productsById,
+                    branchBasePrices,
+                    branchUnitPrices,
+                  });
+
                   const authz = authorizeSaleActor({
                     branchId: resolvedPosBranch,
                     actor: actorSnapshot,
@@ -795,7 +901,8 @@ export const syncPush = onCall(
                     enabledModules: enabledModulesList,
                     hasDiscount: checked.hasDiscount,
                     discountBp: checked.discountBp,
-                    hasPriceOverride: checked.hasPriceOverride,
+                    hasPriceOverride:
+                      checked.hasPriceOverride || catalogPriceOverride,
                     hasCreditPayment: checked.hasCreditPayment,
                   });
                   if (!authz.ok) {

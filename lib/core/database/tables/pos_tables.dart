@@ -128,8 +128,12 @@ class SaleReturns extends Table with DocumentColumns {
   /// Mandatory audit reason for cancelling or returning the sale.
   TextColumn get reason => text()();
 
-  /// Refund tender method (`'cash' | 'card' | 'wallet' | 'credit'`).
+  /// Refund tender method summary (`'cash' | 'card' | 'wallet' | 'credit'`).
   TextColumn get refundMethod => text().withDefault(const Constant('cash'))();
+
+  /// Canonical JSON array of `SaleRefundSnapshot` objects (mirrors original
+  /// `sales.payments` with cash reduced by `changeDue` for voids).
+  TextColumn get refundsJson => text().withDefault(const Constant('[]'))();
 
   /// Optional manager member ULID when Manager PIN Override authorized the
   /// void or return.

@@ -4292,6 +4292,15 @@ class SaleReturns extends Table with TableInfo {
     $customConstraints: 'NOT NULL DEFAULT \'cash\'',
     defaultValue: const CustomExpression('\'cash\''),
   );
+  late final GeneratedColumn<String> refundsJson = GeneratedColumn<String>(
+    'refunds_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'[]\'',
+    defaultValue: const CustomExpression('\'[]\''),
+  );
   late final GeneratedColumn<String> approvedBy = GeneratedColumn<String>(
     'approved_by',
     aliasedName,
@@ -4364,6 +4373,7 @@ class SaleReturns extends Table with TableInfo {
     pricesIncludeVat,
     reason,
     refundMethod,
+    refundsJson,
     approvedBy,
     subTotal,
     tax,

@@ -59,7 +59,7 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
     const docId = options?.docId ?? ulids.next(deviceTime);
     const invoiceNo =
       options?.invoiceNo ??
-      `${devicePrefix}-20261215-${String(seq).padStart(6, "0")}`;
+      `${devicePrefix}-20261215-${String(seq).padStart(4, "0")}`;
     const total = options?.totalPiastres ?? 15000;
     const payload: Record<string, unknown> = {
       id: docId,
@@ -338,12 +338,23 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
   it("flags duplicate_number and clock_skew without rejecting printed receipts, and accepts auditLogs documents", async () => {
     const db = getFirestore();
 
-    // Reuse an already-claimed invoiceNo on a fresh ULID + skew deviceTime by 15 minutes.
+    // Pre-claim the next invoice number under a different docId + skew
+    // deviceTime by 15 minutes to verify non-blocking duplicate_number &
+    // clock_skew flags.
     const skewedTimeMs = Date.now() - 15 * 60 * 1000;
     const dupInvoiceDoc = buildChainedSaleDoc({
       deviceTime: skewedTimeMs,
-      invoiceNo: `${devicePrefix}-20261215-000001`,
     });
+    await db
+      .doc(
+        `companies/${companyId}/documentNumbers/${String(dupInvoiceDoc.payload.invoiceNo)}`
+      )
+      .set({
+        id: String(dupInvoiceDoc.payload.invoiceNo),
+        companyId,
+        collection: "sales",
+        docId: "01J00000000THER0SA1E000001",
+      });
 
     // Also include a Manager PIN Override auditLog document (TAS2-36 / TAS2-112).
     const auditSeq = ++seqCounter;
@@ -485,7 +496,7 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
         customerId: "00000000000000000000000000",
         customerName: "عميل نقدي",
         pricesIncludeVat: true,
-        invoiceNo: `${revPrefix}-20261215-${String(seq).padStart(6, "0")}`,
+        invoiceNo: `${revPrefix}-20261215-${String(seq).padStart(4, "0")}`,
         subTotal: 5000,
         discount: 0,
         invoiceDiscount: 0,

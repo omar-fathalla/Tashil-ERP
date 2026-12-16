@@ -5,6 +5,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
+import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/errors.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
@@ -64,12 +65,16 @@ class SalesService {
   /// movements, and one `sync_outbox` row inside ONE Drift transaction
   /// (`TAS2-21`).
   ///
-  /// - [allowNegativeStockOverride]: when `null` (default), enforces each
+  /// - Reads the device's reserved `invoice_prefix` from `sync_state`
+  ///   (`SyncStateKeys.invoicePrefix`) inside the transaction and throws
+  ///   `SaleException(code: 'missing_invoice_prefix')` if not activated.
+  /// - [strictNoNegativeStock]: when `false` (default), enforces each
   ///   product's `allowNegativeStock` flag (`false` throws
   ///   [InsufficientStockException] and rolls back the entire invoice; `true`
   ///   commits and reports the product ID in
-  ///   [CommittedSale.negativeStockProductIds]). Pass `false` to enforce strict
-  ///   rejection regardless of product flags.
+  ///   [CommittedSale.negativeStockProductIds]). Pass `true` to reject negative
+  ///   stock even when a product has `allowNegativeStock == true` (never
+  ///   weakens a product's `allowNegativeStock == false` rule).
   /// - [payments]: when `null`, defaults to a single exact cash payment of
   ///   `total` (`changeDue = 0`). When supplied, must be non-empty and cover
   ///   `total`.
@@ -78,7 +83,6 @@ class SalesService {
     required String deviceId,
     required String createdBy,
     required List<SaleLineInput> lines,
-    String invoicePrefix = 'POS1',
     String? shiftId,
     String? customerId,
     List<SalePaymentInput>? payments,
@@ -87,7 +91,7 @@ class SalesService {
     String? notes,
     bool? pricesIncludeVat,
     int? defaultVatRateBp,
-    bool? allowNegativeStockOverride,
+    bool strictNoNegativeStock = false,
   }) async {
     _requireActorAndBranch(
       branchId: branchId,
@@ -106,13 +110,6 @@ class SalesService {
       throw const SaleException(
         'معرّف المدير الموافق غير صالح.',
         code: 'invalid_approver',
-      );
-    }
-    final cleanPrefix = invoicePrefix.trim().toUpperCase();
-    if (cleanPrefix.isEmpty || cleanPrefix.contains('/')) {
-      throw const SaleException(
-        'بادئة ترقيم الفواتير غير صالحة.',
-        code: 'invalid_prefix',
       );
     }
     if (lines.isEmpty) {
@@ -139,6 +136,7 @@ class SalesService {
     final cleanNotes = _cleanOptional(notes);
 
     final committedSale = await _db.transaction<CommittedSale>(() async {
+      final cleanPrefix = await _readDeviceInvoicePrefix();
       // 1) Authorize actor (`pos.sell`) inside the transaction.
       final modules = _enabledModules();
       final actor = await _loadAuthorizedMember(
@@ -373,8 +371,7 @@ class SalesService {
         totalLineDiscounts += input.lineDiscount;
         totalPreNet += lineGross - input.lineDiscount;
 
-        final vatBp =
-            input.vatRateBp ?? product.vatRateBp ?? effectiveDefaultVatBp;
+        final vatBp = product.vatRateBp ?? effectiveDefaultVatBp;
         if (vatBp < 0 || vatBp > 10000) {
           throw const SaleException(
             'نسبة الضريبة غير صالحة.',
@@ -586,7 +583,7 @@ class SalesService {
           if (available < entry.value) {
             final product = productByIdForStock[entry.key]!;
             final allowNeg =
-                allowNegativeStockOverride ?? product.allowNegativeStock;
+                !strictNoNegativeStock && product.allowNegativeStock;
             if (!allowNeg) {
               throw InsufficientStockException(
                 product.name,
@@ -777,9 +774,11 @@ class SalesService {
   }
 
   /// Voids a committed POS sale by creating a new immutable `saleReturns/{id}`
-  /// document (`kind = 'void'`), writing positive `SALE_RETURN` movements (when
-  /// [restock] is `true`), and enqueueing one `sync_outbox` row atomically in
-  /// ONE Drift transaction (`AGENTS.md` Rules #7 & #8, `TAS2-21` AC #4).
+  /// document (`kind = 'void'`), mirroring the original sale's net payment
+  /// split (`refunds`, with cash reduced by `changeDue`), writing positive
+  /// `SALE_RETURN` movements (when [restock] is `true`), and enqueueing one
+  /// `sync_outbox` row atomically in ONE Drift transaction (`AGENTS.md` Rules
+  /// #7 & #8, `TAS2-21` AC #4).
   ///
   /// The original `sales` row is NEVER modified or deleted.
   /// Requires `pos.cancel` on [createdBy] or [approvedBy] (cashier cannot void
@@ -790,9 +789,7 @@ class SalesService {
     required String createdBy,
     required String saleId,
     required String reason,
-    String invoicePrefix = 'POS1',
     String? shiftId,
-    SalePaymentMethod? refundMethod,
     bool restock = true,
     String? approvedBy,
   }) async {
@@ -828,15 +825,9 @@ class SalesService {
         code: 'invalid_approver',
       );
     }
-    final cleanPrefix = invoicePrefix.trim().toUpperCase();
-    if (cleanPrefix.isEmpty || cleanPrefix.contains('/')) {
-      throw const SaleException(
-        'بادئة ترقيم المرتجعات غير صالحة.',
-        code: 'invalid_prefix',
-      );
-    }
 
     final voidDoc = await _db.transaction<CommittedSaleReturn>(() async {
+      final cleanPrefix = await _readDeviceInvoicePrefix();
       // 1) Authorize `pos.cancel` on actor OR manager override approver.
       final modules = _enabledModules();
       final actor = await _loadAuthorizedMember(
@@ -865,7 +856,8 @@ class SalesService {
         );
       }
 
-      // 2) Load target sale and enforce no active prior void or partial return.
+      // 2) Load target sale and enforce sync status + no active prior void or
+      //    partial return.
       final saleRow = await (_db.select(
         _db.sales,
       )..where((t) => t.id.equals(saleId))).getSingleOrNull();
@@ -873,6 +865,12 @@ class SalesService {
         throw const SaleException(
           'فاتورة البيع غير موجودة في هذا الفرع.',
           code: 'sale_not_found',
+        );
+      }
+      if (_rejectedSyncStatuses.contains(saleRow.syncStatus)) {
+        throw const SaleException(
+          'لا يمكن إلغاء فاتورة مرفوضة من الخادم.',
+          code: 'sale_sync_failed',
         );
       }
 
@@ -891,11 +889,10 @@ class SalesService {
       }
 
       final sale = _mapSaleRow(saleRow);
-      final effectiveRefundMethod =
-          refundMethod ??
-          (sale.payments.isNotEmpty
-              ? sale.payments.first.method
-              : SalePaymentMethod.cash);
+      final refunds = buildVoidRefundsFromSale(sale);
+      final effectiveRefundMethod = refunds.isNotEmpty
+          ? refunds.first.method
+          : SalePaymentMethod.cash;
 
       final returnItems = <SaleReturnLineSnapshot>[];
       final movements = <LocalMovementInput>[];
@@ -945,7 +942,9 @@ class SalesService {
       }
 
       final itemsJsonList = [for (final item in returnItems) item.toJson()];
+      final refundsJsonList = [for (final r in refunds) r.toJson()];
       final encodedItems = jsonEncode(itemsJsonList);
+      final encodedRefunds = jsonEncode(refundsJsonList);
 
       final committed = await _committer.commit<CommittedSaleReturn>(
         docType: 'sale_return',
@@ -971,7 +970,7 @@ class SalesService {
             'deviceTime': env.deviceTimeMs,
             'businessDay': env.businessDay,
             'createdBy': env.createdBy,
-            'shiftId': cleanShiftId ?? sale.shiftId,
+            'shiftId': cleanShiftId,
             'kind': SaleReturnKind.voidSale.code,
             'restock': restock,
             'customerId': sale.customerId,
@@ -979,6 +978,7 @@ class SalesService {
             'pricesIncludeVat': sale.pricesIncludeVat,
             'reason': cleanReason,
             'refundMethod': effectiveRefundMethod.code,
+            'refunds': refundsJsonList,
             'approvedBy': cleanApprovedBy,
             'subTotal': subTotal,
             'tax': tax,
@@ -1007,7 +1007,7 @@ class SalesService {
                   returnNo: returnNo,
                   saleId: sale.id,
                   invoiceNo: sale.invoiceNo,
-                  shiftId: Value(cleanShiftId ?? sale.shiftId),
+                  shiftId: Value(cleanShiftId),
                   kind: SaleReturnKind.voidSale.code,
                   restock: Value(restock),
                   customerId: Value(sale.customerId),
@@ -1015,6 +1015,7 @@ class SalesService {
                   pricesIncludeVat: Value(sale.pricesIncludeVat),
                   reason: cleanReason,
                   refundMethod: Value(effectiveRefundMethod.code),
+                  refundsJson: Value(encodedRefunds),
                   approvedBy: Value(cleanApprovedBy),
                   subTotal: subTotal,
                   tax: Value(tax),
@@ -1035,7 +1036,7 @@ class SalesService {
             deviceTimeMs: meta.deviceTimeMs,
             businessDay: meta.businessDay,
             createdBy: meta.createdBy,
-            shiftId: cleanShiftId ?? sale.shiftId,
+            shiftId: cleanShiftId,
             kind: SaleReturnKind.voidSale,
             restock: restock,
             customerId: sale.customerId,
@@ -1043,6 +1044,7 @@ class SalesService {
             pricesIncludeVat: sale.pricesIncludeVat,
             reason: cleanReason,
             refundMethod: effectiveRefundMethod,
+            refunds: refunds,
             approvedBy: cleanApprovedBy,
             subTotal: subTotal,
             tax: tax,
@@ -1187,6 +1189,21 @@ class SalesService {
           taxPiastres: taxByLine[lineNo] ?? 0,
         ),
     };
+  }
+
+  Future<String> _readDeviceInvoicePrefix() async {
+    final row =
+        await (_db.select(_db.syncState)
+              ..where((t) => t.key.equals(SyncStateKeys.invoicePrefix)))
+            .getSingleOrNull();
+    final prefix = row?.value.trim().toUpperCase() ?? '';
+    if (prefix.isEmpty || prefix.contains('/')) {
+      throw const SaleException(
+        'الجهاز غير مفعّل أو بادئة ترقيم الفواتير غير محفوظة.',
+        code: 'missing_invoice_prefix',
+      );
+    }
+    return prefix;
   }
 
   Future<List<SaleReturnRow>> _activeReturnsForSale(String saleId) {
@@ -1385,6 +1402,13 @@ class SalesService {
           (entry as Map<Object?, Object?>).cast<String, Object?>(),
         ),
     ];
+    final rawRefunds = jsonDecode(row.refundsJson) as List<dynamic>;
+    final refunds = <SaleRefundSnapshot>[
+      for (final entry in rawRefunds)
+        SaleRefundSnapshot.fromJson(
+          (entry as Map<Object?, Object?>).cast<String, Object?>(),
+        ),
+    ];
     return CommittedSaleReturn(
       id: row.id,
       returnNo: row.returnNo,
@@ -1404,6 +1428,7 @@ class SalesService {
       pricesIncludeVat: row.pricesIncludeVat,
       reason: row.reason,
       refundMethod: SalePaymentMethod.parse(row.refundMethod),
+      refunds: List<SaleRefundSnapshot>.unmodifiable(refunds),
       approvedBy: row.approvedBy,
       subTotal: row.subTotal,
       tax: row.tax,
