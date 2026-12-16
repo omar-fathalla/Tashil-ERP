@@ -296,6 +296,12 @@ class VoucherService {
           code: 'voucher_not_found',
         );
       }
+      if (orig.branchId != branchId) {
+        throw const VoucherException(
+          'لا يمكن إلغاء سند يخص فرعاً آخر.',
+          code: 'branch_mismatch',
+        );
+      }
       if (orig.voidOfId != null && orig.voidOfId!.trim().isNotEmpty) {
         throw const VoucherException(
           'لا يمكن إلغاء سند إلغاء.',

@@ -725,6 +725,43 @@ void main() {
             .getEffectiveBalance(PartyKind.supplier, _supplierId);
         expect(suppBal, -40000); // -50000 + 10000 = -40000
 
+        // Open preview from result banner and void the supplier voucher via UI
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('voucher_result_preview_button')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(
+          find.byKey(const Key('voucher_result_preview_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('voucher_preview_void_button')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('voucher_preview_void_button')));
+        await tester.pumpAndSettle();
+
+        // Empty reason shows inline validation error
+        await tester.tap(find.byKey(const Key('voucher_void_confirm_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('voucher_void_error_text')),
+          findsOneWidget,
+        );
+
+        // Enter valid reason and confirm immutable void
+        await tester.enterText(
+          find.byKey(const Key('voucher_void_reason_field')),
+          'خطأ في التحويل',
+        );
+        await tester.tap(find.byKey(const Key('voucher_void_confirm_button')));
+        await tester.pumpAndSettle();
+
+        final restoredSuppBal = await PartyBalanceCalculator(db)
+            .getEffectiveBalance(PartyKind.supplier, _supplierId);
+        expect(restoredSuppBal, -50000);
+
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
       },
@@ -829,6 +866,40 @@ void main() {
       expect(doc.branchName, 'الفرع الرئيسي');
       expect(doc.isCopy, isTrue);
       expect(v.ledgerDelta, 2500);
+
+      // Voiding a voucher from another branch is rejected (`branch_mismatch`)
+      // even for a company-wide owner.
+      const ownerId = '01J00000000WNER00000000099';
+      await db
+          .into(db.members)
+          .insert(
+            MembersCompanion.insert(
+              id: ownerId,
+              displayName: 'مالك الشركة',
+              roleId: 'owner',
+              branchIdsJson: const Value('[]'),
+              revision: 1,
+              createdAt: 1797415200000,
+              updatedAt: 1797415200000,
+            ),
+          );
+      const otherBranchId = '01J0000000BRANCH0000000099';
+      await expectLater(
+        () => service.voidVoucher(
+          voucherId: v.id,
+          branchId: otherBranchId,
+          deviceId: _deviceId,
+          createdBy: ownerId,
+          reason: 'فرع مختلف',
+        ),
+        throwsA(
+          isA<VoucherException>().having(
+            (e) => e.code,
+            'code',
+            'branch_mismatch',
+          ),
+        ),
+      );
     });
   });
 }

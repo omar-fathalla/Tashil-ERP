@@ -542,7 +542,14 @@ export function deriveMovementsForDocument(
   return mapper(ctx);
 }
 
-const CASH_CUSTOMER_ID = "cash_customer";
+const CASH_CUSTOMER_IDS = new Set<string>([
+  "cash_customer",
+  "00000000000000000000000000",
+]);
+
+function isCashCustomerId(id: string): boolean {
+  return CASH_CUSTOMER_IDS.has(id);
+}
 
 function extractCreditAmountFromTenders(rawList: unknown): number {
   if (!Array.isArray(rawList)) {
@@ -595,7 +602,7 @@ export function derivePartyLedgerEntriesForDocument(
       typeof ctx.data.customerId === "string" ? ctx.data.customerId.trim() : "";
     if (
       !rawCustomerId ||
-      rawCustomerId === CASH_CUSTOMER_ID ||
+      isCashCustomerId(rawCustomerId) ||
       !isValidUlid(rawCustomerId)
     ) {
       return [];
@@ -693,7 +700,7 @@ export function derivePartyLedgerEntriesForDocument(
           : "";
       if (
         !rawCustomerId ||
-        rawCustomerId === CASH_CUSTOMER_ID ||
+        isCashCustomerId(rawCustomerId) ||
         !isValidUlid(rawCustomerId)
       ) {
         return [];

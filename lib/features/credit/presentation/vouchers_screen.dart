@@ -237,11 +237,15 @@ class _VouchersScreenState extends ConsumerState<VouchersScreen> {
     });
   }
 
-  Future<void> _previewVoucher(CommittedVoucher voucher) async {
+  Future<void> _previewVoucher(
+    CommittedVoucher voucher, {
+    bool alreadyVoided = false,
+  }) async {
     final doc = await ref
         .read(voucherPrinterServiceProvider)
         .buildDocument(voucher, isCopy: true);
     if (!mounted) return;
+    final canVoid = !voucher.isVoid && !alreadyVoided;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -300,11 +304,61 @@ class _VouchersScreenState extends ConsumerState<VouchersScreen> {
                   ),
                 ],
               ),
+              if (canVoid)
+                OutlinedButton.icon(
+                  key: const Key('voucher_preview_void_button'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Theme.of(sheetCtx).colorScheme.error,
+                    side: BorderSide(
+                      color: Theme.of(sheetCtx).colorScheme.error,
+                    ),
+                  ),
+                  onPressed: () {
+                    Navigator.of(sheetCtx).pop();
+                    unawaited(_promptVoidVoucher(voucher));
+                  },
+                  icon: const Icon(Icons.cancel_outlined, size: 18),
+                  label: const Text(
+                    'إلغاء السند',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _promptVoidVoucher(CommittedVoucher voucher) async {
+    final identity = ref.read(deviceActivationProvider).identity;
+    final actor = ref.read(memberSessionProvider).activeMember;
+    if (identity == null || actor == null) return;
+
+    final voided = await showDialog<CommittedVoucher>(
+      context: context,
+      builder: (_) => _VoidVoucherDialog(
+        voucher: voucher,
+        onConfirm: (reason) => ref
+            .read(voucherServiceProvider)
+            .voidVoucher(
+              voucherId: voucher.id,
+              branchId: identity.branchId,
+              deviceId: identity.deviceId,
+              createdBy: actor.id,
+              reason: reason,
+            ),
+      ),
+    );
+    if (voided != null && mounted) {
+      setState(() {
+        _lastCommitted = voided;
+        _printSucceeded = true;
+        _printBannerAr = 'تم إلغاء السند بنجاح (${voided.voucherNo}).';
+      });
+    }
   }
 
   @override
@@ -712,6 +766,11 @@ class _VouchersScreenState extends ConsumerState<VouchersScreen> {
                     ),
                   );
                 }
+                final voidedIds = <String>{
+                  for (final v in items)
+                    if (v.voidOfId != null && v.voidOfId!.trim().isNotEmpty)
+                      v.voidOfId!,
+                };
                 return Column(
                   spacing: TashilSpacing.xs,
                   children: [
@@ -720,6 +779,12 @@ class _VouchersScreenState extends ConsumerState<VouchersScreen> {
                         key: Key('voucher_row_${item.id}'),
                         margin: EdgeInsets.zero,
                         child: ListTile(
+                          onTap: () => unawaited(
+                            _previewVoucher(
+                              item,
+                              alreadyVoided: voidedIds.contains(item.id),
+                            ),
+                          ),
                           leading: Icon(
                             item.kind == VoucherKind.receipt
                                 ? Icons.south_west_outlined
@@ -755,8 +820,12 @@ class _VouchersScreenState extends ConsumerState<VouchersScreen> {
                                   Icons.print_outlined,
                                   size: 20,
                                 ),
-                                onPressed: () =>
-                                    unawaited(_previewVoucher(item)),
+                                onPressed: () => unawaited(
+                                  _previewVoucher(
+                                    item,
+                                    alreadyVoided: voidedIds.contains(item.id),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -769,6 +838,114 @@ class _VouchersScreenState extends ConsumerState<VouchersScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _VoidVoucherDialog extends StatefulWidget {
+  const new({required this.voucher, required this.onConfirm});
+
+  final CommittedVoucher voucher;
+  final Future<CommittedVoucher> Function(String reason) onConfirm;
+
+  @override
+  State<_VoidVoucherDialog> createState() => _VoidVoucherDialogState();
+}
+
+class _VoidVoucherDialogState extends State<_VoidVoucherDialog> {
+  final _reasonController = TextEditingController();
+  String? _errorAr;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final reason = _reasonController.text.trim();
+    if (reason.isEmpty) {
+      setState(() => _errorAr = 'سبب إلغاء السند مطلوب.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _errorAr = null;
+    });
+    try {
+      final reversal = await widget.onConfirm(reason);
+      if (mounted) {
+        Navigator.of(context).pop(reversal);
+      }
+    } on VoucherException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _errorAr = e.messageAr;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: const Text('إلغاء السند'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: TashilSpacing.sm,
+        children: [
+          Text(
+            'سيتم إنشاء سند عكسي غير قابل للتعديل بمبلغ '
+            '${Money.format(widget.voucher.amount)}.',
+          ),
+          TashilTextField(
+            key: const Key('voucher_void_reason_field'),
+            controller: _reasonController,
+            label: 'سبب الإلغاء',
+            isRequired: true,
+            enabled: !_submitting,
+            onChanged: (_) {
+              if (_errorAr != null) setState(() => _errorAr = null);
+            },
+          ),
+          if (_errorAr != null)
+            Text(
+              _errorAr!,
+              key: const Key('voucher_void_error_text'),
+              style: text.bodySmall?.copyWith(color: scheme.error),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text(
+            'تراجع',
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        FilledButton(
+          key: const Key('voucher_void_confirm_button'),
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: _submitting ? null : _submit,
+          child: const Text(
+            'إلغاء السند',
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
     );
   }
 }

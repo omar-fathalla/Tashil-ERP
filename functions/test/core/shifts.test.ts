@@ -143,6 +143,62 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
     ).toEqual({ ok: false, reason: "invalid_shift_denominations" });
   });
 
+  it("includes cashVoucherReceipts and cashVoucherPayments in shiftCloses expectedCash (TAS2-46)", () => {
+    const closeWithVouchers = {
+      shiftId: SHIFT_ID,
+      branchId: BRANCH_ID,
+      deviceId: DEVICE_ID,
+      createdBy: CASHIER_ID,
+      openingCash: 50000,
+      cashSalesNet: 35000,
+      cashRefunds: 5000,
+      cashIn: 2000,
+      cashOut: 1000,
+      cashExpenses: 500,
+      cashVoucherReceipts: 15000,
+      cashVoucherPayments: 4500,
+      // 50000 + 35000 - 5000 + 2000 - 1000 - 500 + 15000 - 4500 = 91000
+      expectedCash: 91000,
+      countedCash: 91000,
+      difference: 0,
+    };
+
+    expect(
+      validateShiftDocumentPayload("shiftCloses", closeWithVouchers, {
+        docId: SHIFT_ID,
+      })
+    ).toEqual({
+      ok: true,
+      collection: "shiftCloses",
+      createdBy: CASHIER_ID,
+      shiftId: SHIFT_ID,
+      openingCash: 50000,
+    });
+
+    // Rejects when expectedCash ignores cash vouchers.
+    expect(
+      validateShiftDocumentPayload(
+        "shiftCloses",
+        {
+          ...closeWithVouchers,
+          expectedCash: 80500,
+          countedCash: 80500,
+          difference: 0,
+        },
+        { docId: SHIFT_ID }
+      )
+    ).toEqual({ ok: false, reason: "shift_expected_cash_mismatch" });
+
+    // Rejects negative voucher totals.
+    expect(
+      validateShiftDocumentPayload(
+        "shiftCloses",
+        { ...closeWithVouchers, cashVoucherReceipts: -100 },
+        { docId: SHIFT_ID }
+      )
+    ).toEqual({ ok: false, reason: "invalid_shift_close_payload" });
+  });
+
   it("enforces shifts.open_close permission and target shift checks", () => {
     expect(
       authorizeShiftActor({

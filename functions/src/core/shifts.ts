@@ -80,6 +80,8 @@ export const ShiftClosePayloadSchema = z.object({
   cashIn: nonNegInt,
   cashOut: nonNegInt,
   cashExpenses: nonNegInt,
+  cashVoucherReceipts: nonNegInt.default(0),
+  cashVoucherPayments: nonNegInt.default(0),
   expectedCash: signedInt,
   countedCash: nonNegInt,
   difference: signedInt,
@@ -200,7 +202,9 @@ export function validateShiftDocumentPayload(
     data.cashRefunds +
     data.cashIn -
     data.cashOut -
-    data.cashExpenses;
+    data.cashExpenses +
+    data.cashVoucherReceipts -
+    data.cashVoucherPayments;
   if (data.expectedCash !== computedExpected) {
     return { ok: false, reason: "shift_expected_cash_mismatch" };
   }

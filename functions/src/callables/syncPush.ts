@@ -69,6 +69,12 @@ import {
   type SyncPushItemResult,
   validateSyncPushItem,
 } from "../core/syncPushLogic";
+import {
+  authorizeVoucherActor,
+  validateVoucherCashShiftTarget,
+  validateVoucherPayload,
+  validateVoucherVoidTarget,
+} from "../core/vouchers";
 import { nextUlid } from "../core/ulid";
 
 function timestampToMillis(value: unknown): number | null {
@@ -272,6 +278,10 @@ export const syncPush = onCall(
             let saleReturnProgressToWrite: {
               ref: FirebaseFirestore.DocumentReference;
               exists: boolean;
+              data: Record<string, unknown>;
+            } | null = null;
+            let voucherVoidLockToWrite: {
+              ref: FirebaseFirestore.DocumentReference;
               data: Record<string, unknown>;
             } | null = null;
             let saleOfferVerification: OfferVerificationStatus = "none";
@@ -1395,6 +1405,147 @@ export const syncPush = onCall(
                     }
                   }
                 }
+              } else if (item.collection === "vouchers") {
+                // Step 13 credit vouchers (`vouchers/{id}` -> `credit.collect`):
+                // validate payload invariants, authorize actor, verify open
+                // shift target for cash vouchers, and atomically guard voids
+                // via `voucherVoidLocks/{voidOfId}` (`TAS2-46`).
+                const checked = validateVoucherPayload(cleanPayload, {
+                  docId: item.docId,
+                });
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
+
+                const resolvedVoucherBranch =
+                  item.resolvedBranchId ?? claims.branchId;
+                const actorMemberSnap = await tx.get(
+                  db.doc(
+                    `companies/${claims.companyId}/members/${checked.createdBy}`
+                  )
+                );
+                const actorMemberData = actorMemberSnap.exists
+                  ? (actorMemberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const actorRoleId =
+                  typeof actorMemberData?.roleId === "string"
+                    ? actorMemberData.roleId.trim()
+                    : "";
+                const actorRoleSnap =
+                  actorMemberSnap.exists &&
+                  actorRoleId &&
+                  actorRoleId !== "owner"
+                    ? await tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${actorRoleId}`
+                        )
+                      )
+                    : null;
+                const voucherAuthz = authorizeVoucherActor({
+                  actor: {
+                    memberExists: actorMemberSnap.exists,
+                    memberData: actorMemberData,
+                    roleExists: actorRoleSnap?.exists ?? false,
+                    roleData: actorRoleSnap?.exists
+                      ? (actorRoleSnap.data() as Record<string, unknown>)
+                      : undefined,
+                  },
+                  branchId: resolvedVoucherBranch,
+                  enabledModules: enabledModulesList,
+                });
+                if (!voucherAuthz.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: voucherAuthz.reason,
+                  };
+                }
+
+                if (checked.method === "cash" && checked.shiftId !== null) {
+                  const [targetShiftSnap, targetShiftCloseSnap] =
+                    await Promise.all([
+                      tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/shifts/${checked.shiftId}`
+                        )
+                      ),
+                      tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/shiftCloses/${checked.shiftId}`
+                        )
+                      ),
+                    ]);
+                  const shiftCheck = validateVoucherCashShiftTarget({
+                    shiftExists: targetShiftSnap.exists,
+                    shiftData: targetShiftSnap.exists
+                      ? (targetShiftSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    shiftCloseExists: targetShiftCloseSnap.exists,
+                    branchId: resolvedVoucherBranch,
+                    deviceId: claims.deviceId,
+                  });
+                  if (!shiftCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: shiftCheck.reason,
+                    };
+                  }
+                }
+
+                if (checked.voidOfId !== null) {
+                  const targetVoucherRef = db.doc(
+                    `companies/${claims.companyId}/vouchers/${checked.voidOfId}`
+                  );
+                  const voidLockRef = db.doc(
+                    `companies/${claims.companyId}/voucherVoidLocks/${checked.voidOfId}`
+                  );
+                  const [targetVoucherSnap, voidLockSnap] = await Promise.all([
+                    tx.get(targetVoucherRef),
+                    tx.get(voidLockRef),
+                  ]);
+                  const voidCheck = validateVoucherVoidTarget({
+                    targetExists: targetVoucherSnap.exists,
+                    targetData: targetVoucherSnap.exists
+                      ? (targetVoucherSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    voidLockExists: voidLockSnap.exists,
+                    voidLockData: voidLockSnap.exists
+                      ? (voidLockSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    voidDocId: item.docId,
+                    branchId: resolvedVoucherBranch,
+                    kind: checked.kind,
+                    customerId: checked.customerId,
+                    supplierId: checked.supplierId,
+                    amount: checked.amount,
+                    method: checked.method,
+                  });
+                  if (!voidCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: voidCheck.reason,
+                    };
+                  }
+                  if (!voidLockSnap.exists) {
+                    voucherVoidLockToWrite = {
+                      ref: voidLockRef,
+                      data: {
+                        voucherId: checked.voidOfId,
+                        voidId: item.docId,
+                        companyId: claims.companyId,
+                        branchId: resolvedVoucherBranch,
+                        createdBy: checked.createdBy,
+                        createdAt: nowTs,
+                      },
+                    };
+                  }
+                }
               }
 
               docToWrite = {
@@ -1493,6 +1644,13 @@ export const syncPush = onCall(
 
             if (saleVoidLockToWrite) {
               tx.create(saleVoidLockToWrite.ref, saleVoidLockToWrite.data);
+            }
+
+            if (voucherVoidLockToWrite) {
+              tx.create(
+                voucherVoidLockToWrite.ref,
+                voucherVoidLockToWrite.data
+              );
             }
 
             if (saleReturnProgressToWrite) {
