@@ -264,6 +264,24 @@ class PosPaymentState {
     return sum;
   }
 
+  /// Total integer piastres tendered as customer credit
+  /// (`SalePaymentMethod.credit`) across committed + active tenders
+  /// (`TAS2-39`).
+  int get creditPaidTotalPiastres {
+    var sum = 0;
+    for (final t in effectiveTenders) {
+      if (t.method == SalePaymentMethod.credit) {
+        sum += t.amountPiastres;
+      }
+    }
+    return sum;
+  }
+
+  /// `true` when either the active method or any committed tender is `credit`.
+  bool get hasCreditTender =>
+      activeMethod == SalePaymentMethod.credit ||
+      committedTenders.any((t) => t.method == SalePaymentMethod.credit);
+
   /// Amount still owed by the customer (`0` once paid covers total).
   int get shortfallPiastres {
     final diff = totalPiastres - paidTotalPiastres;
@@ -415,6 +433,41 @@ class PosPaymentState {
       totalPiastres: totalPiastres,
       committedTenders: updated,
       activeMethod: nextMethod,
+      activeWalletProvider: activeWalletProvider,
+      activeAmountRaw: PosPaymentKeypadBuffer.fromPiastres(nextRemaining),
+    );
+  }
+
+  /// Locks the current partial tender into [committedTenders] and automatically
+  /// assigns the remaining unpaid balance to [SalePaymentMethod.credit]
+  /// (`TAS2-39`: one-tap partial credit sale).
+  PosPaymentState addCurrentTenderWithRemainingCredit() {
+    if (!canAddSplitTender || activeMethod == SalePaymentMethod.credit) {
+      return this;
+    }
+    final added = PosPaymentDraftLine(
+      method: activeMethod,
+      amountPiastres: activeAmountPiastres,
+      walletProvider: activeMethod == SalePaymentMethod.wallet
+          ? activeWalletProvider
+          : null,
+      reference: activeReference,
+    );
+    final updated = List<PosPaymentDraftLine>.unmodifiable([
+      ...committedTenders,
+      added,
+    ]);
+    var nextCommittedPaid = 0;
+    for (final t in updated) {
+      nextCommittedPaid += t.amountPiastres;
+    }
+    final nextRemaining = totalPiastres > nextCommittedPaid
+        ? totalPiastres - nextCommittedPaid
+        : 0;
+    return PosPaymentState(
+      totalPiastres: totalPiastres,
+      committedTenders: updated,
+      activeMethod: SalePaymentMethod.credit,
       activeWalletProvider: activeWalletProvider,
       activeAmountRaw: PosPaymentKeypadBuffer.fromPiastres(nextRemaining),
     );

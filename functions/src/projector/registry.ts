@@ -48,18 +48,25 @@ export interface DerivedStockMovement {
 
 /**
  * Pure party account ledger entry derived from a credit document (`TAS2-43`,
- * `docs/database/tashil-erp.dbml` `account_entries` & `party_balances`).
+ * `TAS2-39`, `docs/database/tashil-erp.dbml` `account_entries` &
+ * `party_balances`).
  *
  * Sign convention (`tashil-erp.dbml`): `balance = sum(debit - credit)` where
  * `+` means they owe us and `-` means we owe them.
- * - Credit `purchases`       → `credit: total` (`deltaBalance = -total`, increases payable to supplier)
- * - Credit `purchaseReturns` → `debit: total`  (`deltaBalance = +total`, reduces payable to supplier)
- * - Credit `purchaseVoids`   → `debit: total`  (`deltaBalance = +total`, reduces payable to supplier)
+ * - Credit `sales`           → `debit: creditPaid`   (`deltaBalance = +creditPaid`, increases customer receivable)
+ * - Credit `saleReturns`     → `credit: creditRefund` (`deltaBalance = -creditRefund`, reduces customer receivable)
+ * - Credit `purchases`       → `credit: total`       (`deltaBalance = -total`, increases payable to supplier)
+ * - Credit `purchaseReturns` → `debit: total`        (`deltaBalance = +total`, reduces payable to supplier)
+ * - Credit `purchaseVoids`   → `debit: total`        (`deltaBalance = +total`, reduces payable to supplier)
  */
 export type PartyLedgerSourceType =
+  | "SALE"
+  | "SALE_RETURN"
   | "PURCHASE"
   | "PURCHASE_RETURN"
-  | "PURCHASE_VOID";
+  | "PURCHASE_VOID"
+  | "VOUCHER"
+  | "OPENING";
 
 export interface DerivedPartyLedgerEntry {
   readonly entryId: string;
@@ -535,16 +542,130 @@ export function deriveMovementsForDocument(
   return mapper(ctx);
 }
 
+const CASH_CUSTOMER_ID = "cash_customer";
+
+function extractCreditAmountFromTenders(rawList: unknown): number {
+  if (!Array.isArray(rawList)) {
+    return 0;
+  }
+  let creditTotal = 0;
+  for (const item of rawList) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (record.method !== "credit") {
+      continue;
+    }
+    const amount = record.amount;
+    if (
+      typeof amount === "number" &&
+      Number.isSafeInteger(amount) &&
+      amount > 0
+    ) {
+      creditTotal += amount;
+    }
+  }
+  return creditTotal;
+}
+
 /**
  * Derives deterministic party ledger entries (`accountEntries` + `partyBalances`)
- * for credit receiving documents (`purchases`, `purchaseReturns`, `purchaseVoids`)
- * (`TAS2-43` AC #3, `docs/database/tashil-erp.dbml`).
+ * for credit customer (`sales`, `saleReturns`) and supplier (`purchases`,
+ * `purchaseReturns`, `purchaseVoids`) documents (`TAS2-43` AC #3, `TAS2-39`,
+ * `docs/database/tashil-erp.dbml`).
  *
- * Cash documents and documents without a linked `supplierId` produce no entries.
+ * Cash-only documents and documents without a linked registered party ULID
+ * produce no entries.
  */
 export function derivePartyLedgerEntriesForDocument(
   ctx: DocumentProjectionContext
 ): DerivedPartyLedgerEntry[] {
+  const branchId =
+    typeof ctx.data.branchId === "string" && ctx.data.branchId.trim().length > 0
+      ? ctx.data.branchId.trim()
+      : null;
+  const rawCreatedBy =
+    typeof ctx.data.createdBy === "string" ? ctx.data.createdBy.trim() : "";
+  const createdBy = rawCreatedBy.length > 0 ? rawCreatedBy : null;
+
+  // Customer credit sales & sale returns/voids (`TAS2-39`).
+  if (ctx.collection === "sales" || ctx.collection === "saleReturns") {
+    const rawCustomerId =
+      typeof ctx.data.customerId === "string" ? ctx.data.customerId.trim() : "";
+    if (
+      !rawCustomerId ||
+      rawCustomerId === CASH_CUSTOMER_ID ||
+      !isValidUlid(rawCustomerId)
+    ) {
+      return [];
+    }
+
+    if (ctx.collection === "sales") {
+      const creditPaid = extractCreditAmountFromTenders(ctx.data.payments);
+      if (creditPaid <= 0) {
+        return [];
+      }
+      return [
+        {
+          entryId: buildAccountEntryId("SALE", ctx.docId),
+          partyBalanceId: buildPartyBalanceId("customer", rawCustomerId),
+          partyType: "customer",
+          partyId: rawCustomerId,
+          branchId,
+          debit: creditPaid,
+          credit: 0,
+          deltaBalance: creditPaid,
+          sourceType: "SALE",
+          sourceId: ctx.docId,
+          deviceId: ctx.deviceId,
+          deviceSeq: ctx.deviceSeq,
+          createdBy,
+          occurredAtMs: ctx.occurredAtMs,
+          businessDay: ctx.businessDay,
+        },
+      ];
+    }
+
+    // `saleReturns`: prefer structured `refunds` array (handles mixed-tender
+    // voids); fall back to `refundMethod === "credit"` + `total` when absent.
+    const refundsList = ctx.data.refunds;
+    let creditRefund = 0;
+    if (Array.isArray(refundsList) && refundsList.length > 0) {
+      creditRefund = extractCreditAmountFromTenders(refundsList);
+    } else if (
+      ctx.data.refundMethod === "credit" &&
+      typeof ctx.data.total === "number" &&
+      Number.isSafeInteger(ctx.data.total) &&
+      ctx.data.total > 0
+    ) {
+      creditRefund = ctx.data.total;
+    }
+    if (creditRefund <= 0) {
+      return [];
+    }
+    return [
+      {
+        entryId: buildAccountEntryId("SALE_RETURN", ctx.docId),
+        partyBalanceId: buildPartyBalanceId("customer", rawCustomerId),
+        partyType: "customer",
+        partyId: rawCustomerId,
+        branchId,
+        debit: 0,
+        credit: creditRefund,
+        deltaBalance: -creditRefund,
+        sourceType: "SALE_RETURN",
+        sourceId: ctx.docId,
+        deviceId: ctx.deviceId,
+        deviceSeq: ctx.deviceSeq,
+        createdBy,
+        occurredAtMs: ctx.occurredAtMs,
+        businessDay: ctx.businessDay,
+      },
+    ];
+  }
+
+  // Supplier credit receiving documents (`purchases`, `purchaseReturns`, `purchaseVoids`).
   let sourceType: PartyLedgerSourceType;
   let isCreditReduction: boolean;
 
@@ -575,14 +696,6 @@ export function derivePartyLedgerEntriesForDocument(
   if (typeof total !== "number" || !Number.isSafeInteger(total) || total <= 0) {
     return [];
   }
-
-  const branchId =
-    typeof ctx.data.branchId === "string" && ctx.data.branchId.trim().length > 0
-      ? ctx.data.branchId.trim()
-      : null;
-  const rawCreatedBy =
-    typeof ctx.data.createdBy === "string" ? ctx.data.createdBy.trim() : "";
-  const createdBy = rawCreatedBy.length > 0 ? rawCreatedBy : null;
 
   const debit = isCreditReduction ? total : 0;
   const credit = isCreditReduction ? 0 : total;

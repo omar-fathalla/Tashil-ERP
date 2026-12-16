@@ -80,6 +80,12 @@ class PurchaseService {
 
     // Resolve supplier name (linked supplier ULID or free-text name).
     final cleanSupplierId = _cleanOptional(supplierId);
+    if (paymentMethod == PurchasePaymentMethod.credit &&
+        cleanSupplierId == null) {
+      throw const PurchaseException(
+        'اختر مورداً مسجلاً لفاتورة الاستلام الآجلة.',
+      );
+    }
     if (cleanSupplierId != null && !isValidUlid(cleanSupplierId)) {
       throw const PurchaseException('معرّف المورد غير صالح.');
     }

@@ -584,7 +584,7 @@ class PullWorker {
         deviceId: deviceId,
       ),
       'stockAlerts' => _applyStockAlert(doc, fallbackBranchId: branchId),
-      'partyBalances' => _applyPartyBalance(doc),
+      'partyBalances' => _applyPartyBalance(doc, deviceId: deviceId),
       _ => const _DocApplyOutcome(applied: false),
     };
   }
@@ -1304,7 +1304,10 @@ class PullWorker {
     return const _DocApplyOutcome(applied: true);
   }
 
-  Future<_DocApplyOutcome> _applyPartyBalance(PullDocument doc) async {
+  Future<_DocApplyOutcome> _applyPartyBalance(
+    PullDocument doc, {
+    required String deviceId,
+  }) async {
     final existing = await (_db.select(
       _db.partyBalances,
     )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
@@ -1323,6 +1326,21 @@ class PullWorker {
       fallback: parts.length >= 2 ? parts.sublist(1).join('_') : doc.id,
     );
 
+    final rawSeqMap = d['lastSeqByDevice'];
+    var incomingAppliedSeq = 0;
+    if (rawSeqMap is Map) {
+      final rawSeq = rawSeqMap[deviceId];
+      if (rawSeq != null) {
+        incomingAppliedSeq = _readStrictInt(
+          rawSeq,
+          field: 'lastSeqByDevice[$deviceId]',
+        );
+      }
+    }
+    final effectiveAppliedSeq = existing == null
+        ? incomingAppliedSeq
+        : math.max(existing.appliedSeq, incomingAppliedSeq);
+
     await _db
         .into(_db.partyBalances)
         .insertOnConflictUpdate(
@@ -1331,6 +1349,7 @@ class PullWorker {
             partyType: partyType,
             partyId: partyId,
             balance: Value(balance),
+            appliedSeq: Value(effectiveAppliedSeq),
             revision: Value(doc.revision),
             updatedAt: doc.updatedAtMs,
           ),

@@ -4,6 +4,7 @@ import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/outbox_writer.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/sync/master_data_client.dart';
+import 'package:tashil_erp/features/credit/data/party_balance_calculator.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 
 /// Repository for Customers (`customers`) and Suppliers (`suppliers`) plus
@@ -57,7 +58,12 @@ class PartiesRepository {
   }) async* {
     yield await searchCustomers(query: query, includeInactive: includeInactive);
     await for (final _ in _db.tableUpdates(
-      TableUpdateQuery.onAllTables([_db.customers, _db.partyBalances]),
+      TableUpdateQuery.onAllTables([
+        _db.customers,
+        _db.partyBalances,
+        _db.sales,
+        _db.saleReturns,
+      ]),
     )) {
       yield await searchCustomers(
         query: query,
@@ -131,7 +137,13 @@ class PartiesRepository {
   }) async* {
     yield await searchSuppliers(query: query, includeInactive: includeInactive);
     await for (final _ in _db.tableUpdates(
-      TableUpdateQuery.onAllTables([_db.suppliers, _db.partyBalances]),
+      TableUpdateQuery.onAllTables([
+        _db.suppliers,
+        _db.partyBalances,
+        _db.purchases,
+        _db.purchaseReturns,
+        _db.purchaseVoids,
+      ]),
     )) {
       yield await searchSuppliers(
         query: query,
@@ -192,15 +204,10 @@ class PartiesRepository {
     return _mapSupplier(row, bal);
   }
 
-  /// Reads the cached balance projection in integer piastres (`0` if absent).
-  Future<int> getPartyBalance(PartyKind kind, String partyId) async {
-    final key = '${kind.name}_$partyId';
-    final row =
-        await (_db.select(_db.partyBalances)
-              ..where((b) => b.id.equals(key))
-              ..limit(1))
-            .getSingleOrNull();
-    return row?.balance ?? 0;
+  /// Returns the effective ledger-derived balance in integer piastres
+  /// (`cached party_balances + unprojected local credit documents`, `TAS2-39`).
+  Future<int> getPartyBalance(PartyKind kind, String partyId) {
+    return PartyBalanceCalculator(_db).getEffectiveBalance(kind, partyId);
   }
 
   /// Creates a new Customer — online via `upsertMaster` when [isOnline] and a
@@ -493,11 +500,11 @@ class PartiesRepository {
     return SavedSupplierResult(supplierId: id, revision: ack.revision);
   }
 
-  Future<Map<String, int>> _readBalanceMap(String partyType) async {
-    final rows = await (_db.select(
-      _db.partyBalances,
-    )..where((b) => b.partyType.equals(partyType))).get();
-    return <String, int>{for (final r in rows) r.partyId: r.balance};
+  Future<Map<String, int>> _readBalanceMap(String partyType) {
+    final kind = partyType == 'supplier'
+        ? PartyKind.supplier
+        : PartyKind.customer;
+    return PartyBalanceCalculator(_db).getEffectiveBalanceMap(kind);
   }
 
   static bool _matchesPartyQuery({

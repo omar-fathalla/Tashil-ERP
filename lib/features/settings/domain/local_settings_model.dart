@@ -27,6 +27,7 @@ abstract final class LocalSettingKeys {
   static const String printerPaperMm = 'printer_paper_mm';
   static const String soundOnScan = 'sound_on_scan';
   static const String autoPrintReceipt = 'auto_print_receipt';
+  static const String blockOverCreditLimit = 'credit_block_over_limit';
 }
 
 /// Device-local settings persisted in SQLite `local_settings` (never synced).
@@ -36,21 +37,29 @@ class LocalDeviceSettings {
     this.paperWidth = PrinterPaperWidth.mm58,
     this.soundOnScan = true,
     this.autoPrintReceipt = true,
+    this.blockOverCreditLimit = false,
   });
 
   final PrinterPaperWidth paperWidth;
   final bool soundOnScan;
   final bool autoPrintReceipt;
 
+  /// When `false` (default), over-limit credit sales warn and ask for
+  /// confirmation. When `true`, over-limit credit sales are blocked unless a
+  /// manager approves via Manager PIN Override (`TAS2-39`, Step 13 AC #2).
+  final bool blockOverCreditLimit;
+
   LocalDeviceSettings copyWith({
     PrinterPaperWidth? paperWidth,
     bool? soundOnScan,
     bool? autoPrintReceipt,
+    bool? blockOverCreditLimit,
   }) {
     return LocalDeviceSettings(
       paperWidth: paperWidth ?? this.paperWidth,
       soundOnScan: soundOnScan ?? this.soundOnScan,
       autoPrintReceipt: autoPrintReceipt ?? this.autoPrintReceipt,
+      blockOverCreditLimit: blockOverCreditLimit ?? this.blockOverCreditLimit,
     );
   }
 
@@ -60,11 +69,17 @@ class LocalDeviceSettings {
         other is LocalDeviceSettings &&
             other.paperWidth == paperWidth &&
             other.soundOnScan == soundOnScan &&
-            other.autoPrintReceipt == autoPrintReceipt;
+            other.autoPrintReceipt == autoPrintReceipt &&
+            other.blockOverCreditLimit == blockOverCreditLimit;
   }
 
   @override
-  int get hashCode => Object.hash(paperWidth, soundOnScan, autoPrintReceipt);
+  int get hashCode => Object.hash(
+    paperWidth,
+    soundOnScan,
+    autoPrintReceipt,
+    blockOverCreditLimit,
+  );
 }
 
 /// Read-only shop & VAT configuration projected from Drift `company` + active

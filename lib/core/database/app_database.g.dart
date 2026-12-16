@@ -10257,6 +10257,18 @@ class $PartyBalancesTable extends PartyBalances
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _appliedSeqMeta = const VerificationMeta(
+    'appliedSeq',
+  );
+  @override
+  late final GeneratedColumn<int> appliedSeq = GeneratedColumn<int>(
+    'applied_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _revisionMeta = const VerificationMeta(
     'revision',
   );
@@ -10286,6 +10298,7 @@ class $PartyBalancesTable extends PartyBalances
     partyType,
     partyId,
     balance,
+    appliedSeq,
     revision,
     updatedAt,
   ];
@@ -10328,6 +10341,12 @@ class $PartyBalancesTable extends PartyBalances
         balance.isAcceptableOrUnknown(data['balance']!, _balanceMeta),
       );
     }
+    if (data.containsKey('applied_seq')) {
+      context.handle(
+        _appliedSeqMeta,
+        appliedSeq.isAcceptableOrUnknown(data['applied_seq']!, _appliedSeqMeta),
+      );
+    }
     if (data.containsKey('revision')) {
       context.handle(
         _revisionMeta,
@@ -10367,6 +10386,10 @@ class $PartyBalancesTable extends PartyBalances
         DriftSqlType.int,
         data['${effectivePrefix}balance'],
       )!,
+      appliedSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}applied_seq'],
+      )!,
       revision: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}revision'],
@@ -10394,6 +10417,12 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
 
   /// Signed balance in piastres.
   final int balance;
+
+  /// Highest `device_seq` from THIS device already folded into [balance] by
+  /// the cloud projector (`partyBalances.lastSeqByDevice[deviceId]`). Used by
+  /// `PartyBalanceCalculator` so unsynced local credit documents with
+  /// `deviceSeq > appliedSeq` are added without double-counting (`TAS2-39`).
+  final int appliedSeq;
   final int revision;
   final int updatedAt;
   const PartyBalanceRow({
@@ -10401,6 +10430,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
     required this.partyType,
     required this.partyId,
     required this.balance,
+    required this.appliedSeq,
     required this.revision,
     required this.updatedAt,
   });
@@ -10411,6 +10441,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
     map['party_type'] = Variable<String>(partyType);
     map['party_id'] = Variable<String>(partyId);
     map['balance'] = Variable<int>(balance);
+    map['applied_seq'] = Variable<int>(appliedSeq);
     map['revision'] = Variable<int>(revision);
     map['updated_at'] = Variable<int>(updatedAt);
     return map;
@@ -10422,6 +10453,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
       partyType: Value(partyType),
       partyId: Value(partyId),
       balance: Value(balance),
+      appliedSeq: Value(appliedSeq),
       revision: Value(revision),
       updatedAt: Value(updatedAt),
     );
@@ -10437,6 +10469,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
       partyType: serializer.fromJson<String>(json['partyType']),
       partyId: serializer.fromJson<String>(json['partyId']),
       balance: serializer.fromJson<int>(json['balance']),
+      appliedSeq: serializer.fromJson<int>(json['appliedSeq']),
       revision: serializer.fromJson<int>(json['revision']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
     );
@@ -10449,6 +10482,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
       'partyType': serializer.toJson<String>(partyType),
       'partyId': serializer.toJson<String>(partyId),
       'balance': serializer.toJson<int>(balance),
+      'appliedSeq': serializer.toJson<int>(appliedSeq),
       'revision': serializer.toJson<int>(revision),
       'updatedAt': serializer.toJson<int>(updatedAt),
     };
@@ -10459,6 +10493,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
     String? partyType,
     String? partyId,
     int? balance,
+    int? appliedSeq,
     int? revision,
     int? updatedAt,
   }) => PartyBalanceRow(
@@ -10466,6 +10501,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
     partyType: partyType ?? this.partyType,
     partyId: partyId ?? this.partyId,
     balance: balance ?? this.balance,
+    appliedSeq: appliedSeq ?? this.appliedSeq,
     revision: revision ?? this.revision,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -10475,6 +10511,9 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
       partyType: data.partyType.present ? data.partyType.value : this.partyType,
       partyId: data.partyId.present ? data.partyId.value : this.partyId,
       balance: data.balance.present ? data.balance.value : this.balance,
+      appliedSeq: data.appliedSeq.present
+          ? data.appliedSeq.value
+          : this.appliedSeq,
       revision: data.revision.present ? data.revision.value : this.revision,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -10487,6 +10526,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
           ..write('partyType: $partyType, ')
           ..write('partyId: $partyId, ')
           ..write('balance: $balance, ')
+          ..write('appliedSeq: $appliedSeq, ')
           ..write('revision: $revision, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -10494,8 +10534,15 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, partyType, partyId, balance, revision, updatedAt);
+  int get hashCode => Object.hash(
+    id,
+    partyType,
+    partyId,
+    balance,
+    appliedSeq,
+    revision,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -10504,6 +10551,7 @@ class PartyBalanceRow extends DataClass implements Insertable<PartyBalanceRow> {
           other.partyType == this.partyType &&
           other.partyId == this.partyId &&
           other.balance == this.balance &&
+          other.appliedSeq == this.appliedSeq &&
           other.revision == this.revision &&
           other.updatedAt == this.updatedAt);
 }
@@ -10513,6 +10561,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
   final Value<String> partyType;
   final Value<String> partyId;
   final Value<int> balance;
+  final Value<int> appliedSeq;
   final Value<int> revision;
   final Value<int> updatedAt;
   final Value<int> rowid;
@@ -10521,6 +10570,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
     this.partyType = const Value.absent(),
     this.partyId = const Value.absent(),
     this.balance = const Value.absent(),
+    this.appliedSeq = const Value.absent(),
     this.revision = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -10530,6 +10580,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
     required String partyType,
     required String partyId,
     this.balance = const Value.absent(),
+    this.appliedSeq = const Value.absent(),
     this.revision = const Value.absent(),
     required int updatedAt,
     this.rowid = const Value.absent(),
@@ -10542,6 +10593,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
     Expression<String>? partyType,
     Expression<String>? partyId,
     Expression<int>? balance,
+    Expression<int>? appliedSeq,
     Expression<int>? revision,
     Expression<int>? updatedAt,
     Expression<int>? rowid,
@@ -10551,6 +10603,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
       if (partyType != null) 'party_type': partyType,
       if (partyId != null) 'party_id': partyId,
       if (balance != null) 'balance': balance,
+      if (appliedSeq != null) 'applied_seq': appliedSeq,
       if (revision != null) 'revision': revision,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -10562,6 +10615,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
     Value<String>? partyType,
     Value<String>? partyId,
     Value<int>? balance,
+    Value<int>? appliedSeq,
     Value<int>? revision,
     Value<int>? updatedAt,
     Value<int>? rowid,
@@ -10571,6 +10625,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
       partyType: partyType ?? this.partyType,
       partyId: partyId ?? this.partyId,
       balance: balance ?? this.balance,
+      appliedSeq: appliedSeq ?? this.appliedSeq,
       revision: revision ?? this.revision,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -10592,6 +10647,9 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
     if (balance.present) {
       map['balance'] = Variable<int>(balance.value);
     }
+    if (appliedSeq.present) {
+      map['applied_seq'] = Variable<int>(appliedSeq.value);
+    }
     if (revision.present) {
       map['revision'] = Variable<int>(revision.value);
     }
@@ -10611,6 +10669,7 @@ class PartyBalancesCompanion extends UpdateCompanion<PartyBalanceRow> {
           ..write('partyType: $partyType, ')
           ..write('partyId: $partyId, ')
           ..write('balance: $balance, ')
+          ..write('appliedSeq: $appliedSeq, ')
           ..write('revision: $revision, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -33618,6 +33677,7 @@ typedef $$PartyBalancesTableCreateCompanionBuilder =
       required String partyType,
       required String partyId,
       Value<int> balance,
+      Value<int> appliedSeq,
       Value<int> revision,
       required int updatedAt,
       Value<int> rowid,
@@ -33628,6 +33688,7 @@ typedef $$PartyBalancesTableUpdateCompanionBuilder =
       Value<String> partyType,
       Value<String> partyId,
       Value<int> balance,
+      Value<int> appliedSeq,
       Value<int> revision,
       Value<int> updatedAt,
       Value<int> rowid,
@@ -33659,6 +33720,11 @@ class $$PartyBalancesTableFilterComposer
 
   ColumnFilters<int> get balance => $composableBuilder(
     column: $table.balance,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get appliedSeq => $composableBuilder(
+    column: $table.appliedSeq,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -33702,6 +33768,11 @@ class $$PartyBalancesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get appliedSeq => $composableBuilder(
+    column: $table.appliedSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get revision => $composableBuilder(
     column: $table.revision,
     builder: (column) => ColumnOrderings(column),
@@ -33733,6 +33804,11 @@ class $$PartyBalancesTableAnnotationComposer
 
   GeneratedColumn<int> get balance =>
       $composableBuilder(column: $table.balance, builder: (column) => column);
+
+  GeneratedColumn<int> get appliedSeq => $composableBuilder(
+    column: $table.appliedSeq,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get revision =>
       $composableBuilder(column: $table.revision, builder: (column) => column);
@@ -33776,6 +33852,7 @@ class $$PartyBalancesTableTableManager
                 Value<String> partyType = const Value.absent(),
                 Value<String> partyId = const Value.absent(),
                 Value<int> balance = const Value.absent(),
+                Value<int> appliedSeq = const Value.absent(),
                 Value<int> revision = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -33784,6 +33861,7 @@ class $$PartyBalancesTableTableManager
                 partyType: partyType,
                 partyId: partyId,
                 balance: balance,
+                appliedSeq: appliedSeq,
                 revision: revision,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -33794,6 +33872,7 @@ class $$PartyBalancesTableTableManager
                 required String partyType,
                 required String partyId,
                 Value<int> balance = const Value.absent(),
+                Value<int> appliedSeq = const Value.absent(),
                 Value<int> revision = const Value.absent(),
                 required int updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -33802,6 +33881,7 @@ class $$PartyBalancesTableTableManager
                 partyType: partyType,
                 partyId: partyId,
                 balance: balance,
+                appliedSeq: appliedSeq,
                 revision: revision,
                 updatedAt: updatedAt,
                 rowid: rowid,

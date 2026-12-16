@@ -46,6 +46,13 @@ class PartyBalances extends Table {
 
   /// Signed balance in piastres.
   IntColumn get balance => integer().withDefault(const Constant(0))();
+
+  /// Highest `device_seq` from THIS device already folded into [balance] by
+  /// the cloud projector (`partyBalances.lastSeqByDevice[deviceId]`). Used by
+  /// `PartyBalanceCalculator` so unsynced local credit documents with
+  /// `deviceSeq > appliedSeq` are added without double-counting (`TAS2-39`).
+  IntColumn get appliedSeq => integer().withDefault(const Constant(0))();
+
   IntColumn get revision => integer().withDefault(const Constant(0))();
   IntColumn get updatedAt => integer()();
 
