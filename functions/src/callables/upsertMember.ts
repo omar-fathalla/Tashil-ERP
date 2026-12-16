@@ -10,7 +10,7 @@ import {
 } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { PERMISSIONS } from "../core/permissions";
-import { hashPin, PIN_REGEX } from "../core/pin";
+import { derivePinApprovalSecret, hashPin, PIN_REGEX } from "../core/pin";
 import { isValidUlid, nextUlid } from "../core/ulid";
 
 const UpsertMemberSchema = z.object({
@@ -83,6 +83,9 @@ export const upsertMember = onCall(
 
     const memberId = input.memberId ?? nextUlid();
     const newPinHash = input.pin ? hashPin(input.pin) : undefined;
+    const newApprovalSecret = input.pin
+      ? derivePinApprovalSecret(input.pin)
+      : undefined;
     const uniqueBranchIds = Array.from(new Set(input.branchIds));
 
     // Branch-scoped callers cannot assign all-branches (`[]`) or branches
@@ -256,6 +259,9 @@ export const upsertMember = onCall(
           : 1;
       const nextPv = prevPv + 1;
       const resolvedPinHash = newPinHash ?? (existing?.pinHash ?? null);
+      const resolvedPinApprovalParams =
+        newApprovalSecret?.pinApprovalParams ??
+        (existing?.pinApprovalParams ?? null);
       const companyName = String(companySnap.data()?.tradeName ?? "");
 
       tx.set(
@@ -269,6 +275,7 @@ export const upsertMember = onCall(
           roleId: input.roleId,
           branchIds: uniqueBranchIds,
           pinHash: resolvedPinHash,
+          pinApprovalParams: resolvedPinApprovalParams,
           status: input.status,
           revision: prevRevision + 1,
           updatedAt: now,
@@ -278,6 +285,21 @@ export const upsertMember = onCall(
         },
         { merge: true }
       );
+
+      if (newApprovalSecret) {
+        tx.set(
+          db.doc(
+            `companies/${caller.companyId}/memberApprovalSecrets/${memberId}`
+          ),
+          {
+            memberId,
+            companyId: caller.companyId,
+            approvalKeyB64: newApprovalSecret.approvalKeyB64,
+            pinApprovalParams: newApprovalSecret.pinApprovalParams,
+            updatedAt: now,
+          }
+        );
+      }
 
       tx.update(companyRef, {
         permissionsVersion: nextPv,

@@ -82,6 +82,11 @@ class Members extends Table with ReferenceColumns {
   TextColumn get branchIdsJson => text().withDefault(const Constant('[]'))();
   TextColumn get pinHash => text().nullable()();
 
+  /// Public PBKDF2 salt + iteration parameters (`pbkdf2-sha256$<iter>$<salt>`)
+  /// used on-device to derive the ephemeral Manager PIN Override signing key
+  /// from the typed PIN; contains NO secret (`TAS2-44`).
+  TextColumn get pinApprovalParams => text().nullable()();
+
   /// `invited | active | disabled`.
   TextColumn get status => text().withDefault(const Constant('active'))();
 }

@@ -1,6 +1,8 @@
+import 'package:tashil_erp/core/auth/manager_approval_proof.dart';
 import 'package:tashil_erp/core/auth/member.dart';
 import 'package:tashil_erp/core/auth/member_session_service.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/pin_hasher.dart';
 import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/auth/role_repository.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
@@ -17,6 +19,7 @@ class AuthorizationResult {
     this.approvedBy,
     this.auditEntry,
     this.pinResult,
+    this.pinVerification,
     this.messageAr,
   });
 
@@ -24,11 +27,13 @@ class AuthorizationResult {
     required Member actor,
     Member? approvedBy,
     SensitiveAuditEntry? auditEntry,
+    ManagerPinVerification? pinVerification,
   }) => AuthorizationResult._(
     status: AuthorizationStatus.allowed,
     actor: actor,
     approvedBy: approvedBy,
     auditEntry: auditEntry,
+    pinVerification: pinVerification,
   );
 
   factory needsManagerOverride({
@@ -56,6 +61,7 @@ class AuthorizationResult {
   final Member? approvedBy;
   final SensitiveAuditEntry? auditEntry;
   final PinLoginResult? pinResult;
+  final ManagerPinVerification? pinVerification;
   final String? messageAr;
 
   bool get isAllowed => status == AuthorizationStatus.allowed;
@@ -63,6 +69,17 @@ class AuthorizationResult {
       status == AuthorizationStatus.needsManagerOverride;
   bool get usedManagerOverride => approvedBy != null;
 }
+
+/// Derives the ephemeral base64 32-byte Manager PIN Override approval key from
+/// a just-typed plaintext [pin] and public [pinApprovalParams].
+///
+/// Defaults to [derivePinApprovalKeyAsync] (`Isolate.run`) in production and
+/// can be overridden in widget tests so fake-async `pumpAndSettle` never blocks
+/// on a real OS isolate while a spinner animates.
+typedef PinApprovalKeyDeriverFn = Future<String?> Function(
+  String pin,
+  String pinApprovalParams,
+);
 
 /// Evaluates fine-grained role permissions, enforces discount caps, verifies
 /// Manager PIN Overrides offline, manages role updates, and writes append-only
@@ -75,8 +92,10 @@ class AuthorizationService {
     required this.enabledModules,
     DateTime Function()? now,
     UlidFactory? ulidFactory,
+    PinApprovalKeyDeriverFn? approvalKeyDeriver,
   }) : _now = now ?? DateTime.now,
-       _ulidFactory = ulidFactory ?? UlidFactory();
+       _ulidFactory = ulidFactory ?? UlidFactory(),
+       _deriveApprovalKey = approvalKeyDeriver ?? derivePinApprovalKeyAsync;
 
   final RoleRepository roleRepository;
   final SensitiveAuditRepository auditRepository;
@@ -84,6 +103,7 @@ class AuthorizationService {
   final Iterable<String> Function() enabledModules;
   final DateTime Function() _now;
   final UlidFactory _ulidFactory;
+  final PinApprovalKeyDeriverFn _deriveApprovalKey;
 
   /// Resolves the active [Role] for [member], falling back to `null` if the
   /// role does not exist or is soft-deleted.
@@ -267,6 +287,20 @@ class AuthorizationService {
     }
 
     final verifiedApprover = pinResult.member!;
+    final verifiedAtMs = _now().toUtc().millisecondsSinceEpoch;
+    final approvalParams = verifiedApprover.pinApprovalParams?.trim() ?? '';
+    final approvalKeyB64 = approvalParams.isEmpty
+        ? null
+        : await _deriveApprovalKey(pin, approvalParams);
+    final pinVerification = approvalKeyB64 == null
+        ? null
+        : ManagerPinVerification(
+            approverMemberId: verifiedApprover.id,
+            approverName: verifiedApprover.displayName,
+            approvalKeyB64: approvalKeyB64,
+            verifiedAtMs: verifiedAtMs,
+            expiresAtMs: verifiedAtMs + kManagerApprovalTtlMs,
+          );
     SensitiveAuditEntry? entry;
     if (recordAudit) {
       entry = await recordAuditEvent(
@@ -288,6 +322,7 @@ class AuthorizationService {
       actor: actor,
       approvedBy: verifiedApprover,
       auditEntry: entry,
+      pinVerification: pinVerification,
     );
   }
 

@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto";
 import { z } from "zod";
 import { PERMISSIONS } from "./permissions";
 import { PosActorSnapshot } from "./sales";
@@ -6,6 +7,31 @@ import { isValidUlid } from "./ulid";
 const ulidSchema = z.string().refine(isValidUlid, "invalid_ulid");
 const nonNegInt = z.number().int().nonnegative().safe();
 const signedInt = z.number().int().safe();
+const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** Maximum lifetime of a manager PIN override proof (5 minutes, matches Dart). */
+export const MAX_MANAGER_APPROVAL_TTL_MS = 5 * 60 * 1000;
+
+/** Backward clock tolerance between PIN check and commit (1 minute, matches Dart). */
+export const MANAGER_APPROVAL_CLOCK_SLACK_MS = 60 * 1000;
+
+/** Maximum forward clock tolerance vs server time for approval timestamps (5 minutes). */
+export const MAX_SERVER_APPROVAL_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Cryptographic Manager PIN Override proof attached to `cashMovements/{id}`
+ * (`TAS2-44` hardening).
+ */
+export const ManagerApprovalProofSchema = z.object({
+  version: z.literal(1),
+  approverId: ulidSchema,
+  auditLogId: ulidSchema,
+  approvedAtMs: z.number().int().positive().safe(),
+  expiresAtMs: z.number().int().positive().safe(),
+  signature: sha256HexSchema,
+});
+
+export type ManagerApprovalProof = z.infer<typeof ManagerApprovalProofSchema>;
 
 /** Standard Egyptian banknotes in piastres (matches `kEgyptianBanknotesPiastres`). */
 const ALLOWED_EGYPTIAN_BANKNOTE_KEYS = new Set<string>([
@@ -78,6 +104,8 @@ export const CashMovementPayloadSchema = z.object({
   amount: z.number().int().positive().safe(),
   reason: z.string().trim().min(1).max(500),
   approvedBy: ulidSchema.nullable().optional(),
+  auditLogId: ulidSchema.nullable().optional(),
+  approvalProof: ManagerApprovalProofSchema.nullable().optional(),
 });
 
 export type ShiftDocumentCollection = "shifts" | "shiftCloses" | "cashMovements";
@@ -111,6 +139,7 @@ export type ShiftPayloadValidation =
       readonly collection: "cashMovements";
       readonly createdBy: string;
       readonly approvedBy: string | null;
+      readonly approvalProof: ManagerApprovalProof | null;
       readonly shiftId: string;
       readonly type: "cash_in" | "cash_out";
       readonly amount: number;
@@ -149,6 +178,7 @@ export function validateShiftDocumentPayload(
       collection: "cashMovements",
       createdBy: parsed.data.createdBy,
       approvedBy: parsed.data.approvedBy ?? null,
+      approvalProof: parsed.data.approvalProof ?? null,
       shiftId: parsed.data.shiftId,
       type: parsed.data.type,
       amount: parsed.data.amount,
@@ -331,19 +361,115 @@ function memberHasPermissionInBranch(
 }
 
 /**
- * Authorizes a `cashMovements` (`cash_in` or `cash_out`) actor or manager
- * override approver (`shifts.cash_in` / `shifts.cash_out`, `TAS2-44`).
+ * Builds the domain-separated canonical signing string shared byte-for-byte
+ * with Dart (`lib/core/auth/manager_approval_proof.dart`).
+ */
+export function buildCashMovementApprovalSigningMessage(options: {
+  readonly branchId: string;
+  readonly deviceId: string;
+  readonly shiftId: string;
+  readonly movementId: string;
+  readonly type: "cash_in" | "cash_out";
+  readonly amount: number;
+  readonly actorId: string;
+  readonly approverId: string;
+  readonly auditLogId: string;
+  readonly approvedAtMs: number;
+  readonly expiresAtMs: number;
+}): string {
+  return [
+    "tashil-approval-v1",
+    options.branchId,
+    options.deviceId,
+    options.shiftId,
+    options.movementId,
+    options.type,
+    String(options.amount),
+    options.actorId,
+    options.approverId,
+    options.auditLogId,
+    String(options.approvedAtMs),
+    String(options.expiresAtMs),
+  ].join("|");
+}
+
+/**
+ * Computes the hex HMAC-SHA256 signature for a cash-movement Manager PIN
+ * Override proof using the server-only 32-byte PIN-derived approval key
+ * (`approvalKeyB64`, derived from the manager's PIN + separate `approvalSalt`
+ * and NEVER synced to devices).
+ *
+ * Replay and substitution prevention is enforced cryptographically by binding
+ * `branchId`, `deviceId`, `shiftId`, `movementId`, `type`, `amount`,
+ * `actorId`, `approverId`, and `auditLogId` into the signed message (paired
+ * with Firestore `tx.create` immutability on `cashMovements/{movementId}`).
+ */
+export function computeCashMovementApprovalSignature(options: {
+  readonly approvalKeyB64: string;
+  readonly branchId: string;
+  readonly deviceId: string;
+  readonly shiftId: string;
+  readonly movementId: string;
+  readonly type: "cash_in" | "cash_out";
+  readonly amount: number;
+  readonly actorId: string;
+  readonly approverId: string;
+  readonly auditLogId: string;
+  readonly approvedAtMs: number;
+  readonly expiresAtMs: number;
+}): string {
+  const keyBytes = Buffer.from(options.approvalKeyB64, "base64");
+  const message = buildCashMovementApprovalSigningMessage(options);
+  return crypto
+    .createHmac("sha256", keyBytes)
+    .update(Buffer.from(message, "utf8"))
+    .digest("hex");
+}
+
+/**
+ * Authorizes a `cashMovements` (`cash_in` or `cash_out`) actor or verifies a
+ * Manager PIN Override proof signed with the approver's server-only
+ * PIN-derived `approvalKeyB64` (`companies/{cid}/memberApprovalSecrets/{id}`,
+ * `shifts.cash_in` / `shifts.cash_out`, `TAS2-44`).
+ *
+ * Security notes:
+ * - Server NEVER trusts a bare client-sent `approvedBy` and NEVER uses the
+ *   device-synced `pinHash` as the HMAC key. Only someone who entered the
+ *   manager's plaintext PIN on-device can derive `approvalKeyB64` from the
+ *   public `pinApprovalParams` salt.
+ * - Replay/substitution protection comes from binding `movementId` +
+ *   `auditLogId` + `shiftId` + `amount` + `type` into the HMAC signature
+ *   combined with immutable `tx.create`. The `approvedAtMs`/`expiresAtMs`
+ *   comparison against `deviceTimeMs` is a client-clock sanity check only
+ *   (since the offline client supplies all three timestamps).
+ * - Cross-checking `companies/{cid}/auditLogs/{auditLogId}` (including
+ *   `amount`, `type`, and `shiftId`) is defense-in-depth audit-trail
+ *   consistency so the audit log cannot disagree with the movement.
  */
 export function authorizeCashMovementActor(options: {
   readonly actor: PosActorSnapshot;
   readonly approver: PosActorSnapshot | null;
+  readonly approverApprovalKeyB64: string | null;
   readonly branchId: string;
+  readonly deviceId: string;
+  readonly docId: string;
+  readonly shiftId: string;
+  readonly createdBy: string;
+  readonly approvedBy: string | null;
   readonly type: "cash_in" | "cash_out";
+  readonly amount: number;
+  readonly deviceTimeMs: number;
+  readonly serverNowMs: number;
+  readonly approvalProof: ManagerApprovalProof | null;
+  readonly auditLogExists: boolean;
+  readonly auditLogData: Record<string, unknown> | undefined;
 }): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   const permission =
     options.type === "cash_out"
       ? PERMISSIONS.shiftsCashOut
       : PERMISSIONS.shiftsCashIn;
+  const expectedAction =
+    options.type === "cash_out" ? "shift.cash_out" : "shift.cash_in";
   const deniedCode =
     options.type === "cash_out"
       ? "shifts_cash_out_forbidden"
@@ -360,15 +486,134 @@ export function authorizeCashMovementActor(options: {
     return actorCheck;
   }
 
-  if (options.approver) {
-    const approverCheck = memberHasPermissionInBranch(
-      options.approver,
-      options.branchId,
-      permission
-    );
-    if (approverCheck.ok) return { ok: true };
+  // Actor lacks direct permission -> require verified Manager PIN Override
+  // proof (never trust a bare client-sent `approvedBy`).
+  if (!options.approvedBy || !options.approver) {
+    return { ok: false, reason: deniedCode };
   }
-  return { ok: false, reason: deniedCode };
+  if (!options.approvalProof) {
+    return { ok: false, reason: "manager_approval_proof_required" };
+  }
+  const proof = options.approvalProof;
+  if (proof.approverId !== options.approvedBy) {
+    return { ok: false, reason: "approval_proof_approver_mismatch" };
+  }
+
+  // Verify approver is active, allowed in branch, and holds permission
+  // (`roleId === "owner"` shortcut matches app-side rule identically).
+  const approverCheck = memberHasPermissionInBranch(
+    options.approver,
+    options.branchId,
+    permission
+  );
+  if (!approverCheck.ok) {
+    if (
+      approverCheck.reason === "actor_inactive" ||
+      approverCheck.reason === "actor_not_found"
+    ) {
+      return { ok: false, reason: "approver_inactive" };
+    }
+    if (approverCheck.reason === "actor_branch_forbidden") {
+      return { ok: false, reason: "approver_branch_forbidden" };
+    }
+    return { ok: false, reason: deniedCode };
+  }
+
+  // Verify approver has a server-only PIN-derived approval key (NEVER synced
+  // to devices; distinct from offline `pinHash`).
+  const approvalKeyB64 =
+    typeof options.approverApprovalKeyB64 === "string"
+      ? options.approverApprovalKeyB64.trim()
+      : "";
+  if (
+    approvalKeyB64.length === 0 ||
+    Buffer.from(approvalKeyB64, "base64").length !== 32
+  ) {
+    return { ok: false, reason: "approver_pin_not_configured" };
+  }
+
+  // Server-time guard: reject approvals dated in the future relative to
+  // serverNowMs (beyond 5-minute clock-skew tolerance). Offline POS queues may
+  // legitimately sync hours later so we do NOT reject past offline approvals by
+  // wall-clock expiry; replay & substitution are prevented cryptographically by
+  // binding movementId + auditLogId + shiftId + amount + type into the
+  // server-only HMAC signature + immutable Firestore tx.create.
+  if (
+    proof.approvedAtMs >
+    options.serverNowMs + MAX_SERVER_APPROVAL_FUTURE_SKEW_MS
+  ) {
+    return { ok: false, reason: "approval_proof_future_dated" };
+  }
+
+  // Client-clock sanity check on approval commit window.
+  const ttlMs = proof.expiresAtMs - proof.approvedAtMs;
+  if (
+    ttlMs <= 0 ||
+    ttlMs > MAX_MANAGER_APPROVAL_TTL_MS ||
+    options.deviceTimeMs > proof.expiresAtMs ||
+    options.deviceTimeMs < proof.approvedAtMs - MANAGER_APPROVAL_CLOCK_SLACK_MS
+  ) {
+    return { ok: false, reason: "approval_proof_expired" };
+  }
+
+  // Verify constant-time HMAC-SHA256 signature using the server-only key.
+  const expectedSig = computeCashMovementApprovalSignature({
+    approvalKeyB64,
+    branchId: options.branchId,
+    deviceId: options.deviceId,
+    shiftId: options.shiftId,
+    movementId: options.docId,
+    type: options.type,
+    amount: options.amount,
+    actorId: options.createdBy,
+    approverId: options.approvedBy,
+    auditLogId: proof.auditLogId,
+    approvedAtMs: proof.approvedAtMs,
+    expiresAtMs: proof.expiresAtMs,
+  });
+  const actualBuf = Buffer.from(proof.signature, "hex");
+  const expectedBuf = Buffer.from(expectedSig, "hex");
+  if (
+    actualBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(actualBuf, expectedBuf)
+  ) {
+    return { ok: false, reason: "approval_proof_invalid" };
+  }
+
+  // Defense-in-depth audit-trail consistency check so the audit log cannot
+  // disagree with the movement's actor, approver, amount, or type.
+  if (!options.auditLogExists || !options.auditLogData) {
+    return { ok: false, reason: "approval_audit_record_missing" };
+  }
+  const audit = options.auditLogData;
+  if (
+    audit.action !== expectedAction ||
+    audit.permission !== permission ||
+    audit.actorMemberId !== options.createdBy ||
+    audit.approvedByMemberId !== options.approvedBy ||
+    audit.entityId !== options.docId ||
+    audit.deviceId !== options.deviceId ||
+    audit.branchId !== options.branchId
+  ) {
+    return { ok: false, reason: "approval_audit_record_mismatch" };
+  }
+
+  const auditDetails =
+    audit.details && typeof audit.details === "object" && !Array.isArray(audit.details)
+      ? (audit.details as Record<string, unknown>)
+      : null;
+  const auditAmount = auditDetails?.amount ?? audit.amount;
+  const auditType = auditDetails?.type ?? audit.type;
+  const auditShiftId = auditDetails?.shiftId ?? audit.shiftId;
+  if (
+    (auditAmount !== undefined && auditAmount !== options.amount) ||
+    (auditType !== undefined && auditType !== options.type) ||
+    (auditShiftId !== undefined && auditShiftId !== options.shiftId)
+  ) {
+    return { ok: false, reason: "approval_audit_record_mismatch" };
+  }
+
+  return { ok: true };
 }
 
 /**

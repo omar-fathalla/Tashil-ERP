@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
@@ -120,7 +121,10 @@ class _CashMovementSheetState extends ConsumerState<CashMovementSheet> {
         ? 'سحب نقدي من الدرج (${Money.amount(amount)})'
         : 'إيداع نقدي في الدرج (${Money.amount(amount)})';
 
-    // Always authorize and record in sensitive_audit_logs (`TAS2-44` AC #3).
+    // Verify permission / Manager PIN Override WITHOUT writing a premature
+    // audit row. `ShiftService.recordCashMovement` commits the audit row and
+    // cash movement atomically in ONE Drift transaction so a failed save can
+    // never leave a phantom audit entry (`TAS2-44`).
     final decision = await authorizeSensitiveAction(
       context,
       ref,
@@ -134,6 +138,8 @@ class _CashMovementSheetState extends ConsumerState<CashMovementSheet> {
         'amount': amount,
         'reason': cleanReason,
       },
+      logIfAllowed: false,
+      recordAuditOnOverride: false,
     );
     if (!mounted || !decision.isAllowed) return;
 
@@ -155,8 +161,11 @@ class _CashMovementSheetState extends ConsumerState<CashMovementSheet> {
             amount: amount,
             reason: cleanReason,
             approvedBy: decision.approvedBy?.id,
+            managerApproval: decision.pinVerification,
+            actionLabelAr: labelAr,
           );
       if (!mounted) return;
+      ref.read(rolesAuditRefreshCounterProvider.notifier).bump();
       unawaited(HapticFeedback.mediumImpact());
       Navigator.of(context).pop<CashMovementView>(movement);
     } on ShiftException catch (e) {

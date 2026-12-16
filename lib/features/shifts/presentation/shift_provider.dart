@@ -40,8 +40,16 @@ final Provider<ShiftService> shiftServiceProvider = Provider<ShiftService>((
 bool _watchShiftPermission(Ref ref, String permission) {
   final enabledModules = ref.watch(enabledModulesProvider);
   if (!enabledModules.contains(AppModule.cashShifts)) return false;
-  final session = ref.watch(memberSessionProvider);
-  if (!session.isSignedIn) return false;
+  final member = ref.watch(memberSessionProvider).activeMember;
+  if (member == null || !member.isActive) return false;
+  if (member.roleId == SystemRoleId.owner) {
+    return hasPermission(
+      roleId: SystemRoleId.owner,
+      rolePermissions: const <String>[],
+      enabledModules: enabledModules,
+      permission: permission,
+    );
+  }
   final role = ref.watch(activeMemberRoleProvider).value;
   if (role == null) return false;
   return hasPermission(
