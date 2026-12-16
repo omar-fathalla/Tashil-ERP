@@ -96,6 +96,29 @@ Map<String, DocumentStatusMirrorCallback> defaultDocumentStatusMirrors() {
             ),
           );
         },
+    'sales': (db, {required docId, required syncStatus, syncedAtMs}) async {
+      await (db.update(db.sales)..where((t) => t.id.equals(docId))).write(
+        SalesCompanion(
+          syncStatus: Value(syncStatus),
+          syncedAt: syncedAtMs != null
+              ? Value(syncedAtMs)
+              : const Value.absent(),
+        ),
+      );
+    },
+    'saleReturns':
+        (db, {required docId, required syncStatus, syncedAtMs}) async {
+          await (db.update(
+            db.saleReturns,
+          )..where((t) => t.id.equals(docId))).write(
+            SaleReturnsCompanion(
+              syncStatus: Value(syncStatus),
+              syncedAt: syncedAtMs != null
+                  ? Value(syncedAtMs)
+                  : const Value.absent(),
+            ),
+          );
+        },
   };
 }
 

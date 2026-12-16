@@ -19754,6 +19754,3116 @@ class PurchaseReturnsCompanion extends UpdateCompanion<PurchaseReturnRow> {
   }
 }
 
+class $SalesTable extends Sales with TableInfo<$SalesTable, SaleRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SalesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _invoiceNoMeta = const VerificationMeta(
+    'invoiceNo',
+  );
+  @override
+  late final GeneratedColumn<String> invoiceNo = GeneratedColumn<String>(
+    'invoice_no',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _shiftIdMeta = const VerificationMeta(
+    'shiftId',
+  );
+  @override
+  late final GeneratedColumn<String> shiftId = GeneratedColumn<String>(
+    'shift_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _customerIdMeta = const VerificationMeta(
+    'customerId',
+  );
+  @override
+  late final GeneratedColumn<String> customerId = GeneratedColumn<String>(
+    'customer_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _customerNameMeta = const VerificationMeta(
+    'customerName',
+  );
+  @override
+  late final GeneratedColumn<String> customerName = GeneratedColumn<String>(
+    'customer_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _buyerSnapshotJsonMeta = const VerificationMeta(
+    'buyerSnapshotJson',
+  );
+  @override
+  late final GeneratedColumn<String> buyerSnapshotJson =
+      GeneratedColumn<String>(
+        'buyer_snapshot_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _pricesIncludeVatMeta = const VerificationMeta(
+    'pricesIncludeVat',
+  );
+  @override
+  late final GeneratedColumn<bool> pricesIncludeVat = GeneratedColumn<bool>(
+    'prices_include_vat',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("prices_include_vat" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _subTotalMeta = const VerificationMeta(
+    'subTotal',
+  );
+  @override
+  late final GeneratedColumn<int> subTotal = GeneratedColumn<int>(
+    'sub_total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _discountMeta = const VerificationMeta(
+    'discount',
+  );
+  @override
+  late final GeneratedColumn<int> discount = GeneratedColumn<int>(
+    'discount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _invoiceDiscountMeta = const VerificationMeta(
+    'invoiceDiscount',
+  );
+  @override
+  late final GeneratedColumn<int> invoiceDiscount = GeneratedColumn<int>(
+    'invoice_discount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _taxMeta = const VerificationMeta('tax');
+  @override
+  late final GeneratedColumn<int> tax = GeneratedColumn<int>(
+    'tax',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalMeta = const VerificationMeta('total');
+  @override
+  late final GeneratedColumn<int> total = GeneratedColumn<int>(
+    'total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _paidTotalMeta = const VerificationMeta(
+    'paidTotal',
+  );
+  @override
+  late final GeneratedColumn<int> paidTotal = GeneratedColumn<int>(
+    'paid_total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _changeDueMeta = const VerificationMeta(
+    'changeDue',
+  );
+  @override
+  late final GeneratedColumn<int> changeDue = GeneratedColumn<int>(
+    'change_due',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _approvedByMeta = const VerificationMeta(
+    'approvedBy',
+  );
+  @override
+  late final GeneratedColumn<String> approvedBy = GeneratedColumn<String>(
+    'approved_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _itemsJsonMeta = const VerificationMeta(
+    'itemsJson',
+  );
+  @override
+  late final GeneratedColumn<String> itemsJson = GeneratedColumn<String>(
+    'items_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _paymentsJsonMeta = const VerificationMeta(
+    'paymentsJson',
+  );
+  @override
+  late final GeneratedColumn<String> paymentsJson = GeneratedColumn<String>(
+    'payments_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lineCountMeta = const VerificationMeta(
+    'lineCount',
+  );
+  @override
+  late final GeneratedColumn<int> lineCount = GeneratedColumn<int>(
+    'line_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    invoiceNo,
+    shiftId,
+    customerId,
+    customerName,
+    buyerSnapshotJson,
+    pricesIncludeVat,
+    subTotal,
+    discount,
+    invoiceDiscount,
+    tax,
+    total,
+    paidTotal,
+    changeDue,
+    approvedBy,
+    notes,
+    itemsJson,
+    paymentsJson,
+    lineCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sales';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SaleRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('invoice_no')) {
+      context.handle(
+        _invoiceNoMeta,
+        invoiceNo.isAcceptableOrUnknown(data['invoice_no']!, _invoiceNoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_invoiceNoMeta);
+    }
+    if (data.containsKey('shift_id')) {
+      context.handle(
+        _shiftIdMeta,
+        shiftId.isAcceptableOrUnknown(data['shift_id']!, _shiftIdMeta),
+      );
+    }
+    if (data.containsKey('customer_id')) {
+      context.handle(
+        _customerIdMeta,
+        customerId.isAcceptableOrUnknown(data['customer_id']!, _customerIdMeta),
+      );
+    }
+    if (data.containsKey('customer_name')) {
+      context.handle(
+        _customerNameMeta,
+        customerName.isAcceptableOrUnknown(
+          data['customer_name']!,
+          _customerNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_customerNameMeta);
+    }
+    if (data.containsKey('buyer_snapshot_json')) {
+      context.handle(
+        _buyerSnapshotJsonMeta,
+        buyerSnapshotJson.isAcceptableOrUnknown(
+          data['buyer_snapshot_json']!,
+          _buyerSnapshotJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('prices_include_vat')) {
+      context.handle(
+        _pricesIncludeVatMeta,
+        pricesIncludeVat.isAcceptableOrUnknown(
+          data['prices_include_vat']!,
+          _pricesIncludeVatMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sub_total')) {
+      context.handle(
+        _subTotalMeta,
+        subTotal.isAcceptableOrUnknown(data['sub_total']!, _subTotalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_subTotalMeta);
+    }
+    if (data.containsKey('discount')) {
+      context.handle(
+        _discountMeta,
+        discount.isAcceptableOrUnknown(data['discount']!, _discountMeta),
+      );
+    }
+    if (data.containsKey('invoice_discount')) {
+      context.handle(
+        _invoiceDiscountMeta,
+        invoiceDiscount.isAcceptableOrUnknown(
+          data['invoice_discount']!,
+          _invoiceDiscountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('tax')) {
+      context.handle(
+        _taxMeta,
+        tax.isAcceptableOrUnknown(data['tax']!, _taxMeta),
+      );
+    }
+    if (data.containsKey('total')) {
+      context.handle(
+        _totalMeta,
+        total.isAcceptableOrUnknown(data['total']!, _totalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_totalMeta);
+    }
+    if (data.containsKey('paid_total')) {
+      context.handle(
+        _paidTotalMeta,
+        paidTotal.isAcceptableOrUnknown(data['paid_total']!, _paidTotalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_paidTotalMeta);
+    }
+    if (data.containsKey('change_due')) {
+      context.handle(
+        _changeDueMeta,
+        changeDue.isAcceptableOrUnknown(data['change_due']!, _changeDueMeta),
+      );
+    }
+    if (data.containsKey('approved_by')) {
+      context.handle(
+        _approvedByMeta,
+        approvedBy.isAcceptableOrUnknown(data['approved_by']!, _approvedByMeta),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('items_json')) {
+      context.handle(
+        _itemsJsonMeta,
+        itemsJson.isAcceptableOrUnknown(data['items_json']!, _itemsJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemsJsonMeta);
+    }
+    if (data.containsKey('payments_json')) {
+      context.handle(
+        _paymentsJsonMeta,
+        paymentsJson.isAcceptableOrUnknown(
+          data['payments_json']!,
+          _paymentsJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_paymentsJsonMeta);
+    }
+    if (data.containsKey('line_count')) {
+      context.handle(
+        _lineCountMeta,
+        lineCount.isAcceptableOrUnknown(data['line_count']!, _lineCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lineCountMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SaleRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SaleRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      invoiceNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}invoice_no'],
+      )!,
+      shiftId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}shift_id'],
+      ),
+      customerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}customer_id'],
+      ),
+      customerName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}customer_name'],
+      )!,
+      buyerSnapshotJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}buyer_snapshot_json'],
+      ),
+      pricesIncludeVat: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}prices_include_vat'],
+      )!,
+      subTotal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sub_total'],
+      )!,
+      discount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}discount'],
+      )!,
+      invoiceDiscount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}invoice_discount'],
+      )!,
+      tax: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tax'],
+      )!,
+      total: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total'],
+      )!,
+      paidTotal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}paid_total'],
+      )!,
+      changeDue: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}change_due'],
+      )!,
+      approvedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approved_by'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      itemsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}items_json'],
+      )!,
+      paymentsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payments_json'],
+      )!,
+      lineCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}line_count'],
+      )!,
+    );
+  }
+
+  @override
+  $SalesTable createAlias(String alias) {
+    return $SalesTable(attachedDatabase, alias);
+  }
+}
+
+class SaleRow extends DataClass implements Insertable<SaleRow> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`= sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` business day in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+
+  /// Printed sequential invoice number (`{prefix}-{yyyyMMdd}-{seq}`, where
+  /// `seq` is the monotonic device sequence that never resets per day).
+  final String invoiceNo;
+
+  /// Optional shift ULID (`shifts/{id}`, wired in `TAS2-35`).
+  final String? shiftId;
+
+  /// Customer ULID (`kCashCustomerId` for default cash customer).
+  final String? customerId;
+
+  /// Snapshot of the buyer's display name printed on the receipt.
+  final String customerName;
+
+  /// Optional JSON snapshot of ETA receiver/buyer fields at commit time.
+  final String? buyerSnapshotJson;
+
+  /// Snapshot of VAT mode (`true` = prices include VAT per `core-schema §2.2`).
+  final bool pricesIncludeVat;
+
+  /// Gross subtotal (`SUM(lineGross)`) in integer piastres
+  /// (`core-schema §1.4`).
+  final int subTotal;
+
+  /// Total discounts (`SUM(lineDiscount) + invoiceDiscount`) in integer
+  /// piastres.
+  final int discount;
+
+  /// Invoice-level discount before proportional line allocation, in piastres.
+  final int invoiceDiscount;
+
+  /// Total VAT (`SUM(lineTax)`) in integer piastres.
+  final int tax;
+
+  /// Grand total (`SUM(lineTotal)`) in integer piastres.
+  final int total;
+
+  /// Total amount tendered across all payments in integer piastres.
+  final int paidTotal;
+
+  /// Cash change due (`paidTotal - total >= 0`) in integer piastres.
+  final int changeDue;
+
+  /// Optional manager member ULID when Manager PIN Override authorized a
+  /// discount or price override.
+  final String? approvedBy;
+  final String? notes;
+
+  /// Canonical JSON array of immutable `SaleLineSnapshot` objects.
+  final String itemsJson;
+
+  /// Canonical JSON array of immutable `SalePaymentSnapshot` objects.
+  final String paymentsJson;
+  final int lineCount;
+  const SaleRow({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    required this.invoiceNo,
+    this.shiftId,
+    this.customerId,
+    required this.customerName,
+    this.buyerSnapshotJson,
+    required this.pricesIncludeVat,
+    required this.subTotal,
+    required this.discount,
+    required this.invoiceDiscount,
+    required this.tax,
+    required this.total,
+    required this.paidTotal,
+    required this.changeDue,
+    this.approvedBy,
+    this.notes,
+    required this.itemsJson,
+    required this.paymentsJson,
+    required this.lineCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    map['invoice_no'] = Variable<String>(invoiceNo);
+    if (!nullToAbsent || shiftId != null) {
+      map['shift_id'] = Variable<String>(shiftId);
+    }
+    if (!nullToAbsent || customerId != null) {
+      map['customer_id'] = Variable<String>(customerId);
+    }
+    map['customer_name'] = Variable<String>(customerName);
+    if (!nullToAbsent || buyerSnapshotJson != null) {
+      map['buyer_snapshot_json'] = Variable<String>(buyerSnapshotJson);
+    }
+    map['prices_include_vat'] = Variable<bool>(pricesIncludeVat);
+    map['sub_total'] = Variable<int>(subTotal);
+    map['discount'] = Variable<int>(discount);
+    map['invoice_discount'] = Variable<int>(invoiceDiscount);
+    map['tax'] = Variable<int>(tax);
+    map['total'] = Variable<int>(total);
+    map['paid_total'] = Variable<int>(paidTotal);
+    map['change_due'] = Variable<int>(changeDue);
+    if (!nullToAbsent || approvedBy != null) {
+      map['approved_by'] = Variable<String>(approvedBy);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['items_json'] = Variable<String>(itemsJson);
+    map['payments_json'] = Variable<String>(paymentsJson);
+    map['line_count'] = Variable<int>(lineCount);
+    return map;
+  }
+
+  SalesCompanion toCompanion(bool nullToAbsent) {
+    return SalesCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      invoiceNo: Value(invoiceNo),
+      shiftId: shiftId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(shiftId),
+      customerId: customerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(customerId),
+      customerName: Value(customerName),
+      buyerSnapshotJson: buyerSnapshotJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(buyerSnapshotJson),
+      pricesIncludeVat: Value(pricesIncludeVat),
+      subTotal: Value(subTotal),
+      discount: Value(discount),
+      invoiceDiscount: Value(invoiceDiscount),
+      tax: Value(tax),
+      total: Value(total),
+      paidTotal: Value(paidTotal),
+      changeDue: Value(changeDue),
+      approvedBy: approvedBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedBy),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      itemsJson: Value(itemsJson),
+      paymentsJson: Value(paymentsJson),
+      lineCount: Value(lineCount),
+    );
+  }
+
+  factory SaleRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SaleRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      invoiceNo: serializer.fromJson<String>(json['invoiceNo']),
+      shiftId: serializer.fromJson<String?>(json['shiftId']),
+      customerId: serializer.fromJson<String?>(json['customerId']),
+      customerName: serializer.fromJson<String>(json['customerName']),
+      buyerSnapshotJson: serializer.fromJson<String?>(
+        json['buyerSnapshotJson'],
+      ),
+      pricesIncludeVat: serializer.fromJson<bool>(json['pricesIncludeVat']),
+      subTotal: serializer.fromJson<int>(json['subTotal']),
+      discount: serializer.fromJson<int>(json['discount']),
+      invoiceDiscount: serializer.fromJson<int>(json['invoiceDiscount']),
+      tax: serializer.fromJson<int>(json['tax']),
+      total: serializer.fromJson<int>(json['total']),
+      paidTotal: serializer.fromJson<int>(json['paidTotal']),
+      changeDue: serializer.fromJson<int>(json['changeDue']),
+      approvedBy: serializer.fromJson<String?>(json['approvedBy']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      itemsJson: serializer.fromJson<String>(json['itemsJson']),
+      paymentsJson: serializer.fromJson<String>(json['paymentsJson']),
+      lineCount: serializer.fromJson<int>(json['lineCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'invoiceNo': serializer.toJson<String>(invoiceNo),
+      'shiftId': serializer.toJson<String?>(shiftId),
+      'customerId': serializer.toJson<String?>(customerId),
+      'customerName': serializer.toJson<String>(customerName),
+      'buyerSnapshotJson': serializer.toJson<String?>(buyerSnapshotJson),
+      'pricesIncludeVat': serializer.toJson<bool>(pricesIncludeVat),
+      'subTotal': serializer.toJson<int>(subTotal),
+      'discount': serializer.toJson<int>(discount),
+      'invoiceDiscount': serializer.toJson<int>(invoiceDiscount),
+      'tax': serializer.toJson<int>(tax),
+      'total': serializer.toJson<int>(total),
+      'paidTotal': serializer.toJson<int>(paidTotal),
+      'changeDue': serializer.toJson<int>(changeDue),
+      'approvedBy': serializer.toJson<String?>(approvedBy),
+      'notes': serializer.toJson<String?>(notes),
+      'itemsJson': serializer.toJson<String>(itemsJson),
+      'paymentsJson': serializer.toJson<String>(paymentsJson),
+      'lineCount': serializer.toJson<int>(lineCount),
+    };
+  }
+
+  SaleRow copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    String? invoiceNo,
+    Value<String?> shiftId = const Value.absent(),
+    Value<String?> customerId = const Value.absent(),
+    String? customerName,
+    Value<String?> buyerSnapshotJson = const Value.absent(),
+    bool? pricesIncludeVat,
+    int? subTotal,
+    int? discount,
+    int? invoiceDiscount,
+    int? tax,
+    int? total,
+    int? paidTotal,
+    int? changeDue,
+    Value<String?> approvedBy = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    String? itemsJson,
+    String? paymentsJson,
+    int? lineCount,
+  }) => SaleRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    invoiceNo: invoiceNo ?? this.invoiceNo,
+    shiftId: shiftId.present ? shiftId.value : this.shiftId,
+    customerId: customerId.present ? customerId.value : this.customerId,
+    customerName: customerName ?? this.customerName,
+    buyerSnapshotJson: buyerSnapshotJson.present
+        ? buyerSnapshotJson.value
+        : this.buyerSnapshotJson,
+    pricesIncludeVat: pricesIncludeVat ?? this.pricesIncludeVat,
+    subTotal: subTotal ?? this.subTotal,
+    discount: discount ?? this.discount,
+    invoiceDiscount: invoiceDiscount ?? this.invoiceDiscount,
+    tax: tax ?? this.tax,
+    total: total ?? this.total,
+    paidTotal: paidTotal ?? this.paidTotal,
+    changeDue: changeDue ?? this.changeDue,
+    approvedBy: approvedBy.present ? approvedBy.value : this.approvedBy,
+    notes: notes.present ? notes.value : this.notes,
+    itemsJson: itemsJson ?? this.itemsJson,
+    paymentsJson: paymentsJson ?? this.paymentsJson,
+    lineCount: lineCount ?? this.lineCount,
+  );
+  SaleRow copyWithCompanion(SalesCompanion data) {
+    return SaleRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      invoiceNo: data.invoiceNo.present ? data.invoiceNo.value : this.invoiceNo,
+      shiftId: data.shiftId.present ? data.shiftId.value : this.shiftId,
+      customerId: data.customerId.present
+          ? data.customerId.value
+          : this.customerId,
+      customerName: data.customerName.present
+          ? data.customerName.value
+          : this.customerName,
+      buyerSnapshotJson: data.buyerSnapshotJson.present
+          ? data.buyerSnapshotJson.value
+          : this.buyerSnapshotJson,
+      pricesIncludeVat: data.pricesIncludeVat.present
+          ? data.pricesIncludeVat.value
+          : this.pricesIncludeVat,
+      subTotal: data.subTotal.present ? data.subTotal.value : this.subTotal,
+      discount: data.discount.present ? data.discount.value : this.discount,
+      invoiceDiscount: data.invoiceDiscount.present
+          ? data.invoiceDiscount.value
+          : this.invoiceDiscount,
+      tax: data.tax.present ? data.tax.value : this.tax,
+      total: data.total.present ? data.total.value : this.total,
+      paidTotal: data.paidTotal.present ? data.paidTotal.value : this.paidTotal,
+      changeDue: data.changeDue.present ? data.changeDue.value : this.changeDue,
+      approvedBy: data.approvedBy.present
+          ? data.approvedBy.value
+          : this.approvedBy,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      itemsJson: data.itemsJson.present ? data.itemsJson.value : this.itemsJson,
+      paymentsJson: data.paymentsJson.present
+          ? data.paymentsJson.value
+          : this.paymentsJson,
+      lineCount: data.lineCount.present ? data.lineCount.value : this.lineCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SaleRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('invoiceNo: $invoiceNo, ')
+          ..write('shiftId: $shiftId, ')
+          ..write('customerId: $customerId, ')
+          ..write('customerName: $customerName, ')
+          ..write('buyerSnapshotJson: $buyerSnapshotJson, ')
+          ..write('pricesIncludeVat: $pricesIncludeVat, ')
+          ..write('subTotal: $subTotal, ')
+          ..write('discount: $discount, ')
+          ..write('invoiceDiscount: $invoiceDiscount, ')
+          ..write('tax: $tax, ')
+          ..write('total: $total, ')
+          ..write('paidTotal: $paidTotal, ')
+          ..write('changeDue: $changeDue, ')
+          ..write('approvedBy: $approvedBy, ')
+          ..write('notes: $notes, ')
+          ..write('itemsJson: $itemsJson, ')
+          ..write('paymentsJson: $paymentsJson, ')
+          ..write('lineCount: $lineCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    invoiceNo,
+    shiftId,
+    customerId,
+    customerName,
+    buyerSnapshotJson,
+    pricesIncludeVat,
+    subTotal,
+    discount,
+    invoiceDiscount,
+    tax,
+    total,
+    paidTotal,
+    changeDue,
+    approvedBy,
+    notes,
+    itemsJson,
+    paymentsJson,
+    lineCount,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SaleRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.invoiceNo == this.invoiceNo &&
+          other.shiftId == this.shiftId &&
+          other.customerId == this.customerId &&
+          other.customerName == this.customerName &&
+          other.buyerSnapshotJson == this.buyerSnapshotJson &&
+          other.pricesIncludeVat == this.pricesIncludeVat &&
+          other.subTotal == this.subTotal &&
+          other.discount == this.discount &&
+          other.invoiceDiscount == this.invoiceDiscount &&
+          other.tax == this.tax &&
+          other.total == this.total &&
+          other.paidTotal == this.paidTotal &&
+          other.changeDue == this.changeDue &&
+          other.approvedBy == this.approvedBy &&
+          other.notes == this.notes &&
+          other.itemsJson == this.itemsJson &&
+          other.paymentsJson == this.paymentsJson &&
+          other.lineCount == this.lineCount);
+}
+
+class SalesCompanion extends UpdateCompanion<SaleRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String> invoiceNo;
+  final Value<String?> shiftId;
+  final Value<String?> customerId;
+  final Value<String> customerName;
+  final Value<String?> buyerSnapshotJson;
+  final Value<bool> pricesIncludeVat;
+  final Value<int> subTotal;
+  final Value<int> discount;
+  final Value<int> invoiceDiscount;
+  final Value<int> tax;
+  final Value<int> total;
+  final Value<int> paidTotal;
+  final Value<int> changeDue;
+  final Value<String?> approvedBy;
+  final Value<String?> notes;
+  final Value<String> itemsJson;
+  final Value<String> paymentsJson;
+  final Value<int> lineCount;
+  final Value<int> rowid;
+  const SalesCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.invoiceNo = const Value.absent(),
+    this.shiftId = const Value.absent(),
+    this.customerId = const Value.absent(),
+    this.customerName = const Value.absent(),
+    this.buyerSnapshotJson = const Value.absent(),
+    this.pricesIncludeVat = const Value.absent(),
+    this.subTotal = const Value.absent(),
+    this.discount = const Value.absent(),
+    this.invoiceDiscount = const Value.absent(),
+    this.tax = const Value.absent(),
+    this.total = const Value.absent(),
+    this.paidTotal = const Value.absent(),
+    this.changeDue = const Value.absent(),
+    this.approvedBy = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.itemsJson = const Value.absent(),
+    this.paymentsJson = const Value.absent(),
+    this.lineCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SalesCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    required String invoiceNo,
+    this.shiftId = const Value.absent(),
+    this.customerId = const Value.absent(),
+    required String customerName,
+    this.buyerSnapshotJson = const Value.absent(),
+    this.pricesIncludeVat = const Value.absent(),
+    required int subTotal,
+    this.discount = const Value.absent(),
+    this.invoiceDiscount = const Value.absent(),
+    this.tax = const Value.absent(),
+    required int total,
+    required int paidTotal,
+    this.changeDue = const Value.absent(),
+    this.approvedBy = const Value.absent(),
+    this.notes = const Value.absent(),
+    required String itemsJson,
+    required String paymentsJson,
+    required int lineCount,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       invoiceNo = Value(invoiceNo),
+       customerName = Value(customerName),
+       subTotal = Value(subTotal),
+       total = Value(total),
+       paidTotal = Value(paidTotal),
+       itemsJson = Value(itemsJson),
+       paymentsJson = Value(paymentsJson),
+       lineCount = Value(lineCount);
+  static Insertable<SaleRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? invoiceNo,
+    Expression<String>? shiftId,
+    Expression<String>? customerId,
+    Expression<String>? customerName,
+    Expression<String>? buyerSnapshotJson,
+    Expression<bool>? pricesIncludeVat,
+    Expression<int>? subTotal,
+    Expression<int>? discount,
+    Expression<int>? invoiceDiscount,
+    Expression<int>? tax,
+    Expression<int>? total,
+    Expression<int>? paidTotal,
+    Expression<int>? changeDue,
+    Expression<String>? approvedBy,
+    Expression<String>? notes,
+    Expression<String>? itemsJson,
+    Expression<String>? paymentsJson,
+    Expression<int>? lineCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (invoiceNo != null) 'invoice_no': invoiceNo,
+      if (shiftId != null) 'shift_id': shiftId,
+      if (customerId != null) 'customer_id': customerId,
+      if (customerName != null) 'customer_name': customerName,
+      if (buyerSnapshotJson != null) 'buyer_snapshot_json': buyerSnapshotJson,
+      if (pricesIncludeVat != null) 'prices_include_vat': pricesIncludeVat,
+      if (subTotal != null) 'sub_total': subTotal,
+      if (discount != null) 'discount': discount,
+      if (invoiceDiscount != null) 'invoice_discount': invoiceDiscount,
+      if (tax != null) 'tax': tax,
+      if (total != null) 'total': total,
+      if (paidTotal != null) 'paid_total': paidTotal,
+      if (changeDue != null) 'change_due': changeDue,
+      if (approvedBy != null) 'approved_by': approvedBy,
+      if (notes != null) 'notes': notes,
+      if (itemsJson != null) 'items_json': itemsJson,
+      if (paymentsJson != null) 'payments_json': paymentsJson,
+      if (lineCount != null) 'line_count': lineCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SalesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String>? invoiceNo,
+    Value<String?>? shiftId,
+    Value<String?>? customerId,
+    Value<String>? customerName,
+    Value<String?>? buyerSnapshotJson,
+    Value<bool>? pricesIncludeVat,
+    Value<int>? subTotal,
+    Value<int>? discount,
+    Value<int>? invoiceDiscount,
+    Value<int>? tax,
+    Value<int>? total,
+    Value<int>? paidTotal,
+    Value<int>? changeDue,
+    Value<String?>? approvedBy,
+    Value<String?>? notes,
+    Value<String>? itemsJson,
+    Value<String>? paymentsJson,
+    Value<int>? lineCount,
+    Value<int>? rowid,
+  }) {
+    return SalesCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      invoiceNo: invoiceNo ?? this.invoiceNo,
+      shiftId: shiftId ?? this.shiftId,
+      customerId: customerId ?? this.customerId,
+      customerName: customerName ?? this.customerName,
+      buyerSnapshotJson: buyerSnapshotJson ?? this.buyerSnapshotJson,
+      pricesIncludeVat: pricesIncludeVat ?? this.pricesIncludeVat,
+      subTotal: subTotal ?? this.subTotal,
+      discount: discount ?? this.discount,
+      invoiceDiscount: invoiceDiscount ?? this.invoiceDiscount,
+      tax: tax ?? this.tax,
+      total: total ?? this.total,
+      paidTotal: paidTotal ?? this.paidTotal,
+      changeDue: changeDue ?? this.changeDue,
+      approvedBy: approvedBy ?? this.approvedBy,
+      notes: notes ?? this.notes,
+      itemsJson: itemsJson ?? this.itemsJson,
+      paymentsJson: paymentsJson ?? this.paymentsJson,
+      lineCount: lineCount ?? this.lineCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (invoiceNo.present) {
+      map['invoice_no'] = Variable<String>(invoiceNo.value);
+    }
+    if (shiftId.present) {
+      map['shift_id'] = Variable<String>(shiftId.value);
+    }
+    if (customerId.present) {
+      map['customer_id'] = Variable<String>(customerId.value);
+    }
+    if (customerName.present) {
+      map['customer_name'] = Variable<String>(customerName.value);
+    }
+    if (buyerSnapshotJson.present) {
+      map['buyer_snapshot_json'] = Variable<String>(buyerSnapshotJson.value);
+    }
+    if (pricesIncludeVat.present) {
+      map['prices_include_vat'] = Variable<bool>(pricesIncludeVat.value);
+    }
+    if (subTotal.present) {
+      map['sub_total'] = Variable<int>(subTotal.value);
+    }
+    if (discount.present) {
+      map['discount'] = Variable<int>(discount.value);
+    }
+    if (invoiceDiscount.present) {
+      map['invoice_discount'] = Variable<int>(invoiceDiscount.value);
+    }
+    if (tax.present) {
+      map['tax'] = Variable<int>(tax.value);
+    }
+    if (total.present) {
+      map['total'] = Variable<int>(total.value);
+    }
+    if (paidTotal.present) {
+      map['paid_total'] = Variable<int>(paidTotal.value);
+    }
+    if (changeDue.present) {
+      map['change_due'] = Variable<int>(changeDue.value);
+    }
+    if (approvedBy.present) {
+      map['approved_by'] = Variable<String>(approvedBy.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (itemsJson.present) {
+      map['items_json'] = Variable<String>(itemsJson.value);
+    }
+    if (paymentsJson.present) {
+      map['payments_json'] = Variable<String>(paymentsJson.value);
+    }
+    if (lineCount.present) {
+      map['line_count'] = Variable<int>(lineCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SalesCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('invoiceNo: $invoiceNo, ')
+          ..write('shiftId: $shiftId, ')
+          ..write('customerId: $customerId, ')
+          ..write('customerName: $customerName, ')
+          ..write('buyerSnapshotJson: $buyerSnapshotJson, ')
+          ..write('pricesIncludeVat: $pricesIncludeVat, ')
+          ..write('subTotal: $subTotal, ')
+          ..write('discount: $discount, ')
+          ..write('invoiceDiscount: $invoiceDiscount, ')
+          ..write('tax: $tax, ')
+          ..write('total: $total, ')
+          ..write('paidTotal: $paidTotal, ')
+          ..write('changeDue: $changeDue, ')
+          ..write('approvedBy: $approvedBy, ')
+          ..write('notes: $notes, ')
+          ..write('itemsJson: $itemsJson, ')
+          ..write('paymentsJson: $paymentsJson, ')
+          ..write('lineCount: $lineCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SaleReturnsTable extends SaleReturns
+    with TableInfo<$SaleReturnsTable, SaleReturnRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SaleReturnsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _returnNoMeta = const VerificationMeta(
+    'returnNo',
+  );
+  @override
+  late final GeneratedColumn<String> returnNo = GeneratedColumn<String>(
+    'return_no',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _saleIdMeta = const VerificationMeta('saleId');
+  @override
+  late final GeneratedColumn<String> saleId = GeneratedColumn<String>(
+    'sale_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _invoiceNoMeta = const VerificationMeta(
+    'invoiceNo',
+  );
+  @override
+  late final GeneratedColumn<String> invoiceNo = GeneratedColumn<String>(
+    'invoice_no',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _shiftIdMeta = const VerificationMeta(
+    'shiftId',
+  );
+  @override
+  late final GeneratedColumn<String> shiftId = GeneratedColumn<String>(
+    'shift_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _restockMeta = const VerificationMeta(
+    'restock',
+  );
+  @override
+  late final GeneratedColumn<bool> restock = GeneratedColumn<bool>(
+    'restock',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("restock" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _customerIdMeta = const VerificationMeta(
+    'customerId',
+  );
+  @override
+  late final GeneratedColumn<String> customerId = GeneratedColumn<String>(
+    'customer_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _customerNameMeta = const VerificationMeta(
+    'customerName',
+  );
+  @override
+  late final GeneratedColumn<String> customerName = GeneratedColumn<String>(
+    'customer_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pricesIncludeVatMeta = const VerificationMeta(
+    'pricesIncludeVat',
+  );
+  @override
+  late final GeneratedColumn<bool> pricesIncludeVat = GeneratedColumn<bool>(
+    'prices_include_vat',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("prices_include_vat" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _refundMethodMeta = const VerificationMeta(
+    'refundMethod',
+  );
+  @override
+  late final GeneratedColumn<String> refundMethod = GeneratedColumn<String>(
+    'refund_method',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('cash'),
+  );
+  static const VerificationMeta _refundsJsonMeta = const VerificationMeta(
+    'refundsJson',
+  );
+  @override
+  late final GeneratedColumn<String> refundsJson = GeneratedColumn<String>(
+    'refunds_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _approvedByMeta = const VerificationMeta(
+    'approvedBy',
+  );
+  @override
+  late final GeneratedColumn<String> approvedBy = GeneratedColumn<String>(
+    'approved_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _subTotalMeta = const VerificationMeta(
+    'subTotal',
+  );
+  @override
+  late final GeneratedColumn<int> subTotal = GeneratedColumn<int>(
+    'sub_total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _taxMeta = const VerificationMeta('tax');
+  @override
+  late final GeneratedColumn<int> tax = GeneratedColumn<int>(
+    'tax',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalMeta = const VerificationMeta('total');
+  @override
+  late final GeneratedColumn<int> total = GeneratedColumn<int>(
+    'total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _itemsJsonMeta = const VerificationMeta(
+    'itemsJson',
+  );
+  @override
+  late final GeneratedColumn<String> itemsJson = GeneratedColumn<String>(
+    'items_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lineCountMeta = const VerificationMeta(
+    'lineCount',
+  );
+  @override
+  late final GeneratedColumn<int> lineCount = GeneratedColumn<int>(
+    'line_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    returnNo,
+    saleId,
+    invoiceNo,
+    shiftId,
+    kind,
+    restock,
+    customerId,
+    customerName,
+    pricesIncludeVat,
+    reason,
+    refundMethod,
+    refundsJson,
+    approvedBy,
+    subTotal,
+    tax,
+    total,
+    itemsJson,
+    lineCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sale_returns';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SaleReturnRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('return_no')) {
+      context.handle(
+        _returnNoMeta,
+        returnNo.isAcceptableOrUnknown(data['return_no']!, _returnNoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_returnNoMeta);
+    }
+    if (data.containsKey('sale_id')) {
+      context.handle(
+        _saleIdMeta,
+        saleId.isAcceptableOrUnknown(data['sale_id']!, _saleIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_saleIdMeta);
+    }
+    if (data.containsKey('invoice_no')) {
+      context.handle(
+        _invoiceNoMeta,
+        invoiceNo.isAcceptableOrUnknown(data['invoice_no']!, _invoiceNoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_invoiceNoMeta);
+    }
+    if (data.containsKey('shift_id')) {
+      context.handle(
+        _shiftIdMeta,
+        shiftId.isAcceptableOrUnknown(data['shift_id']!, _shiftIdMeta),
+      );
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('restock')) {
+      context.handle(
+        _restockMeta,
+        restock.isAcceptableOrUnknown(data['restock']!, _restockMeta),
+      );
+    }
+    if (data.containsKey('customer_id')) {
+      context.handle(
+        _customerIdMeta,
+        customerId.isAcceptableOrUnknown(data['customer_id']!, _customerIdMeta),
+      );
+    }
+    if (data.containsKey('customer_name')) {
+      context.handle(
+        _customerNameMeta,
+        customerName.isAcceptableOrUnknown(
+          data['customer_name']!,
+          _customerNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_customerNameMeta);
+    }
+    if (data.containsKey('prices_include_vat')) {
+      context.handle(
+        _pricesIncludeVatMeta,
+        pricesIncludeVat.isAcceptableOrUnknown(
+          data['prices_include_vat']!,
+          _pricesIncludeVatMeta,
+        ),
+      );
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_reasonMeta);
+    }
+    if (data.containsKey('refund_method')) {
+      context.handle(
+        _refundMethodMeta,
+        refundMethod.isAcceptableOrUnknown(
+          data['refund_method']!,
+          _refundMethodMeta,
+        ),
+      );
+    }
+    if (data.containsKey('refunds_json')) {
+      context.handle(
+        _refundsJsonMeta,
+        refundsJson.isAcceptableOrUnknown(
+          data['refunds_json']!,
+          _refundsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('approved_by')) {
+      context.handle(
+        _approvedByMeta,
+        approvedBy.isAcceptableOrUnknown(data['approved_by']!, _approvedByMeta),
+      );
+    }
+    if (data.containsKey('sub_total')) {
+      context.handle(
+        _subTotalMeta,
+        subTotal.isAcceptableOrUnknown(data['sub_total']!, _subTotalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_subTotalMeta);
+    }
+    if (data.containsKey('tax')) {
+      context.handle(
+        _taxMeta,
+        tax.isAcceptableOrUnknown(data['tax']!, _taxMeta),
+      );
+    }
+    if (data.containsKey('total')) {
+      context.handle(
+        _totalMeta,
+        total.isAcceptableOrUnknown(data['total']!, _totalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_totalMeta);
+    }
+    if (data.containsKey('items_json')) {
+      context.handle(
+        _itemsJsonMeta,
+        itemsJson.isAcceptableOrUnknown(data['items_json']!, _itemsJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemsJsonMeta);
+    }
+    if (data.containsKey('line_count')) {
+      context.handle(
+        _lineCountMeta,
+        lineCount.isAcceptableOrUnknown(data['line_count']!, _lineCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lineCountMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SaleReturnRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SaleReturnRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      returnNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}return_no'],
+      )!,
+      saleId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sale_id'],
+      )!,
+      invoiceNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}invoice_no'],
+      )!,
+      shiftId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}shift_id'],
+      ),
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      restock: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}restock'],
+      )!,
+      customerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}customer_id'],
+      ),
+      customerName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}customer_name'],
+      )!,
+      pricesIncludeVat: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}prices_include_vat'],
+      )!,
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      )!,
+      refundMethod: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}refund_method'],
+      )!,
+      refundsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}refunds_json'],
+      )!,
+      approvedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approved_by'],
+      ),
+      subTotal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sub_total'],
+      )!,
+      tax: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tax'],
+      )!,
+      total: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total'],
+      )!,
+      itemsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}items_json'],
+      )!,
+      lineCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}line_count'],
+      )!,
+    );
+  }
+
+  @override
+  $SaleReturnsTable createAlias(String alias) {
+    return $SaleReturnsTable(attachedDatabase, alias);
+  }
+}
+
+class SaleReturnRow extends DataClass implements Insertable<SaleReturnRow> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`= sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` business day in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+
+  /// Printed sequential return number (`{prefix}-{yyyyMMdd}-R-{seq}`).
+  final String returnNo;
+
+  /// ULID of the original `sales` document.
+  final String saleId;
+
+  /// Printed invoice number snapshot of the original sale.
+  final String invoiceNo;
+
+  /// Optional shift ULID (`shifts/{id}`).
+  final String? shiftId;
+
+  /// `'void'` (full invoice cancellation) or `'return'` (partial/full return).
+  final String kind;
+
+  /// Whether returned quantities are restocked via `SALE_RETURN` movements.
+  final bool restock;
+
+  /// Customer ULID snapshot copied from the original sale.
+  final String? customerId;
+
+  /// Customer display name snapshot copied from the original sale.
+  final String customerName;
+
+  /// VAT mode snapshot copied from the original sale.
+  final bool pricesIncludeVat;
+
+  /// Mandatory audit reason for cancelling or returning the sale.
+  final String reason;
+
+  /// Refund tender method summary (`'cash' | 'card' | 'wallet' | 'credit'`).
+  final String refundMethod;
+
+  /// Canonical JSON array of `SaleRefundSnapshot` objects (mirrors original
+  /// `sales.payments` with cash reduced by `changeDue` for voids).
+  final String refundsJson;
+
+  /// Optional manager member ULID when Manager PIN Override authorized the
+  /// void or return.
+  final String? approvedBy;
+
+  /// Returned net subtotal (`SUM(lineNet)`) in integer piastres.
+  final int subTotal;
+
+  /// Returned VAT total (`SUM(lineTax)`) in integer piastres.
+  final int tax;
+
+  /// Returned grand total (`SUM(lineTotal)`) in integer piastres.
+  final int total;
+
+  /// Canonical JSON array of `SaleReturnLineSnapshot` objects.
+  final String itemsJson;
+  final int lineCount;
+  const SaleReturnRow({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    required this.returnNo,
+    required this.saleId,
+    required this.invoiceNo,
+    this.shiftId,
+    required this.kind,
+    required this.restock,
+    this.customerId,
+    required this.customerName,
+    required this.pricesIncludeVat,
+    required this.reason,
+    required this.refundMethod,
+    required this.refundsJson,
+    this.approvedBy,
+    required this.subTotal,
+    required this.tax,
+    required this.total,
+    required this.itemsJson,
+    required this.lineCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    map['return_no'] = Variable<String>(returnNo);
+    map['sale_id'] = Variable<String>(saleId);
+    map['invoice_no'] = Variable<String>(invoiceNo);
+    if (!nullToAbsent || shiftId != null) {
+      map['shift_id'] = Variable<String>(shiftId);
+    }
+    map['kind'] = Variable<String>(kind);
+    map['restock'] = Variable<bool>(restock);
+    if (!nullToAbsent || customerId != null) {
+      map['customer_id'] = Variable<String>(customerId);
+    }
+    map['customer_name'] = Variable<String>(customerName);
+    map['prices_include_vat'] = Variable<bool>(pricesIncludeVat);
+    map['reason'] = Variable<String>(reason);
+    map['refund_method'] = Variable<String>(refundMethod);
+    map['refunds_json'] = Variable<String>(refundsJson);
+    if (!nullToAbsent || approvedBy != null) {
+      map['approved_by'] = Variable<String>(approvedBy);
+    }
+    map['sub_total'] = Variable<int>(subTotal);
+    map['tax'] = Variable<int>(tax);
+    map['total'] = Variable<int>(total);
+    map['items_json'] = Variable<String>(itemsJson);
+    map['line_count'] = Variable<int>(lineCount);
+    return map;
+  }
+
+  SaleReturnsCompanion toCompanion(bool nullToAbsent) {
+    return SaleReturnsCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      returnNo: Value(returnNo),
+      saleId: Value(saleId),
+      invoiceNo: Value(invoiceNo),
+      shiftId: shiftId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(shiftId),
+      kind: Value(kind),
+      restock: Value(restock),
+      customerId: customerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(customerId),
+      customerName: Value(customerName),
+      pricesIncludeVat: Value(pricesIncludeVat),
+      reason: Value(reason),
+      refundMethod: Value(refundMethod),
+      refundsJson: Value(refundsJson),
+      approvedBy: approvedBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedBy),
+      subTotal: Value(subTotal),
+      tax: Value(tax),
+      total: Value(total),
+      itemsJson: Value(itemsJson),
+      lineCount: Value(lineCount),
+    );
+  }
+
+  factory SaleReturnRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SaleReturnRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      returnNo: serializer.fromJson<String>(json['returnNo']),
+      saleId: serializer.fromJson<String>(json['saleId']),
+      invoiceNo: serializer.fromJson<String>(json['invoiceNo']),
+      shiftId: serializer.fromJson<String?>(json['shiftId']),
+      kind: serializer.fromJson<String>(json['kind']),
+      restock: serializer.fromJson<bool>(json['restock']),
+      customerId: serializer.fromJson<String?>(json['customerId']),
+      customerName: serializer.fromJson<String>(json['customerName']),
+      pricesIncludeVat: serializer.fromJson<bool>(json['pricesIncludeVat']),
+      reason: serializer.fromJson<String>(json['reason']),
+      refundMethod: serializer.fromJson<String>(json['refundMethod']),
+      refundsJson: serializer.fromJson<String>(json['refundsJson']),
+      approvedBy: serializer.fromJson<String?>(json['approvedBy']),
+      subTotal: serializer.fromJson<int>(json['subTotal']),
+      tax: serializer.fromJson<int>(json['tax']),
+      total: serializer.fromJson<int>(json['total']),
+      itemsJson: serializer.fromJson<String>(json['itemsJson']),
+      lineCount: serializer.fromJson<int>(json['lineCount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'returnNo': serializer.toJson<String>(returnNo),
+      'saleId': serializer.toJson<String>(saleId),
+      'invoiceNo': serializer.toJson<String>(invoiceNo),
+      'shiftId': serializer.toJson<String?>(shiftId),
+      'kind': serializer.toJson<String>(kind),
+      'restock': serializer.toJson<bool>(restock),
+      'customerId': serializer.toJson<String?>(customerId),
+      'customerName': serializer.toJson<String>(customerName),
+      'pricesIncludeVat': serializer.toJson<bool>(pricesIncludeVat),
+      'reason': serializer.toJson<String>(reason),
+      'refundMethod': serializer.toJson<String>(refundMethod),
+      'refundsJson': serializer.toJson<String>(refundsJson),
+      'approvedBy': serializer.toJson<String?>(approvedBy),
+      'subTotal': serializer.toJson<int>(subTotal),
+      'tax': serializer.toJson<int>(tax),
+      'total': serializer.toJson<int>(total),
+      'itemsJson': serializer.toJson<String>(itemsJson),
+      'lineCount': serializer.toJson<int>(lineCount),
+    };
+  }
+
+  SaleReturnRow copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    String? returnNo,
+    String? saleId,
+    String? invoiceNo,
+    Value<String?> shiftId = const Value.absent(),
+    String? kind,
+    bool? restock,
+    Value<String?> customerId = const Value.absent(),
+    String? customerName,
+    bool? pricesIncludeVat,
+    String? reason,
+    String? refundMethod,
+    String? refundsJson,
+    Value<String?> approvedBy = const Value.absent(),
+    int? subTotal,
+    int? tax,
+    int? total,
+    String? itemsJson,
+    int? lineCount,
+  }) => SaleReturnRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    returnNo: returnNo ?? this.returnNo,
+    saleId: saleId ?? this.saleId,
+    invoiceNo: invoiceNo ?? this.invoiceNo,
+    shiftId: shiftId.present ? shiftId.value : this.shiftId,
+    kind: kind ?? this.kind,
+    restock: restock ?? this.restock,
+    customerId: customerId.present ? customerId.value : this.customerId,
+    customerName: customerName ?? this.customerName,
+    pricesIncludeVat: pricesIncludeVat ?? this.pricesIncludeVat,
+    reason: reason ?? this.reason,
+    refundMethod: refundMethod ?? this.refundMethod,
+    refundsJson: refundsJson ?? this.refundsJson,
+    approvedBy: approvedBy.present ? approvedBy.value : this.approvedBy,
+    subTotal: subTotal ?? this.subTotal,
+    tax: tax ?? this.tax,
+    total: total ?? this.total,
+    itemsJson: itemsJson ?? this.itemsJson,
+    lineCount: lineCount ?? this.lineCount,
+  );
+  SaleReturnRow copyWithCompanion(SaleReturnsCompanion data) {
+    return SaleReturnRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      returnNo: data.returnNo.present ? data.returnNo.value : this.returnNo,
+      saleId: data.saleId.present ? data.saleId.value : this.saleId,
+      invoiceNo: data.invoiceNo.present ? data.invoiceNo.value : this.invoiceNo,
+      shiftId: data.shiftId.present ? data.shiftId.value : this.shiftId,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      restock: data.restock.present ? data.restock.value : this.restock,
+      customerId: data.customerId.present
+          ? data.customerId.value
+          : this.customerId,
+      customerName: data.customerName.present
+          ? data.customerName.value
+          : this.customerName,
+      pricesIncludeVat: data.pricesIncludeVat.present
+          ? data.pricesIncludeVat.value
+          : this.pricesIncludeVat,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      refundMethod: data.refundMethod.present
+          ? data.refundMethod.value
+          : this.refundMethod,
+      refundsJson: data.refundsJson.present
+          ? data.refundsJson.value
+          : this.refundsJson,
+      approvedBy: data.approvedBy.present
+          ? data.approvedBy.value
+          : this.approvedBy,
+      subTotal: data.subTotal.present ? data.subTotal.value : this.subTotal,
+      tax: data.tax.present ? data.tax.value : this.tax,
+      total: data.total.present ? data.total.value : this.total,
+      itemsJson: data.itemsJson.present ? data.itemsJson.value : this.itemsJson,
+      lineCount: data.lineCount.present ? data.lineCount.value : this.lineCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SaleReturnRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('returnNo: $returnNo, ')
+          ..write('saleId: $saleId, ')
+          ..write('invoiceNo: $invoiceNo, ')
+          ..write('shiftId: $shiftId, ')
+          ..write('kind: $kind, ')
+          ..write('restock: $restock, ')
+          ..write('customerId: $customerId, ')
+          ..write('customerName: $customerName, ')
+          ..write('pricesIncludeVat: $pricesIncludeVat, ')
+          ..write('reason: $reason, ')
+          ..write('refundMethod: $refundMethod, ')
+          ..write('refundsJson: $refundsJson, ')
+          ..write('approvedBy: $approvedBy, ')
+          ..write('subTotal: $subTotal, ')
+          ..write('tax: $tax, ')
+          ..write('total: $total, ')
+          ..write('itemsJson: $itemsJson, ')
+          ..write('lineCount: $lineCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    returnNo,
+    saleId,
+    invoiceNo,
+    shiftId,
+    kind,
+    restock,
+    customerId,
+    customerName,
+    pricesIncludeVat,
+    reason,
+    refundMethod,
+    refundsJson,
+    approvedBy,
+    subTotal,
+    tax,
+    total,
+    itemsJson,
+    lineCount,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SaleReturnRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.returnNo == this.returnNo &&
+          other.saleId == this.saleId &&
+          other.invoiceNo == this.invoiceNo &&
+          other.shiftId == this.shiftId &&
+          other.kind == this.kind &&
+          other.restock == this.restock &&
+          other.customerId == this.customerId &&
+          other.customerName == this.customerName &&
+          other.pricesIncludeVat == this.pricesIncludeVat &&
+          other.reason == this.reason &&
+          other.refundMethod == this.refundMethod &&
+          other.refundsJson == this.refundsJson &&
+          other.approvedBy == this.approvedBy &&
+          other.subTotal == this.subTotal &&
+          other.tax == this.tax &&
+          other.total == this.total &&
+          other.itemsJson == this.itemsJson &&
+          other.lineCount == this.lineCount);
+}
+
+class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String> returnNo;
+  final Value<String> saleId;
+  final Value<String> invoiceNo;
+  final Value<String?> shiftId;
+  final Value<String> kind;
+  final Value<bool> restock;
+  final Value<String?> customerId;
+  final Value<String> customerName;
+  final Value<bool> pricesIncludeVat;
+  final Value<String> reason;
+  final Value<String> refundMethod;
+  final Value<String> refundsJson;
+  final Value<String?> approvedBy;
+  final Value<int> subTotal;
+  final Value<int> tax;
+  final Value<int> total;
+  final Value<String> itemsJson;
+  final Value<int> lineCount;
+  final Value<int> rowid;
+  const SaleReturnsCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.returnNo = const Value.absent(),
+    this.saleId = const Value.absent(),
+    this.invoiceNo = const Value.absent(),
+    this.shiftId = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.restock = const Value.absent(),
+    this.customerId = const Value.absent(),
+    this.customerName = const Value.absent(),
+    this.pricesIncludeVat = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.refundMethod = const Value.absent(),
+    this.refundsJson = const Value.absent(),
+    this.approvedBy = const Value.absent(),
+    this.subTotal = const Value.absent(),
+    this.tax = const Value.absent(),
+    this.total = const Value.absent(),
+    this.itemsJson = const Value.absent(),
+    this.lineCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SaleReturnsCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    required String returnNo,
+    required String saleId,
+    required String invoiceNo,
+    this.shiftId = const Value.absent(),
+    required String kind,
+    this.restock = const Value.absent(),
+    this.customerId = const Value.absent(),
+    required String customerName,
+    this.pricesIncludeVat = const Value.absent(),
+    required String reason,
+    this.refundMethod = const Value.absent(),
+    this.refundsJson = const Value.absent(),
+    this.approvedBy = const Value.absent(),
+    required int subTotal,
+    this.tax = const Value.absent(),
+    required int total,
+    required String itemsJson,
+    required int lineCount,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       returnNo = Value(returnNo),
+       saleId = Value(saleId),
+       invoiceNo = Value(invoiceNo),
+       kind = Value(kind),
+       customerName = Value(customerName),
+       reason = Value(reason),
+       subTotal = Value(subTotal),
+       total = Value(total),
+       itemsJson = Value(itemsJson),
+       lineCount = Value(lineCount);
+  static Insertable<SaleReturnRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? returnNo,
+    Expression<String>? saleId,
+    Expression<String>? invoiceNo,
+    Expression<String>? shiftId,
+    Expression<String>? kind,
+    Expression<bool>? restock,
+    Expression<String>? customerId,
+    Expression<String>? customerName,
+    Expression<bool>? pricesIncludeVat,
+    Expression<String>? reason,
+    Expression<String>? refundMethod,
+    Expression<String>? refundsJson,
+    Expression<String>? approvedBy,
+    Expression<int>? subTotal,
+    Expression<int>? tax,
+    Expression<int>? total,
+    Expression<String>? itemsJson,
+    Expression<int>? lineCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (returnNo != null) 'return_no': returnNo,
+      if (saleId != null) 'sale_id': saleId,
+      if (invoiceNo != null) 'invoice_no': invoiceNo,
+      if (shiftId != null) 'shift_id': shiftId,
+      if (kind != null) 'kind': kind,
+      if (restock != null) 'restock': restock,
+      if (customerId != null) 'customer_id': customerId,
+      if (customerName != null) 'customer_name': customerName,
+      if (pricesIncludeVat != null) 'prices_include_vat': pricesIncludeVat,
+      if (reason != null) 'reason': reason,
+      if (refundMethod != null) 'refund_method': refundMethod,
+      if (refundsJson != null) 'refunds_json': refundsJson,
+      if (approvedBy != null) 'approved_by': approvedBy,
+      if (subTotal != null) 'sub_total': subTotal,
+      if (tax != null) 'tax': tax,
+      if (total != null) 'total': total,
+      if (itemsJson != null) 'items_json': itemsJson,
+      if (lineCount != null) 'line_count': lineCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SaleReturnsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String>? returnNo,
+    Value<String>? saleId,
+    Value<String>? invoiceNo,
+    Value<String?>? shiftId,
+    Value<String>? kind,
+    Value<bool>? restock,
+    Value<String?>? customerId,
+    Value<String>? customerName,
+    Value<bool>? pricesIncludeVat,
+    Value<String>? reason,
+    Value<String>? refundMethod,
+    Value<String>? refundsJson,
+    Value<String?>? approvedBy,
+    Value<int>? subTotal,
+    Value<int>? tax,
+    Value<int>? total,
+    Value<String>? itemsJson,
+    Value<int>? lineCount,
+    Value<int>? rowid,
+  }) {
+    return SaleReturnsCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      returnNo: returnNo ?? this.returnNo,
+      saleId: saleId ?? this.saleId,
+      invoiceNo: invoiceNo ?? this.invoiceNo,
+      shiftId: shiftId ?? this.shiftId,
+      kind: kind ?? this.kind,
+      restock: restock ?? this.restock,
+      customerId: customerId ?? this.customerId,
+      customerName: customerName ?? this.customerName,
+      pricesIncludeVat: pricesIncludeVat ?? this.pricesIncludeVat,
+      reason: reason ?? this.reason,
+      refundMethod: refundMethod ?? this.refundMethod,
+      refundsJson: refundsJson ?? this.refundsJson,
+      approvedBy: approvedBy ?? this.approvedBy,
+      subTotal: subTotal ?? this.subTotal,
+      tax: tax ?? this.tax,
+      total: total ?? this.total,
+      itemsJson: itemsJson ?? this.itemsJson,
+      lineCount: lineCount ?? this.lineCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (returnNo.present) {
+      map['return_no'] = Variable<String>(returnNo.value);
+    }
+    if (saleId.present) {
+      map['sale_id'] = Variable<String>(saleId.value);
+    }
+    if (invoiceNo.present) {
+      map['invoice_no'] = Variable<String>(invoiceNo.value);
+    }
+    if (shiftId.present) {
+      map['shift_id'] = Variable<String>(shiftId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (restock.present) {
+      map['restock'] = Variable<bool>(restock.value);
+    }
+    if (customerId.present) {
+      map['customer_id'] = Variable<String>(customerId.value);
+    }
+    if (customerName.present) {
+      map['customer_name'] = Variable<String>(customerName.value);
+    }
+    if (pricesIncludeVat.present) {
+      map['prices_include_vat'] = Variable<bool>(pricesIncludeVat.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (refundMethod.present) {
+      map['refund_method'] = Variable<String>(refundMethod.value);
+    }
+    if (refundsJson.present) {
+      map['refunds_json'] = Variable<String>(refundsJson.value);
+    }
+    if (approvedBy.present) {
+      map['approved_by'] = Variable<String>(approvedBy.value);
+    }
+    if (subTotal.present) {
+      map['sub_total'] = Variable<int>(subTotal.value);
+    }
+    if (tax.present) {
+      map['tax'] = Variable<int>(tax.value);
+    }
+    if (total.present) {
+      map['total'] = Variable<int>(total.value);
+    }
+    if (itemsJson.present) {
+      map['items_json'] = Variable<String>(itemsJson.value);
+    }
+    if (lineCount.present) {
+      map['line_count'] = Variable<int>(lineCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SaleReturnsCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('returnNo: $returnNo, ')
+          ..write('saleId: $saleId, ')
+          ..write('invoiceNo: $invoiceNo, ')
+          ..write('shiftId: $shiftId, ')
+          ..write('kind: $kind, ')
+          ..write('restock: $restock, ')
+          ..write('customerId: $customerId, ')
+          ..write('customerName: $customerName, ')
+          ..write('pricesIncludeVat: $pricesIncludeVat, ')
+          ..write('reason: $reason, ')
+          ..write('refundMethod: $refundMethod, ')
+          ..write('refundsJson: $refundsJson, ')
+          ..write('approvedBy: $approvedBy, ')
+          ..write('subTotal: $subTotal, ')
+          ..write('tax: $tax, ')
+          ..write('total: $total, ')
+          ..write('itemsJson: $itemsJson, ')
+          ..write('lineCount: $lineCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SyncOutboxTable extends SyncOutbox
     with TableInfo<$SyncOutboxTable, OutboxRow> {
   @override
@@ -21356,6 +24466,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PurchaseReturnsTable purchaseReturns = $PurchaseReturnsTable(
     this,
   );
+  late final $SalesTable sales = $SalesTable(this);
+  late final $SaleReturnsTable saleReturns = $SaleReturnsTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
   late final $SyncCursorsTable syncCursors = $SyncCursorsTable(this);
   late final $SyncStateTable syncState = $SyncStateTable(this);
@@ -21432,6 +24544,34 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_purchase_returns_purchase',
     'CREATE INDEX idx_purchase_returns_purchase ON purchase_returns (purchase_id)',
   );
+  late final Index idxSalesBranchTime = Index(
+    'idx_sales_branch_time',
+    'CREATE INDEX idx_sales_branch_time ON sales (branch_id, device_time)',
+  );
+  late final Index idxSalesInvoiceNo = Index(
+    'idx_sales_invoice_no',
+    'CREATE INDEX idx_sales_invoice_no ON sales (invoice_no)',
+  );
+  late final Index idxSalesShiftTime = Index(
+    'idx_sales_shift_time',
+    'CREATE INDEX idx_sales_shift_time ON sales (shift_id, device_time)',
+  );
+  late final Index idxSalesCustomerTime = Index(
+    'idx_sales_customer_time',
+    'CREATE INDEX idx_sales_customer_time ON sales (customer_id, device_time)',
+  );
+  late final Index idxSaleReturnsBranchTime = Index(
+    'idx_sale_returns_branch_time',
+    'CREATE INDEX idx_sale_returns_branch_time ON sale_returns (branch_id, device_time)',
+  );
+  late final Index idxSaleReturnsSale = Index(
+    'idx_sale_returns_sale',
+    'CREATE INDEX idx_sale_returns_sale ON sale_returns (sale_id)',
+  );
+  late final Index idxSaleReturnsShiftTime = Index(
+    'idx_sale_returns_shift_time',
+    'CREATE INDEX idx_sale_returns_shift_time ON sale_returns (shift_id, device_time)',
+  );
   late final Index idxOutboxStatusSeq = Index(
     'idx_outbox_status_seq',
     'CREATE INDEX idx_outbox_status_seq ON sync_outbox (status, seq)',
@@ -21468,6 +24608,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     purchaseDrafts,
     purchaseVoids,
     purchaseReturns,
+    sales,
+    saleReturns,
     syncOutbox,
     syncCursors,
     syncState,
@@ -21490,6 +24632,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxPurchaseVoidsBranchTime,
     idxPurchaseReturnsBranchTime,
     idxPurchaseReturnsPurchase,
+    idxSalesBranchTime,
+    idxSalesInvoiceNo,
+    idxSalesShiftTime,
+    idxSalesCustomerTime,
+    idxSaleReturnsBranchTime,
+    idxSaleReturnsSale,
+    idxSaleReturnsShiftTime,
     idxOutboxStatusSeq,
   ];
 }
@@ -30972,6 +34121,1331 @@ typedef $$PurchaseReturnsTableProcessedTableManager =
       PurchaseReturnRow,
       PrefetchHooks Function()
     >;
+typedef $$SalesTableCreateCompanionBuilder = SalesCompanion Function({
+  required String id,
+  required String branchId,
+  required String deviceId,
+  required int deviceSeq,
+  required int deviceTime,
+  required String businessDay,
+  required String createdBy,
+  required String payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  required String invoiceNo,
+  Value<String?> shiftId,
+  Value<String?> customerId,
+  required String customerName,
+  Value<String?> buyerSnapshotJson,
+  Value<bool> pricesIncludeVat,
+  required int subTotal,
+  Value<int> discount,
+  Value<int> invoiceDiscount,
+  Value<int> tax,
+  required int total,
+  required int paidTotal,
+  Value<int> changeDue,
+  Value<String?> approvedBy,
+  Value<String?> notes,
+  required String itemsJson,
+  required String paymentsJson,
+  required int lineCount,
+  Value<int> rowid,
+});
+typedef $$SalesTableUpdateCompanionBuilder = SalesCompanion Function({
+  Value<String> id,
+  Value<String> branchId,
+  Value<String> deviceId,
+  Value<int> deviceSeq,
+  Value<int> deviceTime,
+  Value<String> businessDay,
+  Value<String> createdBy,
+  Value<String> payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  Value<String> invoiceNo,
+  Value<String?> shiftId,
+  Value<String?> customerId,
+  Value<String> customerName,
+  Value<String?> buyerSnapshotJson,
+  Value<bool> pricesIncludeVat,
+  Value<int> subTotal,
+  Value<int> discount,
+  Value<int> invoiceDiscount,
+  Value<int> tax,
+  Value<int> total,
+  Value<int> paidTotal,
+  Value<int> changeDue,
+  Value<String?> approvedBy,
+  Value<String?> notes,
+  Value<String> itemsJson,
+  Value<String> paymentsJson,
+  Value<int> lineCount,
+  Value<int> rowid,
+});
+
+class $$SalesTableFilterComposer extends Composer<_$AppDatabase, $SalesTable> {
+  $$SalesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get invoiceNo => $composableBuilder(
+    column: $table.invoiceNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get shiftId => $composableBuilder(
+    column: $table.shiftId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get customerName => $composableBuilder(
+    column: $table.customerName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get buyerSnapshotJson => $composableBuilder(
+    column: $table.buyerSnapshotJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get pricesIncludeVat => $composableBuilder(
+    column: $table.pricesIncludeVat,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get subTotal => $composableBuilder(
+    column: $table.subTotal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get discount => $composableBuilder(
+    column: $table.discount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get invoiceDiscount => $composableBuilder(
+    column: $table.invoiceDiscount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tax => $composableBuilder(
+    column: $table.tax,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get paidTotal => $composableBuilder(
+    column: $table.paidTotal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get changeDue => $composableBuilder(
+    column: $table.changeDue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemsJson => $composableBuilder(
+    column: $table.itemsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get paymentsJson => $composableBuilder(
+    column: $table.paymentsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SalesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SalesTable> {
+  $$SalesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get invoiceNo => $composableBuilder(
+    column: $table.invoiceNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get shiftId => $composableBuilder(
+    column: $table.shiftId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get customerName => $composableBuilder(
+    column: $table.customerName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get buyerSnapshotJson => $composableBuilder(
+    column: $table.buyerSnapshotJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pricesIncludeVat => $composableBuilder(
+    column: $table.pricesIncludeVat,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get subTotal => $composableBuilder(
+    column: $table.subTotal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get discount => $composableBuilder(
+    column: $table.discount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get invoiceDiscount => $composableBuilder(
+    column: $table.invoiceDiscount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tax => $composableBuilder(
+    column: $table.tax,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get paidTotal => $composableBuilder(
+    column: $table.paidTotal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get changeDue => $composableBuilder(
+    column: $table.changeDue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemsJson => $composableBuilder(
+    column: $table.itemsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get paymentsJson => $composableBuilder(
+    column: $table.paymentsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SalesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SalesTable> {
+  $$SalesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get invoiceNo =>
+      $composableBuilder(column: $table.invoiceNo, builder: (column) => column);
+
+  GeneratedColumn<String> get shiftId =>
+      $composableBuilder(column: $table.shiftId, builder: (column) => column);
+
+  GeneratedColumn<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get customerName => $composableBuilder(
+    column: $table.customerName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get buyerSnapshotJson => $composableBuilder(
+    column: $table.buyerSnapshotJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get pricesIncludeVat => $composableBuilder(
+    column: $table.pricesIncludeVat,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get subTotal =>
+      $composableBuilder(column: $table.subTotal, builder: (column) => column);
+
+  GeneratedColumn<int> get discount =>
+      $composableBuilder(column: $table.discount, builder: (column) => column);
+
+  GeneratedColumn<int> get invoiceDiscount => $composableBuilder(
+    column: $table.invoiceDiscount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get tax =>
+      $composableBuilder(column: $table.tax, builder: (column) => column);
+
+  GeneratedColumn<int> get total =>
+      $composableBuilder(column: $table.total, builder: (column) => column);
+
+  GeneratedColumn<int> get paidTotal =>
+      $composableBuilder(column: $table.paidTotal, builder: (column) => column);
+
+  GeneratedColumn<int> get changeDue =>
+      $composableBuilder(column: $table.changeDue, builder: (column) => column);
+
+  GeneratedColumn<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get itemsJson =>
+      $composableBuilder(column: $table.itemsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get paymentsJson => $composableBuilder(
+    column: $table.paymentsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lineCount =>
+      $composableBuilder(column: $table.lineCount, builder: (column) => column);
+}
+
+class $$SalesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SalesTable,
+          SaleRow,
+          $$SalesTableFilterComposer,
+          $$SalesTableOrderingComposer,
+          $$SalesTableAnnotationComposer,
+          $$SalesTableCreateCompanionBuilder,
+          $$SalesTableUpdateCompanionBuilder,
+          (SaleRow, BaseReferences<_$AppDatabase, $SalesTable, SaleRow>),
+          SaleRow,
+          PrefetchHooks Function()
+        > {
+  $$SalesTableTableManager(_$AppDatabase db, $SalesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SalesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SalesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SalesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String> invoiceNo = const Value.absent(),
+                Value<String?> shiftId = const Value.absent(),
+                Value<String?> customerId = const Value.absent(),
+                Value<String> customerName = const Value.absent(),
+                Value<String?> buyerSnapshotJson = const Value.absent(),
+                Value<bool> pricesIncludeVat = const Value.absent(),
+                Value<int> subTotal = const Value.absent(),
+                Value<int> discount = const Value.absent(),
+                Value<int> invoiceDiscount = const Value.absent(),
+                Value<int> tax = const Value.absent(),
+                Value<int> total = const Value.absent(),
+                Value<int> paidTotal = const Value.absent(),
+                Value<int> changeDue = const Value.absent(),
+                Value<String?> approvedBy = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> itemsJson = const Value.absent(),
+                Value<String> paymentsJson = const Value.absent(),
+                Value<int> lineCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SalesCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                invoiceNo: invoiceNo,
+                shiftId: shiftId,
+                customerId: customerId,
+                customerName: customerName,
+                buyerSnapshotJson: buyerSnapshotJson,
+                pricesIncludeVat: pricesIncludeVat,
+                subTotal: subTotal,
+                discount: discount,
+                invoiceDiscount: invoiceDiscount,
+                tax: tax,
+                total: total,
+                paidTotal: paidTotal,
+                changeDue: changeDue,
+                approvedBy: approvedBy,
+                notes: notes,
+                itemsJson: itemsJson,
+                paymentsJson: paymentsJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                required String invoiceNo,
+                Value<String?> shiftId = const Value.absent(),
+                Value<String?> customerId = const Value.absent(),
+                required String customerName,
+                Value<String?> buyerSnapshotJson = const Value.absent(),
+                Value<bool> pricesIncludeVat = const Value.absent(),
+                required int subTotal,
+                Value<int> discount = const Value.absent(),
+                Value<int> invoiceDiscount = const Value.absent(),
+                Value<int> tax = const Value.absent(),
+                required int total,
+                required int paidTotal,
+                Value<int> changeDue = const Value.absent(),
+                Value<String?> approvedBy = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                required String itemsJson,
+                required String paymentsJson,
+                required int lineCount,
+                Value<int> rowid = const Value.absent(),
+              }) => SalesCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                invoiceNo: invoiceNo,
+                shiftId: shiftId,
+                customerId: customerId,
+                customerName: customerName,
+                buyerSnapshotJson: buyerSnapshotJson,
+                pricesIncludeVat: pricesIncludeVat,
+                subTotal: subTotal,
+                discount: discount,
+                invoiceDiscount: invoiceDiscount,
+                tax: tax,
+                total: total,
+                paidTotal: paidTotal,
+                changeDue: changeDue,
+                approvedBy: approvedBy,
+                notes: notes,
+                itemsJson: itemsJson,
+                paymentsJson: paymentsJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SalesTable, SaleRow>(table),
+                  BaseReferences<_$AppDatabase, $SalesTable, SaleRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SalesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SalesTable,
+      SaleRow,
+      $$SalesTableFilterComposer,
+      $$SalesTableOrderingComposer,
+      $$SalesTableAnnotationComposer,
+      $$SalesTableCreateCompanionBuilder,
+      $$SalesTableUpdateCompanionBuilder,
+      (SaleRow, BaseReferences<_$AppDatabase, $SalesTable, SaleRow>),
+      SaleRow,
+      PrefetchHooks Function()
+    >;
+typedef $$SaleReturnsTableCreateCompanionBuilder =
+    SaleReturnsCompanion Function({
+      required String id,
+      required String branchId,
+      required String deviceId,
+      required int deviceSeq,
+      required int deviceTime,
+      required String businessDay,
+      required String createdBy,
+      required String payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      required String returnNo,
+      required String saleId,
+      required String invoiceNo,
+      Value<String?> shiftId,
+      required String kind,
+      Value<bool> restock,
+      Value<String?> customerId,
+      required String customerName,
+      Value<bool> pricesIncludeVat,
+      required String reason,
+      Value<String> refundMethod,
+      Value<String> refundsJson,
+      Value<String?> approvedBy,
+      required int subTotal,
+      Value<int> tax,
+      required int total,
+      required String itemsJson,
+      required int lineCount,
+      Value<int> rowid,
+    });
+typedef $$SaleReturnsTableUpdateCompanionBuilder =
+    SaleReturnsCompanion Function({
+      Value<String> id,
+      Value<String> branchId,
+      Value<String> deviceId,
+      Value<int> deviceSeq,
+      Value<int> deviceTime,
+      Value<String> businessDay,
+      Value<String> createdBy,
+      Value<String> payloadHash,
+      Value<String> syncStatus,
+      Value<int?> syncedAt,
+      Value<String> returnNo,
+      Value<String> saleId,
+      Value<String> invoiceNo,
+      Value<String?> shiftId,
+      Value<String> kind,
+      Value<bool> restock,
+      Value<String?> customerId,
+      Value<String> customerName,
+      Value<bool> pricesIncludeVat,
+      Value<String> reason,
+      Value<String> refundMethod,
+      Value<String> refundsJson,
+      Value<String?> approvedBy,
+      Value<int> subTotal,
+      Value<int> tax,
+      Value<int> total,
+      Value<String> itemsJson,
+      Value<int> lineCount,
+      Value<int> rowid,
+    });
+
+class $$SaleReturnsTableFilterComposer
+    extends Composer<_$AppDatabase, $SaleReturnsTable> {
+  $$SaleReturnsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get returnNo => $composableBuilder(
+    column: $table.returnNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get saleId => $composableBuilder(
+    column: $table.saleId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get invoiceNo => $composableBuilder(
+    column: $table.invoiceNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get shiftId => $composableBuilder(
+    column: $table.shiftId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get restock => $composableBuilder(
+    column: $table.restock,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get customerName => $composableBuilder(
+    column: $table.customerName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get pricesIncludeVat => $composableBuilder(
+    column: $table.pricesIncludeVat,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get refundMethod => $composableBuilder(
+    column: $table.refundMethod,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get refundsJson => $composableBuilder(
+    column: $table.refundsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get subTotal => $composableBuilder(
+    column: $table.subTotal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tax => $composableBuilder(
+    column: $table.tax,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemsJson => $composableBuilder(
+    column: $table.itemsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SaleReturnsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SaleReturnsTable> {
+  $$SaleReturnsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get returnNo => $composableBuilder(
+    column: $table.returnNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get saleId => $composableBuilder(
+    column: $table.saleId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get invoiceNo => $composableBuilder(
+    column: $table.invoiceNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get shiftId => $composableBuilder(
+    column: $table.shiftId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get restock => $composableBuilder(
+    column: $table.restock,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get customerName => $composableBuilder(
+    column: $table.customerName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pricesIncludeVat => $composableBuilder(
+    column: $table.pricesIncludeVat,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get refundMethod => $composableBuilder(
+    column: $table.refundMethod,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get refundsJson => $composableBuilder(
+    column: $table.refundsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get subTotal => $composableBuilder(
+    column: $table.subTotal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tax => $composableBuilder(
+    column: $table.tax,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get total => $composableBuilder(
+    column: $table.total,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemsJson => $composableBuilder(
+    column: $table.itemsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lineCount => $composableBuilder(
+    column: $table.lineCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SaleReturnsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SaleReturnsTable> {
+  $$SaleReturnsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get returnNo =>
+      $composableBuilder(column: $table.returnNo, builder: (column) => column);
+
+  GeneratedColumn<String> get saleId =>
+      $composableBuilder(column: $table.saleId, builder: (column) => column);
+
+  GeneratedColumn<String> get invoiceNo =>
+      $composableBuilder(column: $table.invoiceNo, builder: (column) => column);
+
+  GeneratedColumn<String> get shiftId =>
+      $composableBuilder(column: $table.shiftId, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<bool> get restock =>
+      $composableBuilder(column: $table.restock, builder: (column) => column);
+
+  GeneratedColumn<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get customerName => $composableBuilder(
+    column: $table.customerName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get pricesIncludeVat => $composableBuilder(
+    column: $table.pricesIncludeVat,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<String> get refundMethod => $composableBuilder(
+    column: $table.refundMethod,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get refundsJson => $composableBuilder(
+    column: $table.refundsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get subTotal =>
+      $composableBuilder(column: $table.subTotal, builder: (column) => column);
+
+  GeneratedColumn<int> get tax =>
+      $composableBuilder(column: $table.tax, builder: (column) => column);
+
+  GeneratedColumn<int> get total =>
+      $composableBuilder(column: $table.total, builder: (column) => column);
+
+  GeneratedColumn<String> get itemsJson =>
+      $composableBuilder(column: $table.itemsJson, builder: (column) => column);
+
+  GeneratedColumn<int> get lineCount =>
+      $composableBuilder(column: $table.lineCount, builder: (column) => column);
+}
+
+class $$SaleReturnsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SaleReturnsTable,
+          SaleReturnRow,
+          $$SaleReturnsTableFilterComposer,
+          $$SaleReturnsTableOrderingComposer,
+          $$SaleReturnsTableAnnotationComposer,
+          $$SaleReturnsTableCreateCompanionBuilder,
+          $$SaleReturnsTableUpdateCompanionBuilder,
+          (
+            SaleReturnRow,
+            BaseReferences<_$AppDatabase, $SaleReturnsTable, SaleReturnRow>,
+          ),
+          SaleReturnRow,
+          PrefetchHooks Function()
+        > {
+  $$SaleReturnsTableTableManager(_$AppDatabase db, $SaleReturnsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SaleReturnsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SaleReturnsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SaleReturnsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String> returnNo = const Value.absent(),
+                Value<String> saleId = const Value.absent(),
+                Value<String> invoiceNo = const Value.absent(),
+                Value<String?> shiftId = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<bool> restock = const Value.absent(),
+                Value<String?> customerId = const Value.absent(),
+                Value<String> customerName = const Value.absent(),
+                Value<bool> pricesIncludeVat = const Value.absent(),
+                Value<String> reason = const Value.absent(),
+                Value<String> refundMethod = const Value.absent(),
+                Value<String> refundsJson = const Value.absent(),
+                Value<String?> approvedBy = const Value.absent(),
+                Value<int> subTotal = const Value.absent(),
+                Value<int> tax = const Value.absent(),
+                Value<int> total = const Value.absent(),
+                Value<String> itemsJson = const Value.absent(),
+                Value<int> lineCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SaleReturnsCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                returnNo: returnNo,
+                saleId: saleId,
+                invoiceNo: invoiceNo,
+                shiftId: shiftId,
+                kind: kind,
+                restock: restock,
+                customerId: customerId,
+                customerName: customerName,
+                pricesIncludeVat: pricesIncludeVat,
+                reason: reason,
+                refundMethod: refundMethod,
+                refundsJson: refundsJson,
+                approvedBy: approvedBy,
+                subTotal: subTotal,
+                tax: tax,
+                total: total,
+                itemsJson: itemsJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                required String returnNo,
+                required String saleId,
+                required String invoiceNo,
+                Value<String?> shiftId = const Value.absent(),
+                required String kind,
+                Value<bool> restock = const Value.absent(),
+                Value<String?> customerId = const Value.absent(),
+                required String customerName,
+                Value<bool> pricesIncludeVat = const Value.absent(),
+                required String reason,
+                Value<String> refundMethod = const Value.absent(),
+                Value<String> refundsJson = const Value.absent(),
+                Value<String?> approvedBy = const Value.absent(),
+                required int subTotal,
+                Value<int> tax = const Value.absent(),
+                required int total,
+                required String itemsJson,
+                required int lineCount,
+                Value<int> rowid = const Value.absent(),
+              }) => SaleReturnsCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                returnNo: returnNo,
+                saleId: saleId,
+                invoiceNo: invoiceNo,
+                shiftId: shiftId,
+                kind: kind,
+                restock: restock,
+                customerId: customerId,
+                customerName: customerName,
+                pricesIncludeVat: pricesIncludeVat,
+                reason: reason,
+                refundMethod: refundMethod,
+                refundsJson: refundsJson,
+                approvedBy: approvedBy,
+                subTotal: subTotal,
+                tax: tax,
+                total: total,
+                itemsJson: itemsJson,
+                lineCount: lineCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SaleReturnsTable, SaleReturnRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SaleReturnsTable,
+                    SaleReturnRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SaleReturnsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SaleReturnsTable,
+      SaleReturnRow,
+      $$SaleReturnsTableFilterComposer,
+      $$SaleReturnsTableOrderingComposer,
+      $$SaleReturnsTableAnnotationComposer,
+      $$SaleReturnsTableCreateCompanionBuilder,
+      $$SaleReturnsTableUpdateCompanionBuilder,
+      (
+        SaleReturnRow,
+        BaseReferences<_$AppDatabase, $SaleReturnsTable, SaleReturnRow>,
+      ),
+      SaleReturnRow,
+      PrefetchHooks Function()
+    >;
 typedef $$SyncOutboxTableCreateCompanionBuilder = SyncOutboxCompanion Function({
   Value<int> seq,
   required String docType,
@@ -31901,6 +36375,10 @@ class $AppDatabaseManager {
       $$PurchaseVoidsTableTableManager(_db, _db.purchaseVoids);
   $$PurchaseReturnsTableTableManager get purchaseReturns =>
       $$PurchaseReturnsTableTableManager(_db, _db.purchaseReturns);
+  $$SalesTableTableManager get sales =>
+      $$SalesTableTableManager(_db, _db.sales);
+  $$SaleReturnsTableTableManager get saleReturns =>
+      $$SaleReturnsTableTableManager(_db, _db.saleReturns);
   $$SyncOutboxTableTableManager get syncOutbox =>
       $$SyncOutboxTableTableManager(_db, _db.syncOutbox);
   $$SyncCursorsTableTableManager get syncCursors =>

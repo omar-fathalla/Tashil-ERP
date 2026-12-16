@@ -32,10 +32,13 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
 
   let companyId = "";
   let branchId = "";
+  let ownerMemberId = "";
   let deviceId = "";
   let devicePrefix = "";
   let deviceToken = "";
   let ownerToken = "";
+
+  const sampleProductId = "01J0000000PR0DVCT000000001";
 
   let seqCounter = 0;
   let chainHash = "";
@@ -56,7 +59,8 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
     const docId = options?.docId ?? ulids.next(deviceTime);
     const invoiceNo =
       options?.invoiceNo ??
-      `${devicePrefix}-20261215-${String(seq).padStart(6, "0")}`;
+      `${devicePrefix}-20261215-${String(seq).padStart(4, "0")}`;
+    const total = options?.totalPiastres ?? 15000;
     const payload: Record<string, unknown> = {
       id: docId,
       branchId: options?.branchIdOverride ?? branchId,
@@ -64,9 +68,43 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
       deviceSeq: seq,
       deviceTime: new Date(deviceTime).toISOString(),
       businessDay: "20261215",
-      createdBy: "01J0000000MEMBER0000000001",
+      createdBy: ownerMemberId,
+      cashierMemberId: ownerMemberId,
+      customerId: "00000000000000000000000000",
+      customerName: "عميل نقدي",
+      pricesIncludeVat: true,
       invoiceNo,
-      totalPiastres: options?.totalPiastres ?? 15000,
+      subTotal: total,
+      discount: 0,
+      invoiceDiscount: 0,
+      tax: 0,
+      total,
+      paidTotal: total,
+      changeDue: 0,
+      totalPiastres: total,
+      items: [
+        {
+          lineNo: 1,
+          productId: sampleProductId,
+          productName: "صنف اختبار",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 1000,
+          baseQuantityMilli: 1000,
+          unitPrice: total,
+          unitCost: 1000,
+          costPrice: 1000,
+          priceOverridden: false,
+          lineDiscount: 0,
+          vatRateBp: 0,
+          lineGross: total,
+          lineNet: total,
+          lineTax: 0,
+          lineTotal: total,
+          trackStock: true,
+        },
+      ],
+      payments: [{ lineNo: 1, method: "cash", amount: total }],
       ...(options?.extraPayload ?? {}),
     };
     const hash = computePayloadHash(payload);
@@ -101,6 +139,7 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
     const created = await callFunction<{
       companyId: string;
       branchId: string;
+      memberId: string;
     }>(
       "createCompany",
       {
@@ -116,6 +155,7 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
     expect(created.status).toBe(200);
     companyId = created.result!.companyId;
     branchId = created.result!.branchId;
+    ownerMemberId = created.result!.memberId;
     ownerToken = await freshIdTokenForUid(ownerUid);
 
     const activated = await callFunction<{
@@ -298,12 +338,23 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
   it("flags duplicate_number and clock_skew without rejecting printed receipts, and accepts auditLogs documents", async () => {
     const db = getFirestore();
 
-    // Reuse an already-claimed invoiceNo on a fresh ULID + skew deviceTime by 15 minutes.
+    // Pre-claim the next invoice number under a different docId + skew
+    // deviceTime by 15 minutes to verify non-blocking duplicate_number &
+    // clock_skew flags.
     const skewedTimeMs = Date.now() - 15 * 60 * 1000;
     const dupInvoiceDoc = buildChainedSaleDoc({
       deviceTime: skewedTimeMs,
-      invoiceNo: `${devicePrefix}-20261215-000001`,
     });
+    await db
+      .doc(
+        `companies/${companyId}/documentNumbers/${String(dupInvoiceDoc.payload.invoiceNo)}`
+      )
+      .set({
+        id: String(dupInvoiceDoc.payload.invoiceNo),
+        companyId,
+        collection: "sales",
+        docId: "01J00000000THER0SA1E000001",
+      });
 
     // Also include a Manager PIN Override auditLog document (TAS2-36 / TAS2-112).
     const auditSeq = ++seqCounter;
@@ -440,8 +491,43 @@ describe("syncPush callable (Auth + Firestore + Functions Emulators, TAS2-32)", 
         deviceSeq: seq,
         deviceTime: new Date(deviceTime).toISOString(),
         businessDay: "20261215",
-        invoiceNo: `${revPrefix}-20261215-${String(seq).padStart(6, "0")}`,
+        createdBy: ownerMemberId,
+        cashierMemberId: ownerMemberId,
+        customerId: "00000000000000000000000000",
+        customerName: "عميل نقدي",
+        pricesIncludeVat: true,
+        invoiceNo: `${revPrefix}-20261215-${String(seq).padStart(4, "0")}`,
+        subTotal: 5000,
+        discount: 0,
+        invoiceDiscount: 0,
+        tax: 0,
+        total: 5000,
+        paidTotal: 5000,
+        changeDue: 0,
         totalPiastres: 5000,
+        items: [
+          {
+            lineNo: 1,
+            productId: sampleProductId,
+            productName: "صنف اختبار",
+            unitName: "قطعة",
+            unitFactorMilli: 1000,
+            quantityMilli: 1000,
+            baseQuantityMilli: 1000,
+            unitPrice: 5000,
+            unitCost: 1000,
+            costPrice: 1000,
+            priceOverridden: false,
+            lineDiscount: 0,
+            vatRateBp: 0,
+            lineGross: 5000,
+            lineNet: 5000,
+            lineTax: 0,
+            lineTotal: 5000,
+            trackStock: true,
+          },
+        ],
+        payments: [{ lineNo: 1, method: "cash", amount: 5000 }],
       };
       return {
         seq,

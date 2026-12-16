@@ -697,19 +697,50 @@ describe("TAS2-116 Offline product add & duplicate-barcode conflict resolution (
     //    existing product.
     const saleId = nextUlid();
     const t3 = Date.now();
+    const deviceSnap = await db
+      .doc(`companies/${companyId}/devices/${deviceId}`)
+      .get();
+    const activePrefix = String(deviceSnap.data()?.invoicePrefix ?? "POS1");
     const salePayload: Record<string, unknown> = {
       id: saleId,
-      invoiceNo: `INV-${String(suffix).slice(-6)}`,
+      invoiceNo: `${activePrefix}-20261215-0006`,
       branchId,
+      businessDay: "20261215",
       createdBy: ownerMemberId,
-      lines: [
+      cashierMemberId: ownerMemberId,
+      customerId: "00000000000000000000000000",
+      customerName: "عميل نقدي",
+      pricesIncludeVat: true,
+      subTotal: 2000,
+      discount: 0,
+      invoiceDiscount: 0,
+      tax: 0,
+      total: 2000,
+      paidTotal: 2000,
+      changeDue: 0,
+      items: [
         {
           lineNo: 1,
           productId: newOwnerId,
+          productName: "صنف اختبار",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
           quantityMilli: 2000,
+          baseQuantityMilli: 2000,
+          unitPrice: 1000,
           unitCost: 0,
+          costPrice: 0,
+          priceOverridden: false,
+          lineDiscount: 0,
+          vatRateBp: 0,
+          lineGross: 2000,
+          lineNet: 2000,
+          lineTax: 0,
+          lineTotal: 2000,
+          trackStock: true,
         },
       ],
+      payments: [{ lineNo: 1, method: "cash", amount: 2000 }],
     };
     const salePush = await callFunction<{
       results: Array<{ seq: number; status: string }>;

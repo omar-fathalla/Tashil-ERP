@@ -6,6 +6,7 @@ import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/tables/core_tables.dart';
 import 'package:tashil_erp/core/database/tables/inventory_tables.dart';
 import 'package:tashil_erp/core/database/tables/parties_tables.dart';
+import 'package:tashil_erp/core/database/tables/pos_tables.dart';
 import 'package:tashil_erp/core/database/tables/products_tables.dart';
 import 'package:tashil_erp/core/database/tables/receiving_tables.dart';
 import 'package:tashil_erp/core/database/tables/stock_sync_tables.dart';
@@ -14,6 +15,7 @@ export 'tables/core_tables.dart';
 export 'tables/inventory_tables.dart';
 export 'tables/mixins.dart';
 export 'tables/parties_tables.dart';
+export 'tables/pos_tables.dart';
 export 'tables/products_tables.dart';
 export 'tables/receiving_tables.dart';
 export 'tables/stock_sync_tables.dart';
@@ -55,6 +57,8 @@ part 'app_database.g.dart';
     PurchaseDrafts,
     PurchaseVoids,
     PurchaseReturns,
+    Sales,
+    SaleReturns,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -93,8 +97,9 @@ class AppDatabase extends _$AppDatabase {
   /// Version `4` (`TAS2-18`, Step 10): adds `purchases` and `purchase_drafts`.
   /// Version `5` (`TAS2-20`, Step 10): adds `purchase_voids`.
   /// Version `6` (`TAS2-43`, Step 10): adds `purchase_returns`.
+  /// Version `7` (`TAS2-21`, Step 11): adds `sales` and `sale_returns`.
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -132,6 +137,17 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(purchaseReturns);
         await m.createIndex(idxPurchaseReturnsBranchTime);
         await m.createIndex(idxPurchaseReturnsPurchase);
+      }
+      if (from < 7) {
+        await m.createTable(sales);
+        await m.createIndex(idxSalesBranchTime);
+        await m.createIndex(idxSalesInvoiceNo);
+        await m.createIndex(idxSalesShiftTime);
+        await m.createIndex(idxSalesCustomerTime);
+        await m.createTable(saleReturns);
+        await m.createIndex(idxSaleReturnsBranchTime);
+        await m.createIndex(idxSaleReturnsSale);
+        await m.createIndex(idxSaleReturnsShiftTime);
       }
     },
     beforeOpen: (details) async {
