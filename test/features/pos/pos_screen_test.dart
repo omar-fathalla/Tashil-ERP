@@ -685,5 +685,160 @@ void main() {
         await _disposeTree(tester);
       },
     );
+
+    testWidgets(
+      'owner edits unit choice, +/- qty, percentage line discount, validation '
+      'errors, overflow menu clear, category filter, and held cart deletion',
+      (tester) async {
+        tester.view.physicalSize = const Size(720, 1600);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          _buildTestApp(
+            db: db,
+            member: owner,
+            allMembers: [owner, cashier],
+            roles: roles,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Filter by category chip & test search clear button.
+        final categoryChip = find.byKey(
+          const Key('pos_filter_category_$_catDairy'),
+        );
+        await tester.ensureVisible(categoryChip);
+        await tester.pumpAndSettle();
+        await tester.tap(categoryChip);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('pos_search_field')),
+          'لبن',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pos_search_clear_button')));
+        await tester.pumpAndSettle();
+
+        // Add Milk and switch to Cart tab.
+        await tester.tap(find.byKey(const Key('pos_product_card_$_prodMilk')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('السلة (1)'));
+        await tester.pumpAndSettle();
+
+        // Increment qty via inline QtyStepper on the cart row (1 -> 2).
+        final lineKey = buildPosCartLineKey(_prodMilk, null);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(Key('pos_cart_stepper_$lineKey')),
+            matching: find.byIcon(Icons.add),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('pos_checkout_bar')),
+            matching: find.text('90.00 ج.م'),
+          ),
+          findsOneWidget,
+        );
+
+        // Open line editor -> test validation error (fractional on whole unit),
+        // switch unit to Carton 12 (500.00), step qty with +/-, and apply 10%
+        // line discount.
+        await tester.tap(find.text('لبن جهينة 1 لتر'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('pos_line_qty_field')),
+          '1.5',
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('pos_line_save_button')),
+        );
+        await tester.tap(find.byKey(const Key('pos_line_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pos_line_editor_error')), findsOneWidget);
+
+        // Select Carton 12 unit chip (price switches to 500.00) and reset qty
+        // via +/- buttons to 1.
+        await tester.ensureVisible(
+          find.byKey(const Key('pos_unit_choice_$_cartonUnitId')),
+        );
+        await tester.tap(
+          find.byKey(const Key('pos_unit_choice_$_cartonUnitId')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('pos_line_qty_field')),
+          '2',
+        );
+        await tester.tap(find.byKey(const Key('pos_line_qty_minus_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pos_line_qty_plus_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pos_line_qty_minus_button')));
+        await tester.pumpAndSettle();
+
+        // Switch line discount to % mode and pick 10% preset
+        // (50.00 off 500.00).
+        await tester.ensureVisible(
+          find.byKey(const Key('pos_line_discount_mode_group')),
+        );
+        await tester.tap(find.text('نسبة'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('pos_line_discount_preset_1000')),
+        );
+        await tester.tap(
+          find.byKey(const Key('pos_line_discount_preset_1000')),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('pos_line_save_button')),
+        );
+        await tester.tap(find.byKey(const Key('pos_line_save_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('pos_checkout_bar')),
+            matching: find.text('450.00 ج.م'),
+          ),
+          findsOneWidget,
+        );
+
+        // Hold cart via overflow menu, then delete the held cart in sheet.
+        await tester.tap(find.byKey(const Key('pos_overflow_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('تعليق السلة'));
+        await tester.pumpAndSettle();
+
+        // Empty cart shows تصفح الأصناف button.
+        expect(
+          find.byKey(const Key('pos_empty_browse_button')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('pos_held_carts_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('حذف'));
+        await tester.pumpAndSettle();
+
+        // Browse back, add Milk, and clear cart via overflow menu + dialog.
+        await tester.tap(find.byKey(const Key('pos_empty_browse_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pos_product_card_$_prodMilk')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('pos_overflow_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('مسح السلة'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('مسح'));
+        await tester.pumpAndSettle();
+        expect(find.text('0.00 ج.م'), findsOneWidget);
+
+        await _disposeTree(tester);
+      },
+    );
   });
 }

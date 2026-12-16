@@ -483,5 +483,70 @@ void main() {
         expect(outboxCount, isEmpty);
       },
     );
+
+    test('controller handles notes, customer reset, VAT toggle, qty clamping, '
+        'and model equality', () async {
+      final controller = container.read(posCartProvider.notifier)
+        ..syncCompanySettings(pricesIncludeVat: false, defaultVatRateBp: 1400);
+      expect(container.read(posCartProvider).pricesIncludeVat, isFalse);
+
+      final event = ScanEvent.fromRaw(
+        rawValue: '6221112223334',
+        format: ScanFormat.ean13,
+        source: ScanSource.keyboardWedge,
+        scannedAtMs: _nowMs,
+      );
+      await controller.addFromScanEvent(
+        event,
+        searchRepo: searchRepo,
+        branchId: _branchId,
+      );
+
+      // VAT-exclusive 45.00 + 14% VAT (6.30) = 51.30 EGP.
+      expect(container.read(posCartProvider).totals.tax, 630);
+      expect(container.read(posCartProvider).totals.total, 5130);
+
+      controller.setNotes('  توصيل سريع  ');
+      expect(container.read(posCartProvider).notes, 'توصيل سريع');
+      controller.setNotes('   ');
+      expect(container.read(posCartProvider).notes, isNull);
+
+      const vip = PosCartCustomer(
+        id: '01J0000000CVST0MER00000001',
+        name: 'عميل مميز',
+        phone: '01012345678',
+      );
+      const vipCopy = PosCartCustomer(
+        id: '01J0000000CVST0MER00000001',
+        name: 'عميل مميز',
+        phone: '01012345678',
+      );
+      expect(vip, equals(vipCopy));
+      expect(vip.hashCode, equals(vipCopy.hashCode));
+      controller.setCustomer(vip);
+      expect(container.read(posCartProvider).customer.isCashCustomer, isFalse);
+      controller.resetCustomerToCash();
+      expect(container.read(posCartProvider).customer.isCashCustomer, isTrue);
+
+      // Line quantity clamping & <= 0 removal.
+      final lineKey = buildPosCartLineKey(_prodMilk, null);
+      controller
+        ..updateLine(
+          lineKey: lineKey,
+          quantityMilli: 2000,
+          unitPrice: 4500,
+          lineDiscount: 6000,
+        )
+        ..setLineQuantity(lineKey, 1000);
+      // Line discount clamps from 6000 down to lineGross 4500.
+      expect(container.read(posCartProvider).lines.single.lineDiscount, 4500);
+      final lineA = container.read(posCartProvider).lines.single;
+      final lineB = PosCartLine.fromJson(lineA.toJson());
+      expect(lineA, equals(lineB));
+      expect(lineA.hashCode, equals(lineB.hashCode));
+
+      controller.setLineQuantity(lineKey, 0);
+      expect(container.read(posCartProvider).isEmpty, isTrue);
+    });
   });
 }
