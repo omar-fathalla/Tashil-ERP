@@ -274,13 +274,13 @@ class SaleReceiptPrinterService {
     final sink = telemetry;
     if (sink == null) return;
     try {
-      unawaited(
-        sink.logReceiptPrinted(
-          documentType: documentType,
-          attemptCount: attemptCount,
-          durationMs: durationMs,
-        ),
-      );
+      sink
+          .logReceiptPrinted(
+            documentType: documentType,
+            attemptCount: attemptCount,
+            durationMs: durationMs,
+          )
+          .ignore();
     } on Object {
       // Telemetry failure must never impact receipt printing.
     }
@@ -294,13 +294,13 @@ class SaleReceiptPrinterService {
     final sink = telemetry;
     if (sink == null) return;
     try {
-      unawaited(
-        sink.logPrintFailed(
-          documentType: documentType,
-          errorCode: errorCode,
-          attemptCount: attemptCount,
-        ),
-      );
+      sink
+          .logPrintFailed(
+            documentType: documentType,
+            errorCode: errorCode,
+            attemptCount: attemptCount,
+          )
+          .ignore();
     } on Object {
       // Telemetry failure must never impact error handling.
     }
