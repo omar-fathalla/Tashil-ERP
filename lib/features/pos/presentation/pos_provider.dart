@@ -10,8 +10,141 @@ import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
+import 'package:tashil_erp/features/pos/data/pos_local_store.dart';
 import 'package:tashil_erp/features/pos/data/sales_service.dart';
+import 'package:tashil_erp/features/pos/domain/cart_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_cart_controller.dart';
+import 'package:tashil_erp/features/products/domain/product_search_models.dart';
+import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
+
+/// Sentinel category filter value showing pinned POS favorite products
+/// (`TAS2-22`).
+const String kPosFavoritesCategoryId = '__pos_favorites__';
+
+/// Device-local persistence for POS favorites and parked/held carts
+/// (`TAS2-22`).
+final posLocalStoreProvider = Provider<PosLocalStore>((ref) {
+  return PosLocalStore(
+    ref.watch(appDatabaseProvider),
+    now: ref.watch(clockProvider),
+  );
+});
+
+/// Active POS cart state and actions (`TAS2-22`).
+final posCartProvider = NotifierProvider<PosCartController, PosCartState>(
+  PosCartController.new,
+);
+
+/// Reactive list of pinned quick-pick favorite product ULIDs (`TAS2-22`).
+final posFavoriteProductIdsProvider = StreamProvider<List<String>>((ref) {
+  return ref.watch(posLocalStoreProvider).watchFavoriteProductIds();
+});
+
+/// Reactive list of locally held carts for the active branch (`TAS2-22`).
+final posHeldCartsProvider = StreamProvider<List<PosHeldCart>>((ref) {
+  final branchId = ref.watch(
+    deviceActivationProvider.select((s) => s.identity?.branchId),
+  );
+  return ref.watch(posLocalStoreProvider).watchHeldCarts(branchId: branchId);
+});
+
+/// Search query entered on the POS screen (`TAS2-22`).
+class PosSearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void update(String value) {
+    if (state != value) state = value;
+  }
+
+  void clear() => state = '';
+}
+
+final posSearchQueryProvider = NotifierProvider<PosSearchQueryNotifier, String>(
+  PosSearchQueryNotifier.new,
+);
+
+/// Selected POS catalog filter (`null` = All, [kPosFavoritesCategoryId] =
+/// Favorites, or a category ULID).
+class PosCatalogFilterNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void select(String? filterId) {
+    state = (filterId == null || filterId.isEmpty) ? null : filterId;
+  }
+}
+
+final posCatalogFilterProvider =
+    NotifierProvider<PosCatalogFilterNotifier, String?>(
+      PosCatalogFilterNotifier.new,
+    );
+
+/// Live POS catalog grid results reacting to search text, category/favorites
+/// filter, pinned favorites, and active branch (`TAS2-22`).
+final posCatalogProductsProvider = FutureProvider<List<ProductSearchHit>>((
+  ref,
+) async {
+  final repo = ref.watch(productSearchRepositoryProvider);
+  final query = ref.watch(posSearchQueryProvider).trim();
+  final filter = ref.watch(posCatalogFilterProvider);
+  final branchId = ref.watch(
+    deviceActivationProvider.select((s) => s.identity?.branchId),
+  );
+
+  if (query.isNotEmpty) {
+    final categoryId = filter == kPosFavoritesCategoryId ? null : filter;
+    return await repo.searchProducts(
+      query,
+      categoryId: categoryId,
+      branchId: branchId,
+      limit: 40,
+    );
+  }
+
+  if (filter == kPosFavoritesCategoryId) {
+    final favoriteIds = await ref.watch(posFavoriteProductIdsProvider.future);
+    if (favoriteIds.isEmpty) return const <ProductSearchHit>[];
+    return await repo.getProductsByIds(favoriteIds, branchId: branchId);
+  }
+
+  // Default "All" or category browse: show pinned favorites first when in "All"
+  // so frequently sold items are always one thumb-tap away.
+  final hits = await repo.searchProducts(
+    '',
+    categoryId: filter,
+    branchId: branchId,
+    limit: 60,
+  );
+  if (filter != null) return hits;
+
+  final favoriteIds =
+      ref.watch(posFavoriteProductIdsProvider).value ?? const <String>[];
+  if (favoriteIds.isEmpty) return hits;
+
+  final favOrder = <String, int>{
+    for (var i = 0; i < favoriteIds.length; i++) favoriteIds[i]: i,
+  };
+  final missingFavIds = [
+    for (final id in favoriteIds)
+      if (!hits.any((h) => h.productId == id)) id,
+  ];
+  final extraFavHits = missingFavIds.isEmpty
+      ? const <ProductSearchHit>[]
+      : await repo.getProductsByIds(missingFavIds, branchId: branchId);
+
+  final combined = <ProductSearchHit>[...extraFavHits, ...hits]
+    ..sort((a, b) {
+      final ai = favOrder[a.productId];
+      final bi = favOrder[b.productId];
+      if (ai != null && bi != null) return ai.compareTo(bi);
+      if (ai != null) return -1;
+      if (bi != null) return 1;
+      return a.name.compareTo(b.name);
+    });
+  return List<ProductSearchHit>.unmodifiable(combined);
+});
 
 /// Canonical offline-first [SalesService] wired to `AppDatabase`,
 /// `DocumentCommitter`, `enabledModulesProvider`, and `PushSyncScheduler`
