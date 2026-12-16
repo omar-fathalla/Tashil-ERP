@@ -98,6 +98,7 @@ export const disableRevokedDevicesAuth = onSchedule(
   }
 );
 
+export * from "./dailySummary";
 export * from "./errorClassification";
 export * from "./projectorEngine";
 export * from "./registry";

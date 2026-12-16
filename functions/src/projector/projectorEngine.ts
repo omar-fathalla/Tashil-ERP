@@ -6,6 +6,15 @@ import {
 } from "firebase-admin/firestore";
 import { isValidUlid } from "../core/ulid";
 import {
+  applyDailySummaryDelta,
+  buildDailySummaryDocPayload,
+  deriveDailySummaryDeltaForDocument,
+  formatCairoBusinessDay,
+  parseDailySummaryDoc,
+  type DailySummaryAccumulator,
+  type DerivedDailySummaryDelta,
+} from "./dailySummary";
+import {
   DEFAULT_MAX_EVENT_AGE_MS,
   DEFAULT_MAX_PROJECTION_RETRIES,
   formatProjectionError,
@@ -138,6 +147,7 @@ interface ValidatedDocToApply {
   readonly envelope: ParsedEnvelope;
   readonly movements: DerivedStockMovement[];
   readonly partyLedgerEntries: DerivedPartyLedgerEntry[];
+  readonly dailySummaryDelta: DerivedDailySummaryDelta | null;
 }
 
 interface BadPendingDocInfo {
@@ -192,6 +202,11 @@ function parseDeviceEnvelope(
     occurredAtMs = data.deviceTimeMs;
   } else if (data.deviceTime instanceof Timestamp) {
     occurredAtMs = data.deviceTime.toMillis();
+  } else if (
+    typeof data.deviceTime === "number" &&
+    Number.isSafeInteger(data.deviceTime)
+  ) {
+    occurredAtMs = data.deviceTime;
   } else if (typeof data.deviceTime === "string") {
     const parsed = Date.parse(data.deviceTime);
     if (!Number.isFinite(parsed)) {
@@ -225,19 +240,6 @@ function parseDeviceEnvelope(
     businessDay,
     branchId,
   };
-}
-
-function formatCairoBusinessDay(epochMs: number): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(epochMs));
-  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
-  const month = parts.find((p) => p.type === "month")?.value ?? "01";
-  const day = parts.find((p) => p.type === "day")?.value ?? "01";
-  return `${year}${month}${day}`;
 }
 
 function parseProjectionState(
@@ -517,6 +519,8 @@ export async function projectDeviceDocumentCore(
   };
   const initialMovements = deriveMovementsForDocument(initialCtx);
   const initialPartyEntries = derivePartyLedgerEntriesForDocument(initialCtx);
+  const initialDailySummaryDelta =
+    deriveDailySummaryDeltaForDocument(initialCtx);
 
   const stateRef = projectionStateRef(db, companyId, envelope.deviceId);
   const validatedInitial: ValidatedDocToApply = {
@@ -526,6 +530,7 @@ export async function projectDeviceDocumentCore(
     envelope,
     movements: initialMovements,
     partyLedgerEntries: initialPartyEntries,
+    dailySummaryDelta: initialDailySummaryDelta,
   };
 
   let totalAppliedDocs = 0;
@@ -806,6 +811,8 @@ async function runSingleOrderedPass(
           const pendingMovements = deriveMovementsForDocument(pendingCtx);
           const pendingPartyEntries =
             derivePartyLedgerEntriesForDocument(pendingCtx);
+          const pendingDailySummaryDelta =
+            deriveDailySummaryDeltaForDocument(pendingCtx);
           docsToApply.push({
             collection: pendingEntry.collection,
             docId: pendingEntry.docId,
@@ -813,6 +820,7 @@ async function runSingleOrderedPass(
             envelope: pendingEnvelope,
             movements: pendingMovements,
             partyLedgerEntries: pendingPartyEntries,
+            dailySummaryDelta: pendingDailySummaryDelta,
           });
           delete remainingPending[nextSeqKey];
           cursorSeq = nextSeq;
@@ -852,9 +860,13 @@ async function runSingleOrderedPass(
 
     const allMovements: DerivedStockMovement[] = [];
     const allPartyEntries: DerivedPartyLedgerEntry[] = [];
+    const allDailySummaryDeltas: DerivedDailySummaryDelta[] = [];
     for (const item of docsToApply) {
       allMovements.push(...item.movements);
       allPartyEntries.push(...item.partyLedgerEntries);
+      if (item.dailySummaryDelta !== null) {
+        allDailySummaryDeltas.push(item.dailySummaryDelta);
+      }
     }
 
     // Phase 1 (READS ONLY): read all products, existing movements, stockLevels,
@@ -927,6 +939,36 @@ async function runSingleOrderedPass(
     }
     const partyBalanceKeys = [...partyBalanceRefs.keys()];
 
+    const dailySummaryMeta = new Map<
+      string,
+      { branchId: string; businessDay: string }
+    >();
+    const dailySummaryRefs = new Map<string, DocumentReference>();
+    const dailySummaryAppliedRefs = new Map<string, DocumentReference>();
+    for (const delta of allDailySummaryDeltas) {
+      if (!dailySummaryRefs.has(delta.summaryId)) {
+        dailySummaryRefs.set(
+          delta.summaryId,
+          db.doc(`companies/${companyId}/dailySummaries/${delta.summaryId}`)
+        );
+        dailySummaryMeta.set(delta.summaryId, {
+          branchId: delta.branchId,
+          businessDay: delta.businessDay,
+        });
+      }
+      const appliedKey = `${delta.summaryId}/${delta.appliedDocId}`;
+      if (!dailySummaryAppliedRefs.has(appliedKey)) {
+        dailySummaryAppliedRefs.set(
+          appliedKey,
+          db.doc(
+            `companies/${companyId}/dailySummaries/${delta.summaryId}/appliedDocs/${delta.appliedDocId}`
+          )
+        );
+      }
+    }
+    const dailySummaryKeys = [...dailySummaryRefs.keys()];
+    const dailySummaryAppliedKeys = [...dailySummaryAppliedRefs.keys()];
+
     const costUpdateProductIds = [
       ...new Set(
         allMovements.filter((m) => m.updatesWeightedCost).map((m) => m.productId)
@@ -941,6 +983,8 @@ async function runSingleOrderedPass(
       costBranchStockSnaps,
       accountEntrySnaps,
       partyBalanceSnaps,
+      dailySummarySnaps,
+      dailySummaryAppliedSnaps,
     ] = await Promise.all([
       Promise.all(productIds.map((id) => tx.get(productRefs.get(id)!))),
       Promise.all(allMovements.map((m) => tx.get(movementRefs.get(m.movementId)!))),
@@ -961,7 +1005,37 @@ async function runSingleOrderedPass(
       Promise.all(
         partyBalanceKeys.map((k) => tx.get(partyBalanceRefs.get(k)!))
       ),
+      Promise.all(
+        dailySummaryKeys.map((k) => tx.get(dailySummaryRefs.get(k)!))
+      ),
+      Promise.all(
+        dailySummaryAppliedKeys.map((k) =>
+          tx.get(dailySummaryAppliedRefs.get(k)!)
+        )
+      ),
     ]);
+
+    const existingDailySummaryAppliedKeys = new Set<string>();
+    dailySummaryAppliedKeys.forEach((key, idx) => {
+      if (dailySummaryAppliedSnaps[idx]!.exists) {
+        existingDailySummaryAppliedKeys.add(key);
+      }
+    });
+
+    const dailySummaryAccumulators = new Map<string, DailySummaryAccumulator>();
+    dailySummaryKeys.forEach((key, idx) => {
+      const snap = dailySummarySnaps[idx]!;
+      const meta = dailySummaryMeta.get(key)!;
+      dailySummaryAccumulators.set(
+        key,
+        parseDailySummaryDoc(
+          key,
+          meta.branchId,
+          meta.businessDay,
+          snap.exists ? (snap.data() as Record<string, unknown>) : undefined
+        )
+      );
+    });
 
     const existingAccountEntryIds = new Set<string>();
     allPartyEntries.forEach((e, idx) => {
@@ -1322,6 +1396,42 @@ async function runSingleOrderedPass(
         },
         { merge: true }
       );
+    }
+
+    // Write idempotent `dailySummaries/{branchId}_{yyyyMMdd}` aggregates
+    // (`TAS2-33`, `docs/plan/steps/12-daily-report.md`). Per-document marker
+    // `appliedDocs/{collection}_{docId}` guarantees zero double-counting even
+    // under `bypassAppliedSeqCheck` retries or replay sweeps.
+    const touchedDailySummaries = new Set<string>();
+    for (const delta of allDailySummaryDeltas) {
+      const appliedKey = `${delta.summaryId}/${delta.appliedDocId}`;
+      if (existingDailySummaryAppliedKeys.has(appliedKey)) {
+        continue;
+      }
+      existingDailySummaryAppliedKeys.add(appliedKey);
+      tx.create(dailySummaryAppliedRefs.get(appliedKey)!, {
+        id: delta.appliedDocId,
+        companyId,
+        branchId: delta.branchId,
+        businessDay: delta.businessDay,
+        collection: delta.collection,
+        docId: delta.docId,
+        deviceId: delta.deviceId,
+        deviceSeq: delta.deviceSeq,
+        occurredAt: Timestamp.fromMillis(delta.occurredAtMs),
+        appliedAt: FieldValue.serverTimestamp(),
+      });
+      const summaryAcc = dailySummaryAccumulators.get(delta.summaryId)!;
+      applyDailySummaryDelta(summaryAcc, delta);
+      touchedDailySummaries.add(delta.summaryId);
+    }
+
+    for (const summaryId of touchedDailySummaries) {
+      const summaryAcc = dailySummaryAccumulators.get(summaryId)!;
+      tx.set(dailySummaryRefs.get(summaryId)!, {
+        ...buildDailySummaryDocPayload(summaryAcc, companyId),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     }
 
     const nextState = normalizeProjectionState(
@@ -1931,6 +2041,7 @@ export async function rebuildCompanyStockLevels(
   await deleteCollectionDocs(db, `companies/${companyId}/stockMovements`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockLevels`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockAlerts`);
+  await deleteDailySummariesWithAppliedDocs(db, companyId);
 
   const productsSnap = await db
     .collection(`companies/${companyId}/products`)
@@ -2142,6 +2253,21 @@ export async function rebuildCompanyStockLevels(
     stockLevelCount: levelsSnap.size,
     deadLetterGapsSkipped,
   };
+}
+
+async function deleteDailySummariesWithAppliedDocs(
+  db: Firestore,
+  companyId: string
+): Promise<void> {
+  const summariesCol = db.collection(`companies/${companyId}/dailySummaries`);
+  const snap = await summariesCol.get();
+  for (const doc of snap.docs) {
+    await deleteCollectionDocs(
+      db,
+      `companies/${companyId}/dailySummaries/${doc.id}/appliedDocs`
+    );
+  }
+  await deleteCollectionDocs(db, `companies/${companyId}/dailySummaries`);
 }
 
 async function deleteCollectionDocs(
