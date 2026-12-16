@@ -76,6 +76,13 @@ ReceiptDocument buildSaleReceiptDocument({
         quantityMilli: line.quantityMilli,
         unitPricePiastres: line.unitPrice,
         lineTotalPiastres: line.lineTotal,
+        subtitle:
+            line.offerName != null &&
+                line.offerName!.trim().isNotEmpty &&
+                line.offerDiscount > 0
+            ? 'عرض: ${line.offerName!.trim()} '
+                  '(-${Money.amount(line.offerDiscount)})'
+            : null,
       ),
   ];
 

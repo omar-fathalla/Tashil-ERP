@@ -171,9 +171,13 @@ class PosCartLine {
     required this.catalogUnitPrice,
     required this.unitPrice,
     required this.vatRateBp,
+    this.categoryId,
     this.productUnitId,
     this.barcode,
     this.lineDiscount = 0,
+    this.offerId,
+    this.offerName,
+    this.offerDiscount = 0,
     this.scaleLabelPricePiastres,
     this.scaleLabelCount,
     this.allowsFractional = false,
@@ -187,6 +191,7 @@ class PosCartLine {
   factory fromJson(Map<String, Object?> json) => PosCartLine(
     productId: json['productId']! as String,
     productName: json['productName']! as String,
+    categoryId: json['categoryId'] as String?,
     productUnitId: json['productUnitId'] as String?,
     barcode: json['barcode'] as String?,
     unitName: (json['unitName'] as String?) ?? '',
@@ -195,6 +200,9 @@ class PosCartLine {
     catalogUnitPrice: (json['catalogUnitPrice'] as num?)?.toInt() ?? 0,
     unitPrice: (json['unitPrice'] as num?)?.toInt() ?? 0,
     lineDiscount: (json['lineDiscount'] as num?)?.toInt() ?? 0,
+    offerId: json['offerId'] as String?,
+    offerName: json['offerName'] as String?,
+    offerDiscount: (json['offerDiscount'] as num?)?.toInt() ?? 0,
     scaleLabelPricePiastres: (json['scaleLabelPricePiastres'] as num?)?.toInt(),
     scaleLabelCount: (json['scaleLabelCount'] as num?)?.toInt(),
     vatRateBp: (json['vatRateBp'] as num?)?.toInt() ?? 0,
@@ -208,6 +216,7 @@ class PosCartLine {
 
   final String productId;
   final String productName;
+  final String? categoryId;
   final String? productUnitId;
   final String? barcode;
   final String unitName;
@@ -222,8 +231,18 @@ class PosCartLine {
   /// Active selling price in integer piastres per sale unit.
   final int unitPrice;
 
-  /// Line-level discount in integer piastres (`>= 0`, `<= lineGross`).
+  /// Manual line-level discount in integer piastres (`>= 0`,
+  /// `<= lineGross - offerDiscount`).
   final int lineDiscount;
+
+  /// Optional ULID of the automatically applied scheduled offer (`TAS2-38`).
+  final String? offerId;
+
+  /// Display name of the automatically applied scheduled offer (`TAS2-38`).
+  final String? offerName;
+
+  /// Automatic scheduled offer discount in integer piastres (`>= 0`).
+  final int offerDiscount;
 
   /// Non-null when this line originated from a price-embedded EAN-13 scale
   /// barcode (`ScaleValueType.price`, `core-schema §3.5`), storing the exact
@@ -268,6 +287,15 @@ class PosCartLine {
   int get lineGross =>
       scaleLabelPricePiastres ?? roundMulDiv(unitPrice, quantityMilli, 1000);
 
+  bool get hasOffer => offerId != null && offerDiscount > 0;
+
+  /// Combined automatic offer + manual line discount capped at [lineGross].
+  int get totalLineDiscount {
+    final sum = offerDiscount + lineDiscount;
+    if (sum <= 0) return 0;
+    return sum > lineGross ? lineGross : sum;
+  }
+
   int get baseQuantityMilli =>
       roundMulDiv(quantityMilli, unitFactorMilli, 1000);
 
@@ -279,7 +307,7 @@ class PosCartLine {
   LinePriceInput toLinePriceInput() => LinePriceInput(
     unitPrice: unitPrice,
     quantityMilli: quantityMilli,
-    lineDiscount: lineDiscount,
+    lineDiscount: totalLineDiscount,
     vatRateBp: vatRateBp,
     lineGrossOverride: scaleLabelPricePiastres,
   );
@@ -299,6 +327,7 @@ class PosCartLine {
 
   PosCartLine copyWith({
     String? productName,
+    String? categoryId,
     String? productUnitId,
     bool clearProductUnitId = false,
     String? barcode,
@@ -308,6 +337,10 @@ class PosCartLine {
     int? catalogUnitPrice,
     int? unitPrice,
     int? lineDiscount,
+    String? offerId,
+    String? offerName,
+    int? offerDiscount,
+    bool clearOffer = false,
     int? scaleLabelPricePiastres,
     int? scaleLabelCount,
     bool clearScaleLabel = false,
@@ -322,6 +355,7 @@ class PosCartLine {
     return PosCartLine(
       productId: productId,
       productName: productName ?? this.productName,
+      categoryId: categoryId ?? this.categoryId,
       productUnitId: clearProductUnitId
           ? null
           : (productUnitId ?? this.productUnitId),
@@ -332,6 +366,9 @@ class PosCartLine {
       catalogUnitPrice: catalogUnitPrice ?? this.catalogUnitPrice,
       unitPrice: unitPrice ?? this.unitPrice,
       lineDiscount: lineDiscount ?? this.lineDiscount,
+      offerId: clearOffer ? null : (offerId ?? this.offerId),
+      offerName: clearOffer ? null : (offerName ?? this.offerName),
+      offerDiscount: clearOffer ? 0 : (offerDiscount ?? this.offerDiscount),
       scaleLabelPricePiastres: clearScaleLabel
           ? null
           : (scaleLabelPricePiastres ?? this.scaleLabelPricePiastres),
@@ -351,6 +388,7 @@ class PosCartLine {
   Map<String, Object?> toJson() => <String, Object?>{
     'productId': productId,
     'productName': productName,
+    'categoryId': categoryId,
     'productUnitId': productUnitId,
     'barcode': barcode,
     'unitName': unitName,
@@ -359,6 +397,9 @@ class PosCartLine {
     'catalogUnitPrice': catalogUnitPrice,
     'unitPrice': unitPrice,
     'lineDiscount': lineDiscount,
+    if (offerId != null) 'offerId': offerId,
+    if (offerName != null) 'offerName': offerName,
+    if (offerDiscount > 0) 'offerDiscount': offerDiscount,
     'scaleLabelPricePiastres': scaleLabelPricePiastres,
     'scaleLabelCount': scaleLabelCount,
     'vatRateBp': vatRateBp,
@@ -376,6 +417,7 @@ class PosCartLine {
       other is PosCartLine &&
           productId == other.productId &&
           productName == other.productName &&
+          categoryId == other.categoryId &&
           productUnitId == other.productUnitId &&
           barcode == other.barcode &&
           unitName == other.unitName &&
@@ -384,6 +426,9 @@ class PosCartLine {
           catalogUnitPrice == other.catalogUnitPrice &&
           unitPrice == other.unitPrice &&
           lineDiscount == other.lineDiscount &&
+          offerId == other.offerId &&
+          offerName == other.offerName &&
+          offerDiscount == other.offerDiscount &&
           scaleLabelPricePiastres == other.scaleLabelPricePiastres &&
           scaleLabelCount == other.scaleLabelCount &&
           vatRateBp == other.vatRateBp &&
@@ -395,9 +440,10 @@ class PosCartLine {
           minStockMilli == other.minStockMilli;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll(<Object?>[
     productId,
     productName,
+    categoryId,
     productUnitId,
     barcode,
     unitName,
@@ -406,6 +452,9 @@ class PosCartLine {
     catalogUnitPrice,
     unitPrice,
     lineDiscount,
+    offerId,
+    offerName,
+    offerDiscount,
     scaleLabelPricePiastres,
     scaleLabelCount,
     vatRateBp,
@@ -415,7 +464,7 @@ class PosCartLine {
     allowNegativeStock,
     availableStockMilli,
     minStockMilli,
-  );
+  ]);
 }
 
 /// Complete live state of the cashier's POS cart (`TAS2-22`).
@@ -455,15 +504,42 @@ class PosCartState {
   bool get isNotEmpty => lines.isNotEmpty;
   int get lineCount => lines.length;
 
-  /// Sum of line pre-nets (`SUM(lineGross - lineDiscount)`) in piastres.
+  /// Sum of line pre-nets (`SUM(lineGross - totalLineDiscount)`) in piastres.
   int get preNetTotal {
     var sum = 0;
     for (final line in lines) {
-      final preNet = line.lineGross - line.lineDiscount;
+      final preNet = line.lineGross - line.totalLineDiscount;
       if (preNet > 0) sum += preNet;
     }
     return sum;
   }
+
+  /// Total automatic scheduled offer savings across all lines (`TAS2-38`).
+  int get totalOfferDiscount {
+    var sum = 0;
+    for (final line in lines) {
+      sum += line.offerDiscount;
+    }
+    return sum;
+  }
+
+  /// Total manual line-level discounts entered by staff/manager.
+  int get totalManualLineDiscount {
+    var sum = 0;
+    for (final line in lines) {
+      sum += line.lineDiscount;
+    }
+    return sum;
+  }
+
+  /// Combined manual discounts (manual line + invoice discount), excluding
+  /// automatic scheduled offers (`TAS2-38` AC #4).
+  int get totalManualDiscount =>
+      totalManualLineDiscount + clampedInvoiceDiscount;
+
+  bool get hasOfferDiscount => totalOfferDiscount > 0;
+
+  bool get hasManualDiscount => totalManualDiscount > 0;
 
   /// Safe invoice discount clamped to `0..preNetTotal`.
   int get clampedInvoiceDiscount {
@@ -503,6 +579,18 @@ class PosCartState {
     return discountBpFromPiastres(
       grossPiastres: t.subTotal,
       discountPiastres: t.discount,
+    );
+  }
+
+  /// Effective manual discount percentage in basis points (`0..10000`) over
+  /// the post-offer subtotal (`subTotal - totalOfferDiscount`), used to
+  /// enforce `role.maxDiscountBp` (`TAS2-38` AC #4).
+  int get effectiveManualDiscountBp {
+    final t = totals;
+    final manualBase = t.subTotal - totalOfferDiscount;
+    return discountBpFromPiastres(
+      grossPiastres: manualBase,
+      discountPiastres: totalManualDiscount,
     );
   }
 

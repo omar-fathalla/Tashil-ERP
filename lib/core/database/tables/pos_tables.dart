@@ -156,3 +156,63 @@ class SaleReturns extends Table with DocumentColumns {
   @override
   String get tableName => 'sale_returns';
 }
+
+/// Scheduled POS promotional offers & quantity discounts (`offers/{id}`,
+/// `TAS2-38`, Reference data kind per `AGENTS.md` Rule #6).
+///
+/// Supports three integer-exact offer kinds:
+/// - `'percent'`: percentage off (`discountBp` in `1..10000` basis points).
+/// - `'fixed_amount'`: fixed integer piastres off per unit sold
+///   (`discountAmountPiastres > 0`).
+/// - `'buy_x_get_y'`: quantity offer (`buyQtyMilli > 0`, `freeQtyMilli > 0`,
+///   e.g. `2000` + `1000` for "اشتري 2 والتالت ببلاش").
+///
+/// Targeted at either one product (`targetType = 'product'`) or an entire
+/// category (`targetType = 'category'`), optionally scoped to a single
+/// `branchId` (`null` = all company branches), active within
+/// `[startsAt, endsAt]` (inclusive epoch ms UTC).
+@TableIndex(
+  name: 'idx_offers_active_window',
+  columns: {#isActive, #startsAt, #endsAt},
+)
+@TableIndex(name: 'idx_offers_target', columns: {#targetType, #targetId})
+@DataClassName('OfferRow')
+class Offers extends Table with ReferenceColumns {
+  TextColumn get name => text()();
+
+  /// `'percent' | 'fixed_amount' | 'buy_x_get_y'`.
+  TextColumn get kind => text()();
+
+  /// `'product' | 'category'`.
+  TextColumn get targetType => text()();
+
+  /// Product ULID or Category ULID depending on [targetType].
+  TextColumn get targetId => text()();
+
+  /// Optional branch ULID (`null` = applies across all branches).
+  TextColumn get branchId => text().nullable()();
+
+  /// Percentage discount in basis points (`0..10000`, used when `percent`).
+  IntColumn get discountBp => integer().withDefault(const Constant(0))();
+
+  /// Fixed discount in integer piastres per unit (used when `fixed_amount`).
+  IntColumn get discountAmountPiastres =>
+      integer().withDefault(const Constant(0))();
+
+  /// Required purchased quantity in `*Milli` (used when `buy_x_get_y`).
+  IntColumn get buyQtyMilli => integer().withDefault(const Constant(0))();
+
+  /// Free quantity granted per bundle in `*Milli` (used when `buy_x_get_y`).
+  IntColumn get freeQtyMilli => integer().withDefault(const Constant(0))();
+
+  /// Inclusive schedule start timestamp (epoch ms UTC).
+  IntColumn get startsAt => integer()();
+
+  /// Inclusive schedule end timestamp (epoch ms UTC, strictly `> startsAt`).
+  IntColumn get endsAt => integer()();
+
+  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+
+  @override
+  String get tableName => 'offers';
+}

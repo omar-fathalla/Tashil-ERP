@@ -310,6 +310,20 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       await setDoc(doc(db, `companies/${CO_A}/sales/s1`), { branchId: B1, total: 1500 });
       await setDoc(doc(db, `companies/${CO_A}/sales/s2`), { branchId: B2, total: 2500 });
       await setDoc(doc(db, `companies/${CO_B}/sales/sb1`), { branchId: B1, total: 9900 });
+      await setDoc(doc(db, `companies/${CO_A}/offers/off-1`), {
+        id: "off-1",
+        name: "عرض نهاية الأسبوع",
+        branchId: null,
+        isActive: true,
+        revision: 1,
+      });
+      await setDoc(doc(db, `companies/${CO_B}/offers/off-b1`), {
+        id: "off-b1",
+        name: "عرض شركة أخرى",
+        branchId: null,
+        isActive: true,
+        revision: 1,
+      });
       await setDoc(doc(db, `companies/${CO_A}/stockLevels/${B1}_p1`), { branchId: B1, quantityMilli: 5000 });
       await setDoc(doc(db, `companies/${CO_A}/stockLevels/${B2}_p1`), { branchId: B2, quantityMilli: 3000 });
       await setDoc(doc(db, `companies/${CO_A}/stockTransfers/t1`), { fromBranchId: B1, toBranchId: B2 });
@@ -1301,6 +1315,132 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       );
       await assertFails(updateDoc(doc(db, b1Path), { total: 1 }));
       await assertFails(deleteDoc(doc(db, b1Path)));
+    }
+  });
+
+  it("enforces pos module, tenant isolation, active device, pv, and read-only rules on offers (TAS2-38)", async () => {
+    const offerPath = `companies/${CO_A}/offers/off-1`;
+    const coBOfferPath = `companies/${CO_B}/offers/off-b1`;
+    const modsWithoutPos = POS_MODS.filter((m) => m !== "pos");
+
+    const staffWithPos = testEnv
+      .authenticatedContext("u-off-staff", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const staffWithoutPos = testEnv
+      .authenticatedContext("u-off-no-pos", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: modsWithoutPos,
+        pv: 1,
+      })
+      .firestore();
+    const staffStalePv = testEnv
+      .authenticatedContext("u-off-stale-pv", {
+        cid: CO_A,
+        mid: MEM_B1,
+        role: "cashier",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 99,
+      })
+      .firestore();
+    const activeDeviceWithPos = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const activeDeviceWithoutPos = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: modsWithoutPos,
+        pv: 1,
+      })
+      .firestore();
+    const activeDeviceStalePv = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: POS_MODS,
+        pv: 99,
+      })
+      .firestore();
+    const revokedDeviceWithPos = testEnv
+      .authenticatedContext(`device_${DEV_REVOKED}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_REVOKED,
+        bid: B1,
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const otherCoOwner = testEnv
+      .authenticatedContext("u-off-co-b", {
+        cid: CO_B,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const saDb = testEnv.authenticatedContext("sa-off", { sa: true }).firestore();
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+    // Allowed reads: active staff & active POS device with `pos` module & valid `pv`
+    // (both single-doc get and unfiltered companyCollection pull query), plus superAdmin.
+    await assertSucceeds(getDoc(doc(staffWithPos, offerPath)));
+    await assertSucceeds(getDoc(doc(activeDeviceWithPos, offerPath)));
+    const pullSnap = await assertSucceeds(
+      getDocs(collection(activeDeviceWithPos, `companies/${CO_A}/offers`))
+    );
+    expect(pullSnap.size).toBe(1);
+    await assertSucceeds(getDoc(doc(saDb, offerPath)));
+
+    // Denied reads: missing `pos` module, revoked device, cross-tenant, stale `pv`, unauthenticated.
+    for (const db of [
+      staffWithoutPos,
+      activeDeviceWithoutPos,
+      revokedDeviceWithPos,
+      otherCoOwner,
+      staffStalePv,
+      activeDeviceStalePv,
+      unauthDb,
+    ]) {
+      await assertFails(getDoc(doc(db, offerPath)));
+    }
+    await assertFails(getDoc(doc(staffWithPos, coBOfferPath)));
+    await assertFails(getDoc(doc(activeDeviceWithPos, coBOfferPath)));
+
+    // Denied direct client writes (create, update, delete) for staff, device, and superAdmin.
+    for (const db of [staffWithPos, activeDeviceWithPos, saDb]) {
+      await assertFails(
+        setDoc(doc(db, `companies/${CO_A}/offers/off-new`), {
+          name: "Tampered",
+          isActive: true,
+        })
+      );
+      await assertFails(updateDoc(doc(db, offerPath), { isActive: false }));
+      await assertFails(deleteDoc(doc(db, offerPath)));
     }
   });
 });

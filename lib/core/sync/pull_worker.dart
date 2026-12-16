@@ -577,6 +577,7 @@ class PullWorker {
       ),
       'customers' => _applyCustomer(doc, detectAnomaly: detectAnomaly),
       'suppliers' => _applySupplier(doc, detectAnomaly: detectAnomaly),
+      'offers' => _applyOffer(doc, detectAnomaly: detectAnomaly),
       'stockLevels' => _applyStockLevel(
         doc,
         fallbackBranchId: branchId,
@@ -1073,6 +1074,82 @@ class PullWorker {
             phone: _readString(d['phone']),
             taxId: Value(_readNullableString(d['taxId'])),
             addressJson: Value(_encodeNullableJson(d['address'])),
+            isActive: Value(_readBool(d['isActive'], fallback: true)),
+            revision: doc.revision,
+            createdAt: doc.createdAtMs,
+            updatedAt: doc.updatedAtMs,
+            deletedAt: Value(doc.deletedAtMs),
+          ),
+        );
+    return const _DocApplyOutcome(applied: true);
+  }
+
+  Future<_DocApplyOutcome> _applyOffer(
+    PullDocument doc, {
+    required bool detectAnomaly,
+  }) async {
+    final existing = await (_db.select(
+      _db.offers,
+    )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+    if (existing != null && doc.revision <= existing.revision) {
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
+    }
+    final d = doc.data;
+    final kind = _readString(d['kind']);
+    final targetType = _readString(d['targetType']);
+    final targetId = _readString(d['targetId']);
+    if (kind.isEmpty || targetType.isEmpty || targetId.isEmpty) {
+      throw const _InvalidPullDocumentException(
+        'Missing kind, targetType, or targetId on offers doc',
+      );
+    }
+    final discountBp = _readStrictInt(
+      d['discountBp'],
+      field: 'discountBp',
+      fallback: 0,
+    );
+    final discountAmountPiastres = _readStrictInt(
+      d['discountAmountPiastres'],
+      field: 'discountAmountPiastres',
+      fallback: 0,
+    );
+    final buyQtyMilli = _readStrictInt(
+      d['buyQtyMilli'],
+      field: 'buyQtyMilli',
+      fallback: 0,
+    );
+    final freeQtyMilli = _readStrictInt(
+      d['freeQtyMilli'],
+      field: 'freeQtyMilli',
+      fallback: 0,
+    );
+    final startsAt = _readStrictInt(d['startsAt'], field: 'startsAt');
+    final endsAt = _readStrictInt(d['endsAt'], field: 'endsAt');
+    if (endsAt <= startsAt) {
+      throw const _InvalidPullDocumentException(
+        'Invalid offer schedule: endsAt must be > startsAt',
+      );
+    }
+
+    await _db
+        .into(_db.offers)
+        .insertOnConflictUpdate(
+          OffersCompanion.insert(
+            id: doc.id,
+            name: _readString(d['name']),
+            kind: kind,
+            targetType: targetType,
+            targetId: targetId,
+            branchId: Value(_readNullableString(d['branchId'])),
+            discountBp: Value(discountBp),
+            discountAmountPiastres: Value(discountAmountPiastres),
+            buyQtyMilli: Value(buyQtyMilli),
+            freeQtyMilli: Value(freeQtyMilli),
+            startsAt: startsAt,
+            endsAt: endsAt,
             isActive: Value(_readBool(d['isActive'], fallback: true)),
             revision: doc.revision,
             createdAt: doc.createdAtMs,

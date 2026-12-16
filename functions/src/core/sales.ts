@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ModuleId } from "./modules";
 import { computeLine, roundMulDiv } from "./money";
+import type { SaleLineOfferCheckInput } from "./offers";
 import { CASH_CUSTOMER_ID } from "./parties";
 import { hasPermission, PERMISSIONS, type Permission } from "./permissions";
 import { resolveProductPrice } from "./priceResolver";
@@ -42,6 +43,9 @@ const SaleLineSchema = z.object({
   costPrice: z.number().int().min(0).optional(),
   priceOverridden: z.boolean().default(false),
   lineDiscount: z.number().int().min(0).default(0),
+  offerId: ulidSchema.nullable().optional(),
+  offerName: z.string().trim().max(160).nullable().optional(),
+  offerDiscount: z.number().int().min(0).default(0),
   vatRateBp: z.number().int().min(0).max(10000).default(0),
   lineGross: z.number().int().min(0),
   lineNet: z.number().int().min(0),
@@ -326,11 +330,15 @@ export type PosPayloadValidation =
       readonly collection: "sales";
       readonly createdBy: string;
       readonly approvedBy: string | null;
+      readonly subTotal: number;
+      readonly totalDiscount: number;
+      readonly totalOfferDiscount: number;
       readonly hasDiscount: boolean;
       readonly discountBp: number;
       readonly hasPriceOverride: boolean;
       readonly hasCreditPayment: boolean;
       readonly linePriceChecks: readonly SaleLinePriceCheckInput[];
+      readonly lineOfferChecks: readonly SaleLineOfferCheckInput[];
     }
   | {
       readonly ok: true;
@@ -414,6 +422,7 @@ export function validatePosDocumentPayload(
     const seenLines = new Set<number>();
     let sumGross = 0;
     let sumDiscount = 0;
+    let sumOfferDiscount = 0;
     let sumTax = 0;
     let sumTotal = 0;
     let hasPriceOverride = false;
@@ -436,6 +445,19 @@ export function validatePosDocumentPayload(
 
       if (line.lineDiscount > line.lineGross) {
         return { ok: false, reason: "sale_line_discount_exceeds_gross" };
+      }
+      const lineOfferId =
+        line.offerId !== undefined && line.offerId !== null
+          ? line.offerId
+          : null;
+      if (lineOfferId === null && line.offerDiscount !== 0) {
+        return { ok: false, reason: "offer_discount_without_offer_id" };
+      }
+      if (lineOfferId !== null && line.offerDiscount <= 0) {
+        return { ok: false, reason: "offer_discount_must_be_positive" };
+      }
+      if (line.offerDiscount > line.lineDiscount) {
+        return { ok: false, reason: "offer_discount_exceeds_line_discount" };
       }
 
       let lineGrossOverride: number | undefined;
@@ -509,6 +531,7 @@ export function validatePosDocumentPayload(
 
       sumGross += line.lineGross;
       sumDiscount += line.lineDiscount;
+      sumOfferDiscount += line.offerDiscount;
       sumTax += line.lineTax;
       sumTotal += line.lineTotal;
     }
@@ -569,9 +592,11 @@ export function validatePosDocumentPayload(
       return { ok: false, reason: "credit_sale_requires_customer" };
     }
 
-    const hasDiscount = data.discount > 0;
+    const manualDiscount = data.discount - sumOfferDiscount;
+    const manualBase = data.subTotal - sumOfferDiscount;
+    const hasDiscount = manualDiscount > 0;
     const discountBp = hasDiscount
-      ? computeDiscountBp(data.subTotal, data.discount)
+      ? computeDiscountBp(manualBase, manualDiscount)
       : 0;
 
     return {
@@ -579,6 +604,9 @@ export function validatePosDocumentPayload(
       collection: "sales",
       createdBy: data.createdBy,
       approvedBy: data.approvedBy ?? null,
+      subTotal: data.subTotal,
+      totalDiscount: data.discount,
+      totalOfferDiscount: sumOfferDiscount,
       hasDiscount,
       discountBp,
       hasPriceOverride,
@@ -591,6 +619,16 @@ export function validatePosDocumentPayload(
         priceOverridden: l.priceOverridden,
         scaleLookupBarcode: scaleLookupByLineNo.get(l.lineNo) ?? null,
         scaleLabelPricePiastres: l.scaleLabelPricePiastres ?? null,
+      })),
+      lineOfferChecks: data.items.map((l) => ({
+        lineNo: l.lineNo,
+        productId: l.productId,
+        unitPrice: l.unitPrice,
+        quantityMilli: l.quantityMilli,
+        lineGross: l.lineGross,
+        lineDiscount: l.lineDiscount,
+        offerId: l.offerId ?? null,
+        offerDiscount: l.offerDiscount,
       })),
     };
   }

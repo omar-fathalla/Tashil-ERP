@@ -13,10 +13,12 @@ import 'package:tashil_erp/core/database/stock_reader.dart';
 import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
+import 'package:tashil_erp/features/pos/data/offer_repository.dart';
 import 'package:tashil_erp/features/pos/data/pos_local_store.dart';
 import 'package:tashil_erp/features/pos/data/sale_receipt_printer_service.dart';
 import 'package:tashil_erp/features/pos/data/sales_service.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
+import 'package:tashil_erp/features/pos/domain/offer_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_cart_controller.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
@@ -348,3 +350,66 @@ final StreamProvider<List<CommittedSaleReturn>> filteredPartialReturnsProvider =
           .watch(salesServiceProvider)
           .watchPartialReturns(branchId: branchId, businessDay: businessDay);
     });
+
+/// Repository for scheduled POS offers (`offers/{id}`, `TAS2-38`).
+final Provider<OfferRepository> offerRepositoryProvider =
+    Provider<OfferRepository>((ref) {
+      return OfferRepository(
+        ref.watch(appDatabaseProvider),
+        client: ref.watch(masterDataClientProvider),
+        now: ref.watch(clockProvider),
+        onAfterMutation: () async {
+          final lifecycle = ref.read(syncLifecycleProvider);
+          if (lifecycle.isActive) {
+            await lifecycle.triggerPull();
+          }
+        },
+      );
+    });
+
+/// Live stream of all non-deleted offers visible to the active branch
+/// (`TAS2-38`).
+final StreamProvider<List<ScheduledOffer>> offersListProvider =
+    StreamProvider.autoDispose<List<ScheduledOffer>>((ref) {
+      final branchId = ref.watch(
+        deviceActivationProvider.select((s) => s.identity?.branchId),
+      );
+      return ref.watch(offerRepositoryProvider).watchOffers(branchId: branchId);
+    });
+
+/// Live stream of enabled offers applicable to the active branch for instant
+/// automatic POS cart calculation (`TAS2-38`).
+final StreamProvider<List<ScheduledOffer>> activeOffersProvider =
+    StreamProvider<List<ScheduledOffer>>((ref) {
+      final branchId = ref.watch(
+        deviceActivationProvider.select((s) => s.identity?.branchId),
+      );
+      return ref
+          .watch(offerRepositoryProvider)
+          .watchActiveOffers(branchId: branchId);
+    });
+
+/// Whether the active member can create, edit, or delete scheduled offers
+/// (`products.price_change`, never granted to `cashier`, `TAS2-38`).
+final Provider<bool> canManageOffersProvider = Provider<bool>((ref) {
+  final enabledModules = ref.watch(enabledModulesProvider);
+  if (!enabledModules.contains(AppModule.pos)) return false;
+  final member = ref.watch(memberSessionProvider).activeMember;
+  if (member == null || !member.isActive) return false;
+  if (member.roleId == SystemRoleId.owner) {
+    return hasPermission(
+      roleId: SystemRoleId.owner,
+      rolePermissions: const <String>[],
+      enabledModules: enabledModules,
+      permission: AppPermission.productsPriceChange,
+    );
+  }
+  final role = ref.watch(activeMemberRoleProvider).value;
+  if (role == null) return false;
+  return hasPermission(
+    roleId: role.id,
+    rolePermissions: role.permissions,
+    enabledModules: enabledModules,
+    permission: AppPermission.productsPriceChange,
+  );
+});

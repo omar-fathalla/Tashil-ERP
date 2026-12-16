@@ -16,12 +16,14 @@ class ReceiptLine {
     required this.quantityMilli,
     required this.unitPricePiastres,
     required this.lineTotalPiastres,
+    this.subtitle,
   });
 
   final String name;
   final int quantityMilli;
   final int unitPricePiastres;
   final int lineTotalPiastres;
+  final String? subtitle;
 }
 
 /// Monochrome thermal-printer-safe vector emblem rendered at the top of a
@@ -207,6 +209,8 @@ class ReceiptPreview extends StatelessWidget {
                 ),
                 Money.amount(l.lineTotalPiastres),
               ),
+              if (l.subtitle != null && l.subtitle!.trim().isNotEmpty)
+                Text(l.subtitle!.trim(), style: small, softWrap: true),
             ],
             rule,
             row('الإجمالي الفرعي', Money.amount(subtotalPiastres)),

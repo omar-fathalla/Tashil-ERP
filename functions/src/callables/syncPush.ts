@@ -33,9 +33,11 @@ import {
   validatePurchaseVoidTarget,
   validateReceivingDocumentPayload,
 } from "../core/receiving";
+import { validateSaleOffers } from "../core/offers";
 import {
   authorizeSaleActor,
   authorizeSaleReturnActor,
+  computeDiscountBp,
   detectCatalogPriceOverride,
   extractScalePriceBarcodeConfig,
   isPosDocumentCollection,
@@ -856,11 +858,19 @@ export const syncPush = onCall(
                         .filter((c): c is string => c !== null)
                     )
                   );
+                  const uniqueOfferIds = Array.from(
+                    new Set(
+                      checked.lineOfferChecks
+                        .map((l) => l.offerId)
+                        .filter((id): id is string => id !== null)
+                    )
+                  );
                   const [
                     prodSnaps,
                     basePriceSnaps,
                     unitPriceSnaps,
                     scaleBarcodeSnaps,
+                    offerSnaps,
                   ] = await Promise.all([
                     Promise.all(
                       uniqueProductIds.map((pid) =>
@@ -895,6 +905,15 @@ export const syncPush = onCall(
                         tx.get(
                           db.doc(
                             `companies/${claims.companyId}/productBarcodes/${code}`
+                          )
+                        )
+                      )
+                    ),
+                    Promise.all(
+                      uniqueOfferIds.map((oid) =>
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/offers/${oid}`
                           )
                         )
                       )
@@ -977,13 +996,47 @@ export const syncPush = onCall(
                     branchUnitPrices,
                   });
 
+                  const offersById = new Map<string, Record<string, unknown>>();
+                  for (let i = 0; i < uniqueOfferIds.length; i++) {
+                    const snap = offerSnaps[i];
+                    if (snap?.exists) {
+                      offersById.set(
+                        uniqueOfferIds[i]!,
+                        snap.data() as Record<string, unknown>
+                      );
+                    }
+                  }
+                  const offerCheck = validateSaleOffers({
+                    items: checked.lineOfferChecks,
+                    branchId: resolvedPosBranch,
+                    deviceTimeMs: item.deviceTime,
+                    offersById,
+                    productsById,
+                  });
+                  if (!offerCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: offerCheck.reason,
+                    };
+                  }
+
+                  const manualDiscount =
+                    checked.totalDiscount - offerCheck.totalOfferDiscount;
+                  const manualBase =
+                    checked.subTotal - offerCheck.totalOfferDiscount;
+                  const hasManualDiscount = manualDiscount > 0;
+                  const manualDiscountBp = hasManualDiscount
+                    ? computeDiscountBp(manualBase, manualDiscount)
+                    : 0;
+
                   const authz = authorizeSaleActor({
                     branchId: resolvedPosBranch,
                     actor: actorSnapshot,
                     approver: approverSnapshot,
                     enabledModules: enabledModulesList,
-                    hasDiscount: checked.hasDiscount,
-                    discountBp: checked.discountBp,
+                    hasDiscount: hasManualDiscount,
+                    discountBp: manualDiscountBp,
                     hasPriceOverride:
                       checked.hasPriceOverride || catalogPriceOverride,
                     hasCreditPayment: checked.hasCreditPayment,

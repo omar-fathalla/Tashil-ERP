@@ -22,6 +22,7 @@ import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.d
 import 'package:tashil_erp/features/inventory/presentation/stock_balance_screen.dart';
 import 'package:tashil_erp/features/parties/presentation/parties_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
+import 'package:tashil_erp/features/pos/presentation/offers_screen.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_screen.dart';
 import 'package:tashil_erp/features/pos/presentation/sales_history_screen.dart';
@@ -76,6 +77,7 @@ class HomeScreen extends ConsumerWidget {
     final hasInventoryModule = enabledModules.contains(AppModule.inventory);
     final hasPartiesModule = enabledModules.contains(AppModule.parties);
     final canSellPos = ref.watch(canSellPosProvider);
+    final canManageOffers = ref.watch(canManageOffersProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
 
@@ -212,6 +214,23 @@ class HomeScreen extends ConsumerWidget {
             ),
             const SizedBox(height: TashilSpacing.sm),
             _HomeShiftTile(),
+            if (canManageOffers) ...[
+              const SizedBox(height: TashilSpacing.sm),
+              Card(
+                child: ListTile(
+                  key: const Key('home_offers_tile'),
+                  leading: const Icon(Icons.local_offer_outlined),
+                  title: const Text('العروض والخصومات'),
+                  subtitle: const Text('عروض النسبة والمبلغ والكمية المجدولة'),
+                  trailing: const MirroredIcon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const OffersScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: TashilSpacing.md),
           ],
           Card(

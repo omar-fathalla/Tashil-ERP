@@ -15,34 +15,34 @@ void main() {
     });
 
     test(
-      'drift_schema_v10.json matches live AppDatabase at version 10',
+      'drift_schema_v11.json matches live AppDatabase at version 11',
       () async {
-        final connection = await verifier.startAt(10);
+        final connection = await verifier.startAt(11);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 10);
+        await verifier.migrateAndValidate(db, 11);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v10 preserving existing data (TAS2-44)',
+      'migrates cleanly from v1 to v11 preserving existing data (TAS2-38)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 10);
+        await verifier.migrateAndValidate(db, 11);
       },
     );
 
-    test('migrates cleanly from v9 to v10 adding members.pin_approval_params '
-        '(TAS2-44)', () async {
-      final connection = await verifier.startAt(9);
+    test('migrates cleanly from v10 to v11 adding offers table '
+        '(TAS2-38)', () async {
+      final connection = await verifier.startAt(10);
       final db = AppDatabase(connection);
       addTearDown(db.close);
 
-      await verifier.migrateAndValidate(db, 10);
+      await verifier.migrateAndValidate(db, 11);
     });
 
     test(
@@ -126,6 +126,8 @@ void main() {
             'idx_sale_returns_branch_time',
             'idx_sale_returns_sale',
             'idx_sale_returns_shift_time',
+            'idx_offers_active_window',
+            'idx_offers_target',
           }),
         );
       },
