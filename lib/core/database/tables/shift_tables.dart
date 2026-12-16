@@ -81,3 +81,39 @@ class ShiftCloses extends Table with DocumentColumns {
   @override
   String get tableName => 'shift_closes';
 }
+
+/// Append-only manual cash drawer deposits (`cash_in`) and withdrawals
+/// (`cash_out`) during an open shift (`cashMovements/{id}`, `tashil-erp.dbml`,
+/// `docs/plan/steps/11-pos-shifts.md`, `TAS2-44`).
+///
+/// Only manual drawer moves belong here; sales, refunds, vouchers, and
+/// expenses are read from their own tables.
+@TableIndex(
+  name: 'idx_cash_movements_shift_time',
+  columns: {#shiftId, #deviceTime},
+)
+@TableIndex(
+  name: 'idx_cash_movements_branch_time',
+  columns: {#branchId, #deviceTime},
+)
+@DataClassName('CashMovementRow')
+class CashMovements extends Table with DocumentColumns {
+  /// ULID of the open [Shifts] row this drawer movement belongs to.
+  TextColumn get shiftId => text()();
+
+  /// `'cash_in'` (deposit / float top-up) or `'cash_out'` (withdrawal / drop).
+  TextColumn get type => text()();
+
+  /// Positive movement amount in integer piastres (`> 0`).
+  IntColumn get amount => integer()();
+
+  /// Mandatory audit reason (e.g. 'فكة للدرج', 'توريد للمالك').
+  TextColumn get reason => text()();
+
+  /// Optional manager member ULID when Manager PIN Override authorized a
+  /// withdrawal (`shifts.cash_out`).
+  TextColumn get approvedBy => text().nullable()();
+
+  @override
+  String get tableName => 'cash_movements';
+}

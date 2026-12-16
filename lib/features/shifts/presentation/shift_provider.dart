@@ -58,6 +58,19 @@ final Provider<bool> canOpenCloseShiftProvider = Provider<bool>(
   (ref) => _watchShiftPermission(ref, AppPermission.shiftsOpenClose),
 );
 
+/// Whether the active member can deposit cash into the drawer
+/// (`shifts.cash_in`, `TAS2-44`).
+final Provider<bool> canCashInShiftProvider = Provider<bool>(
+  (ref) => _watchShiftPermission(ref, AppPermission.shiftsCashIn),
+);
+
+/// Whether the active member can withdraw cash from the drawer without
+/// Manager PIN Override (`shifts.cash_out`, never granted to `cashier`,
+/// `TAS2-44`).
+final Provider<bool> canCashOutShiftProvider = Provider<bool>(
+  (ref) => _watchShiftPermission(ref, AppPermission.shiftsCashOut),
+);
+
 /// Live stream of the currently open shift for this activated device/branch,
 /// or `null` when no shift is open (`TAS2-35`).
 final StreamProvider<ShiftView?> activeShiftProvider =
@@ -90,9 +103,18 @@ final StreamProvider<List<ShiftView>> shiftsHistoryProvider =
       return ref.watch(shiftServiceProvider).watchShifts(branchId: branchId);
     });
 
-/// Live cash-drawer summary for a specific `shiftId` (`TAS2-35`).
+/// Live cash-drawer summary for a specific `shiftId` (`TAS2-35`, `TAS2-44`).
 final StreamProviderFamily<ShiftCashSummary, String> shiftCashSummaryProvider =
     StreamProvider.autoDispose.family<ShiftCashSummary, String>(
       (ref, shiftId) =>
           ref.watch(shiftServiceProvider).watchShiftCashSummary(shiftId),
+    );
+
+/// Live stream of manual drawer deposits & withdrawals (`cash_movements`) for
+/// a specific `shiftId`, newest first (`TAS2-44`).
+final StreamProviderFamily<List<CashMovementView>, String>
+cashMovementsForShiftProvider = StreamProvider.autoDispose
+    .family<List<CashMovementView>, String>(
+      (ref, shiftId) =>
+          ref.watch(shiftServiceProvider).watchCashMovementsForShift(shiftId),
     );

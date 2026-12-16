@@ -325,6 +325,188 @@ class ShiftService {
     return closed;
   }
 
+  /// Records an immutable manual cash-drawer deposit (`cash_in`) or withdrawal
+  /// (`cash_out`) during an open [shiftId] (`cashMovements/{id}`, `TAS2-44`).
+  ///
+  /// Enforces:
+  /// - `amount > 0` and non-empty [reason].
+  /// - `shifts.cash_in` (for deposits) or `shifts.cash_out` (for withdrawals)
+  ///   on [createdBy] OR [approvedBy] (Manager PIN Override for cashier
+  ///   withdrawals).
+  /// - Target [shiftId] exists on `(branchId, deviceId)` and is still OPEN
+  ///   (never closed).
+  Future<CashMovementView> recordCashMovement({
+    required String shiftId,
+    required String branchId,
+    required String deviceId,
+    required String createdBy,
+    required CashMovementType type,
+    required int amount,
+    required String reason,
+    String? approvedBy,
+  }) async {
+    _validateScope(
+      branchId: branchId,
+      deviceId: deviceId,
+      createdBy: createdBy,
+    );
+    if (!isValidUlid(shiftId)) {
+      throw const ShiftException(
+        'معرّف الوردية غير صالح.',
+        code: 'invalid_shift',
+      );
+    }
+    if (amount <= 0) {
+      throw const ShiftException(
+        'المبلغ يجب أن يكون أكبر من صفر.',
+        code: 'invalid_amount',
+      );
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      throw const ShiftException('السبب مطلوب.', code: 'empty_reason');
+    }
+    final cleanApprovedBy = _cleanOptional(approvedBy);
+    if (cleanApprovedBy != null && !isValidUlid(cleanApprovedBy)) {
+      throw const ShiftException(
+        'معرّف المدير الموافق غير صالح.',
+        code: 'invalid_approver',
+      );
+    }
+
+    final requiredPerm = type == CashMovementType.cashIn
+        ? AppPermission.shiftsCashIn
+        : AppPermission.shiftsCashOut;
+
+    final movement = await _db.transaction<CashMovementView>(() async {
+      await _authorizeMovementPermission(
+        actorId: createdBy,
+        approverId: cleanApprovedBy,
+        branchId: branchId,
+        permission: requiredPerm,
+      );
+
+      final shiftRow = await (_db.select(
+        _db.shifts,
+      )..where((t) => t.id.equals(shiftId))).getSingleOrNull();
+      if (shiftRow == null ||
+          shiftRow.branchId != branchId ||
+          shiftRow.deviceId != deviceId ||
+          _rejectedSyncStatuses.contains(shiftRow.syncStatus)) {
+        throw const ShiftException(
+          'الوردية غير موجودة على هذا الجهاز.',
+          code: 'shift_not_found',
+        );
+      }
+
+      final existingClose = await _activeCloseForShift(shiftId);
+      if (existingClose != null) {
+        throw const ShiftException(
+          'لا يمكن تسجيل حركة درج على وردية مغلقة.',
+          code: 'shift_closed',
+        );
+      }
+
+      final committed = await _committer.commit<CashMovementView>(
+        docType: 'cash_movement',
+        collection: 'cashMovements',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'shiftId': shiftId,
+          'branchId': env.branchId,
+          'deviceId': env.deviceId,
+          'deviceSeq': env.deviceSeq,
+          'deviceTime': env.deviceTimeMs,
+          'businessDay': env.businessDay,
+          'createdBy': env.createdBy,
+          'type': type.code,
+          'amount': amount,
+          'reason': cleanReason,
+          'approvedBy': cleanApprovedBy,
+        },
+        writeDocument: (meta) async {
+          await _db
+              .into(_db.cashMovements)
+              .insert(
+                CashMovementsCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  shiftId: shiftId,
+                  type: type.code,
+                  amount: amount,
+                  reason: cleanReason,
+                  approvedBy: Value(cleanApprovedBy),
+                ),
+              );
+          return CashMovementView(
+            id: meta.id,
+            shiftId: shiftId,
+            branchId: meta.branchId,
+            deviceId: meta.deviceId,
+            type: type,
+            amount: amount,
+            reason: cleanReason,
+            createdBy: meta.createdBy,
+            approvedBy: cleanApprovedBy,
+            deviceTimeMs: meta.deviceTimeMs,
+            businessDay: meta.businessDay,
+            syncStatus: 'pending',
+          );
+        },
+      );
+
+      return committed.value;
+    });
+
+    await _committer.runAfterCommit();
+    return movement;
+  }
+
+  /// Returns all active (non-`failed`, non-`poison`) manual drawer movements
+  /// for [shiftId], newest first (`TAS2-44`).
+  Future<List<CashMovementView>> getCashMovementsForShift(
+    String shiftId,
+  ) async {
+    final rows =
+        await (_db.select(_db.cashMovements)
+              ..where(
+                (t) =>
+                    t.shiftId.equals(shiftId) &
+                    t.syncStatus.isNotIn(_rejectedSyncStatuses),
+              )
+              ..orderBy([(t) => OrderingTerm.desc(t.deviceTime)]))
+            .get();
+    return List<CashMovementView>.unmodifiable([
+      for (final row in rows) _mapCashMovement(row),
+    ]);
+  }
+
+  /// Watches active manual drawer movements for [shiftId], newest first
+  /// (`TAS2-44`).
+  Stream<List<CashMovementView>> watchCashMovementsForShift(String shiftId) {
+    final query = _db.select(_db.cashMovements)
+      ..where(
+        (t) =>
+            t.shiftId.equals(shiftId) &
+            t.syncStatus.isNotIn(_rejectedSyncStatuses),
+      )
+      ..orderBy([(t) => OrderingTerm.desc(t.deviceTime)]);
+    return query.watch().map(
+      (rows) => List<CashMovementView>.unmodifiable([
+        for (final row in rows) _mapCashMovement(row),
+      ]),
+    );
+  }
+
   /// Returns the currently open shift on [deviceId] in [branchId], or `null`.
   Future<ShiftView?> getActiveShift({
     required String branchId,
@@ -411,7 +593,7 @@ class ShiftService {
   }
 
   /// Watches live [ShiftCashSummary] for [shiftId], recomputing whenever
-  /// `sales` or `sale_returns` linked to [shiftId] change.
+  /// `sales`, `sale_returns`, or `cash_movements` linked to [shiftId] change.
   Stream<ShiftCashSummary> watchShiftCashSummary(String shiftId) {
     return _db
         .customSelect(
@@ -419,8 +601,11 @@ class ShiftService {
           'SELECT id FROM sales WHERE shift_id = ? '
           'UNION ALL '
           'SELECT id FROM sale_returns WHERE shift_id = ? '
+          'UNION ALL '
+          'SELECT id FROM cash_movements WHERE shift_id = ? '
           ')',
           variables: <Variable<Object>>[
+            Variable.withString(shiftId),
             Variable.withString(shiftId),
             Variable.withString(shiftId),
           ],
@@ -428,6 +613,7 @@ class ShiftService {
             _db.shifts,
             _db.sales,
             _db.saleReturns,
+            _db.cashMovements,
           },
         )
         .watch()
@@ -444,6 +630,13 @@ class ShiftService {
             .get();
     final returnRows =
         await (_db.select(_db.saleReturns)..where(
+              (t) =>
+                  t.shiftId.equals(shiftRow.id) &
+                  t.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ))
+            .get();
+    final movementRows =
+        await (_db.select(_db.cashMovements)..where(
               (t) =>
                   t.shiftId.equals(shiftRow.id) &
                   t.syncStatus.isNotIn(_rejectedSyncStatuses),
@@ -500,6 +693,17 @@ class ShiftService {
       }
     }
 
+    var cashIn = 0;
+    var cashOut = 0;
+    for (final m in movementRows) {
+      if (m.amount <= 0) continue;
+      if (m.type == CashMovementType.cashOut.code) {
+        cashOut += m.amount;
+      } else if (m.type == CashMovementType.cashIn.code) {
+        cashIn += m.amount;
+      }
+    }
+
     return ShiftCashSummary(
       openingCash: shiftRow.openingCash,
       cashSalesNet: cashSalesNet,
@@ -509,6 +713,8 @@ class ShiftService {
       cashRefunds: cashRefunds,
       cardRefunds: cardRefunds,
       walletRefunds: walletRefunds,
+      cashIn: cashIn,
+      cashOut: cashOut,
       salesCount: saleRows.length,
       returnsCount: returnRows.length,
     );
@@ -627,6 +833,95 @@ class ShiftService {
       }
     }
     return member;
+  }
+
+  Future<void> _authorizeMovementPermission({
+    required String actorId,
+    required String? approverId,
+    required String branchId,
+    required String permission,
+  }) async {
+    final modules = _enabledModules();
+    if (!modules.contains(AppModule.cashShifts)) {
+      throw const ShiftException(
+        'وحدة الخزنة والورديات غير مفعّلة لهذه الشركة.',
+        code: 'module_disabled',
+      );
+    }
+
+    final actorAllowed = await _memberHasShiftPermission(
+      memberId: actorId,
+      branchId: branchId,
+      permission: permission,
+    );
+    var approverAllowed = false;
+    if (approverId != null) {
+      approverAllowed = await _memberHasShiftPermission(
+        memberId: approverId,
+        branchId: branchId,
+        permission: permission,
+      );
+    }
+    if (!actorAllowed && !approverAllowed) {
+      final isOut = permission == AppPermission.shiftsCashOut;
+      throw ShiftException(
+        isOut
+            ? 'لا تملك صلاحية سحب نقدي من الدرج. يلزم موافقة المدير.'
+            : 'لا تملك صلاحية إيداع نقدي في الدرج.',
+        code: isOut ? 'shifts_cash_out_forbidden' : 'shifts_cash_in_forbidden',
+      );
+    }
+  }
+
+  Future<bool> _memberHasShiftPermission({
+    required String memberId,
+    required String branchId,
+    required String permission,
+  }) async {
+    final member = await (_db.select(
+      _db.members,
+    )..where((t) => t.id.equals(memberId))).getSingleOrNull();
+    if (member == null ||
+        member.deletedAt != null ||
+        member.status != 'active') {
+      throw const ShiftException(
+        'حساب المستخدم غير نشط أو غير موجود.',
+        code: 'actor_inactive',
+      );
+    }
+    final branchIds = _decodeStringList(member.branchIdsJson);
+    if (branchIds.isNotEmpty && !branchIds.contains(branchId)) {
+      throw const ShiftException(
+        'لا تملك صلاحية الوصول إلى هذا الفرع.',
+        code: 'actor_branch_forbidden',
+      );
+    }
+    final role = await (_db.select(
+      _db.roles,
+    )..where((t) => t.id.equals(member.roleId))).getSingleOrNull();
+    if (role == null || role.deletedAt != null) {
+      return false;
+    }
+    if (role.id == SystemRoleId.owner) return true;
+    final perms = _decodeStringList(role.permissionsJson).toSet();
+    return perms.contains(permission);
+  }
+
+  static CashMovementView _mapCashMovement(CashMovementRow row) {
+    return CashMovementView(
+      id: row.id,
+      shiftId: row.shiftId,
+      branchId: row.branchId,
+      deviceId: row.deviceId,
+      type: CashMovementType.parse(row.type),
+      amount: row.amount,
+      reason: row.reason,
+      createdBy: row.createdBy,
+      approvedBy: row.approvedBy,
+      deviceTimeMs: row.deviceTime,
+      businessDay: row.businessDay,
+      syncStatus: row.syncStatus,
+    );
   }
 
   void _validateScope({
