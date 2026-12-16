@@ -49,6 +49,7 @@ export interface OfferReviewFlag {
   readonly offerId: string;
   readonly offerRevision: number | null;
   readonly offerDiscount: number;
+  readonly expectedDiscountAtCurrent?: number;
   readonly flag: OfferReviewFlagCode;
   readonly reason: string;
 }
@@ -174,6 +175,34 @@ export type SaleOffersValidationResult =
     }
   | { readonly ok: false; readonly reason: string };
 
+function checkOfferBranchAndTarget(
+  offer: OfferRecord,
+  productId: string,
+  branchId: string,
+  productsById: ReadonlyMap<string, Record<string, unknown>>
+): "offer_branch_mismatch" | "offer_target_mismatch" | null {
+  if (offer.branchId !== null && offer.branchId !== branchId) {
+    return "offer_branch_mismatch";
+  }
+
+  if (offer.targetType === "product") {
+    if (offer.targetId !== productId) {
+      return "offer_target_mismatch";
+    }
+    return null;
+  }
+
+  const productData = productsById.get(productId);
+  const productCategoryId =
+    typeof productData?.categoryId === "string"
+      ? productData.categoryId.trim()
+      : "";
+  if (!productCategoryId || productCategoryId !== offer.targetId) {
+    return "offer_target_mismatch";
+  }
+  return null;
+}
+
 /**
  * Authoritatively verifies every `offerId` / `offerRevision` / `offerDiscount`
  * claimed on a pushed `sales` document against immutable server-side offer
@@ -247,9 +276,39 @@ export function validateSaleOffers(options: {
       ) {
         refRaw = currentRaw;
       } else {
-        // Parent offer exists in this company, but the referenced revision doc
-        // is missing. Never block sync of an already-printed offline sale —
-        // accept and emit an audit review flag.
+        if (!currentOffer) {
+          return { ok: false, reason: "offer_not_found" };
+        }
+        // Every offer write creates its revision snapshot atomically, so a
+        // revision higher than the current server revision can never come from
+        // a real device — hard-reject to prevent manual-discount-cap bypass.
+        if (line.offerRevision > currentOffer.revision) {
+          return { ok: false, reason: "offer_revision_unknown" };
+        }
+
+        // Still enforce branch and target (product/category) forgery checks
+        // against the current offer before accepting a missing historical
+        // revision (<= current) with an audit review flag.
+        const scopeMismatch = checkOfferBranchAndTarget(
+          currentOffer,
+          line.productId,
+          options.branchId,
+          options.productsById
+        );
+        if (scopeMismatch !== null) {
+          return { ok: false, reason: scopeMismatch };
+        }
+
+        const expectedDiscountAtCurrent = computeOfferDiscount({
+          offer: currentOffer,
+          unitPrice: line.unitPrice,
+          quantityMilli: line.quantityMilli,
+          lineGross: line.lineGross,
+        });
+
+        // Parent offer exists and targets this branch & product/category, but
+        // the historical revision doc is missing. Never block sync of an
+        // already-printed offline sale — accept and emit an audit review flag.
         hasFlagged = true;
         flagSet.add("offer_revision_missing");
         reviewFlags.push({
@@ -257,6 +316,7 @@ export function validateSaleOffers(options: {
           offerId: line.offerId,
           offerRevision: line.offerRevision,
           offerDiscount: line.offerDiscount,
+          expectedDiscountAtCurrent,
           flag: "offer_revision_missing",
           reason: "Referenced offer revision document is missing on server.",
         });
@@ -273,23 +333,14 @@ export function validateSaleOffers(options: {
     }
 
     // Hard forgery checks against the referenced revision's immutable terms.
-    if (refOffer.branchId !== null && refOffer.branchId !== options.branchId) {
-      return { ok: false, reason: "offer_branch_mismatch" };
-    }
-
-    if (refOffer.targetType === "product") {
-      if (refOffer.targetId !== line.productId) {
-        return { ok: false, reason: "offer_target_mismatch" };
-      }
-    } else {
-      const productData = options.productsById.get(line.productId);
-      const productCategoryId =
-        typeof productData?.categoryId === "string"
-          ? productData.categoryId.trim()
-          : "";
-      if (!productCategoryId || productCategoryId !== refOffer.targetId) {
-        return { ok: false, reason: "offer_target_mismatch" };
-      }
+    const refScopeMismatch = checkOfferBranchAndTarget(
+      refOffer,
+      line.productId,
+      options.branchId,
+      options.productsById
+    );
+    if (refScopeMismatch !== null) {
+      return { ok: false, reason: refScopeMismatch };
     }
 
     const expectedDiscount = computeOfferDiscount({

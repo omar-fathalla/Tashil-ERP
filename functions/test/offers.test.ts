@@ -366,9 +366,17 @@ describe("Scheduled offers engine & revision-based server validation (TAS2-38)",
     }
   });
 
-  it("flags (never blocks) a printed sale when revision doc is missing or deviceTime is outside rev window", () => {
-    // 1) Missing revision doc (parent offer exists at rev 2, revisions/1 missing)
-    const currentRev2 = { ...rev1Doc, revision: 2 };
+  it("flags (never blocks) a printed sale when historical revision <= current is missing or deviceTime is outside rev window, while hard-rejecting forged revisions/targets/branches", () => {
+    // 1) Missing historical revision doc (parent offer exists at rev 2, rev 1 missing,
+    //    right branch + right product -> flagged accept with expectedDiscountAtCurrent)
+    const currentRev2 = {
+      ...rev1Doc,
+      revision: 2,
+      kind: "percent",
+      discountBp: 1000,
+      buyQtyMilli: 0,
+      freeQtyMilli: 0,
+    };
     const missingRev = validateSaleOffers({
       items: [
         {
@@ -395,7 +403,80 @@ describe("Scheduled offers engine & revision-based server validation (TAS2-38)",
       expect(missingRev.verification).toBe("flagged");
       expect(missingRev.flags).toContain("offer_revision_missing");
       expect(missingRev.reviewFlags[0]?.flag).toBe("offer_revision_missing");
+      expect(missingRev.reviewFlags[0]?.expectedDiscountAtCurrent).toBe(1500);
     }
+
+    // 1b) Fabricated revision > current server revision -> hard rejected!
+    expect(
+      validateSaleOffers({
+        items: [
+          {
+            lineNo: 1,
+            productId: PROD_MILK,
+            unitPrice: 5000,
+            quantityMilli: 3000,
+            lineGross: 15000,
+            lineDiscount: 5000,
+            offerId: OFFER_BUY2_GET1,
+            offerRevision: 999,
+            offerDiscount: 5000,
+          },
+        ],
+        branchId: BRANCH_A,
+        deviceTimeMs: NOW_MS,
+        offersById: new Map([[OFFER_BUY2_GET1, currentRev2]]),
+        offerRevisionsByKey: new Map(),
+        productsById,
+      })
+    ).toEqual({ ok: false, reason: "offer_revision_unknown" });
+
+    // 1c) Missing historical revision on wrong product -> hard rejected!
+    expect(
+      validateSaleOffers({
+        items: [
+          {
+            lineNo: 1,
+            productId: PROD_OTHER,
+            unitPrice: 5000,
+            quantityMilli: 3000,
+            lineGross: 15000,
+            lineDiscount: 5000,
+            offerId: OFFER_BUY2_GET1,
+            offerRevision: 1,
+            offerDiscount: 5000,
+          },
+        ],
+        branchId: BRANCH_A,
+        deviceTimeMs: NOW_MS,
+        offersById: new Map([[OFFER_BUY2_GET1, currentRev2]]),
+        offerRevisionsByKey: new Map(),
+        productsById,
+      })
+    ).toEqual({ ok: false, reason: "offer_target_mismatch" });
+
+    // 1d) Missing historical revision on wrong branch -> hard rejected!
+    expect(
+      validateSaleOffers({
+        items: [
+          {
+            lineNo: 1,
+            productId: PROD_MILK,
+            unitPrice: 5000,
+            quantityMilli: 3000,
+            lineGross: 15000,
+            lineDiscount: 5000,
+            offerId: OFFER_BUY2_GET1,
+            offerRevision: 1,
+            offerDiscount: 5000,
+          },
+        ],
+        branchId: BRANCH_B,
+        deviceTimeMs: NOW_MS,
+        offersById: new Map([[OFFER_BUY2_GET1, currentRev2]]),
+        offerRevisionsByKey: new Map(),
+        productsById,
+      })
+    ).toEqual({ ok: false, reason: "offer_branch_mismatch" });
 
     // 2) Sale deviceTime outside the referenced revision's schedule window
     const outsideWindow = validateSaleOffers({
