@@ -454,10 +454,7 @@ void main() {
         expect(printer.cutCount, 1);
         expect(renderer.renderedDocuments, hasLength(1));
         expect(renderer.renderedDocuments.first.changePiastres, 11000);
-        expect(
-          renderer.renderedDocuments.first.storeSubtitle,
-          isNot(contains('نسخة')),
-        );
+        expect(renderer.renderedDocuments.first.bannerText, isNull);
 
         // Verify post-commit screen shows invoice no, change, printed status.
         expect(
@@ -475,10 +472,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(printer.printCount, 2);
         expect(renderer.renderedDocuments, hasLength(2));
-        expect(
-          renderer.renderedDocuments.last.storeSubtitle,
-          contains('نسخة إيصال'),
-        );
+        expect(renderer.renderedDocuments.last.bannerText, 'نسخة');
         expect(await db.select(db.sales).get(), hasLength(1));
 
         await _disposeTree(tester);
@@ -660,10 +654,7 @@ void main() {
           findsOneWidget,
         );
         // Still original receipt (first successful print) & still 1 sale row!
-        expect(
-          renderer.renderedDocuments.last.storeSubtitle,
-          isNot(contains('نسخة')),
-        );
+        expect(renderer.renderedDocuments.last.bannerText, isNull);
         expect(await db.select(db.sales).get(), hasLength(1));
 
         await _disposeTree(tester);

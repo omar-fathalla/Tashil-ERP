@@ -16,8 +16,10 @@ class ReceiptDocument {
     required this.totalPiastres,
     this.discountPiastres = 0,
     this.vatPiastres,
+    this.vatLabel = 'يشمل ضريبة ق.م',
     this.paidPiastres,
     this.changePiastres,
+    this.bannerText,
     this.storeSubtitle,
     this.cashierName,
     this.qrData,
@@ -135,9 +137,11 @@ class ReceiptDocument {
   final int subtotalPiastres;
   final int discountPiastres;
   final int? vatPiastres;
+  final String vatLabel;
   final int totalPiastres;
   final int? paidPiastres;
   final int? changePiastres;
+  final String? bannerText;
   final String? qrData;
   final String qrCaption;
   final String footer;
@@ -154,9 +158,11 @@ class ReceiptDocument {
     subtotalPiastres: subtotalPiastres,
     discountPiastres: discountPiastres,
     vatPiastres: vatPiastres,
+    vatLabel: vatLabel,
     totalPiastres: totalPiastres,
     paidPiastres: paidPiastres,
     changePiastres: changePiastres,
+    bannerText: bannerText,
     qrData: qrData,
     qrCaption: qrCaption,
     footer: footer,

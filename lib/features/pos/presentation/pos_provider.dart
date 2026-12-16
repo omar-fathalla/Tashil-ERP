@@ -9,8 +9,11 @@ import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
+import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
+import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
 import 'package:tashil_erp/features/pos/data/pos_local_store.dart';
+import 'package:tashil_erp/features/pos/data/sale_receipt_printer_service.dart';
 import 'package:tashil_erp/features/pos/data/sales_service.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
@@ -18,6 +21,7 @@ import 'package:tashil_erp/features/pos/presentation/pos_cart_controller.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
 import 'package:tashil_erp/features/scanning/camera_scanner_provider.dart';
+import 'package:tashil_erp/features/settings/presentation/settings_provider.dart';
 
 /// Sentinel category filter value showing pinned POS favorite products
 /// (`TAS2-22`).
@@ -170,6 +174,20 @@ final salesServiceProvider = Provider<SalesService>((ref) {
     enabledModules: () => ref.read(enabledModulesProvider),
     scaleBarcodeConfig: () => ref.read(scaleBarcodeConfigProvider),
     now: clock,
+  );
+});
+
+/// Dedicated 58mm thermal sale receipt builder & printer service (`TAS2-24`).
+final saleReceiptPrinterServiceProvider = Provider<SaleReceiptPrinterService>((
+  ref,
+) {
+  return SaleReceiptPrinterService(
+    db: ref.watch(appDatabaseProvider),
+    salesService: ref.watch(salesServiceProvider),
+    settingsRepository: ref.watch(localSettingsRepositoryProvider),
+    renderer: ref.watch(receiptRendererProvider),
+    printer: ref.watch(receiptPrinterProvider),
+    telemetry: ref.watch(telemetryServiceProvider),
   );
 });
 

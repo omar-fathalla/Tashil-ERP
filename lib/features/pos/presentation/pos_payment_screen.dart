@@ -14,19 +14,16 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/errors.dart';
-import 'package:tashil_erp/core/printing/printing_provider.dart';
-import 'package:tashil_erp/core/printing/receipt_printer.dart';
-import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
+import 'package:tashil_erp/features/pos/data/sale_receipt_printer_service.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
 import 'package:tashil_erp/features/pos/domain/payment_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
-import 'package:tashil_erp/features/pos/domain/sale_receipt_builder.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
-import 'package:tashil_erp/features/settings/presentation/settings_provider.dart';
+import 'package:tashil_erp/features/pos/presentation/sale_receipt_preview_sheet.dart';
 
 /// Thermal receipt print status displayed on [PosSaleCompletedView] after the
 /// sale is committed (`AGENTS.md` Rule #10: Commit, then print).
-enum PosSalePrintStatus { printing, printed, failed }
+enum PosSalePrintStatus { printing, printed, skippedAutoPrint, failed }
 
 /// POS checkout payment & change-due screen optimized for one-handed speed on
 /// SUNMI V3 (`360×780` dp portrait, RTL) and two-pane desktop/tablet viewports
@@ -241,15 +238,17 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
     if (!mounted) return;
     unawaited(HapticFeedback.mediumImpact());
 
-    // 3) Print 58mm thermal receipt AFTER commit.
-    await _printCommittedSale(sale);
+    // 3) Print 58mm thermal receipt AFTER commit (respects autoPrintReceipt).
+    await _printCommittedSale(sale, respectAutoPrint: true);
   }
 
-  Future<void> _printCommittedSale(CommittedSale sale) async {
+  Future<void> _printCommittedSale(
+    CommittedSale sale, {
+    bool respectAutoPrint = false,
+  }) async {
     if (!mounted) return;
     final attempt = ++_printAttempts;
     final isCopy = _hasPrintedOnce;
-    final docType = isCopy ? 'sale_receipt_copy' : 'sale_receipt';
 
     setState(() {
       _printStatus = PosSalePrintStatus.printing;
@@ -262,71 +261,35 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
     var printedSuccessfully = false;
 
     try {
-      final renderer = ref.read(receiptRendererProvider);
-      final printer = ref.read(receiptPrinterProvider);
-      final company = ref.read(companyProfileProvider).value;
-      final cashierName = ref
+      final service = ref.read(saleReceiptPrinterServiceProvider);
+      final fallbackCashier = ref
           .read(memberSessionProvider)
           .activeMember
           ?.displayName;
-
-      final document = buildSaleReceiptDocument(
-        sale: sale,
-        company: company,
-        cashierName: cashierName,
+      final result = await service.printSale(
+        sale,
         isCopy: isCopy,
+        respectAutoPrint: respectAutoPrint,
+        attemptCount: attempt,
+        fallbackCashierName: fallbackCashier,
       );
-
-      final metrics = await renderer.renderAndPrint(
-        document: document,
-        printer: printer,
-      );
-      printedSuccessfully = true;
-      nextStatus = PosSalePrintStatus.printed;
-      nextErrorAr = null;
-
-      try {
-        final telemetry = ref.read(telemetryServiceProvider);
-        unawaited(
-          telemetry.logReceiptPrinted(
-            documentType: docType,
-            attemptCount: attempt,
-            durationMs: metrics.totalDuration.inMilliseconds,
-          ),
-        );
-      } on Object {
-        // Telemetry failure must never overwrite a successful print.
-      }
-    } on PrinterException catch (error) {
-      nextStatus = PosSalePrintStatus.failed;
-      nextErrorAr = error.messageAr;
-      try {
-        final telemetry = ref.read(telemetryServiceProvider);
-        unawaited(
-          telemetry.logPrintFailed(
-            documentType: docType,
-            errorCode: error.status.name.toUpperCase(),
-            attemptCount: attempt,
-          ),
-        );
-      } on Object {
-        // Best-effort telemetry.
+      switch (result.outcome) {
+        case SaleReceiptPrintOutcome.printed:
+          printedSuccessfully = true;
+          nextStatus = PosSalePrintStatus.printed;
+          nextErrorAr = null;
+        case SaleReceiptPrintOutcome.skippedAutoPrint:
+          nextStatus = PosSalePrintStatus.skippedAutoPrint;
+          nextErrorAr = null;
+        case SaleReceiptPrintOutcome.failed:
+          nextStatus = PosSalePrintStatus.failed;
+          nextErrorAr =
+              result.errorMessageAr ??
+              'تعذّرت طباعة الإيصال. الفاتورة محفوظة ويمكنك الإعادة.';
       }
     } on Object {
       nextStatus = PosSalePrintStatus.failed;
       nextErrorAr = 'تعذّرت طباعة الإيصال. الفاتورة محفوظة ويمكنك الإعادة.';
-      try {
-        final telemetry = ref.read(telemetryServiceProvider);
-        unawaited(
-          telemetry.logPrintFailed(
-            documentType: docType,
-            errorCode: 'RENDER_OR_PRINT_ERROR',
-            attemptCount: attempt,
-          ),
-        );
-      } on Object {
-        // Best-effort telemetry.
-      }
     } finally {
       // Always leave `printing` state so PopScope and retry/new-sale buttons
       // are never left stuck even if receipt building or printing throws.
@@ -342,6 +305,20 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
     }
   }
 
+  Future<void> _openReceiptPreview(CommittedSale sale) async {
+    final printedInSheet = await SaleReceiptPreviewSheet.show(
+      context,
+      sale: sale,
+      isCopy: _hasPrintedOnce,
+    );
+    if (!mounted || printedInSheet != true) return;
+    setState(() {
+      _hasPrintedOnce = true;
+      _printStatus = PosSalePrintStatus.printed;
+      _printErrorAr = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final committed = _committedSale;
@@ -353,6 +330,16 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
           appBar: AppBar(
             title: const Text('تم البيع'),
             automaticallyImplyLeading: false,
+            actions: [
+              IconButton(
+                key: const Key('pos_preview_receipt_button'),
+                tooltip: 'معاينة الإيصال',
+                onPressed: _printStatus == PosSalePrintStatus.printing
+                    ? null
+                    : () => unawaited(_openReceiptPreview(committed)),
+                icon: const Icon(Icons.receipt_long_outlined),
+              ),
+            ],
           ),
           body: PosSaleCompletedView(
             sale: committed,
@@ -1358,6 +1345,28 @@ class _PrintStatusCard extends StatelessWidget {
               child: Text(
                 'تمت طباعة الإيصال بنجاح.',
                 style: text.bodyMedium?.copyWith(color: sem.onSuccessContainer),
+              ),
+            ),
+          ],
+        ),
+      ),
+      PosSalePrintStatus.skippedAutoPrint => Container(
+        key: const Key('pos_print_status_skipped'),
+        padding: const EdgeInsets.all(TashilSpacing.md),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(TashilRadius.medium),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.print_outlined, color: scheme.onSurfaceVariant),
+            const SizedBox(width: TashilSpacing.sm),
+            Expanded(
+              child: Text(
+                'الطباعة التلقائية متوقفة. يمكنك طباعة الإيصال عند الحاجة.',
+                style: text.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ),
           ],

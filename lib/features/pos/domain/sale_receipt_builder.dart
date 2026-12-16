@@ -10,8 +10,13 @@ import 'package:tashil_erp/features/settings/domain/local_settings_model.dart';
 /// [CommittedSale] (`AGENTS.md` Rule #10: Commit, then print; `TAS2-23`,
 /// `TAS2-24`).
 ///
-/// Uses only the immutable snapshots persisted on [sale] so later catalog or
-/// price changes never alter reprinted receipts (`AGENTS.md` Rule #11).
+/// Uses only the immutable snapshots persisted on [sale] plus read-only store
+/// profile metadata so later catalog or price changes never alter reprinted
+/// receipts (`AGENTS.md` Rule #11).
+///
+/// When [isCopy] is `true`, sets `bannerText` to `'نسخة'` (or
+/// `'نسخة — فاتورة ملغاة'` for voided invoices) so reprinted receipts are
+/// clearly watermarked on 58mm thermal paper (`TAS2-24` AC #2).
 ReceiptDocument buildSaleReceiptDocument({
   required CommittedSale sale,
   CompanyProfileView? company,
@@ -22,16 +27,45 @@ ReceiptDocument buildSaleReceiptDocument({
       ? company!.tradeName.trim()
       : 'تسهيل ERP';
 
-  final subtitleParts = <String>[
-    if (isCopy) '*** نسخة إيصال ***',
+  final branchLineParts = <String>[
     if (company?.branchName != null && company!.branchName!.trim().isNotEmpty)
       company.branchName!.trim(),
+    if (company?.branchPhone != null && company!.branchPhone!.trim().isNotEmpty)
+      company.branchPhone!.trim(),
+  ];
+
+  final regLineParts = <String>[
     if (company?.taxRegistrationNo != null &&
         company!.taxRegistrationNo!.trim().isNotEmpty)
       'الرقم الضريبي ${company.taxRegistrationNo!.trim()}',
+    if (company?.commercialRegisterNo != null &&
+        company!.commercialRegisterNo!.trim().isNotEmpty)
+      'س.ت ${company.commercialRegisterNo!.trim()}',
+  ];
+
+  final subtitleParts = <String>[
+    if (company?.receiptHeader != null &&
+        company!.receiptHeader!.trim().isNotEmpty)
+      company.receiptHeader!.trim(),
+    if (branchLineParts.isNotEmpty) branchLineParts.join(' · '),
+    if (company?.addressFormatted != null &&
+        company!.addressFormatted!.trim().isNotEmpty)
+      company.addressFormatted!.trim(),
+    if (regLineParts.isNotEmpty) regLineParts.join(' · '),
     if (sale.customerId != null && sale.customerId != kCashCustomerId)
       'العميل: ${sale.customerName}',
   ];
+
+  final String? bannerText;
+  if (isCopy && sale.isVoided) {
+    bannerText = 'نسخة — فاتورة ملغاة';
+  } else if (isCopy) {
+    bannerText = 'نسخة';
+  } else if (sale.isVoided) {
+    bannerText = 'فاتورة ملغاة';
+  } else {
+    bannerText = null;
+  }
 
   final receiptLines = <ReceiptLine>[
     for (final line in sale.items)
@@ -63,6 +97,7 @@ ReceiptDocument buildSaleReceiptDocument({
   return ReceiptDocument(
     storeName: storeName,
     storeSubtitle: subtitleParts.isEmpty ? null : subtitleParts.join('\n'),
+    bannerText: bannerText,
     invoiceNo: sale.invoiceNo,
     dateTime: formatCairoTimestamp(sale.deviceTimeMs),
     cashierName: cashierName?.trim().isEmpty == true
@@ -72,6 +107,7 @@ ReceiptDocument buildSaleReceiptDocument({
     subtotalPiastres: sale.subTotal,
     discountPiastres: sale.discount,
     vatPiastres: sale.tax > 0 ? sale.tax : null,
+    vatLabel: sale.pricesIncludeVat ? 'يشمل ضريبة ق.م' : 'ضريبة ق.م',
     totalPiastres: sale.total,
     paidPiastres: sale.paidTotal,
     changePiastres: sale.changeDue,
