@@ -403,15 +403,22 @@ void main() {
           findsNothing,
         );
 
-        // Switch to `الكل` -> reveals both invoices.
+        // Switch to `الكل` -> reveals both invoices, then back to `اليوم`.
         await tester.tap(find.text('الكل'));
         await tester.pumpAndSettle();
         expect(
           find.byKey(Key('sale_history_card_${seeded.yesterdaySale.id}')),
           findsOneWidget,
         );
+        await tester.tap(find.text('اليوم'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(Key('sale_history_card_${seeded.yesterdaySale.id}')),
+          findsNothing,
+        );
 
-        // Search by yesterday's invoice QR URI -> filters down to yesterday's.
+        // Entering yesterday's QR URI while on `اليوم` auto-switches to `الكل`
+        // and resolves yesterday's invoice directly via SQL WHERE before LIMIT.
         await tester.enterText(
           find.byKey(const Key('sales_history_search_field')),
           'tashil://inv/${seeded.yesterdaySale.invoiceNo}?total=4500',
@@ -425,6 +432,19 @@ void main() {
           find.byKey(Key('sale_history_card_${seeded.todaySale.id}')),
           findsNothing,
         );
+
+        // SQL WHERE applies before LIMIT (limit: 1 still finds older sale).
+        final limitedSearch = await tester.runAsync(
+          () => SalesService(db)
+              .watchSales(
+                branchId: _branchId,
+                searchQuery: seeded.yesterdaySale.invoiceNo,
+                limit: 1,
+              )
+              .first,
+        );
+        expect(limitedSearch, hasLength(1));
+        expect(limitedSearch!.single.id, seeded.yesterdaySale.id);
 
         // Tap old invoice -> opens details -> tap `إعادة طباعة` -> copy print!
         await tester.tap(

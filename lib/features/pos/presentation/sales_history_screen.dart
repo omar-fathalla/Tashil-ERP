@@ -149,9 +149,18 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                     controller: _searchController,
                     leadingIcon: Icons.search,
                     clearable: true,
-                    onChanged: (value) => ref
-                        .read(salesHistoryQueryProvider.notifier)
-                        .update(value),
+                    onChanged: (value) {
+                      if (value.trim().startsWith('tashil://inv/') &&
+                          ref.read(salesHistoryRangeProvider) !=
+                              SalesHistoryRange.all) {
+                        ref
+                            .read(salesHistoryRangeProvider.notifier)
+                            .select(SalesHistoryRange.all);
+                      }
+                      ref
+                          .read(salesHistoryQueryProvider.notifier)
+                          .update(value);
+                    },
                   ),
                 ],
               ),
