@@ -113,7 +113,6 @@ final Provider<bool> canViewAllShiftsHistoryProvider = Provider<bool>((ref) {
 final Provider<ShiftZReportPrinterService> shiftZReportPrinterServiceProvider =
     Provider<ShiftZReportPrinterService>((ref) {
       return ShiftZReportPrinterService(
-        db: ref.watch(appDatabaseProvider),
         shiftService: ref.watch(shiftServiceProvider),
         settingsRepository: ref.watch(localSettingsRepositoryProvider),
         renderer: ref.watch(receiptRendererProvider),

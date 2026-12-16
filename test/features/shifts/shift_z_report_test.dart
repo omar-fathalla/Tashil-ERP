@@ -21,6 +21,7 @@ import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
+import 'package:tashil_erp/core/design/widgets/z_report_preview.dart';
 import 'package:tashil_erp/core/printing/fake_receipt_printer.dart';
 import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
@@ -76,7 +77,9 @@ class _FixedMemberSessionNotifier extends MemberSessionNotifier {
 }
 
 class _InstantReceiptRenderer extends ReceiptRenderer {
-  const new();
+  new([this.renderedWidgets]);
+
+  final List<Widget>? renderedWidgets;
 
   @override
   Future<ReceiptRasterResult> renderWidget(
@@ -84,12 +87,48 @@ class _InstantReceiptRenderer extends ReceiptRenderer {
     double width = 384,
     double pixelRatio = 1.0,
     ThemeData? theme,
-  }) async => ReceiptRasterResult(
-    pngBytes: Uint8List.fromList(const <int>[0x89, 0x50, 0x4E, 0x47]),
-    widthPx: width.toInt(),
-    heightPx: 500,
-    renderDuration: Duration.zero,
-  );
+  }) async {
+    renderedWidgets?.add(widget);
+    return ReceiptRasterResult(
+      pngBytes: Uint8List.fromList(const <int>[0x89, 0x50, 0x4E, 0x47]),
+      widthPx: width.toInt(),
+      heightPx: 500,
+      renderDuration: Duration.zero,
+    );
+  }
+}
+
+/// Fake printer whose [printBitmap] succeeds, while a configurable post-print
+/// step ([feed] or [cut]) throws [PrinterException] once.
+class _PostBitmapFailReceiptPrinter extends FakeReceiptPrinter {
+  new({this.failFeedOnce = false, this.failCutOnce = false});
+
+  bool failFeedOnce;
+  bool failCutOnce;
+
+  @override
+  Future<void> feed({int lines = 3}) async {
+    if (failFeedOnce) {
+      failFeedOnce = false;
+      throw const PrinterException(
+        status: ReceiptPrinterStatus.error,
+        messageAr: 'تعذّر سحب الورق بعد الطباعة.',
+      );
+    }
+    await super.feed(lines: lines);
+  }
+
+  @override
+  Future<void> cut() async {
+    if (failCutOnce) {
+      failCutOnce = false;
+      throw const PrinterException(
+        status: ReceiptPrinterStatus.error,
+        messageAr: 'تعذّر قص الورق بعد الطباعة.',
+      );
+    }
+    await super.cut();
+  }
 }
 
 Future<({Member owner, Member cashier, Member cashier2, List<Role> roles})>
@@ -259,6 +298,7 @@ Future<void> _pumpShiftApp(
   required List<Role> roles,
   required FakeReceiptPrinter printer,
   required Widget home,
+  ReceiptRenderer? renderer,
 }) async {
   tester.view.physicalSize = const Size(360, 780);
   tester.view.devicePixelRatio = 1.0;
@@ -304,7 +344,7 @@ Future<void> _pumpShiftApp(
           () => _FixedMemberSessionNotifier(activeMember, allMembers),
         ),
         receiptRendererProvider.overrideWithValue(
-          const _InstantReceiptRenderer(),
+          renderer ?? _InstantReceiptRenderer(),
         ),
         receiptPrinterProvider.overrideWithValue(printer),
       ],
@@ -440,7 +480,6 @@ void main() {
       // 7) Print original Z-Report and reprint copy on FakeReceiptPrinter.
       final printer = FakeReceiptPrinter();
       final printerService = ShiftZReportPrinterService(
-        db: db,
         shiftService: shiftService,
         settingsRepository: DriftLocalSettingsRepository(db),
         renderer: const ReceiptRenderer(),
@@ -492,9 +531,82 @@ void main() {
         () => printerService.reprintZReportByShiftId(closed.id),
       );
       expect(failedResult!.isFailed, isTrue);
+      expect(failedResult.bitmapSent, isFalse);
       expect(failedResult.printerStatus, ReceiptPrinterStatus.outOfPaper);
       expect(failedResult.errorMessageAr, isNotEmpty);
       expect(printer.printedBitmaps, hasLength(2));
+    });
+
+    test('marks original as printed once printBitmap succeeds so retry after '
+        'cut/feed failure always prints a COPY (نسخة)', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _seedDb(db);
+      final shiftService = ShiftService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+
+      final shift = await shiftService.openShift(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _cashierId,
+        openingCash: 25000,
+      );
+      final closed = await shiftService.closeShift(
+        shiftId: shift.id,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _cashierId,
+        countedCash: 25000,
+      );
+
+      final rendered = <Widget>[];
+      final printer = _PostBitmapFailReceiptPrinter(failCutOnce: true);
+      final printerService = ShiftZReportPrinterService(
+        shiftService: shiftService,
+        settingsRepository: DriftLocalSettingsRepository(db),
+        renderer: _InstantReceiptRenderer(rendered),
+        printer: printer,
+      );
+
+      // First attempt: printBitmap succeeds, cut() throws -> failed with
+      // bitmapSent == true and original marked as printed.
+      final first = await printerService.printZReport(closed);
+      expect(first.isFailed, isTrue);
+      expect(first.bitmapSent, isTrue);
+      expect(first.isCopy, isFalse);
+      expect(printerService.hasSentOriginalForShift(closed.id), isTrue);
+      expect(printer.printedBitmaps, hasLength(1));
+      expect((rendered.single as ShiftZReportPreview).isCopy, isFalse);
+
+      // Retry without passing isCopy -> service automatically forces COPY
+      // watermark ('نسخة'), never printing a second original.
+      final retry = await printerService.printZReport(closed);
+      expect(retry.isPrinted, isTrue);
+      expect(retry.bitmapSent, isTrue);
+      expect(retry.isCopy, isTrue);
+      expect(retry.report!.isCopy, isTrue);
+      expect(printer.printedBitmaps, hasLength(2));
+      expect((rendered[1] as ShiftZReportPreview).isCopy, isTrue);
+
+      // Also verify feed() failure after printBitmap marks original printed.
+      final rendered2 = <Widget>[];
+      final feedFailPrinter = _PostBitmapFailReceiptPrinter(failFeedOnce: true);
+      final printerService2 = ShiftZReportPrinterService(
+        shiftService: shiftService,
+        settingsRepository: DriftLocalSettingsRepository(db),
+        renderer: _InstantReceiptRenderer(rendered2),
+        printer: feedFailPrinter,
+      );
+      final firstFeedFail = await printerService2.printZReport(closed);
+      expect(firstFeedFail.isFailed, isTrue);
+      expect(firstFeedFail.bitmapSent, isTrue);
+      expect(firstFeedFail.isCopy, isFalse);
+      final secondFeedOk = await printerService2.printZReport(closed);
+      expect(secondFeedOk.isPrinted, isTrue);
+      expect(secondFeedOk.isCopy, isTrue);
+      expect((rendered2[1] as ShiftZReportPreview).isCopy, isTrue);
     });
   });
 
@@ -586,6 +698,7 @@ void main() {
           simulatedStatus: ReceiptPrinterStatus.outOfPaper,
         );
 
+        final rendered = <Widget>[];
         await _pumpShiftApp(
           tester,
           db: db,
@@ -593,6 +706,7 @@ void main() {
           allMembers: [seeded.owner, seeded.cashier, seeded.cashier2],
           roles: seeded.roles,
           printer: printer,
+          renderer: _InstantReceiptRenderer(rendered),
           home: CloseShiftScreen(shift: openShift),
         );
 
@@ -606,8 +720,12 @@ void main() {
           findsOneWidget,
         );
         expect(printer.printedBitmaps, isEmpty);
+        // Pre-print failure -> original was never printed, button stays
+        // `طباعة Z`.
+        expect(find.text('طباعة Z'), findsOneWidget);
 
-        // Restore paper and retry -> prints cleanly with still only 1 close.
+        // Restore paper and retry -> prints original (isCopy == false) cleanly
+        // with still only 1 close.
         printer.simulatedStatus = ReceiptPrinterStatus.ready;
         await tester.tap(find.byKey(const Key('close_shift_reprint_z_button')));
         await tester.pumpAndSettle();
@@ -616,10 +734,72 @@ void main() {
           find.byKey(const Key('close_shift_printed_banner')),
           findsOneWidget,
         );
+        expect(find.text('تمت طباعة تقرير Z بنجاح.'), findsOneWidget);
         expect(printer.printedBitmaps, hasLength(1));
+        expect((rendered.single as ShiftZReportPreview).isCopy, isFalse);
         expect(await db.select(db.shiftCloses).get(), hasLength(1));
       },
     );
+
+    testWidgets('post-print cut failure marks original as printed so retry on '
+        'CloseShiftScreen prints as a COPY (نسخة)', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
+        await db.close();
+      });
+      final seeded = await _seedDb(db);
+      final shiftService = ShiftService(
+        db,
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+      final openShift = await shiftService.openShift(
+        branchId: _branchId,
+        deviceId: _deviceId,
+        createdBy: _cashierId,
+        openingCash: 20000,
+      );
+      final printer = _PostBitmapFailReceiptPrinter(failCutOnce: true);
+      final rendered = <Widget>[];
+
+      await _pumpShiftApp(
+        tester,
+        db: db,
+        activeMember: seeded.cashier,
+        allMembers: [seeded.owner, seeded.cashier, seeded.cashier2],
+        roles: seeded.roles,
+        printer: printer,
+        renderer: _InstantReceiptRenderer(rendered),
+        home: CloseShiftScreen(shift: openShift),
+      );
+
+      await tester.tap(find.byKey(const Key('close_shift_confirm_button')));
+      await tester.pumpAndSettle();
+
+      // Bitmap was already sent before cut() threw -> error banner shown,
+      // button flips to `إعادة الطباعة`, and 1 original bitmap was sent.
+      expect(
+        find.byKey(const Key('close_shift_print_error_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('إعادة الطباعة'), findsOneWidget);
+      expect(printer.printedBitmaps, hasLength(1));
+      expect((rendered.single as ShiftZReportPreview).isCopy, isFalse);
+
+      // Retry prints a watermarked COPY ('نسخة'), never a second original.
+      await tester.tap(find.byKey(const Key('close_shift_reprint_z_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('close_shift_printed_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('تمت طباعة نسخة تقرير Z.'), findsOneWidget);
+      expect(printer.printedBitmaps, hasLength(2));
+      expect((rendered[1] as ShiftZReportPreview).isCopy, isTrue);
+      expect(await db.select(db.shiftCloses).get(), hasLength(1));
+    });
 
     testWidgets('manager sees all cashiers shifts, filters by variance, opens '
         'Z-Report + 58mm preview, and reprints; cashier sees own only', (
