@@ -699,8 +699,89 @@ class ShiftService {
     );
   }
 
+  /// Returns a single shift (open or closed) by [shiftId], or `null` if not
+  /// found (`TAS2-45`).
+  Future<ShiftView?> getShiftById(String shiftId) async {
+    final openRow =
+        await (_db.select(_db.shifts)..where(
+              (t) =>
+                  t.id.equals(shiftId) &
+                  t.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ))
+            .getSingleOrNull();
+    if (openRow == null) return null;
+    final closeRow = await _activeCloseForShift(shiftId);
+    return _mapShift(openRow, closeRow);
+  }
+
+  /// Computes a complete immutable [ShiftZReportData] for [shiftId]
+  /// (`TAS2-45`), aggregating sales by payment method, returns, discounts,
+  /// expenses, manual cash-drawer movements, and expected/counted/variance
+  /// figures from Drift.
+  Future<ShiftZReportData> buildZReportData(
+    String shiftId, {
+    required String storeName,
+    String? storeSubtitle,
+    bool isCopy = false,
+  }) async {
+    final shift = await getShiftById(shiftId);
+    if (shift == null) {
+      throw const ShiftException(
+        'الوردية غير موجودة.',
+        code: 'shift_not_found',
+      );
+    }
+    final summary = await getShiftCashSummary(shiftId);
+    final movements = await getCashMovementsForShift(shiftId);
+
+    String? closedByName;
+    if (shift.closedBy != null) {
+      final closer = await (_db.select(
+        _db.members,
+      )..where((t) => t.id.equals(shift.closedBy!))).getSingleOrNull();
+      final name = closer?.displayName.trim();
+      if (name != null && name.isNotEmpty) {
+        closedByName = name;
+      }
+    }
+
+    // Preserve any expenses recorded on the immutable shiftClose snapshot.
+    final effectiveSummary = ShiftCashSummary(
+      openingCash: shift.openingCash,
+      cashSalesNet: summary.cashSalesNet,
+      cardSales: summary.cardSales,
+      walletSales: summary.walletSales,
+      creditSales: summary.creditSales,
+      discountsTotal: summary.discountsTotal,
+      taxTotal: summary.taxTotal,
+      cashRefunds: summary.cashRefunds,
+      cardRefunds: summary.cardRefunds,
+      walletRefunds: summary.walletRefunds,
+      creditRefunds: summary.creditRefunds,
+      cashIn: summary.cashIn,
+      cashOut: summary.cashOut,
+      cashExpenses: shift.cashExpenses,
+      salesCount: summary.salesCount,
+      returnsCount: summary.returnsCount,
+      voidsCount: summary.voidsCount,
+      partialReturnsCount: summary.partialReturnsCount,
+      cashInCount: summary.cashInCount,
+      cashOutCount: summary.cashOutCount,
+    );
+
+    return ShiftZReportData(
+      shift: shift,
+      summary: effectiveSummary,
+      storeName: storeName,
+      storeSubtitle: storeSubtitle,
+      closedByName: closedByName,
+      movements: movements,
+      isCopy: isCopy,
+    );
+  }
+
   /// Computes the current [ShiftCashSummary] for [shiftId] from immutable
-  /// `sales` and `sale_returns` rows linked to [shiftId].
+  /// `sales`, `sale_returns`, and `cash_movements` rows linked to [shiftId].
   Future<ShiftCashSummary> getShiftCashSummary(String shiftId) async {
     final shiftRow = await (_db.select(
       _db.shifts,
@@ -769,8 +850,12 @@ class ShiftService {
     var cardSales = 0;
     var walletSales = 0;
     var creditSales = 0;
+    var discountsTotal = 0;
+    var salesTaxTotal = 0;
 
     for (final s in saleRows) {
+      discountsTotal += s.discount;
+      salesTaxTotal += s.tax;
       var remainingChange = s.changeDue;
       final payments = _decodePayments(s.paymentsJson);
       for (final p in payments) {
@@ -797,8 +882,18 @@ class ShiftService {
     var cashRefunds = 0;
     var cardRefunds = 0;
     var walletRefunds = 0;
+    var creditRefunds = 0;
+    var returnsTaxTotal = 0;
+    var voidsCount = 0;
+    var partialReturnsCount = 0;
 
     for (final r in returnRows) {
+      returnsTaxTotal += r.tax;
+      if (r.kind == 'void') {
+        voidsCount++;
+      } else {
+        partialReturnsCount++;
+      }
       final refunds = _decodeRefunds(r.refundsJson, r.refundMethod, r.total);
       for (final ref in refunds) {
         if (ref.amount <= 0) continue;
@@ -810,19 +905,23 @@ class ShiftService {
           case SalePaymentMethod.wallet:
             walletRefunds += ref.amount;
           case SalePaymentMethod.credit:
-            break;
+            creditRefunds += ref.amount;
         }
       }
     }
 
     var cashIn = 0;
     var cashOut = 0;
+    var cashInCount = 0;
+    var cashOutCount = 0;
     for (final m in movementRows) {
       if (m.amount <= 0) continue;
       if (m.type == CashMovementType.cashOut.code) {
         cashOut += m.amount;
+        cashOutCount++;
       } else if (m.type == CashMovementType.cashIn.code) {
         cashIn += m.amount;
+        cashInCount++;
       }
     }
 
@@ -832,13 +931,20 @@ class ShiftService {
       cardSales: cardSales,
       walletSales: walletSales,
       creditSales: creditSales,
+      discountsTotal: discountsTotal,
+      taxTotal: salesTaxTotal - returnsTaxTotal,
       cashRefunds: cashRefunds,
       cardRefunds: cardRefunds,
       walletRefunds: walletRefunds,
+      creditRefunds: creditRefunds,
       cashIn: cashIn,
       cashOut: cashOut,
       salesCount: saleRows.length,
       returnsCount: returnRows.length,
+      voidsCount: voidsCount,
+      partialReturnsCount: partialReturnsCount,
+      cashInCount: cashInCount,
+      cashOutCount: cashOutCount,
     );
   }
 

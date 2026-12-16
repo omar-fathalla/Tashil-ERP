@@ -51,14 +51,21 @@ class ShiftCashSummary {
     this.cardSales = 0,
     this.walletSales = 0,
     this.creditSales = 0,
+    this.discountsTotal = 0,
+    this.taxTotal = 0,
     this.cashRefunds = 0,
     this.cardRefunds = 0,
     this.walletRefunds = 0,
+    this.creditRefunds = 0,
     this.cashIn = 0,
     this.cashOut = 0,
     this.cashExpenses = 0,
     this.salesCount = 0,
     this.returnsCount = 0,
+    this.voidsCount = 0,
+    this.partialReturnsCount = 0,
+    this.cashInCount = 0,
+    this.cashOutCount = 0,
   });
 
   final int openingCash;
@@ -69,10 +76,18 @@ class ShiftCashSummary {
   final int walletSales;
   final int creditSales;
 
+  /// Total line + invoice discounts across committed sales in this shift,
+  /// in integer piastres (`TAS2-45`).
+  final int discountsTotal;
+
+  /// Net VAT across committed sales minus returns in this shift, in piastres.
+  final int taxTotal;
+
   /// Cash refunded from the drawer on voids and partial returns, piastres.
   final int cashRefunds;
   final int cardRefunds;
   final int walletRefunds;
+  final int creditRefunds;
 
   /// Manual drawer deposits (`cash_in`, `TAS2-44`), piastres.
   final int cashIn;
@@ -85,6 +100,10 @@ class ShiftCashSummary {
 
   final int salesCount;
   final int returnsCount;
+  final int voidsCount;
+  final int partialReturnsCount;
+  final int cashInCount;
+  final int cashOutCount;
 
   /// Expected cash inside the physical drawer in integer piastres:
   /// `openingCash + cashSalesNet - cashRefunds + cashIn - cashOut`
@@ -101,7 +120,8 @@ class ShiftCashSummary {
   int get grossSales => cashSalesNet + cardSales + walletSales + creditSales;
 
   /// Total refunds across all tenders, in piastres.
-  int get totalRefunds => cashRefunds + cardRefunds + walletRefunds;
+  int get totalRefunds =>
+      cashRefunds + cardRefunds + walletRefunds + creditRefunds;
 
   /// Net sales across all tenders after returns, in piastres.
   int get netSales => grossSales - totalRefunds;
@@ -218,6 +238,58 @@ class CashMovementView {
   final int deviceTimeMs;
   final String businessDay;
   final String syncStatus;
+}
+
+/// Complete immutable end-of-shift Z-Report payload (`TAS2-45`), combining
+/// `shifts/{id}`, `shiftCloses/{id}`, linked `sales`, `sale_returns`, and
+/// `cash_movements` in integer piastres.
+@immutable
+class ShiftZReportData {
+  const new({
+    required this.shift,
+    required this.summary,
+    required this.storeName,
+    this.storeSubtitle,
+    this.closedByName,
+    this.movements = const <CashMovementView>[],
+    this.isCopy = false,
+  });
+
+  final ShiftView shift;
+  final ShiftCashSummary summary;
+  final String storeName;
+  final String? storeSubtitle;
+  final String? closedByName;
+  final List<CashMovementView> movements;
+  final bool isCopy;
+
+  /// Deterministic Z-Report code printed on the 58mm slip (Western ASCII).
+  String get reportNo {
+    final suffix = shift.id.length >= 6
+        ? shift.id.substring(shift.id.length - 6)
+        : shift.id;
+    return 'Z-${shift.businessDay}-$suffix';
+  }
+
+  /// Expected drawer cash from the immutable close snapshot when closed, or
+  /// live summary otherwise.
+  int get expectedCash => shift.expectedCash ?? summary.expectedCash;
+
+  /// Actual counted drawer cash from the close snapshot (0 if not yet closed).
+  int get countedCash => shift.countedCash ?? 0;
+
+  /// Variance (`countedCash - expectedCash`): `< 0` shortage, `> 0` overage.
+  int get difference => shift.difference ?? (countedCash - expectedCash);
+
+  ShiftZReportData copyWith({bool? isCopy}) => ShiftZReportData(
+    shift: shift,
+    summary: summary,
+    storeName: storeName,
+    storeSubtitle: storeSubtitle,
+    closedByName: closedByName,
+    movements: movements,
+    isCopy: isCopy ?? this.isCopy,
+  );
 }
 
 /// Computes the exact integer piastre sum of banknote denomination counts

@@ -21,6 +21,9 @@ import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
+import 'package:tashil_erp/core/printing/fake_receipt_printer.dart';
+import 'package:tashil_erp/core/printing/printing_provider.dart';
+import 'package:tashil_erp/core/printing/receipt_renderer.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/pos/data/sales_service.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
@@ -225,6 +228,23 @@ Future<({Member owner, Member cashier, List<Role> roles})> _seedShiftDb(
   return (owner: owner, cashier: cashier, roles: roles);
 }
 
+class _InstantReceiptRenderer extends ReceiptRenderer {
+  const new();
+
+  @override
+  Future<ReceiptRasterResult> renderWidget(
+    Widget widget, {
+    double width = 384,
+    double pixelRatio = 1.0,
+    ThemeData? theme,
+  }) async => ReceiptRasterResult(
+    pngBytes: Uint8List.fromList(const <int>[0x89, 0x50, 0x4E, 0x47]),
+    widthPx: width.toInt(),
+    heightPx: 500,
+    renderDuration: Duration.zero,
+  );
+}
+
 Future<void> _pumpApp(
   WidgetTester tester, {
   required AppDatabase db,
@@ -269,6 +289,10 @@ Future<void> _pumpApp(
         memberSessionProvider.overrideWith(
           () => _FixedMemberSessionNotifier(activeMember, allMembers),
         ),
+        receiptRendererProvider.overrideWithValue(
+          const _InstantReceiptRenderer(),
+        ),
+        receiptPrinterProvider.overrideWithValue(FakeReceiptPrinter()),
       ],
       child: MaterialApp(
         locale: TashilLocale.arabic,

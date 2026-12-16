@@ -10,11 +10,14 @@ import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
+import 'package:tashil_erp/core/design/widgets/snackbars.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/features/pos/domain/payment_models.dart';
+import 'package:tashil_erp/features/shifts/data/shift_z_report_printer_service.dart';
 import 'package:tashil_erp/features/shifts/domain/shift_models.dart';
 import 'package:tashil_erp/features/shifts/presentation/cash_movement_sheet.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
+import 'package:tashil_erp/features/shifts/presentation/shift_z_report_screen.dart';
 
 /// Cash-drawer & shifts hub screen (`TAS2-35`, SUNMI V3 360dp RTL + wide):
 /// - Shows the active open shift (opening float, cash sales, cash refunds,
@@ -90,27 +93,147 @@ class ShiftScreen extends ConsumerWidget {
                               unawaited(showOpenShiftSheet(context)),
                         ),
                       const SizedBox(height: TashilSpacing.lg),
-                      Text(
-                        'الورديات السابقة',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: TashilSpacing.sm),
-                      if (closedHistory.isEmpty)
-                        const EmptyState(
-                          key: Key('shift_history_empty'),
-                          icon: Icons.history_outlined,
-                          title: 'لا توجد ورديات مغلقة بعد.',
-                        )
-                      else
-                        for (final past in closedHistory) ...[
-                          _ClosedShiftCard(shift: past),
-                          const SizedBox(height: TashilSpacing.sm),
-                        ],
+                      _ShiftHistorySection(closedHistory: closedHistory),
                     ],
                   );
                 },
               ),
       ),
+    );
+  }
+}
+
+enum _ShiftHistoryFilter {
+  all('الكل'),
+  shortage('بعجز'),
+  overage('بزيادة'),
+  exact('مطابقة');
+
+  new(this.labelAr);
+  final String labelAr;
+}
+
+class _ShiftHistorySection extends ConsumerStatefulWidget {
+  const new({required this.closedHistory});
+
+  final List<ShiftView> closedHistory;
+
+  @override
+  ConsumerState<_ShiftHistorySection> createState() =>
+      _ShiftHistorySectionState();
+}
+
+class _ShiftHistorySectionState extends ConsumerState<_ShiftHistorySection> {
+  _ShiftHistoryFilter _filter = _ShiftHistoryFilter.all;
+  String? _reprintingShiftId;
+
+  Future<void> _reprintFromHistory(ShiftView shift) async {
+    if (_reprintingShiftId != null) return;
+    setState(() => _reprintingShiftId = shift.id);
+    final result = await ref
+        .read(shiftZReportPrinterServiceProvider)
+        .printZReport(shift, isCopy: true);
+    if (!mounted) return;
+    setState(() => _reprintingShiftId = null);
+    if (result.isPrinted) {
+      unawaited(HapticFeedback.mediumImpact());
+      showTashilSnackBar(context, 'تمت طباعة نسخة تقرير Z بنجاح.');
+    } else {
+      showTashilSnackBar(
+        context,
+        result.errorMessageAr ?? 'تعذّرت طباعة تقرير Z.',
+      );
+    }
+  }
+
+  void _openZReportDetail(ShiftView shift) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => ShiftZReportScreen(shift: shift)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canViewAll = ref.watch(canViewAllShiftsHistoryProvider);
+    final activeMemberId = ref.watch(
+      memberSessionProvider.select((s) => s.activeMember?.id),
+    );
+
+    // Managers/owners/accountants see the full branch archive across all
+    // cashiers (`TAS2-45` AC #3); cashiers only see their own closed shifts.
+    final scoped = canViewAll || activeMemberId == null
+        ? widget.closedHistory
+        : widget.closedHistory
+              .where((s) => s.openedBy == activeMemberId)
+              .toList(growable: false);
+
+    final filtered = scoped
+        .where((s) {
+          final diff = s.difference ?? 0;
+          return switch (_filter) {
+            _ShiftHistoryFilter.all => true,
+            _ShiftHistoryFilter.shortage => diff < 0,
+            _ShiftHistoryFilter.overage => diff > 0,
+            _ShiftHistoryFilter.exact => diff == 0,
+          };
+        })
+        .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                canViewAll ? 'سجل الورديات السابقة' : 'الورديات السابقة',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            if (canViewAll && scoped.isNotEmpty)
+              Text(
+                '${filtered.length} وردية',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+        if (canViewAll && scoped.isNotEmpty) ...[
+          const SizedBox(height: TashilSpacing.xs),
+          Wrap(
+            key: const Key('shift_history_filters'),
+            spacing: TashilSpacing.xs,
+            runSpacing: TashilSpacing.xs,
+            children: [
+              for (final f in _ShiftHistoryFilter.values)
+                ChoiceChip(
+                  key: Key('shift_filter_${f.name}'),
+                  label: Text(f.labelAr),
+                  selected: _filter == f,
+                  onSelected: (_) => setState(() => _filter = f),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: TashilSpacing.sm),
+        if (filtered.isEmpty)
+          const EmptyState(
+            key: Key('shift_history_empty'),
+            icon: Icons.history_outlined,
+            title: 'لا توجد ورديات مغلقة بعد.',
+          )
+        else
+          for (final past in filtered) ...[
+            _ClosedShiftCard(
+              shift: past,
+              isPrinting: _reprintingShiftId == past.id,
+              onTap: () => _openZReportDetail(past),
+              onReprint: () => unawaited(_reprintFromHistory(past)),
+            ),
+            const SizedBox(height: TashilSpacing.sm),
+          ],
+      ],
     );
   }
 }
@@ -405,9 +528,17 @@ class _ActiveShiftCard extends ConsumerWidget {
 }
 
 class _ClosedShiftCard extends StatelessWidget {
-  const new({required this.shift});
+  const new({
+    required this.shift,
+    required this.onTap,
+    required this.onReprint,
+    this.isPrinting = false,
+  });
 
   final ShiftView shift;
+  final VoidCallback onTap;
+  final VoidCallback onReprint;
+  final bool isPrinting;
 
   @override
   Widget build(BuildContext context) {
@@ -418,51 +549,84 @@ class _ClosedShiftCard extends StatelessWidget {
     return Card(
       key: Key('closed_shift_card_${shift.id}'),
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(TashilSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: TashilSpacing.xs,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(shift.cashierName, style: text.titleSmall),
-                      Text(
-                        '${formatCairoTimestamp(shift.openedAtMs)} — '
-                        '${formatCairoTimestamp(shift.closedAtMs!)}',
-                        style: text.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(TashilSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: TashilSpacing.xs,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(shift.cashierName, style: text.titleSmall),
+                        Text(
+                          '${formatCairoTimestamp(shift.openedAtMs)} — '
+                          '${formatCairoTimestamp(shift.closedAtMs!)}',
+                          style: text.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _DifferenceBadge(differencePiastres: diff),
+                ],
+              ),
+              _ShiftMetricRow(
+                label: 'الرصيد الافتتاحي',
+                piastres: shift.openingCash,
+              ),
+              _ShiftMetricRow(
+                label: 'المتوقع في الدرج',
+                piastres: shift.expectedCash ?? 0,
+              ),
+              _ShiftMetricRow(
+                label: 'الفعلي بالعد',
+                piastres: shift.countedCash ?? 0,
+              ),
+              Row(
+                children: [
+                  TextButton.icon(
+                    key: Key('reprint_shift_z_${shift.id}'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TashilSpacing.xs,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: isPrinting ? null : onReprint,
+                    icon: isPrinting
+                        ? const LoadingIndicator(size: 24)
+                        : const Icon(Icons.print_outlined, size: 18),
+                    label: const Text(
+                      'طباعة Z',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: TashilSpacing.xs),
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SyncStatusLabel(
+                          _parseSyncState(shift.effectiveSyncStatus),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-                _DifferenceBadge(differencePiastres: diff),
-              ],
-            ),
-            _ShiftMetricRow(
-              label: 'الرصيد الافتتاحي',
-              piastres: shift.openingCash,
-            ),
-            _ShiftMetricRow(
-              label: 'المتوقع في الدرج',
-              piastres: shift.expectedCash ?? 0,
-            ),
-            _ShiftMetricRow(
-              label: 'الفعلي بالعد',
-              piastres: shift.countedCash ?? 0,
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                SyncStatusLabel(_parseSyncState(shift.effectiveSyncStatus)),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1028,22 +1192,80 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   }
 }
 
-/// Post-close summary view showing expected vs actual drawer cash and variance
-/// (`TAS2-35`, ready for Z-report printing in `TAS2-45`).
-class ShiftClosedSummaryView extends StatelessWidget {
-  const new({super.key, required this.shift, required this.onDone});
+/// Post-close summary view that commits first, then automatically prints the
+/// 58mm Z-Report (`TAS2-45` AC #1 & #2, `AGENTS.md` Rule #10) and allows clean
+/// reprinting without ever losing or duplicating the shift close.
+class ShiftClosedSummaryView extends ConsumerStatefulWidget {
+  const new({
+    super.key,
+    required this.shift,
+    required this.onDone,
+    this.autoPrint = true,
+  });
 
   final ShiftView shift;
   final VoidCallback onDone;
+  final bool autoPrint;
+
+  @override
+  ConsumerState<ShiftClosedSummaryView> createState() =>
+      _ShiftClosedSummaryViewState();
+}
+
+class _ShiftClosedSummaryViewState
+    extends ConsumerState<ShiftClosedSummaryView> {
+  bool _isPrinting = false;
+  bool _hasPrintedOnce = false;
+  int _printAttempts = 0;
+  ShiftZReportPrintResult? _lastPrintResult;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoPrint) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_printZReport(isCopy: false));
+      });
+    }
+  }
+
+  Future<void> _printZReport({required bool isCopy}) async {
+    if (_isPrinting) return;
+    setState(() {
+      _isPrinting = true;
+      _printAttempts++;
+    });
+
+    final result = await ref
+        .read(shiftZReportPrinterServiceProvider)
+        .printZReport(
+          widget.shift,
+          isCopy: isCopy,
+          attemptCount: _printAttempts,
+          prebuiltReport: _lastPrintResult?.report,
+        );
+    if (!mounted) return;
+    setState(() {
+      _isPrinting = false;
+      _lastPrintResult = result;
+      if (result.isPrinted) {
+        _hasPrintedOnce = true;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final sem = TashilSemanticColors.of(context);
     final text = Theme.of(context).textTheme;
+    final shift = widget.shift;
     final expected = shift.expectedCash ?? 0;
     final counted = shift.countedCash ?? 0;
     final diff = shift.difference ?? (counted - expected);
+    final report = _lastPrintResult?.report;
+    final printRes = _lastPrintResult;
 
     return SafeArea(
       child: Column(
@@ -1082,57 +1304,143 @@ class ShiftClosedSummaryView extends StatelessWidget {
                       ),
                     ),
                   ),
-                  _VarianceBanner(
-                    expectedPiastres: expected,
-                    countedPiastres: counted,
-                    differencePiastres: diff,
-                  ),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    child: Padding(
-                      padding: const EdgeInsets.all(TashilSpacing.md),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: TashilSpacing.xs,
+                  if (_isPrinting)
+                    Container(
+                      key: const Key('close_shift_printing_banner'),
+                      padding: const EdgeInsets.all(TashilSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(
+                          TashilRadius.medium,
+                        ),
+                      ),
+                      child: Row(
+                        spacing: TashilSpacing.sm,
                         children: [
-                          _ShiftMetricRow(
-                            label: 'الرصيد الافتتاحي',
-                            piastres: shift.openingCash,
-                          ),
-                          _ShiftMetricRow(
-                            label: 'مبيعات نقدية',
-                            piastres: shift.cashSalesNet,
-                          ),
-                          if (shift.cashRefunds > 0)
-                            _ShiftMetricRow(
-                              label: 'مرتجعات نقدية',
-                              piastres: -shift.cashRefunds,
-                              isNegativeHighlight: true,
+                          const LoadingIndicator(size: 24),
+                          Expanded(
+                            child: Text(
+                              'جاري طباعة تقرير Z...',
+                              style: text.bodyMedium,
                             ),
-                          if (shift.cashIn > 0)
-                            _ShiftMetricRow(
-                              label: 'إيداعات الدرج',
-                              piastres: shift.cashIn,
-                            ),
-                          if (shift.cashOut > 0)
-                            _ShiftMetricRow(
-                              label: 'مسحوبات الدرج',
-                              piastres: -shift.cashOut,
-                              isNegativeHighlight: true,
-                            ),
-                          const Divider(height: TashilSpacing.sm),
-                          _ShiftMetricRow(
-                            label: 'المتوقع في الدرج',
-                            piastres: expected,
                           ),
-                          _ShiftMetricRow(
-                            label: 'الفعلي بالعد',
-                            piastres: counted,
+                        ],
+                      ),
+                    )
+                  else if (printRes != null && printRes.isPrinted)
+                    Container(
+                      key: const Key('close_shift_printed_banner'),
+                      padding: const EdgeInsets.all(TashilSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: sem.successContainer,
+                        borderRadius: BorderRadius.circular(
+                          TashilRadius.medium,
+                        ),
+                      ),
+                      child: Row(
+                        spacing: TashilSpacing.sm,
+                        children: [
+                          Icon(
+                            Icons.print_outlined,
+                            color: sem.onSuccessContainer,
+                          ),
+                          Expanded(
+                            child: Text(
+                              printRes.isCopy
+                                  ? 'تمت طباعة نسخة تقرير Z.'
+                                  : 'تمت طباعة تقرير Z بنجاح.',
+                              style: text.bodyMedium?.copyWith(
+                                color: sem.onSuccessContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (printRes != null && printRes.isFailed)
+                    Container(
+                      key: const Key('close_shift_print_error_banner'),
+                      padding: const EdgeInsets.all(TashilSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer,
+                        borderRadius: BorderRadius.circular(
+                          TashilRadius.medium,
+                        ),
+                      ),
+                      child: Row(
+                        spacing: TashilSpacing.sm,
+                        children: [
+                          Icon(
+                            Icons.print_disabled_outlined,
+                            color: scheme.onErrorContainer,
+                          ),
+                          Expanded(
+                            child: Text(
+                              printRes.errorMessageAr ??
+                                  'تعذّرت طباعة تقرير Z. قفل الوردية محفوظ.',
+                              style: text.bodySmall?.copyWith(
+                                color: scheme.onErrorContainer,
+                              ),
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ),
+                  if (report != null)
+                    ShiftZReportBreakdownCards(report: report)
+                  else ...[
+                    _VarianceBanner(
+                      expectedPiastres: expected,
+                      countedPiastres: counted,
+                      differencePiastres: diff,
+                    ),
+                    Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(TashilSpacing.md),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: TashilSpacing.xs,
+                          children: [
+                            _ShiftMetricRow(
+                              label: 'الرصيد الافتتاحي',
+                              piastres: shift.openingCash,
+                            ),
+                            _ShiftMetricRow(
+                              label: 'مبيعات نقدية',
+                              piastres: shift.cashSalesNet,
+                            ),
+                            if (shift.cashRefunds > 0)
+                              _ShiftMetricRow(
+                                label: 'مرتجعات نقدية',
+                                piastres: -shift.cashRefunds,
+                                isNegativeHighlight: true,
+                              ),
+                            if (shift.cashIn > 0)
+                              _ShiftMetricRow(
+                                label: 'إيداعات الدرج',
+                                piastres: shift.cashIn,
+                              ),
+                            if (shift.cashOut > 0)
+                              _ShiftMetricRow(
+                                label: 'مسحوبات الدرج',
+                                piastres: -shift.cashOut,
+                                isNegativeHighlight: true,
+                              ),
+                            const Divider(height: TashilSpacing.sm),
+                            _ShiftMetricRow(
+                              label: 'المتوقع في الدرج',
+                              piastres: expected,
+                            ),
+                            _ShiftMetricRow(
+                              label: 'الفعلي بالعد',
+                              piastres: counted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1141,20 +1449,51 @@ class ShiftClosedSummaryView extends StatelessWidget {
             color: scheme.surfaceContainer,
             child: Padding(
               padding: const EdgeInsets.all(TashilSpacing.md),
-              child: FilledButton(
-                key: const Key('close_shift_done_button'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(
-                    TashilSizes.posButtonHeight,
+              child: Row(
+                spacing: TashilSpacing.sm,
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('close_shift_reprint_z_button'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(
+                          TashilSizes.posButtonHeight,
+                        ),
+                      ),
+                      onPressed: _isPrinting
+                          ? null
+                          : () => unawaited(
+                              _printZReport(isCopy: _hasPrintedOnce),
+                            ),
+                      icon: _isPrinting
+                          ? const LoadingIndicator(size: 24)
+                          : const Icon(Icons.print_outlined),
+                      label: Text(
+                        _hasPrintedOnce ? 'إعادة الطباعة' : 'طباعة Z',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                ),
-                onPressed: onDone,
-                child: const Text(
-                  'تم',
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                  Expanded(
+                    child: FilledButton(
+                      key: const Key('close_shift_done_button'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(
+                          TashilSizes.posButtonHeight,
+                        ),
+                      ),
+                      onPressed: widget.onDone,
+                      child: const Text(
+                        'تم',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
