@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/core/auth/drift_role_store.dart';
+import 'package:tashil_erp/core/auth/manager_approval_proof.dart';
 import 'package:tashil_erp/core/auth/member.dart';
 import 'package:tashil_erp/core/auth/member_repository.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
@@ -181,11 +183,13 @@ void main() {
     late AppDatabase db;
     late ShiftService service;
     late ShiftView openShift;
+    late Member owner;
 
     setUp(() async {
       db = AppDatabase(NativeDatabase.memory());
       final seeded = await _seedDb(db);
       openShift = seeded.openShift;
+      owner = seeded.owner;
       service = ShiftService(
         db,
         now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
@@ -264,19 +268,146 @@ void main() {
           ),
         );
 
-        // 3) Cashier withdraws 150.00 EGP with manager override -> succeeds.
+        // 2b) Cashier cannot pass a bare approvedBy without PIN verification.
+        await expectLater(
+          service.recordCashMovement(
+            shiftId: openShift.id,
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _cashierId,
+            approvedBy: _ownerId,
+            type: CashMovementType.cashOut,
+            amount: 15000,
+            reason: 'توريد للمالك',
+          ),
+          throwsA(
+            isA<ShiftException>().having(
+              (e) => e.code,
+              'code',
+              'manager_approval_proof_required',
+            ),
+          ),
+        );
+
+        // 2c) Expired or forged pinHash verification is rejected.
+        await expectLater(
+          service.recordCashMovement(
+            shiftId: openShift.id,
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _cashierId,
+            approvedBy: _ownerId,
+            managerApproval: ManagerPinVerification(
+              approverMemberId: _ownerId,
+              approverName: owner.displayName,
+              approverPinHash: owner.pinHash!,
+              verifiedAtMs: _nowMs - kManagerApprovalTtlMs - 1000,
+              expiresAtMs: _nowMs - 1000,
+            ),
+            type: CashMovementType.cashOut,
+            amount: 15000,
+            reason: 'توريد للمالك',
+          ),
+          throwsA(
+            isA<ShiftException>().having(
+              (e) => e.code,
+              'code',
+              'approval_proof_expired',
+            ),
+          ),
+        );
+        await expectLater(
+          service.recordCashMovement(
+            shiftId: openShift.id,
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _cashierId,
+            approvedBy: _ownerId,
+            managerApproval: ManagerPinVerification(
+              approverMemberId: _ownerId,
+              approverName: owner.displayName,
+              approverPinHash: r'pbkdf2-sha256$10000$ZmFrZQ==$ZmFrZQ==',
+              verifiedAtMs: _nowMs,
+              expiresAtMs: _nowMs + kManagerApprovalTtlMs,
+            ),
+            type: CashMovementType.cashOut,
+            amount: 15000,
+            reason: 'توريد للمالك',
+          ),
+          throwsA(
+            isA<ShiftException>().having(
+              (e) => e.code,
+              'code',
+              'approval_proof_invalid',
+            ),
+          ),
+        );
+
+        // 3) Cashier withdraws 150.00 EGP with verified manager PIN proof ->
+        //    succeeds, commits auditLogs BEFORE cashMovements in one tx.
+        final validApproval = ManagerPinVerification(
+          approverMemberId: _ownerId,
+          approverName: owner.displayName,
+          approverPinHash: owner.pinHash!,
+          verifiedAtMs: _nowMs,
+          expiresAtMs: _nowMs + kManagerApprovalTtlMs,
+        );
         final withdrawal = await service.recordCashMovement(
           shiftId: openShift.id,
           branchId: _branchId,
           deviceId: _deviceId,
           createdBy: _cashierId,
           approvedBy: _ownerId,
+          managerApproval: validApproval,
           type: CashMovementType.cashOut,
           amount: 15000,
           reason: 'توريد للمالك',
         );
         expect(withdrawal.type, CashMovementType.cashOut);
         expect(withdrawal.approvedBy, _ownerId);
+
+        // Verify outbox carries signed approvalProof referencing the atomic
+        // auditLogs row whose seq precedes cashMovements.
+        final outboxRows = await (db.select(
+          db.syncOutbox,
+        )..orderBy([(t) => OrderingTerm.asc(t.seq)])).get();
+        final withdrawalOutbox = outboxRows.singleWhere(
+          (r) => r.docId == withdrawal.id,
+        );
+        final withdrawalPayload =
+            jsonDecode(withdrawalOutbox.payloadJson) as Map<String, dynamic>;
+        final proof =
+            withdrawalPayload['approvalProof'] as Map<String, dynamic>;
+        final auditLogId = proof['auditLogId'] as String;
+        expect(proof['version'], kManagerApprovalProofVersion);
+        expect(proof['approverId'], _ownerId);
+        expect(
+          proof['signature'],
+          computeCashMovementApprovalSignature(
+            approverPinHash: owner.pinHash!,
+            branchId: _branchId,
+            deviceId: _deviceId,
+            shiftId: openShift.id,
+            movementId: withdrawal.id,
+            typeCode: 'cash_out',
+            amount: 15000,
+            actorId: _cashierId,
+            approverId: _ownerId,
+            auditLogId: auditLogId,
+            approvedAtMs: _nowMs,
+            expiresAtMs: _nowMs + kManagerApprovalTtlMs,
+          ),
+        );
+        final auditOutbox = outboxRows.singleWhere(
+          (r) => r.docId == auditLogId && r.collection == 'auditLogs',
+        );
+        expect(auditOutbox.seq, lessThan(withdrawalOutbox.seq));
+        final auditRow = await (db.select(
+          db.sensitiveAuditLogs,
+        )..where((t) => t.id.equals(auditLogId))).getSingle();
+        expect(auditRow.entityType, 'cash_movement');
+        expect(auditRow.entityId, withdrawal.id);
+        expect(auditRow.approvedByMemberId, _ownerId);
 
         // Expected cash = 500 + 200 - 150 = 550.00 EGP (55000).
         final summary = await service.getShiftCashSummary(openShift.id);
@@ -297,7 +428,9 @@ void main() {
         expect(closed.expectedCash, 55000);
         expect(closed.difference, 0);
 
-        // Rejects movement on now-closed shift.
+        // Rejects movement on now-closed shift AND writes ZERO phantom audit.
+        final auditCountBeforeFail =
+            (await db.select(db.sensitiveAuditLogs).get()).length;
         await expectLater(
           service.recordCashMovement(
             shiftId: openShift.id,
@@ -312,8 +445,106 @@ void main() {
             isA<ShiftException>().having((e) => e.code, 'code', 'shift_closed'),
           ),
         );
+        final auditCountAfterFail =
+            (await db.select(db.sensitiveAuditLogs).get()).length;
+        expect(auditCountAfterFail, auditCountBeforeFail);
       },
     );
+
+    test(
+      'aligns owner-role handling with server even when local owner role row '
+      'is absent, and blocks inactive owners',
+      () async {
+        // Delete local `roles['owner']` row so owner must pass via roleId
+        // shortcut before querying roles (matching `functions/src/core/shifts.ts`).
+        await (db.delete(
+          db.roles,
+        )..where((t) => t.id.equals(SystemRoleId.owner))).go();
+
+        // Owner can directly withdraw and approve cashier withdrawals.
+        final directOut = await service.recordCashMovement(
+          shiftId: openShift.id,
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _ownerId,
+          type: CashMovementType.cashOut,
+          amount: 5000,
+          reason: 'توريد مباشر',
+        );
+        expect(directOut.amount, 5000);
+
+        final approvedOut = await service.recordCashMovement(
+          shiftId: openShift.id,
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          approvedBy: _ownerId,
+          managerApproval: ManagerPinVerification(
+            approverMemberId: _ownerId,
+            approverName: owner.displayName,
+            approverPinHash: owner.pinHash!,
+            verifiedAtMs: _nowMs,
+            expiresAtMs: _nowMs + kManagerApprovalTtlMs,
+          ),
+          type: CashMovementType.cashOut,
+          amount: 3000,
+          reason: 'اعتماد مالك',
+        );
+        expect(approvedOut.approvedBy, _ownerId);
+
+        // Inactive owner is rejected both as actor and as approver.
+        await (db.update(db.members)..where((t) => t.id.equals(_ownerId)))
+            .write(const MembersCompanion(status: Value('disabled')));
+        await expectLater(
+          service.recordCashMovement(
+            shiftId: openShift.id,
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _cashierId,
+            approvedBy: _ownerId,
+            managerApproval: ManagerPinVerification(
+              approverMemberId: _ownerId,
+              approverName: owner.displayName,
+              approverPinHash: owner.pinHash!,
+              verifiedAtMs: _nowMs,
+              expiresAtMs: _nowMs + kManagerApprovalTtlMs,
+            ),
+            type: CashMovementType.cashOut,
+            amount: 2000,
+            reason: 'مالك معطّل',
+          ),
+          throwsA(
+            isA<ShiftException>().having(
+              (e) => e.code,
+              'code',
+              'approver_inactive',
+            ),
+          ),
+        );
+      },
+    );
+
+    test('matches canonical TypeScript HMAC approval signature vector', () {
+      final sig = computeCashMovementApprovalSignature(
+        approverPinHash: r'pbkdf2-sha256$100000$c2FsdA==$aGFzaA==',
+        branchId: _branchId,
+        deviceId: _deviceId,
+        shiftId: '01J0000000SH1FT00000000001',
+        movementId: '01J0000000CASHMV0000000001',
+        typeCode: 'cash_out',
+        amount: 15000,
+        actorId: _cashierId,
+        approverId: _ownerId,
+        auditLogId: '01J0000000AUD1T00000000001',
+        approvedAtMs: 1797415200000,
+        expiresAtMs: 1797415500000,
+      );
+      expect(sig, hasLength(64));
+      expect(
+        sig,
+        'a81fcdcf8cdde65d7f45c2a5eba8608a0cc9677fba6756d1832a01ec9faaa54d',
+      );
+    });
 
     test('validates positive amount and non-empty reason', () async {
       await expectLater(
@@ -359,7 +590,12 @@ void main() {
           await db.close();
         });
         final seeded = await _seedDb(db);
-        final auditRepo = InMemorySensitiveAuditRepository();
+        final auditRepo = DriftSensitiveAuditRepository(
+          db,
+          branchId: () => _branchId,
+          deviceId: () => _deviceId,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
         final allMembers = <Member>[seeded.owner, seeded.cashier];
         final memberRepo = InMemoryMemberRepository(allMembers);
         final sessionService = MemberSessionService(
@@ -480,6 +716,51 @@ void main() {
         expect(auditsAfterOut.first.action, 'shift.cash_out');
         expect(auditsAfterOut.first.actorMemberId, _cashierId);
         expect(auditsAfterOut.first.approvedByMemberId, _ownerId);
+        expect(auditsAfterOut.first.entityType, 'cash_movement');
+        expect(auditsAfterOut.first.entityId, isNotNull);
+
+        // 3) If commit fails AFTER Manager PIN Override (shift closed
+        //    concurrently), ZERO phantom audit row is written.
+        await tester.tap(find.byKey(const Key('shift_cash_out_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2'));
+        await tester.tap(find.text('5'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('إيداع خزنة'));
+        await tester.tap(find.text('إيداع خزنة'));
+        await tester.pumpAndSettle();
+
+        // Simulate concurrent shift close before the cashier confirms.
+        final shiftService = ShiftService(
+          db,
+          now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+        );
+        await shiftService.closeShift(
+          shiftId: seeded.openShift.id,
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          countedCash: 55000,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('cash_movement_confirm_button')),
+        );
+        await tester.tap(find.byKey(const Key('cash_movement_confirm_button')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('override_pin_field')),
+          '1234',
+        );
+        await tester.tap(find.byKey(const Key('override_confirm_button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('cash_movement_error_banner')),
+          findsOneWidget,
+        );
+        final auditsAfterFailedSave = await auditRepo.listRecent();
+        expect(auditsAfterFailedSave, hasLength(2));
       },
     );
   });

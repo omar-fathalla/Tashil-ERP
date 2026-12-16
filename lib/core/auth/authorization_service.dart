@@ -1,3 +1,4 @@
+import 'package:tashil_erp/core/auth/manager_approval_proof.dart';
 import 'package:tashil_erp/core/auth/member.dart';
 import 'package:tashil_erp/core/auth/member_session_service.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
@@ -17,6 +18,7 @@ class AuthorizationResult {
     this.approvedBy,
     this.auditEntry,
     this.pinResult,
+    this.pinVerification,
     this.messageAr,
   });
 
@@ -24,11 +26,13 @@ class AuthorizationResult {
     required Member actor,
     Member? approvedBy,
     SensitiveAuditEntry? auditEntry,
+    ManagerPinVerification? pinVerification,
   }) => AuthorizationResult._(
     status: AuthorizationStatus.allowed,
     actor: actor,
     approvedBy: approvedBy,
     auditEntry: auditEntry,
+    pinVerification: pinVerification,
   );
 
   factory needsManagerOverride({
@@ -56,6 +60,7 @@ class AuthorizationResult {
   final Member? approvedBy;
   final SensitiveAuditEntry? auditEntry;
   final PinLoginResult? pinResult;
+  final ManagerPinVerification? pinVerification;
   final String? messageAr;
 
   bool get isAllowed => status == AuthorizationStatus.allowed;
@@ -267,6 +272,17 @@ class AuthorizationService {
     }
 
     final verifiedApprover = pinResult.member!;
+    final verifiedAtMs = _now().toUtc().millisecondsSinceEpoch;
+    final pinHash = verifiedApprover.pinHash?.trim() ?? '';
+    final pinVerification = pinHash.isEmpty
+        ? null
+        : ManagerPinVerification(
+            approverMemberId: verifiedApprover.id,
+            approverName: verifiedApprover.displayName,
+            approverPinHash: pinHash,
+            verifiedAtMs: verifiedAtMs,
+            expiresAtMs: verifiedAtMs + kManagerApprovalTtlMs,
+          );
     SensitiveAuditEntry? entry;
     if (recordAudit) {
       entry = await recordAuditEvent(
@@ -288,6 +304,7 @@ class AuthorizationService {
       actor: actor,
       approvedBy: verifiedApprover,
       auditEntry: entry,
+      pinVerification: pinVerification,
     );
   }
 

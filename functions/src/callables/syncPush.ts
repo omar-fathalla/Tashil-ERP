@@ -1168,11 +1168,30 @@ export const syncPush = onCall(
                         : undefined,
                     };
                   }
+                  const auditLogSnap = checked.approvalProof
+                    ? await tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/auditLogs/${checked.approvalProof.auditLogId}`
+                        )
+                      )
+                    : null;
                   const movementAuthz = authorizeCashMovementActor({
                     actor: actorSnapshot,
                     approver: approverSnapshot,
                     branchId: resolvedShiftBranch,
+                    deviceId: claims.deviceId,
+                    docId: item.docId,
+                    shiftId: checked.shiftId,
+                    createdBy: checked.createdBy,
+                    approvedBy: checked.approvedBy,
                     type: checked.type,
+                    amount: checked.amount,
+                    deviceTimeMs: item.deviceTime,
+                    approvalProof: checked.approvalProof,
+                    auditLogExists: auditLogSnap?.exists ?? false,
+                    auditLogData: auditLogSnap?.exists
+                      ? (auditLogSnap.data() as Record<string, unknown>)
+                      : undefined,
                   });
                   if (!movementAuthz.ok) {
                     return {

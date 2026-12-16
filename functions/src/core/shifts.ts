@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto";
 import { z } from "zod";
 import { PERMISSIONS } from "./permissions";
 import { PosActorSnapshot } from "./sales";
@@ -6,6 +7,28 @@ import { isValidUlid } from "./ulid";
 const ulidSchema = z.string().refine(isValidUlid, "invalid_ulid");
 const nonNegInt = z.number().int().nonnegative().safe();
 const signedInt = z.number().int().safe();
+const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** Maximum lifetime of a manager PIN override proof (5 minutes, matches Dart). */
+export const MAX_MANAGER_APPROVAL_TTL_MS = 5 * 60 * 1000;
+
+/** Backward clock tolerance between PIN check and commit (1 minute, matches Dart). */
+export const MANAGER_APPROVAL_CLOCK_SLACK_MS = 60 * 1000;
+
+/**
+ * Cryptographic Manager PIN Override proof attached to `cashMovements/{id}`
+ * (`TAS2-44` hardening).
+ */
+export const ManagerApprovalProofSchema = z.object({
+  version: z.literal(1),
+  approverId: ulidSchema,
+  auditLogId: ulidSchema,
+  approvedAtMs: z.number().int().positive().safe(),
+  expiresAtMs: z.number().int().positive().safe(),
+  signature: sha256HexSchema,
+});
+
+export type ManagerApprovalProof = z.infer<typeof ManagerApprovalProofSchema>;
 
 /** Standard Egyptian banknotes in piastres (matches `kEgyptianBanknotesPiastres`). */
 const ALLOWED_EGYPTIAN_BANKNOTE_KEYS = new Set<string>([
@@ -78,6 +101,8 @@ export const CashMovementPayloadSchema = z.object({
   amount: z.number().int().positive().safe(),
   reason: z.string().trim().min(1).max(500),
   approvedBy: ulidSchema.nullable().optional(),
+  auditLogId: ulidSchema.nullable().optional(),
+  approvalProof: ManagerApprovalProofSchema.nullable().optional(),
 });
 
 export type ShiftDocumentCollection = "shifts" | "shiftCloses" | "cashMovements";
@@ -111,6 +136,7 @@ export type ShiftPayloadValidation =
       readonly collection: "cashMovements";
       readonly createdBy: string;
       readonly approvedBy: string | null;
+      readonly approvalProof: ManagerApprovalProof | null;
       readonly shiftId: string;
       readonly type: "cash_in" | "cash_out";
       readonly amount: number;
@@ -149,6 +175,7 @@ export function validateShiftDocumentPayload(
       collection: "cashMovements",
       createdBy: parsed.data.createdBy,
       approvedBy: parsed.data.approvedBy ?? null,
+      approvalProof: parsed.data.approvalProof ?? null,
       shiftId: parsed.data.shiftId,
       type: parsed.data.type,
       amount: parsed.data.amount,
@@ -331,19 +358,95 @@ function memberHasPermissionInBranch(
 }
 
 /**
- * Authorizes a `cashMovements` (`cash_in` or `cash_out`) actor or manager
- * override approver (`shifts.cash_in` / `shifts.cash_out`, `TAS2-44`).
+ * Builds the domain-separated canonical signing string shared byte-for-byte
+ * with Dart (`lib/core/auth/manager_approval_proof.dart`).
+ */
+export function buildCashMovementApprovalSigningMessage(options: {
+  readonly branchId: string;
+  readonly deviceId: string;
+  readonly shiftId: string;
+  readonly movementId: string;
+  readonly type: "cash_in" | "cash_out";
+  readonly amount: number;
+  readonly actorId: string;
+  readonly approverId: string;
+  readonly auditLogId: string;
+  readonly approvedAtMs: number;
+  readonly expiresAtMs: number;
+}): string {
+  return [
+    "tashil-approval-v1",
+    options.branchId,
+    options.deviceId,
+    options.shiftId,
+    options.movementId,
+    options.type,
+    String(options.amount),
+    options.actorId,
+    options.approverId,
+    options.auditLogId,
+    String(options.approvedAtMs),
+    String(options.expiresAtMs),
+  ].join("|");
+}
+
+/**
+ * Computes the hex HMAC-SHA256 signature for a cash-movement manager PIN
+ * override proof (`TAS2-44`).
+ */
+export function computeCashMovementApprovalSignature(options: {
+  readonly approverPinHash: string;
+  readonly branchId: string;
+  readonly deviceId: string;
+  readonly shiftId: string;
+  readonly movementId: string;
+  readonly type: "cash_in" | "cash_out";
+  readonly amount: number;
+  readonly actorId: string;
+  readonly approverId: string;
+  readonly auditLogId: string;
+  readonly approvedAtMs: number;
+  readonly expiresAtMs: number;
+}): string {
+  const message = buildCashMovementApprovalSigningMessage(options);
+  return crypto
+    .createHmac("sha256", Buffer.from(options.approverPinHash, "utf8"))
+    .update(Buffer.from(message, "utf8"))
+    .digest("hex");
+}
+
+/**
+ * Authorizes a `cashMovements` (`cash_in` or `cash_out`) actor or verifies
+ * cryptographic Manager PIN Override proof + accompanying server `auditLogs`
+ * record (`shifts.cash_in` / `shifts.cash_out`, `TAS2-44`).
+ *
+ * Server NEVER trusts a bare client-sent `approvedBy`: when the actor lacks
+ * direct permission, the movement MUST carry a valid short-lived
+ * `approvalProof` signed with the approver's stored `pinHash` AND a matching
+ * `companies/{cid}/auditLogs/{auditLogId}` record.
  */
 export function authorizeCashMovementActor(options: {
   readonly actor: PosActorSnapshot;
   readonly approver: PosActorSnapshot | null;
   readonly branchId: string;
+  readonly deviceId: string;
+  readonly docId: string;
+  readonly shiftId: string;
+  readonly createdBy: string;
+  readonly approvedBy: string | null;
   readonly type: "cash_in" | "cash_out";
+  readonly amount: number;
+  readonly deviceTimeMs: number;
+  readonly approvalProof: ManagerApprovalProof | null;
+  readonly auditLogExists: boolean;
+  readonly auditLogData: Record<string, unknown> | undefined;
 }): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   const permission =
     options.type === "cash_out"
       ? PERMISSIONS.shiftsCashOut
       : PERMISSIONS.shiftsCashIn;
+  const expectedAction =
+    options.type === "cash_out" ? "shift.cash_out" : "shift.cash_in";
   const deniedCode =
     options.type === "cash_out"
       ? "shifts_cash_out_forbidden"
@@ -360,15 +463,98 @@ export function authorizeCashMovementActor(options: {
     return actorCheck;
   }
 
-  if (options.approver) {
-    const approverCheck = memberHasPermissionInBranch(
-      options.approver,
-      options.branchId,
-      permission
-    );
-    if (approverCheck.ok) return { ok: true };
+  // Actor lacks direct permission -> require verified Manager PIN Override
+  // proof (never trust a bare client-sent `approvedBy`).
+  if (!options.approvedBy || !options.approver) {
+    return { ok: false, reason: deniedCode };
   }
-  return { ok: false, reason: deniedCode };
+  if (!options.approvalProof) {
+    return { ok: false, reason: "manager_approval_proof_required" };
+  }
+  const proof = options.approvalProof;
+  if (proof.approverId !== options.approvedBy) {
+    return { ok: false, reason: "approval_proof_approver_mismatch" };
+  }
+
+  // Verify approver is active, allowed in branch, and holds permission
+  // (`roleId === "owner"` shortcut matches app-side rule identically).
+  const approverCheck = memberHasPermissionInBranch(
+    options.approver,
+    options.branchId,
+    permission
+  );
+  if (!approverCheck.ok) {
+    if (approverCheck.reason === "actor_inactive" || approverCheck.reason === "actor_not_found") {
+      return { ok: false, reason: "approver_inactive" };
+    }
+    if (approverCheck.reason === "actor_branch_forbidden") {
+      return { ok: false, reason: "approver_branch_forbidden" };
+    }
+    return { ok: false, reason: deniedCode };
+  }
+
+  // Verify approver has a configured PBKDF2 PIN hash on the server.
+  const storedPinHash =
+    typeof options.approver.memberData?.pinHash === "string"
+      ? options.approver.memberData.pinHash.trim()
+      : "";
+  if (storedPinHash.length === 0) {
+    return { ok: false, reason: "approver_pin_not_configured" };
+  }
+
+  // Verify short-lived approval timing window against movement `deviceTimeMs`.
+  const ttlMs = proof.expiresAtMs - proof.approvedAtMs;
+  if (
+    ttlMs <= 0 ||
+    ttlMs > MAX_MANAGER_APPROVAL_TTL_MS ||
+    options.deviceTimeMs > proof.expiresAtMs ||
+    options.deviceTimeMs < proof.approvedAtMs - MANAGER_APPROVAL_CLOCK_SLACK_MS
+  ) {
+    return { ok: false, reason: "approval_proof_expired" };
+  }
+
+  // Verify constant-time HMAC-SHA256 signature bound to every movement field.
+  const expectedSig = computeCashMovementApprovalSignature({
+    approverPinHash: storedPinHash,
+    branchId: options.branchId,
+    deviceId: options.deviceId,
+    shiftId: options.shiftId,
+    movementId: options.docId,
+    type: options.type,
+    amount: options.amount,
+    actorId: options.createdBy,
+    approverId: options.approvedBy,
+    auditLogId: proof.auditLogId,
+    approvedAtMs: proof.approvedAtMs,
+    expiresAtMs: proof.expiresAtMs,
+  });
+  const actualBuf = Buffer.from(proof.signature, "hex");
+  const expectedBuf = Buffer.from(expectedSig, "hex");
+  if (
+    actualBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(actualBuf, expectedBuf)
+  ) {
+    return { ok: false, reason: "approval_proof_invalid" };
+  }
+
+  // Cross-check the synced PIN-verification audit record server-side.
+  if (!options.auditLogExists || !options.auditLogData) {
+    return { ok: false, reason: "approval_audit_record_missing" };
+  }
+  const audit = options.auditLogData;
+  if (
+    audit.action !== expectedAction ||
+    audit.permission !== permission ||
+    audit.actorMemberId !== options.createdBy ||
+    audit.approvedByMemberId !== options.approvedBy ||
+    audit.entityId !== options.docId ||
+    audit.deviceId !== options.deviceId ||
+    audit.branchId !== options.branchId
+  ) {
+    return { ok: false, reason: "approval_audit_record_mismatch" };
+  }
+
+  return { ok: true };
 }
 
 /**

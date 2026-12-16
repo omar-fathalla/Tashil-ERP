@@ -1,10 +1,12 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/auth/manager_approval_proof.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
+import 'package:tashil_erp/core/hash/canonical_json.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/shifts/domain/shift_models.dart';
@@ -27,9 +29,11 @@ class ShiftService {
     DocumentCommitter? committer,
     DateTime Function()? now,
     Set<String> Function()? enabledModules,
+    UlidFactory? ulidFactory,
   }) : _now = now ?? DateTime.now,
        _committer = committer ?? DocumentCommitter(_db, now: now),
-       _enabledModules = enabledModules ?? _defaultEnabledModules;
+       _enabledModules = enabledModules ?? _defaultEnabledModules,
+       _ulidFactory = ulidFactory ?? UlidFactory();
 
   static Set<String> _defaultEnabledModules() => AppModule.all;
 
@@ -42,6 +46,7 @@ class ShiftService {
   final DocumentCommitter _committer;
   final DateTime Function() _now;
   final Set<String> Function() _enabledModules;
+  final UlidFactory _ulidFactory;
 
   /// Opens a new cash-drawer shift on [deviceId] in [branchId] with integer
   /// [openingCash] piastres (`shifts/{id}`, `TAS2-35`).
@@ -328,13 +333,19 @@ class ShiftService {
   /// Records an immutable manual cash-drawer deposit (`cash_in`) or withdrawal
   /// (`cash_out`) during an open [shiftId] (`cashMovements/{id}`, `TAS2-44`).
   ///
-  /// Enforces:
+  /// Enforces atomically inside ONE Drift transaction:
   /// - `amount > 0` and non-empty [reason].
   /// - `shifts.cash_in` (for deposits) or `shifts.cash_out` (for withdrawals)
-  ///   on [createdBy] OR [approvedBy] (Manager PIN Override for cashier
-  ///   withdrawals).
+  ///   directly on [createdBy], OR a verified short-lived [managerApproval]
+  ///   issued after on-device Manager PIN check against the approver's stored
+  ///   `pinHash`.
   /// - Target [shiftId] exists on `(branchId, deviceId)` and is still OPEN
   ///   (never closed).
+  /// - Writes `sensitive_audit_logs/{auditLogId}` (`collection='auditLogs'`,
+  ///   `entityType='cash_movement'`, `entityId=movementId`) and
+  ///   `cash_movements/{movementId}` (`collection='cashMovements'` carrying
+  ///   the bound HMAC `approvalProof`) together so a failed save can NEVER
+  ///   leave a phantom audit row.
   Future<CashMovementView> recordCashMovement({
     required String shiftId,
     required String branchId,
@@ -344,6 +355,8 @@ class ShiftService {
     required int amount,
     required String reason,
     String? approvedBy,
+    ManagerPinVerification? managerApproval,
+    String? actionLabelAr,
   }) async {
     _validateScope(
       branchId: branchId,
@@ -366,24 +379,42 @@ class ShiftService {
     if (cleanReason.isEmpty) {
       throw const ShiftException('السبب مطلوب.', code: 'empty_reason');
     }
-    final cleanApprovedBy = _cleanOptional(approvedBy);
+    final cleanApprovedBy =
+        _cleanOptional(approvedBy) ??
+        _cleanOptional(managerApproval?.approverMemberId);
     if (cleanApprovedBy != null && !isValidUlid(cleanApprovedBy)) {
       throw const ShiftException(
         'معرّف المدير الموافق غير صالح.',
         code: 'invalid_approver',
       );
     }
+    if (managerApproval != null &&
+        cleanApprovedBy != null &&
+        managerApproval.approverMemberId != cleanApprovedBy) {
+      throw const ShiftException(
+        'إثبات موافقة المدير لا يطابق المدير المحدد.',
+        code: 'approval_proof_approver_mismatch',
+      );
+    }
 
     final requiredPerm = type == CashMovementType.cashIn
         ? AppPermission.shiftsCashIn
         : AppPermission.shiftsCashOut;
+    final action = type == CashMovementType.cashOut
+        ? 'shift.cash_out'
+        : 'shift.cash_in';
 
     final movement = await _db.transaction<CashMovementView>(() async {
-      await _authorizeMovementPermission(
+      final nowUtc = _now().toUtc();
+      final nowMs = nowUtc.millisecondsSinceEpoch;
+
+      final auth = await _authorizeMovementPermission(
         actorId: createdBy,
         approverId: cleanApprovedBy,
+        managerApproval: managerApproval,
         branchId: branchId,
         permission: requiredPerm,
+        nowMs: nowMs,
       );
 
       final shiftRow = await (_db.select(
@@ -407,12 +438,101 @@ class ShiftService {
         );
       }
 
+      final auditLogId = _ulidFactory.next(nowMs);
+      final movementId = _ulidFactory.next(nowMs);
+
+      final ManagerApprovalProof? approvalProof;
+      if (auth.approver != null && auth.verification != null) {
+        approvalProof = buildCashMovementApprovalProof(
+          verification: auth.verification!,
+          branchId: branchId,
+          deviceId: deviceId,
+          shiftId: shiftId,
+          movementId: movementId,
+          typeCode: type.code,
+          amount: amount,
+          actorId: auth.actor.id,
+          auditLogId: auditLogId,
+        );
+      } else {
+        approvalProof = null;
+      }
+
+      final auditDetails = <String, Object?>{
+        'shiftId': shiftId,
+        'type': type.code,
+        'amount': amount,
+        'reason': cleanReason,
+        'actionLabelAr': ?actionLabelAr,
+      };
+
+      // 1) Commit auditLogs/{auditLogId} FIRST inside this transaction so its
+      //    outbox seq precedes cashMovements/{movementId} and rolls back
+      //    atomically if the movement write fails (`TAS2-44`).
+      await _committer.commit<void>(
+        docType: 'audit_log',
+        collection: 'auditLogs',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: auth.actor.id,
+        explicitDocId: auditLogId,
+        explicitDeviceTime: nowUtc,
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'branchId': env.branchId,
+          'deviceId': env.deviceId,
+          'deviceSeq': env.deviceSeq,
+          'deviceTime': env.deviceTimeUtc,
+          'businessDay': env.businessDay,
+          'createdBy': env.createdBy,
+          'action': action,
+          'permission': requiredPerm,
+          'actorMemberId': auth.actor.id,
+          'actorName': auth.actor.displayName,
+          'approvedByMemberId': auth.approver?.id,
+          'approvedByName': auth.approver?.displayName,
+          'entityType': 'cash_movement',
+          'entityId': movementId,
+          'details': auditDetails,
+          'hashVersion': hashVersion,
+        },
+        writeDocument: (meta) async {
+          await _db
+              .into(_db.sensitiveAuditLogs)
+              .insert(
+                SensitiveAuditLogsCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  action: action,
+                  permission: requiredPerm,
+                  actorMemberId: auth.actor.id,
+                  actorName: auth.actor.displayName,
+                  approvedByMemberId: Value(auth.approver?.id),
+                  approvedByName: Value(auth.approver?.displayName),
+                  entityType: const Value('cash_movement'),
+                  entityId: Value(movementId),
+                  detailsJson: Value(jsonEncode(auditDetails)),
+                ),
+              );
+        },
+      );
+
+      // 2) Commit cashMovements/{movementId} in the SAME transaction, carrying
+      //    `auditLogId` and cryptographic `approvalProof` when overridden.
       final committed = await _committer.commit<CashMovementView>(
         docType: 'cash_movement',
         collection: 'cashMovements',
         branchId: branchId,
         deviceId: deviceId,
-        createdBy: createdBy,
+        createdBy: auth.actor.id,
+        explicitDocId: movementId,
+        explicitDeviceTime: nowUtc,
         buildPayload: (env) => <String, Object?>{
           'id': env.id,
           'shiftId': shiftId,
@@ -425,7 +545,9 @@ class ShiftService {
           'type': type.code,
           'amount': amount,
           'reason': cleanReason,
-          'approvedBy': cleanApprovedBy,
+          'approvedBy': auth.approver?.id,
+          'auditLogId': auditLogId,
+          if (approvalProof != null) 'approvalProof': approvalProof.toJson(),
         },
         writeDocument: (meta) async {
           await _db
@@ -444,7 +566,7 @@ class ShiftService {
                   type: type.code,
                   amount: amount,
                   reason: cleanReason,
-                  approvedBy: Value(cleanApprovedBy),
+                  approvedBy: Value(auth.approver?.id),
                 ),
               );
           return CashMovementView(
@@ -456,7 +578,7 @@ class ShiftService {
             amount: amount,
             reason: cleanReason,
             createdBy: meta.createdBy,
-            approvedBy: cleanApprovedBy,
+            approvedBy: auth.approver?.id,
             deviceTimeMs: meta.deviceTimeMs,
             businessDay: meta.businessDay,
             syncStatus: 'pending',
@@ -813,6 +935,20 @@ class ShiftService {
       );
     }
 
+    if (member.roleId.trim().isEmpty) {
+      throw const ShiftException(
+        'دور المستخدم غير موجود.',
+        code: 'role_not_found',
+      );
+    }
+
+    // Align owner handling with server (`functions/src/core/shifts.ts`):
+    // active `owner` in branch is always authorized without requiring a local
+    // role row.
+    if (member.roleId == SystemRoleId.owner) {
+      return member;
+    }
+
     final role = await (_db.select(
       _db.roles,
     )..where((t) => t.id.equals(member.roleId))).getSingleOrNull();
@@ -823,23 +959,30 @@ class ShiftService {
       );
     }
 
-    if (role.id != SystemRoleId.owner) {
-      final perms = _decodeStringList(role.permissionsJson).toSet();
-      if (!perms.contains(AppPermission.shiftsOpenClose)) {
-        throw const ShiftException(
-          'لا تملك صلاحية فتح أو إغلاق الورديات.',
-          code: 'shifts_open_close_forbidden',
-        );
-      }
+    final perms = _decodeStringList(role.permissionsJson).toSet();
+    if (!perms.contains(AppPermission.shiftsOpenClose)) {
+      throw const ShiftException(
+        'لا تملك صلاحية فتح أو إغلاق الورديات.',
+        code: 'shifts_open_close_forbidden',
+      );
     }
     return member;
   }
 
-  Future<void> _authorizeMovementPermission({
+  Future<
+    ({
+      MemberRow actor,
+      MemberRow? approver,
+      ManagerPinVerification? verification,
+    })
+  >
+  _authorizeMovementPermission({
     required String actorId,
     required String? approverId,
+    required ManagerPinVerification? managerApproval,
     required String branchId,
     required String permission,
+    required int nowMs,
   }) async {
     final modules = _enabledModules();
     if (!modules.contains(AppModule.cashShifts)) {
@@ -849,21 +992,17 @@ class ShiftService {
       );
     }
 
-    final actorAllowed = await _memberHasShiftPermission(
+    final actorCheck = await _loadMemberWithShiftPermission(
       memberId: actorId,
       branchId: branchId,
       permission: permission,
     );
-    var approverAllowed = false;
-    if (approverId != null) {
-      approverAllowed = await _memberHasShiftPermission(
-        memberId: approverId,
-        branchId: branchId,
-        permission: permission,
-      );
+    if (actorCheck.hasPermission) {
+      return (actor: actorCheck.member, approver: null, verification: null);
     }
-    if (!actorAllowed && !approverAllowed) {
-      final isOut = permission == AppPermission.shiftsCashOut;
+
+    final isOut = permission == AppPermission.shiftsCashOut;
+    if (approverId == null) {
       throw ShiftException(
         isOut
             ? 'لا تملك صلاحية سحب نقدي من الدرج. يلزم موافقة المدير.'
@@ -871,12 +1010,67 @@ class ShiftService {
         code: isOut ? 'shifts_cash_out_forbidden' : 'shifts_cash_in_forbidden',
       );
     }
+    if (managerApproval == null) {
+      throw const ShiftException(
+        'يلزم التحقق من رمز PIN المدير لاعتماد الحركة.',
+        code: 'manager_approval_proof_required',
+      );
+    }
+    if (managerApproval.approverMemberId != approverId) {
+      throw const ShiftException(
+        'إثبات موافقة المدير لا يطابق المدير المحدد.',
+        code: 'approval_proof_approver_mismatch',
+      );
+    }
+    if (managerApproval.isExpiredAt(nowMs)) {
+      throw const ShiftException(
+        'انتهت صلاحية موافقة المدير. يرجى إعادة إدخال رمز PIN.',
+        code: 'approval_proof_expired',
+      );
+    }
+
+    final approverCheck = await _loadMemberWithShiftPermission(
+      memberId: approverId,
+      branchId: branchId,
+      permission: permission,
+      isApprover: true,
+    );
+    if (!approverCheck.hasPermission) {
+      throw ShiftException(
+        isOut
+            ? 'لا يملك المدير المختار صلاحية اعتماد السحب النقدي.'
+            : 'لا يملك المدير المختار صلاحية اعتماد الإيداع النقدي.',
+        code: isOut ? 'shifts_cash_out_forbidden' : 'shifts_cash_in_forbidden',
+      );
+    }
+
+    final storedPinHash = approverCheck.member.pinHash?.trim() ?? '';
+    if (storedPinHash.isEmpty) {
+      throw const ShiftException(
+        'لا يوجد رمز PIN مفعّل لهذا المدير.',
+        code: 'approver_pin_not_configured',
+      );
+    }
+    if (managerApproval.approverPinHash != storedPinHash) {
+      throw const ShiftException(
+        'إثبات موافقة المدير غير صالح.',
+        code: 'approval_proof_invalid',
+      );
+    }
+
+    return (
+      actor: actorCheck.member,
+      approver: approverCheck.member,
+      verification: managerApproval,
+    );
   }
 
-  Future<bool> _memberHasShiftPermission({
+  Future<({MemberRow member, bool hasPermission})>
+  _loadMemberWithShiftPermission({
     required String memberId,
     required String branchId,
     required String permission,
+    bool isApprover = false,
   }) async {
     final member = await (_db.select(
       _db.members,
@@ -884,6 +1078,12 @@ class ShiftService {
     if (member == null ||
         member.deletedAt != null ||
         member.status != 'active') {
+      if (isApprover) {
+        throw const ShiftException(
+          'المدير المختار غير نشط أو غير موجود.',
+          code: 'approver_inactive',
+        );
+      }
       throw const ShiftException(
         'حساب المستخدم غير نشط أو غير موجود.',
         code: 'actor_inactive',
@@ -891,20 +1091,33 @@ class ShiftService {
     }
     final branchIds = _decodeStringList(member.branchIdsJson);
     if (branchIds.isNotEmpty && !branchIds.contains(branchId)) {
+      if (isApprover) {
+        throw const ShiftException(
+          'المدير المختار لا يملك صلاحية هذا الفرع.',
+          code: 'approver_branch_forbidden',
+        );
+      }
       throw const ShiftException(
         'لا تملك صلاحية الوصول إلى هذا الفرع.',
         code: 'actor_branch_forbidden',
       );
     }
+    if (member.roleId.trim().isEmpty) {
+      return (member: member, hasPermission: false);
+    }
+    // Align owner handling with server (`functions/src/core/shifts.ts`):
+    // check `owner` BEFORE querying the local `roles` table.
+    if (member.roleId == SystemRoleId.owner) {
+      return (member: member, hasPermission: true);
+    }
     final role = await (_db.select(
       _db.roles,
     )..where((t) => t.id.equals(member.roleId))).getSingleOrNull();
     if (role == null || role.deletedAt != null) {
-      return false;
+      return (member: member, hasPermission: false);
     }
-    if (role.id == SystemRoleId.owner) return true;
     final perms = _decodeStringList(role.permissionsJson).toSet();
-    return perms.contains(permission);
+    return (member: member, hasPermission: perms.contains(permission));
   }
 
   static CashMovementView _mapCashMovement(CashMovementRow row) {
