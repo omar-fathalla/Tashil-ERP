@@ -1109,6 +1109,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(resolvedRole?.id, SystemRoleId.manager);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('home_roles_permissions_tile')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         find.byKey(const Key('home_roles_permissions_tile')),
         findsOneWidget,

@@ -30,6 +30,8 @@ import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.
 import 'package:tashil_erp/features/products/presentation/product_search_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/daily_sales_report_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/daily_sales_report_screen.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_screen.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_screen.dart';
@@ -78,6 +80,7 @@ class HomeScreen extends ConsumerWidget {
     final hasPartiesModule = enabledModules.contains(AppModule.parties);
     final canSellPos = ref.watch(canSellPosProvider);
     final canManageOffers = ref.watch(canManageOffersProvider);
+    final canViewSalesReports = ref.watch(canViewSalesReportsProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
 
@@ -231,6 +234,25 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ],
+            const SizedBox(height: TashilSpacing.md),
+          ],
+          if (canViewSalesReports) ...[
+            Card(
+              child: ListTile(
+                key: const Key('home_daily_sales_report_tile'),
+                leading: const Icon(Icons.bar_chart_outlined),
+                title: const Text('تقرير مبيعات اليوم'),
+                subtitle: const Text(
+                  'ملخص الفواتير وطرق الدفع والكاشير والربح التقريبي',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DailySalesReportScreen(),
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: TashilSpacing.md),
           ],
           Card(

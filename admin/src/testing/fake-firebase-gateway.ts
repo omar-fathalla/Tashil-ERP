@@ -1,5 +1,8 @@
 import { vi } from 'vitest';
-import type { FirebaseGateway } from '../app/core/firebase/firebase-gateway';
+import type {
+  DailySummariesQueryOptions,
+  FirebaseGateway,
+} from '../app/core/firebase/firebase-gateway';
 import type {
   ActivateDeviceRequest,
   ActivateDeviceResult,
@@ -9,6 +12,7 @@ import type {
   CategorySummary,
   CompanyMembership,
   CompanySummary,
+  DailySummaryRecord,
   DeviceSummary,
   MemberSummary,
   ProductBarcodeSummary,
@@ -54,6 +58,7 @@ export interface FakeGatewaySeed {
   barcodesByCompany?: Readonly<Record<string, readonly ProductBarcodeSummary[]>>;
   branchPricesByCompany?: Readonly<Record<string, readonly ProductBranchPriceSummary[]>>;
   devicesByCompany?: Readonly<Record<string, readonly DeviceSummary[]>>;
+  dailySummariesByCompany?: Readonly<Record<string, readonly DailySummaryRecord[]>>;
 }
 
 export class FakeFirebaseGateway implements FirebaseGateway {
@@ -74,6 +79,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   barcodesByCompany: Record<string, readonly ProductBarcodeSummary[]>;
   branchPricesByCompany: Record<string, readonly ProductBranchPriceSummary[]>;
   devicesByCompany: Record<string, readonly DeviceSummary[]>;
+  dailySummariesByCompany: Record<string, readonly DailySummaryRecord[]>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
@@ -87,6 +93,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly upsertRoleSpy = vi.fn<FirebaseGateway['upsertRole']>();
   readonly activateDeviceSpy = vi.fn<FirebaseGateway['activateDevice']>();
   readonly revokeDeviceSpy = vi.fn<FirebaseGateway['revokeDevice']>();
+  readonly listDailySummariesSpy = vi.fn<FirebaseGateway['listDailySummaries']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
     this.currentSession = seed.initialSession ?? null;
@@ -104,6 +111,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.barcodesByCompany = { ...(seed.barcodesByCompany ?? {}) };
     this.branchPricesByCompany = { ...(seed.branchPricesByCompany ?? {}) };
     this.devicesByCompany = { ...(seed.devicesByCompany ?? {}) };
+    this.dailySummariesByCompany = { ...(seed.dailySummariesByCompany ?? {}) };
   }
 
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void {
@@ -232,6 +240,38 @@ export class FakeFirebaseGateway implements FirebaseGateway {
 
   async listDevices(companyId: string): Promise<readonly DeviceSummary[]> {
     return this.devicesByCompany[companyId] ?? [];
+  }
+
+  async listDailySummaries(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
+  ): Promise<readonly DailySummaryRecord[]> {
+    this.listDailySummariesSpy(companyId, branchScope, options);
+    const fromDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.fromBusinessDay
+        : options.toBusinessDay;
+    const toDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.toBusinessDay
+        : options.fromBusinessDay;
+    const maxDocs = Math.max(1, Math.min(500, Math.trunc(options.maxDocs ?? 300)));
+    const allowed =
+      branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
+    return (this.dailySummariesByCompany[companyId] ?? [])
+      .filter((item) => {
+        if (allowed && !allowed.has(item.branchId)) {
+          return false;
+        }
+        return item.businessDay >= fromDay && item.businessDay <= toDay;
+      })
+      .sort(
+        (a, b) =>
+          b.businessDay.localeCompare(a.businessDay) ||
+          a.branchId.localeCompare(b.branchId),
+      )
+      .slice(0, maxDocs);
   }
 
   async upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult> {

@@ -13,6 +13,8 @@ import {
   Firestore,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   where,
 } from '@angular/fire/firestore';
@@ -27,6 +29,8 @@ import {
   CategorySummary,
   CompanyMembership,
   CompanySummary,
+  DailyPaymentBreakdown,
+  DailySummaryRecord,
   DeviceSummary,
   MemberSummary,
   parseAdminClaims,
@@ -46,6 +50,15 @@ import {
   UpsertRoleResult,
   UserProfileDoc,
 } from '../models/admin.models';
+
+export interface DailySummariesQueryOptions {
+  /** Inclusive lower bound `yyyyMMdd` (Africa/Cairo). */
+  readonly fromBusinessDay: string;
+  /** Inclusive upper bound `yyyyMMdd` (Africa/Cairo). */
+  readonly toBusinessDay: string;
+  /** Upper limit per Firestore query (defaults to 300). */
+  readonly maxDocs?: number;
+}
 
 export interface FirebaseGateway {
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void;
@@ -81,6 +94,11 @@ export interface FirebaseGateway {
     companyId: string,
     branchScope: readonly string[] | null,
   ): Promise<readonly DeviceSummary[]>;
+  listDailySummaries(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
+  ): Promise<readonly DailySummaryRecord[]>;
 
   upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult>;
   upsertMember(request: UpsertMemberRequest): Promise<UpsertMemberResult>;
@@ -576,6 +594,117 @@ function createAngularFireGateway(): FirebaseGateway {
         }
       }
       return Array.from(byId.values());
+    },
+
+    async listDailySummaries(companyId, branchScope, options) {
+      const colRef = collection(firestore, 'companies', companyId, 'dailySummaries');
+      const maxDocs = Math.max(1, Math.min(500, Math.trunc(options.maxDocs ?? 300)));
+      const fromDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.fromBusinessDay
+          : options.toBusinessDay;
+      const toDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.toBusinessDay
+          : options.fromBusinessDay;
+
+      const mapPayment = (raw: unknown): DailyPaymentBreakdown => {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+          return { cash: 0, card: 0, wallet: 0, credit: 0 };
+        }
+        const obj = raw as Record<string, unknown>;
+        return {
+          cash: Math.trunc(asNumber(obj['cash'], 0)),
+          card: Math.trunc(asNumber(obj['card'], 0)),
+          wallet: Math.trunc(asNumber(obj['wallet'], 0)),
+          credit: Math.trunc(asNumber(obj['credit'], 0)),
+        };
+      };
+      const mapSummaryDoc = (
+        id: string,
+        data: Record<string, unknown>,
+      ): DailySummaryRecord => {
+        const businessDay = asString(data['businessDay']);
+        const fallbackDay =
+          businessDay.length === 8
+            ? `${businessDay.slice(0, 4)}-${businessDay.slice(4, 6)}-${businessDay.slice(6, 8)}`
+            : businessDay;
+        const salesTotal = Math.trunc(asNumber(data['salesTotal'], 0));
+        const returnsTotal = Math.trunc(asNumber(data['returnsTotal'], 0));
+        const taxTotal = Math.trunc(asNumber(data['taxTotal'], 0));
+        const netSalesTotal = Math.trunc(
+          asNumber(data['netSalesTotal'], salesTotal - returnsTotal),
+        );
+        const netRevenueExVat = Math.trunc(
+          asNumber(data['netRevenueExVat'], netSalesTotal - taxTotal),
+        );
+        const costTotal = Math.trunc(asNumber(data['costTotal'], 0));
+        return {
+          id,
+          companyId,
+          branchId: asString(data['branchId']),
+          businessDay,
+          day: asString(data['day'], fallbackDay),
+          salesCount: Math.trunc(asNumber(data['salesCount'], 0)),
+          returnsCount: Math.trunc(asNumber(data['returnsCount'], 0)),
+          voidsCount: Math.trunc(asNumber(data['voidsCount'], 0)),
+          partialReturnsCount: Math.trunc(asNumber(data['partialReturnsCount'], 0)),
+          grossTotal: Math.trunc(asNumber(data['grossTotal'], 0)),
+          discountsTotal: Math.trunc(asNumber(data['discountsTotal'], 0)),
+          taxTotal,
+          salesTotal,
+          returnsTotal,
+          voidsTotal: Math.trunc(asNumber(data['voidsTotal'], 0)),
+          partialReturnsTotal: Math.trunc(asNumber(data['partialReturnsTotal'], 0)),
+          netSalesTotal,
+          netRevenueExVat,
+          costTotal,
+          grossProfit: Math.trunc(asNumber(data['grossProfit'], netRevenueExVat - costTotal)),
+          expensesTotal: Math.trunc(asNumber(data['expensesTotal'], 0)),
+          byPayment: mapPayment(data['byPayment']),
+          revision: Math.trunc(asNumber(data['revision'], 1)),
+        };
+      };
+
+      const sortSummaries = (items: DailySummaryRecord[]): readonly DailySummaryRecord[] =>
+        items.sort(
+          (a, b) =>
+            b.businessDay.localeCompare(a.businessDay) ||
+            a.branchId.localeCompare(b.branchId),
+        );
+
+      if (!branchScope || branchScope.length === 0) {
+        const snapshot = await getDocs(
+          query(
+            colRef,
+            where('businessDay', '>=', fromDay),
+            where('businessDay', '<=', toDay),
+            orderBy('businessDay', 'desc'),
+            limit(maxDocs),
+          ),
+        );
+        return sortSummaries(
+          snapshot.docs.map((snap) => mapSummaryDoc(snap.id, snap.data())),
+        );
+      }
+
+      const byId = new Map<string, DailySummaryRecord>();
+      for (const chunk of chunkArray(branchScope, 10)) {
+        const snapshot = await getDocs(
+          query(
+            colRef,
+            where('branchId', 'in', chunk),
+            where('businessDay', '>=', fromDay),
+            where('businessDay', '<=', toDay),
+            orderBy('businessDay', 'desc'),
+            limit(maxDocs),
+          ),
+        );
+        for (const snap of snapshot.docs) {
+          byId.set(snap.id, mapSummaryDoc(snap.id, snap.data()));
+        }
+      }
+      return sortSummaries(Array.from(byId.values())).slice(0, maxDocs);
     },
 
     async upsertMaster(request) {

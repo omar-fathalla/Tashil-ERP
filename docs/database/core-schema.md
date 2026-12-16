@@ -552,7 +552,7 @@ class SyncOutbox extends Table {
 | **Credit accounts** | `vouchers`, `accountEntries` | مستندات + مشتق | العملاء والموردين، `partyBalances` |
 | **Expenses** | `expenseCategories`, `expenses` | مرجعي + مستندات | الوردية (لو اتدفع من الدرج) |
 | **ETA e-invoice** | `eta/settings`, `etaDocuments` | function | snapshots الضريبة على سطور البيع |
-| **Reports** | `dailySummaries/{branchId}_{yyyyMMdd}`, BigQuery export | projection | `businessDay` على كل مستند |
+| **Reports** | `dailySummaries/{branchId}_{yyyyMMdd}`, BigQuery export | projection | `businessDay` على كل مستند؛ `returnsCount`/`returnsTotal` تشمل الملغي (`voidsCount`/`voidsTotal`) والمرتجع الجزئي (`partialReturnsCount`/`partialReturnsTotal`) فلا تُخصم مرتين |
 
 القواعد الإجبارية لأي جدول جديد: يبقى واحد من الأنواع التلاتة (1.6)، ULID، قرش، `*Milli`، snapshot لأي سعر أو اسم بيتطبع، `businessDay` على المستندات، ومفيش update بعد الرفع.
 
