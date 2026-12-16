@@ -502,11 +502,22 @@ function hasLinePriceBelowCost(payload: Record<string, unknown>): boolean {
       if (
         typeof unitPrice === "number" &&
         typeof unitCost === "number" &&
-        Number.isInteger(unitPrice) &&
-        Number.isInteger(unitCost) &&
-        unitPrice < unitCost
+        Number.isSafeInteger(unitPrice) &&
+        Number.isSafeInteger(unitCost)
       ) {
-        return true;
+        // `unitPrice` is per sale unit, while `unitCost` is per base unit
+        // (`core-schema §5.1`). Scale via `unitFactorMilli` (default 1000) so
+        // carton/pack sales compare accurately without precision loss.
+        const rawFactor = rawLine.unitFactorMilli;
+        const factorMilli =
+          typeof rawFactor === "number" &&
+          Number.isSafeInteger(rawFactor) &&
+          rawFactor > 0
+            ? rawFactor
+            : 1000;
+        if (BigInt(unitPrice) * 1000n < BigInt(unitCost) * BigInt(factorMilli)) {
+          return true;
+        }
       }
     }
   }

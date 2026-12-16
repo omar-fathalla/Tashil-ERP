@@ -22,6 +22,11 @@ return number, linked to sale, refund to drawer.
 
 **D · Server:** projector `SALE`, `SALE_RETURN`; `documentNumbers` claim;
 flags `oversold`, `price_below_cost`, `device_revoked`; `expected_cash` per shift.
+Note: on the device, `StockReader` (`lib/core/database/stock_reader.dart`)
+excludes `local_stock_movements` rows whose `device_seq` maps to a
+`failed`/`poison` `sync_outbox` row across all document types (`sales`,
+`saleReturns`, `purchases`, etc.) so server-rejected docs never double-count
+local stock on retry while keeping immutable movements untouched.
 
 ## Acceptance criteria
 - [ ] Rounding vectors (VAT-inclusive, multi-line, invoice discount) identical on device and server.

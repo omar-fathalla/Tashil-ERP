@@ -34,6 +34,13 @@ import {
   validateReceivingDocumentPayload,
 } from "../core/receiving";
 import {
+  authorizeSaleActor,
+  authorizeSaleReturnActor,
+  isPosDocumentCollection,
+  validatePosDocumentPayload,
+  validateSaleReturnTarget,
+} from "../core/sales";
+import {
   classifyFirestoreTransactionError,
   computeDocumentFlags,
   evaluateDeviceSyncProgress,
@@ -232,6 +239,15 @@ export const syncPush = onCall(
               data: Record<string, unknown>;
             } | null = null;
             let purchaseReturnProgressToWrite: {
+              ref: FirebaseFirestore.DocumentReference;
+              exists: boolean;
+              data: Record<string, unknown>;
+            } | null = null;
+            let saleVoidLockToWrite: {
+              ref: FirebaseFirestore.DocumentReference;
+              data: Record<string, unknown>;
+            } | null = null;
+            let saleReturnProgressToWrite: {
               ref: FirebaseFirestore.DocumentReference;
               exists: boolean;
               data: Record<string, unknown>;
@@ -678,6 +694,209 @@ export const syncPush = onCall(
                     },
                   };
                 }
+              } else if (isPosDocumentCollection(item.collection)) {
+                // Step 11 POS documents (`sales` -> `pos.sell` + discount/price
+                // override enforcement, `saleReturns` -> `pos.cancel` /
+                // `pos.refund` + atomic void/return guards, `TAS2-21`).
+                const checked = validatePosDocumentPayload(
+                  item.collection,
+                  cleanPayload
+                );
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
+
+                const actorMemberId = checked.createdBy;
+                const approverMemberId = checked.approvedBy;
+                const [actorMemberSnap, approverMemberSnap] = await Promise.all(
+                  [
+                    tx.get(
+                      db.doc(
+                        `companies/${claims.companyId}/members/${actorMemberId}`
+                      )
+                    ),
+                    approverMemberId
+                      ? tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/members/${approverMemberId}`
+                          )
+                        )
+                      : Promise.resolve(null),
+                  ]
+                );
+
+                const actorMemberData = actorMemberSnap.exists
+                  ? (actorMemberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const actorRoleId =
+                  typeof actorMemberData?.roleId === "string"
+                    ? actorMemberData.roleId.trim()
+                    : "";
+
+                const approverMemberData = approverMemberSnap?.exists
+                  ? (approverMemberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const approverRoleId =
+                  typeof approverMemberData?.roleId === "string"
+                    ? approverMemberData.roleId.trim()
+                    : "";
+
+                const [actorRoleSnap, approverRoleSnap] = await Promise.all([
+                  actorMemberSnap.exists &&
+                  actorRoleId &&
+                  actorRoleId !== "owner"
+                    ? tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${actorRoleId}`
+                        )
+                      )
+                    : Promise.resolve(null),
+                  approverMemberSnap?.exists &&
+                  approverRoleId &&
+                  approverRoleId !== "owner"
+                    ? tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${approverRoleId}`
+                        )
+                      )
+                    : Promise.resolve(null),
+                ]);
+
+                const actorSnapshot = {
+                  memberExists: actorMemberSnap.exists,
+                  memberData: actorMemberData,
+                  roleExists: actorRoleSnap?.exists ?? false,
+                  roleData: actorRoleSnap?.exists
+                    ? (actorRoleSnap.data() as Record<string, unknown>)
+                    : undefined,
+                };
+                const approverSnapshot = approverMemberId
+                  ? {
+                      memberExists: approverMemberSnap?.exists ?? false,
+                      memberData: approverMemberData,
+                      roleExists: approverRoleSnap?.exists ?? false,
+                      roleData: approverRoleSnap?.exists
+                        ? (approverRoleSnap.data() as Record<string, unknown>)
+                        : undefined,
+                    }
+                  : null;
+
+                const resolvedPosBranch =
+                  item.resolvedBranchId ?? claims.branchId;
+                if (checked.collection === "sales") {
+                  const authz = authorizeSaleActor({
+                    branchId: resolvedPosBranch,
+                    actor: actorSnapshot,
+                    approver: approverSnapshot,
+                    enabledModules: enabledModulesList,
+                    hasDiscount: checked.hasDiscount,
+                    discountBp: checked.discountBp,
+                    hasPriceOverride: checked.hasPriceOverride,
+                    hasCreditPayment: checked.hasCreditPayment,
+                  });
+                  if (!authz.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: authz.reason,
+                    };
+                  }
+                } else {
+                  const authz = authorizeSaleReturnActor({
+                    branchId: resolvedPosBranch,
+                    kind: checked.kind,
+                    actor: actorSnapshot,
+                    approver: approverSnapshot,
+                    enabledModules: enabledModulesList,
+                  });
+                  if (!authz.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: authz.reason,
+                    };
+                  }
+
+                  const saleRef = db.doc(
+                    `companies/${claims.companyId}/sales/${checked.saleId}`
+                  );
+                  const voidLockRef = db.doc(
+                    `companies/${claims.companyId}/saleVoidLocks/${checked.saleId}`
+                  );
+                  const returnProgressRef = db.doc(
+                    `companies/${claims.companyId}/saleReturnProgress/${checked.saleId}`
+                  );
+                  const [saleSnap, voidLockSnap, returnProgressSnap] =
+                    await Promise.all([
+                      tx.get(saleRef),
+                      tx.get(voidLockRef),
+                      tx.get(returnProgressRef),
+                    ]);
+                  const targetCheck = validateSaleReturnTarget({
+                    saleExists: saleSnap.exists,
+                    saleData: saleSnap.exists
+                      ? (saleSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    voidLockExists: voidLockSnap.exists,
+                    voidLockData: voidLockSnap.exists
+                      ? (voidLockSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    returnProgressExists: returnProgressSnap.exists,
+                    returnProgressData: returnProgressSnap.exists
+                      ? (returnProgressSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    returnDocId: item.docId,
+                    branchId: resolvedPosBranch,
+                    returnPayload: cleanPayload,
+                  });
+                  if (!targetCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: targetCheck.reason,
+                    };
+                  }
+
+                  if (targetCheck.kind === "void") {
+                    if (!voidLockSnap.exists) {
+                      saleVoidLockToWrite = {
+                        ref: voidLockRef,
+                        data: {
+                          saleId: checked.saleId,
+                          voidId: item.docId,
+                          companyId: claims.companyId,
+                          branchId: resolvedPosBranch,
+                          createdBy: actorMemberId,
+                          createdAt: nowTs,
+                        },
+                      };
+                    }
+                  } else {
+                    saleReturnProgressToWrite = {
+                      ref: returnProgressRef,
+                      exists: returnProgressSnap.exists,
+                      data: {
+                        saleId: checked.saleId,
+                        companyId: claims.companyId,
+                        branchId: resolvedPosBranch,
+                        returnedByLineNo: targetCheck.nextReturnedByLineNo,
+                        returnedNetByLineNo:
+                          targetCheck.nextReturnedNetByLineNo,
+                        returnedTaxByLineNo:
+                          targetCheck.nextReturnedTaxByLineNo,
+                        returnIds: targetCheck.nextReturnIds,
+                        updatedAt: nowTs,
+                        ...(returnProgressSnap.exists
+                          ? {}
+                          : { createdAt: nowTs }),
+                      },
+                    };
+                  }
+                }
               }
 
               docToWrite = {
@@ -740,6 +959,25 @@ export const syncPush = onCall(
                 tx.create(
                   purchaseReturnProgressToWrite.ref,
                   purchaseReturnProgressToWrite.data
+                );
+              }
+            }
+
+            if (saleVoidLockToWrite) {
+              tx.create(saleVoidLockToWrite.ref, saleVoidLockToWrite.data);
+            }
+
+            if (saleReturnProgressToWrite) {
+              if (saleReturnProgressToWrite.exists) {
+                tx.set(
+                  saleReturnProgressToWrite.ref,
+                  saleReturnProgressToWrite.data,
+                  { merge: true }
+                );
+              } else {
+                tx.create(
+                  saleReturnProgressToWrite.ref,
+                  saleReturnProgressToWrite.data
                 );
               }
             }

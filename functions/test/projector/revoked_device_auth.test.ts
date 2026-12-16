@@ -156,6 +156,7 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
   let auth: Auth;
   let companyId = "";
   let branchId = "";
+  let ownerMemberId = "";
   let ownerToken = "";
 
   async function activateFreshDevice(label: string): Promise<{
@@ -205,6 +206,7 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
     const created = await callFunction<{
       companyId: string;
       branchId: string;
+      memberId: string;
     }>(
       "createCompany",
       {
@@ -220,6 +222,7 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
     expect(created.status).toBe(200);
     companyId = created.result!.companyId;
     branchId = created.result!.branchId;
+    ownerMemberId = created.result!.memberId;
     ownerToken = await freshIdTokenForUid(ownerUid);
   });
 
@@ -335,6 +338,7 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
     ).toMillis();
 
     // Batch 1: device flushes seq 1 with remainingPendingCount: 1 (NOT drained yet).
+    const sampleProdId = "01J0000000PR0DVCT000000001";
     const t1 = revokedAtMs - 10_000;
     const sale1Id = ulids.next(t1);
     const payload1 = {
@@ -344,9 +348,42 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
       deviceSeq: 1,
       deviceTime: new Date(t1).toISOString(),
       businessDay: "20261215",
-      createdBy: "01J0000000MEMBER0000000001",
+      createdBy: ownerMemberId,
+      cashierMemberId: ownerMemberId,
+      customerId: "00000000000000000000000000",
+      customerName: "عميل نقدي",
+      pricesIncludeVat: true,
       invoiceNo: `${dev.invoicePrefix}-20261215-000001`,
-      totalPiastres: 5000,
+      subTotal: 5000,
+      discount: 0,
+      invoiceDiscount: 0,
+      tax: 0,
+      total: 5000,
+      paidTotal: 5000,
+      changeDue: 0,
+      items: [
+        {
+          lineNo: 1,
+          productId: sampleProdId,
+          productName: "صنف اختبار",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 1000,
+          baseQuantityMilli: 1000,
+          unitPrice: 5000,
+          unitCost: 1000,
+          costPrice: 1000,
+          priceOverridden: false,
+          lineDiscount: 0,
+          vatRateBp: 0,
+          lineGross: 5000,
+          lineNet: 5000,
+          lineTax: 0,
+          lineTotal: 5000,
+          trackStock: true,
+        },
+      ],
+      payments: [{ lineNo: 1, method: "cash", amount: 5000 }],
     };
     const hash1 = computePayloadHash(payload1);
     const push1 = await callFunction(
@@ -389,9 +426,42 @@ describe("Revoked device Auth disablement (Auth + Firestore + Functions Emulator
       deviceSeq: 2,
       deviceTime: new Date(t2).toISOString(),
       businessDay: "20261215",
-      createdBy: "01J0000000MEMBER0000000001",
+      createdBy: ownerMemberId,
+      cashierMemberId: ownerMemberId,
+      customerId: "00000000000000000000000000",
+      customerName: "عميل نقدي",
+      pricesIncludeVat: true,
       invoiceNo: `${dev.invoicePrefix}-20261215-000002`,
-      totalPiastres: 7500,
+      subTotal: 7500,
+      discount: 0,
+      invoiceDiscount: 0,
+      tax: 0,
+      total: 7500,
+      paidTotal: 7500,
+      changeDue: 0,
+      items: [
+        {
+          lineNo: 1,
+          productId: sampleProdId,
+          productName: "صنف اختبار",
+          unitName: "قطعة",
+          unitFactorMilli: 1000,
+          quantityMilli: 1000,
+          baseQuantityMilli: 1000,
+          unitPrice: 7500,
+          unitCost: 1000,
+          costPrice: 1000,
+          priceOverridden: false,
+          lineDiscount: 0,
+          vatRateBp: 0,
+          lineGross: 7500,
+          lineNet: 7500,
+          lineTax: 0,
+          lineTotal: 7500,
+          trackStock: true,
+        },
+      ],
+      payments: [{ lineNo: 1, method: "cash", amount: 7500 }],
     };
     const hash2 = computePayloadHash(payload2);
     const push2 = await callFunction(
