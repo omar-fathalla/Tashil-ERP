@@ -176,6 +176,13 @@ class PosCartController extends Notifier<PosCartState> {
           parsed.pricePiastres != null &&
           parsed.pricePiastres! > 0 &&
           hit.resolvedPrice > 0) {
+        // Price-embedded scale barcodes derive `quantityMilli` via integer
+        // half-away-from-zero rounding (`roundMulDiv`) so the resulting
+        // `(unitPrice, quantityMilli)` pair produces identical `lineGross`
+        // on device and server (`computeLine`, `core-schema §1.4`). When the
+        // label price is not evenly divisible by `resolvedPrice / 1000`, the
+        // recomputed `lineGross` may differ from the raw label price by at
+        // most ±1 piastre (accepted canonical rounding behavior).
         final derived = roundMulDiv(
           parsed.pricePiastres!,
           1000,
@@ -271,6 +278,10 @@ class PosCartController extends Notifier<PosCartState> {
         : updatedLines.indexWhere((l) => l.lineKey == targetKey);
 
     if (mergeIdx != -1) {
+      // When switching a line's packaging unit collides with an existing cart
+      // row for the same `(productId, productUnitId)`, merge quantities into
+      // one canonical row using `edited.unitPrice` for the combined quantity
+      // (a single `SaleLineSnapshot` carries one `unitPrice`).
       final existingTarget = updatedLines[mergeIdx];
       final combinedQty = existingTarget.quantityMilli + edited.quantityMilli;
       final combinedGross = roundMulDiv(edited.unitPrice, combinedQty, 1000);

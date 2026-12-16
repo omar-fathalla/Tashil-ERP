@@ -315,6 +315,29 @@ void main() {
       expect(res.found, isTrue);
       expect(res.addResult!.line.quantityMilli, 500);
       expect(container.read(posCartProvider).totals.total, 12000);
+
+      // Non-divisible label price: 100.01 EGP (10001 piastres) @ 240.00 EGP/kg
+      // -> roundMulDiv(10001, 1000, 24000) = 417 milli -> lineGross = 10008
+      // (within integer-quantity rounding precision, matching computeLine).
+      controller.clearCart();
+      final nonDivisibleEvent = ScanEvent.fromRaw(
+        rawValue: '2012345100011',
+        format: ScanFormat.ean13,
+        source: ScanSource.camera,
+        scannedAtMs: _nowMs,
+        scaleConfig: const ScaleBarcodeConfig(
+          valueType: ScaleValueType.price,
+          valueDecimals: 2,
+        ),
+      );
+      final res2 = await controller.addFromScanEvent(
+        nonDivisibleEvent,
+        searchRepo: searchRepo,
+        branchId: _branchId,
+      );
+      expect(res2.found, isTrue);
+      expect(res2.addResult!.line.quantityMilli, 417);
+      expect(container.read(posCartProvider).totals.total, 10008);
     });
 
     test('editing unit merges duplicate unit lines and applies discounts & '
@@ -361,6 +384,8 @@ void main() {
       var state = container.read(posCartProvider);
       expect(state.lineCount, 1);
       expect(state.lines.single.quantityMilli, 2000);
+      // Merged row uses the edited unitPrice across the combined quantity.
+      expect(state.lines.single.unitPrice, 48000);
       expect(state.lines.single.priceOverridden, isTrue);
       expect(state.lines.single.lineDiscount, 2000);
       expect(state.approvedBy, '01J0000000MANAGER000000001');
