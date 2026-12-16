@@ -22,6 +22,8 @@ import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.d
 import 'package:tashil_erp/features/inventory/presentation/stock_balance_screen.dart';
 import 'package:tashil_erp/features/parties/presentation/parties_screen.dart';
 import 'package:tashil_erp/features/playground/playground_screen.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_screen.dart';
 import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_screen.dart';
@@ -70,6 +72,7 @@ class HomeScreen extends ConsumerWidget {
     final hasProductsModule = enabledModules.contains(AppModule.products);
     final hasInventoryModule = enabledModules.contains(AppModule.inventory);
     final hasPartiesModule = enabledModules.contains(AppModule.parties);
+    final canSellPos = ref.watch(canSellPosProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
 
@@ -159,6 +162,38 @@ class HomeScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(TashilSpacing.page),
         children: [
+          if (canSellPos) ...[
+            Card(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: ListTile(
+                key: const Key('home_pos_tile'),
+                leading: Icon(
+                  Icons.point_of_sale,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+                title: Text(
+                  'نقطة البيع (POS)',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  ),
+                ),
+                subtitle: Text(
+                  'شاشة البيع السريع والسلة والباركود',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  ),
+                ),
+                trailing: MirroredIcon(
+                  Icons.chevron_right,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PosScreen()),
+                ),
+              ),
+            ),
+            const SizedBox(height: TashilSpacing.md),
+          ],
           Card(
             child: ListTile(
               leading: Icon(

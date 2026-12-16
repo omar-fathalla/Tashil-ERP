@@ -18,6 +18,14 @@ abstract final class SyncStateKeys {
   /// (`TAS2-12`).
   static const String productsFtsVersion = 'products_fts_version';
 
+  /// Device-local JSON array of pinned quick-pick favorite product ULIDs for
+  /// the POS grid (`TAS2-22`). Never synced to Firestore.
+  static const String posFavoriteProductIds = 'pos_favorite_product_ids';
+
+  /// Device-local JSON array of parked/held POS carts (`TAS2-22`,
+  /// `docs/plan/steps/11-pos-shifts.md`). Never synced to Firestore.
+  static const String posHeldCarts = 'pos_held_carts';
+
   /// Per-collection full-snapshot completion timestamp key
   /// (`last_full_snapshot_at:<collection>`) so a single failing collection
   /// never forces re-snapshotting healthy collections (`TAS2-78`).

@@ -189,6 +189,29 @@ class ProductSearchRepository {
     return List<ProductSearchHit>.unmodifiable(hits);
   }
 
+  /// Hydrates a specific list of active, non-deleted [productIds] with branch
+  /// prices and stock, preserving the caller's ordering (used by POS pinned
+  /// favorites grid in `TAS2-22`).
+  Future<List<ProductSearchHit>> getProductsByIds(
+    List<String> productIds, {
+    String? branchId,
+  }) async {
+    if (productIds.isEmpty) return const <ProductSearchHit>[];
+    final uniqueIds = <String>[];
+    final seen = <String>{};
+    for (final id in productIds) {
+      if (id.isNotEmpty && seen.add(id)) {
+        uniqueIds.add(id);
+      }
+    }
+    if (uniqueIds.isEmpty) return const <ProductSearchHit>[];
+    final hydrated = await _hydrateProductsByIds(uniqueIds, branchId: branchId);
+    return List<ProductSearchHit>.unmodifiable([
+      for (final id in uniqueIds)
+        if (hydrated[id] != null) hydrated[id]!,
+    ]);
+  }
+
   Future<List<String>> _searchFtsProductIds(
     String rawQuery, {
     required int limit,
