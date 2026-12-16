@@ -9,6 +9,7 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
+import 'package:tashil_erp/features/credit/domain/credit_models.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/parties/presentation/parties_provider.dart';
 import 'package:tashil_erp/features/parties/presentation/party_form_screen.dart';
@@ -125,9 +126,13 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _DetailRow(
-                          label: 'الرصيد الحالي (كاش)',
-                          trailing: MoneyText(
-                            customer.balancePiastres,
+                          label: 'الرصيد الحالي',
+                          trailing: Text(
+                            formatPartyBalanceSummaryAr(
+                              kind: PartyKind.customer,
+                              balancePiastres: customer.balancePiastres,
+                            ),
+                            key: const Key('customer_details_balance'),
                             style: textTheme.titleMedium,
                           ),
                         ),
@@ -253,9 +258,13 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _DetailRow(
-                          label: 'الرصيد الحالي (كاش)',
-                          trailing: MoneyText(
-                            supplier.balancePiastres,
+                          label: 'الرصيد الحالي',
+                          trailing: Text(
+                            formatPartyBalanceSummaryAr(
+                              kind: PartyKind.supplier,
+                              balancePiastres: supplier.balancePiastres,
+                            ),
+                            key: const Key('supplier_details_balance'),
                             style: textTheme.titleMedium,
                           ),
                         ),

@@ -6,11 +6,14 @@ import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
+import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/errors.dart';
 import 'package:tashil_erp/core/ids/ulid_factory.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
 import 'package:tashil_erp/core/pricing/price_resolver.dart';
 import 'package:tashil_erp/core/scanning/scale_barcode_parser.dart';
+import 'package:tashil_erp/features/credit/data/party_balance_calculator.dart';
+import 'package:tashil_erp/features/credit/domain/credit_models.dart';
 import 'package:tashil_erp/features/inventory/domain/inventory_models.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/pos/domain/offer_engine.dart';
@@ -104,6 +107,8 @@ class SalesService {
     int? defaultVatRateBp,
     bool strictNoNegativeStock = false,
     bool applyAutoOffers = true,
+    bool blockOverCreditLimit = false,
+    bool allowOverCreditLimit = false,
   }) async {
     _requireActorAndBranch(
       branchId: branchId,
@@ -182,6 +187,7 @@ class SalesService {
 
       // 2) Resolve customer & buyer snapshot (defaults to Cash Customer).
       var resolvedCustomerName = kCashCustomerName;
+      var resolvedCustomerCreditLimit = 0;
       var buyerSnapshot = const SaleBuyerSnapshot(
         buyerType: 'P',
         name: kCashCustomerName,
@@ -199,6 +205,7 @@ class SalesService {
           );
         }
         resolvedCustomerName = custRow.name;
+        resolvedCustomerCreditLimit = custRow.creditLimit;
         buyerSnapshot = SaleBuyerSnapshot(
           buyerType: custRow.buyerType,
           name: custRow.name,
@@ -663,6 +670,7 @@ class SalesService {
       var paidTotal = 0;
       var cashPaidTotal = 0;
       var hasCreditPayment = false;
+      var creditPaidTotal = 0;
       for (var i = 0; i < effectivePaymentInputs.length; i++) {
         final p = effectivePaymentInputs[i];
         if (p.amount < 0 || (p.amount == 0 && invoiceMath.total > 0)) {
@@ -676,6 +684,7 @@ class SalesService {
         }
         if (p.method == SalePaymentMethod.credit) {
           hasCreditPayment = true;
+          creditPaidTotal += p.amount;
         }
         paidTotal += p.amount;
         paymentSnapshots.add(
@@ -712,6 +721,35 @@ class SalesService {
             'لا تملك صلاحية البيع الآجل.',
             code: 'credit_sell_forbidden',
           );
+        }
+
+        // Offline customer credit limit check (`TAS2-39`, Step 13 AC #2).
+        final currentBalance = await PartyBalanceCalculator(_db)
+            .getEffectiveBalance(PartyKind.customer, cleanCustomerId);
+        final limitEval = evaluateCreditLimit(
+          currentBalance: currentBalance,
+          newCreditAmount: creditPaidTotal,
+          creditLimit: resolvedCustomerCreditLimit,
+        );
+        if (limitEval.isOverLimit) {
+          if (blockOverCreditLimit && approver == null) {
+            throw SaleException(
+              'تجاوز حد الائتمان للعميل '
+              '(${Money.format(limitEval.projectedBalance)} من حد '
+              '${Money.format(limitEval.creditLimit)}). يلزم موافقة مدير.',
+              code: 'credit_limit_exceeded',
+            );
+          }
+          if (!blockOverCreditLimit &&
+              !allowOverCreditLimit &&
+              approver == null) {
+            throw SaleException(
+              'تجاوز حد الائتمان للعميل '
+              '(${Money.format(limitEval.projectedBalance)} من حد '
+              '${Money.format(limitEval.creditLimit)}).',
+              code: 'credit_limit_warning',
+            );
+          }
         }
       }
 

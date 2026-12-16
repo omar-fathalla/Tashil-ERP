@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "description": "Shared canonical test vectors for customer & supplier credit ledger projection, offline effective balance calculation, and credit limit evaluation (TAS2-39, docs/plan/steps/13-credit.md). Sign convention (tashil-erp.dbml): balance = sum(debit - credit); positive = party owes us (customer receivable), negative = we owe party (supplier payable / customer advance).",
+  "customerLedgerScenario": {
+    "customerId": "01J0000000CVST0MER00000001",
+    "entries": [
+      {
+        "label": "Full credit sale (150.00 EGP)",
+        "collection": "sales",
+        "docId": "01J0000000SALE000000000001",
+        "deviceSeq": 1,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "customerId": "01J0000000CVST0MER00000001",
+          "total": 15000,
+          "payments": [
+            { "lineNo": 1, "method": "credit", "amount": 15000 }
+          ]
+        },
+        "expectedEntry": {
+          "entryId": "SALE_01J0000000SALE000000000001",
+          "partyType": "customer",
+          "sourceType": "SALE",
+          "debit": 15000,
+          "credit": 0,
+          "deltaBalance": 15000
+        }
+      },
+      {
+        "label": "Partial credit sale (60.00 EGP cash + 40.00 EGP credit)",
+        "collection": "sales",
+        "docId": "01J0000000SALE000000000002",
+        "deviceSeq": 2,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "customerId": "01J0000000CVST0MER00000001",
+          "total": 10000,
+          "payments": [
+            { "lineNo": 1, "method": "cash", "amount": 6000 },
+            { "lineNo": 2, "method": "credit", "amount": 4000 }
+          ]
+        },
+        "expectedEntry": {
+          "entryId": "SALE_01J0000000SALE000000000002",
+          "partyType": "customer",
+          "sourceType": "SALE",
+          "debit": 4000,
+          "credit": 0,
+          "deltaBalance": 4000
+        }
+      },
+      {
+        "label": "Cash-only sale for registered customer (0 credit delta)",
+        "collection": "sales",
+        "docId": "01J0000000SALE000000000003",
+        "deviceSeq": 3,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "customerId": "01J0000000CVST0MER00000001",
+          "total": 5000,
+          "payments": [
+            { "lineNo": 1, "method": "cash", "amount": 5000 }
+          ]
+        },
+        "expectedEntry": null
+      },
+      {
+        "label": "Partial credit return (35.00 EGP refunded to credit)",
+        "collection": "saleReturns",
+        "docId": "01J0000000SRET000000000001",
+        "deviceSeq": 4,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "customerId": "01J0000000CVST0MER00000001",
+          "kind": "return",
+          "refundMethod": "credit",
+          "total": 3500,
+          "refunds": [
+            { "method": "credit", "amount": 3500 }
+          ]
+        },
+        "expectedEntry": {
+          "entryId": "SALE_RETURN_01J0000000SRET000000000001",
+          "partyType": "customer",
+          "sourceType": "SALE_RETURN",
+          "debit": 0,
+          "credit": 3500,
+          "deltaBalance": -3500
+        }
+      },
+      {
+        "label": "Mixed-tender void (60.00 EGP cash + 40.00 EGP credit)",
+        "collection": "saleReturns",
+        "docId": "01J0000000SRET000000000002",
+        "deviceSeq": 5,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "customerId": "01J0000000CVST0MER00000001",
+          "kind": "void",
+          "refundMethod": "cash",
+          "total": 10000,
+          "refunds": [
+            { "method": "cash", "amount": 6000 },
+            { "method": "credit", "amount": 4000 }
+          ]
+        },
+        "expectedEntry": {
+          "entryId": "SALE_RETURN_01J0000000SRET000000000002",
+          "partyType": "customer",
+          "sourceType": "SALE_RETURN",
+          "debit": 0,
+          "credit": 4000,
+          "deltaBalance": -4000
+        }
+      },
+      {
+        "label": "Cash-only sale return (0 credit delta)",
+        "collection": "saleReturns",
+        "docId": "01J0000000SRET000000000003",
+        "deviceSeq": 6,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "customerId": "01J0000000CVST0MER00000001",
+          "kind": "return",
+          "refundMethod": "cash",
+          "total": 2000,
+          "refunds": [
+            { "method": "cash", "amount": 2000 }
+          ]
+        },
+        "expectedEntry": null
+      }
+    ],
+    "expectedFinalBalance": 11500,
+    "offlineCutoffCheck": {
+      "cachedServerBalance": 19000,
+      "cachedAppliedSeq": 2,
+      "expectedEffectiveBalance": 11500
+    }
+  },
+  "supplierLedgerScenario": {
+    "supplierId": "01J0000000SVPP71ER00000001",
+    "entries": [
+      {
+        "label": "Credit purchase invoice (500.00 EGP payable)",
+        "collection": "purchases",
+        "docId": "01J0000000PVRCH00000000001",
+        "deviceSeq": 1,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "supplierId": "01J0000000SVPP71ER00000001",
+          "paymentMethod": "credit",
+          "total": 50000
+        },
+        "expectedEntry": {
+          "entryId": "PURCHASE_01J0000000PVRCH00000000001",
+          "partyType": "supplier",
+          "sourceType": "PURCHASE",
+          "debit": 0,
+          "credit": 50000,
+          "deltaBalance": -50000
+        }
+      },
+      {
+        "label": "Cash purchase invoice (0 ledger delta)",
+        "collection": "purchases",
+        "docId": "01J0000000PVRCH00000000002",
+        "deviceSeq": 2,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "supplierId": "01J0000000SVPP71ER00000001",
+          "paymentMethod": "cash",
+          "total": 25000
+        },
+        "expectedEntry": null
+      },
+      {
+        "label": "Credit purchase return (120.00 EGP reduces payable)",
+        "collection": "purchaseReturns",
+        "docId": "01J0000000PRET000000000001",
+        "deviceSeq": 3,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "supplierId": "01J0000000SVPP71ER00000001",
+          "paymentMethod": "credit",
+          "total": 12000
+        },
+        "expectedEntry": {
+          "entryId": "PURCHASE_RETURN_01J0000000PRET000000000001",
+          "partyType": "supplier",
+          "sourceType": "PURCHASE_RETURN",
+          "debit": 12000,
+          "credit": 0,
+          "deltaBalance": 12000
+        }
+      },
+      {
+        "label": "Credit purchase void (80.00 EGP reduces payable)",
+        "collection": "purchaseVoids",
+        "docId": "01J0000000PV01D00000000001",
+        "deviceSeq": 4,
+        "data": {
+          "branchId": "01J0000000BRANCH0000000001",
+          "supplierId": "01J0000000SVPP71ER00000001",
+          "paymentMethod": "credit",
+          "total": 8000
+        },
+        "expectedEntry": {
+          "entryId": "PURCHASE_VOID_01J0000000PV01D00000000001",
+          "partyType": "supplier",
+          "sourceType": "PURCHASE_VOID",
+          "debit": 8000,
+          "credit": 0,
+          "deltaBalance": 8000
+        }
+      }
+    ],
+    "expectedFinalBalance": -30000,
+    "offlineCutoffCheck": {
+      "cachedServerBalance": -50000,
+      "cachedAppliedSeq": 2,
+      "expectedEffectiveBalance": -30000
+    }
+  },
+  "creditLimitCases": [
+    {
+      "label": "Within explicit credit limit",
+      "currentBalance": 6000,
+      "newCreditAmount": 3500,
+      "creditLimit": 10000,
+      "expectedProjectedBalance": 9500,
+      "expectedIsOverLimit": false,
+      "expectedExceededBy": 0
+    },
+    {
+      "label": "Exact credit limit boundary (not exceeded)",
+      "currentBalance": 6000,
+      "newCreditAmount": 4000,
+      "creditLimit": 10000,
+      "expectedProjectedBalance": 10000,
+      "expectedIsOverLimit": false,
+      "expectedExceededBy": 0
+    },
+    {
+      "label": "Over credit limit by 1 piastre",
+      "currentBalance": 6000,
+      "newCreditAmount": 4001,
+      "creditLimit": 10000,
+      "expectedProjectedBalance": 10001,
+      "expectedIsOverLimit": true,
+      "expectedExceededBy": 1
+    },
+    {
+      "label": "Cash-only customer (creditLimit == 0) with positive credit sale",
+      "currentBalance": 0,
+      "newCreditAmount": 5000,
+      "creditLimit": 0,
+      "expectedProjectedBalance": 5000,
+      "expectedIsOverLimit": true,
+      "expectedExceededBy": 5000
+    },
+    {
+      "label": "Cash-only customer with existing advance balance covering sale",
+      "currentBalance": -5000,
+      "newCreditAmount": 3000,
+      "creditLimit": 0,
+      "expectedProjectedBalance": -2000,
+      "expectedIsOverLimit": false,
+      "expectedExceededBy": 0
+    },
+    {
+      "label": "Zero new credit amount never triggers limit warning",
+      "currentBalance": 15000,
+      "newCreditAmount": 0,
+      "creditLimit": 10000,
+      "expectedProjectedBalance": 15000,
+      "expectedIsOverLimit": false,
+      "expectedExceededBy": 0
+    }
+  ]
+}

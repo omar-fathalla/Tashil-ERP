@@ -15,6 +15,9 @@ import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
+import 'package:tashil_erp/features/credit/domain/credit_models.dart';
+import 'package:tashil_erp/features/credit/presentation/credit_provider.dart';
+import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/parties/presentation/party_picker_sheet.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
@@ -1109,6 +1112,31 @@ class _ReceivingInvoiceScreenState
                             },
                           ),
                           const SizedBox(height: TashilSpacing.sm),
+                          if (_supplierId != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: TashilSpacing.sm,
+                              ),
+                              child: _SupplierBalanceChip(
+                                supplierId: _supplierId!,
+                              ),
+                            ),
+                          if (_paymentMethod == PurchasePaymentMethod.credit &&
+                              _supplierId == null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: TashilSpacing.sm,
+                              ),
+                              child: Text(
+                                'يجب اختيار مورد مسجل لفاتورة الاستلام الآجلة.',
+                                key: const Key(
+                                  'receiving_credit_supplier_hint',
+                                ),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: scheme.error,
+                                ),
+                              ),
+                            ),
                           TashilTextField(
                             key: const Key('receiving_supplier_invoice_field'),
                             controller: _supplierInvoiceNoController,
@@ -1519,6 +1547,58 @@ class _ReceivingLineCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SupplierBalanceChip extends ConsumerWidget {
+  const new({required this.supplierId});
+
+  final String supplierId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final balanceAsync = ref.watch(
+      partyEffectiveBalanceProvider((PartyKind.supplier, supplierId)),
+    );
+    final balance = balanceAsync.value ?? 0;
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final summary = formatPartyBalanceSummaryAr(
+      kind: PartyKind.supplier,
+      balancePiastres: balance,
+    );
+    return Container(
+      key: const Key('receiving_supplier_balance_chip'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: TashilSpacing.sm,
+        vertical: TashilSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(TashilRadius.small),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.account_balance_wallet_outlined,
+            size: 16,
+            color: scheme.primary,
+          ),
+          const SizedBox(width: TashilSpacing.xs),
+          Expanded(
+            child: Text(
+              'رصيد المورد: $summary',
+              style: textTheme.bodySmall?.copyWith(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }

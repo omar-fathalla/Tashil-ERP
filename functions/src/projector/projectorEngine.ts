@@ -1050,6 +1050,7 @@ async function runSingleOrderedPass(
         partyType: "supplier" | "customer";
         partyId: string;
         balance: number;
+        lastSeqByDevice: Record<string, number>;
         revision: number;
       }
     >();
@@ -1061,11 +1062,26 @@ async function runSingleOrderedPass(
           partyType: meta.partyType,
           partyId: meta.partyId,
           balance: 0,
+          lastSeqByDevice: {},
           revision: 0,
         });
         return;
       }
       const pData = snap.data() as Record<string, unknown>;
+      const seqMap: Record<string, number> = {};
+      if (
+        typeof pData.lastSeqByDevice === "object" &&
+        pData.lastSeqByDevice !== null &&
+        !Array.isArray(pData.lastSeqByDevice)
+      ) {
+        for (const [did, rawSeq] of Object.entries(
+          pData.lastSeqByDevice as Record<string, unknown>
+        )) {
+          if (typeof rawSeq === "number" && Number.isSafeInteger(rawSeq)) {
+            seqMap[did] = rawSeq;
+          }
+        }
+      }
       partyBalanceAccumulators.set(key, {
         partyType: meta.partyType,
         partyId: meta.partyId,
@@ -1073,6 +1089,7 @@ async function runSingleOrderedPass(
           typeof pData.balance === "number" && Number.isSafeInteger(pData.balance)
             ? pData.balance
             : 0,
+        lastSeqByDevice: seqMap,
         revision:
           typeof pData.revision === "number" &&
           Number.isSafeInteger(pData.revision)
@@ -1376,6 +1393,10 @@ async function runSingleOrderedPass(
       });
       const balAcc = partyBalanceAccumulators.get(entry.partyBalanceId)!;
       balAcc.balance += entry.deltaBalance;
+      const prevSeq = balAcc.lastSeqByDevice[entry.deviceId] ?? 0;
+      if (entry.deviceSeq > prevSeq) {
+        balAcc.lastSeqByDevice[entry.deviceId] = entry.deviceSeq;
+      }
       touchedPartyBalances.add(entry.partyBalanceId);
     }
 
@@ -1391,6 +1412,7 @@ async function runSingleOrderedPass(
           customerId: balAcc.partyType === "customer" ? balAcc.partyId : null,
           supplierId: balAcc.partyType === "supplier" ? balAcc.partyId : null,
           balance: balAcc.balance,
+          lastSeqByDevice: balAcc.lastSeqByDevice,
           revision: balAcc.revision + 1,
           updatedAt: FieldValue.serverTimestamp(),
         },
@@ -2043,6 +2065,8 @@ export async function rebuildCompanyStockLevels(
   await deleteCollectionDocs(db, `companies/${companyId}/stockMovements`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockLevels`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockAlerts`);
+  await deleteCollectionDocs(db, `companies/${companyId}/accountEntries`);
+  await deleteCollectionDocs(db, `companies/${companyId}/partyBalances`);
   await deleteDailySummariesWithAppliedDocs(db, companyId);
 
   const productsSnap = await db

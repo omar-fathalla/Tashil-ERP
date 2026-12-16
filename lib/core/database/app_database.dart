@@ -110,8 +110,10 @@ class AppDatabase extends _$AppDatabase {
   /// `members.pin_approval_params` (public salt + iterations only, no secret).
   /// Version `11` (`TAS2-38`, Step 11): adds `offers` scheduled promotions
   /// reference table.
+  /// Version `12` (`TAS2-39`, Step 13): adds `party_balances.applied_seq`
+  /// tracking the highest projected `device_seq` for this device.
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -181,6 +183,9 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(offers);
         await m.createIndex(idxOffersActiveWindow);
         await m.createIndex(idxOffersTarget);
+      }
+      if (from < 12 && to >= 12) {
+        await m.addColumn(partyBalances, partyBalances.appliedSeq);
       }
     },
     beforeOpen: (details) async {

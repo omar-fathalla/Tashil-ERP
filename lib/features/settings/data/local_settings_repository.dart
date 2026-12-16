@@ -23,6 +23,10 @@ abstract interface class LocalSettingsRepository {
   /// Persists the auto-print-after-sale toggle locally (`local_settings`).
   Future<void> setAutoPrintReceipt({required bool enabled});
 
+  /// Persists the over-credit-limit block policy toggle (`local_settings`,
+  /// `TAS2-39`).
+  Future<void> setBlockOverCreditLimit({required bool enabled});
+
   /// Reactively streams the read-only company + active branch profile pulled
   /// into Drift (`company` + `branches`), or `null` if not synced yet.
   Stream<CompanyProfileView?> watchCompanyProfile({String? branchId});
@@ -58,6 +62,12 @@ class DriftLocalSettingsRepository implements LocalSettingsRepository {
   @override
   Future<void> setAutoPrintReceipt({required bool enabled}) =>
       _writeKey(LocalSettingKeys.autoPrintReceipt, enabled ? 'true' : 'false');
+
+  @override
+  Future<void> setBlockOverCreditLimit({required bool enabled}) => _writeKey(
+    LocalSettingKeys.blockOverCreditLimit,
+    enabled ? 'true' : 'false',
+  );
 
   @override
   Stream<CompanyProfileView?> watchCompanyProfile({String? branchId}) {
@@ -169,6 +179,10 @@ class DriftLocalSettingsRepository implements LocalSettingsRepository {
         map[LocalSettingKeys.autoPrintReceipt],
         fallback: true,
       ),
+      blockOverCreditLimit: _parseBool(
+        map[LocalSettingKeys.blockOverCreditLimit],
+        fallback: false,
+      ),
     );
   }
 
@@ -219,6 +233,12 @@ class InMemoryLocalSettingsRepository implements LocalSettingsRepository {
   @override
   Future<void> setAutoPrintReceipt({required bool enabled}) async {
     _settings = _settings.copyWith(autoPrintReceipt: enabled);
+    _controller.add(_settings);
+  }
+
+  @override
+  Future<void> setBlockOverCreditLimit({required bool enabled}) async {
+    _settings = _settings.copyWith(blockOverCreditLimit: enabled);
     _controller.add(_settings);
   }
 

@@ -5,21 +5,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/member_session_provider.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/layout.dart';
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/button_group.dart';
+import 'package:tashil_erp/core/design/widgets/dialogs.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/errors.dart';
+import 'package:tashil_erp/features/auth/presentation/manager_pin_override_dialog.dart';
+import 'package:tashil_erp/features/credit/domain/credit_models.dart';
+import 'package:tashil_erp/features/credit/presentation/credit_provider.dart';
+import 'package:tashil_erp/features/parties/domain/party_models.dart';
+import 'package:tashil_erp/features/parties/presentation/party_picker_sheet.dart';
 import 'package:tashil_erp/features/pos/data/sale_receipt_printer_service.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
 import 'package:tashil_erp/features/pos/domain/payment_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/pos/presentation/sale_receipt_preview_sheet.dart';
+import 'package:tashil_erp/features/settings/presentation/settings_provider.dart';
 
 /// Thermal receipt print status displayed on [PosSaleCompletedView] after the
 /// sale is committed (`AGENTS.md` Rule #10: Commit, then print).
@@ -58,6 +67,7 @@ class PosPaymentScreen extends ConsumerStatefulWidget {
 
 class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
   late PosPaymentState _paymentState;
+  late PosCartCustomer _selectedCustomer;
   final TextEditingController _referenceController = TextEditingController();
 
   bool _isCommitting = false;
@@ -75,6 +85,7 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
     _paymentState = PosPaymentState.initial(
       totalPiastres: widget.cart.totals.total,
     );
+    _selectedCustomer = widget.cart.customer;
   }
 
   @override
@@ -130,6 +141,33 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
     });
   }
 
+  void _addPartialCreditTender() {
+    if (_isCommitting ||
+        !_paymentState.canAddSplitTender ||
+        _paymentState.activeMethod == SalePaymentMethod.credit) {
+      return;
+    }
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _submitErrorAr = null;
+      _paymentState = _paymentState.addCurrentTenderWithRemainingCredit();
+      _referenceController.clear();
+    });
+  }
+
+  Future<void> _pickCustomerForPayment() async {
+    if (_isCommitting) return;
+    final picked = await PartyPickerSheet.pickCustomer(
+      context,
+      selectedId: _selectedCustomer.id,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _selectedCustomer = PosCartCustomer.fromCustomerView(picked);
+      _submitErrorAr = null;
+    });
+  }
+
   void _removeSplitTender(int index) {
     if (_isCommitting) return;
     setState(() {
@@ -158,6 +196,86 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
       return;
     }
 
+    final creditAmount = _paymentState.creditPaidTotalPiastres;
+    var effectiveApprovedBy = widget.cart.approvedBy;
+    var allowOverCreditLimit = false;
+    var blockOverCreditLimit = false;
+
+    if (creditAmount > 0) {
+      if (_selectedCustomer.isCashCustomer) {
+        setState(() {
+          _submitErrorAr =
+              'لا يمكن البيع الآجل للعميل النقدي. اختر عميلاً مسجلاً.';
+        });
+        return;
+      }
+
+      try {
+        final settings = await ref
+            .read(localSettingsRepositoryProvider)
+            .loadSettings();
+        blockOverCreditLimit = settings.blockOverCreditLimit;
+      } on Object {
+        blockOverCreditLimit = false;
+      }
+
+      var currentBalance = _selectedCustomer.balancePiastres;
+      try {
+        currentBalance = await ref
+            .read(partyBalanceCalculatorProvider)
+            .getEffectiveBalance(PartyKind.customer, _selectedCustomer.id);
+      } on Object {
+        // Fallback to customer snapshot balance when calculator is unavailable.
+      }
+      if (!mounted) return;
+
+      final limitEval = evaluateCreditLimit(
+        currentBalance: currentBalance,
+        newCreditAmount: creditAmount,
+        creditLimit: _selectedCustomer.creditLimit,
+      );
+
+      if (limitEval.isOverLimit && effectiveApprovedBy == null) {
+        if (blockOverCreditLimit) {
+          final requestOverride = await _showCreditLimitBlockDialog(
+            customer: _selectedCustomer,
+            evaluation: limitEval,
+          );
+          if (!mounted || !requestOverride) return;
+
+          final overrideResult = await showManagerPinOverrideDialog(
+            context: context,
+            actor: activeMember,
+            permission: AppPermission.creditSellOnCredit,
+            action: 'credit.limit_override',
+            actionLabelAr: 'تجاوز حد الائتمان للعميل',
+            entityType: 'customer',
+            entityId: _selectedCustomer.id,
+            details: <String, Object?>{
+              'currentBalance': limitEval.currentBalance,
+              'newCreditAmount': limitEval.newCreditAmount,
+              'projectedBalance': limitEval.projectedBalance,
+              'creditLimit': limitEval.creditLimit,
+            },
+          );
+          if (!mounted ||
+              overrideResult == null ||
+              !overrideResult.isAllowed ||
+              overrideResult.approvedBy == null) {
+            return;
+          }
+          effectiveApprovedBy = overrideResult.approvedBy!.id;
+        } else {
+          final proceed = await _showCreditLimitWarningDialog(
+            customer: _selectedCustomer,
+            evaluation: limitEval,
+          );
+          if (!mounted || !proceed) return;
+          allowOverCreditLimit = true;
+        }
+      }
+    }
+
     setState(() {
       _isCommitting = true;
       _submitErrorAr = null;
@@ -177,14 +295,16 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
             deviceId: identity.deviceId,
             createdBy: activeMember.id,
             shiftId: effectiveShiftId,
-            customerId: widget.cart.customer.id,
+            customerId: _selectedCustomer.id,
             lines: widget.cart.toSaleLineInputs(),
             payments: _paymentState.toSalePaymentInputs(),
             invoiceDiscount: widget.cart.clampedInvoiceDiscount,
-            approvedBy: widget.cart.approvedBy,
+            approvedBy: effectiveApprovedBy,
             notes: widget.cart.notes,
             pricesIncludeVat: widget.cart.pricesIncludeVat,
             defaultVatRateBp: widget.cart.defaultVatRateBp,
+            blockOverCreditLimit: blockOverCreditLimit,
+            allowOverCreditLimit: allowOverCreditLimit,
           );
     } on SaleException catch (e) {
       if (!mounted) return;
@@ -358,6 +478,32 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
     }
 
     final isWide = TashilBreakpoint.of(context) >= TashilBreakpoint.expanded;
+    final creditEnabled = ref
+        .watch(enabledModulesProvider)
+        .contains(AppModule.credit);
+    final liveBalance =
+        _paymentState.hasCreditTender && !_selectedCustomer.isCashCustomer
+        ? ref
+                  .watch(
+                    partyEffectiveBalanceProvider((
+                      PartyKind.customer,
+                      _selectedCustomer.id,
+                    )),
+                  )
+                  .value ??
+              _selectedCustomer.balancePiastres
+        : _selectedCustomer.balancePiastres;
+    final creditLimitEval =
+        _paymentState.hasCreditTender && !_selectedCustomer.isCashCustomer
+        ? evaluateCreditLimit(
+            currentBalance: liveBalance,
+            newCreditAmount: _paymentState.creditPaidTotalPiastres,
+            creditLimit: _selectedCustomer.creditLimit,
+          )
+        : null;
+    final creditRequiresRegisteredCustomer =
+        _paymentState.creditPaidTotalPiastres > 0 &&
+        _selectedCustomer.isCashCustomer;
 
     return PopScope(
       canPop: !_isCommitting,
@@ -368,6 +514,12 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
           child: isWide
               ? _WidePaymentBody(
                   cart: widget.cart,
+                  selectedCustomer: _selectedCustomer,
+                  customerEffectiveBalance: liveBalance,
+                  creditEnabled: creditEnabled,
+                  creditLimitEvaluation: creditLimitEval,
+                  creditRequiresRegisteredCustomer:
+                      creditRequiresRegisteredCustomer,
                   state: _paymentState,
                   referenceController: _referenceController,
                   isCommitting: _isCommitting,
@@ -380,11 +532,19 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
                   onKeypadKey: _handleKeypadKey,
                   onQuickAmount: _applyQuickAmount,
                   onAddSplitTender: _addSplitTender,
+                  onAddPartialCreditTender: _addPartialCreditTender,
+                  onPickCustomer: _pickCustomerForPayment,
                   onRemoveSplitTender: _removeSplitTender,
                   onCommitAndPrint: _commitAndPrint,
                 )
               : _CompactPaymentBody(
                   cart: widget.cart,
+                  selectedCustomer: _selectedCustomer,
+                  customerEffectiveBalance: liveBalance,
+                  creditEnabled: creditEnabled,
+                  creditLimitEvaluation: creditLimitEval,
+                  creditRequiresRegisteredCustomer:
+                      creditRequiresRegisteredCustomer,
                   state: _paymentState,
                   referenceController: _referenceController,
                   isCommitting: _isCommitting,
@@ -397,6 +557,8 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
                   onKeypadKey: _handleKeypadKey,
                   onQuickAmount: _applyQuickAmount,
                   onAddSplitTender: _addSplitTender,
+                  onAddPartialCreditTender: _addPartialCreditTender,
+                  onPickCustomer: _pickCustomerForPayment,
                   onRemoveSplitTender: _removeSplitTender,
                   onCommitAndPrint: _commitAndPrint,
                 ),
@@ -404,11 +566,138 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
       ),
     );
   }
+
+  Future<bool> _showCreditLimitWarningDialog({
+    required PosCartCustomer customer,
+    required CreditLimitEvaluation evaluation,
+  }) async {
+    final balanceText = formatPartyBalanceSummaryAr(
+      kind: PartyKind.customer,
+      balancePiastres: evaluation.currentBalance,
+    );
+    final limitText = evaluation.isCashOnlyCustomer
+        ? 'نقدي فقط (0.00 ج.م)'
+        : Money.format(evaluation.creditLimit);
+    final result = await showTashilDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('pos_credit_limit_warning_dialog'),
+        icon: Icon(
+          Icons.warning_amber_rounded,
+          color: TashilSemanticColors.of(dialogContext).warning,
+        ),
+        title: const Text('تجاوز حد الائتمان'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: TashilSpacing.xs,
+          children: [
+            Text(
+              evaluation.isCashOnlyCustomer
+                  ? 'العميل (${customer.name}) محدد كنقدي فقط بدون حد ائتمان.'
+                  : 'سيتم تجاوز حد الائتمان للعميل (${customer.name}).',
+            ),
+            Text('الرصيد الحالي: $balanceText'),
+            Text('الآجل الجديد: ${Money.format(evaluation.newCreditAmount)}'),
+            Text(
+              'الرصيد بعد البيع: ${Money.format(evaluation.projectedBalance)}',
+            ),
+            Text('حد الائتمان: $limitText'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            key: const Key('pos_credit_limit_cancel_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text(
+              'إلغاء',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          FilledButton(
+            key: const Key('pos_credit_limit_continue_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text(
+              'متابعة',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<bool> _showCreditLimitBlockDialog({
+    required PosCartCustomer customer,
+    required CreditLimitEvaluation evaluation,
+  }) async {
+    final result = await showTashilDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('pos_credit_limit_block_dialog'),
+        icon: Icon(
+          Icons.block_outlined,
+          color: Theme.of(dialogContext).colorScheme.error,
+        ),
+        title: const Text('تجاوز حد الائتمان'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: TashilSpacing.xs,
+          children: [
+            Text(
+              'البيع الآجل محظور لتجاوز حد ائتمان العميل (${customer.name}). '
+              'يلزم موافقة مدير لإتمام العملية.',
+            ),
+            Text(
+              'الرصيد بعد البيع: ${Money.format(evaluation.projectedBalance)} '
+              '(الحد: ${Money.format(evaluation.creditLimit)})',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            key: const Key('pos_credit_limit_block_close_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text(
+              'إغلاق',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          FilledButton(
+            key: const Key('pos_credit_limit_override_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text(
+              'موافقة مدير',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
 }
 
 class _CompactPaymentBody extends StatelessWidget {
   const new({
     required this.cart,
+    required this.selectedCustomer,
+    required this.customerEffectiveBalance,
+    required this.creditEnabled,
+    required this.creditLimitEvaluation,
+    required this.creditRequiresRegisteredCustomer,
     required this.state,
     required this.referenceController,
     required this.isCommitting,
@@ -419,11 +708,18 @@ class _CompactPaymentBody extends StatelessWidget {
     required this.onKeypadKey,
     required this.onQuickAmount,
     required this.onAddSplitTender,
+    required this.onAddPartialCreditTender,
+    required this.onPickCustomer,
     required this.onRemoveSplitTender,
     required this.onCommitAndPrint,
   });
 
   final PosCartState cart;
+  final PosCartCustomer selectedCustomer;
+  final int customerEffectiveBalance;
+  final bool creditEnabled;
+  final CreditLimitEvaluation? creditLimitEvaluation;
+  final bool creditRequiresRegisteredCustomer;
   final PosPaymentState state;
   final TextEditingController referenceController;
   final bool isCommitting;
@@ -434,6 +730,8 @@ class _CompactPaymentBody extends StatelessWidget {
   final ValueChanged<KeypadKey> onKeypadKey;
   final ValueChanged<int> onQuickAmount;
   final VoidCallback onAddSplitTender;
+  final VoidCallback onAddPartialCreditTender;
+  final VoidCallback onPickCustomer;
   final ValueChanged<int> onRemoveSplitTender;
   final VoidCallback onCommitAndPrint;
 
@@ -457,9 +755,18 @@ class _CompactPaymentBody extends StatelessWidget {
                 _PaymentSummaryCard(cart: cart, state: state),
                 _PaymentMethodSelector(
                   selected: state.activeMethod,
+                  creditEnabled: creditEnabled,
                   enabled: !isCommitting,
                   onSelect: onSelectMethod,
                 ),
+                if (state.hasCreditTender)
+                  _CreditCustomerCard(
+                    customer: selectedCustomer,
+                    effectiveBalance: customerEffectiveBalance,
+                    evaluation: creditLimitEvaluation,
+                    enabled: !isCommitting,
+                    onPickCustomer: onPickCustomer,
+                  ),
                 if (state.activeMethod == SalePaymentMethod.wallet)
                   _WalletProviderSelector(
                     selected: state.activeWalletProvider,
@@ -471,11 +778,16 @@ class _CompactPaymentBody extends StatelessWidget {
                     key: const Key('pos_payment_reference_field'),
                     label: state.activeMethod == SalePaymentMethod.wallet
                         ? 'رقم العملية (اختياري)'
+                        : state.activeMethod == SalePaymentMethod.credit
+                        ? 'ملاحظة الآجل (اختياري)'
                         : 'آخر 4 أرقام / المرجع (اختياري)',
                     controller: referenceController,
                     enabled: !isCommitting,
                     clearable: true,
-                    textDirection: TextDirection.ltr,
+                    textDirection:
+                        state.activeMethod == SalePaymentMethod.credit
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
                     onChanged: onReferenceChanged,
                   ),
                 if (state.committedTenders.isNotEmpty)
@@ -486,8 +798,10 @@ class _CompactPaymentBody extends StatelessWidget {
                   ),
                 _TenderInputDisplay(
                   state: state,
+                  creditEnabled: creditEnabled,
                   enabled: !isCommitting,
                   onAddSplitTender: onAddSplitTender,
+                  onAddPartialCreditTender: onAddPartialCreditTender,
                 ),
                 _QuickDenominationsRow(
                   state: state,
@@ -501,7 +815,10 @@ class _CompactPaymentBody extends StatelessWidget {
           ),
         ),
         _CommitPrintFooter(
-          canSubmit: state.canSubmit && !isCommitting,
+          canSubmit:
+              state.canSubmit &&
+              !creditRequiresRegisteredCustomer &&
+              !isCommitting,
           isCommitting: isCommitting,
           onCommitAndPrint: onCommitAndPrint,
         ),
@@ -513,6 +830,11 @@ class _CompactPaymentBody extends StatelessWidget {
 class _WidePaymentBody extends StatelessWidget {
   const new({
     required this.cart,
+    required this.selectedCustomer,
+    required this.customerEffectiveBalance,
+    required this.creditEnabled,
+    required this.creditLimitEvaluation,
+    required this.creditRequiresRegisteredCustomer,
     required this.state,
     required this.referenceController,
     required this.isCommitting,
@@ -523,11 +845,18 @@ class _WidePaymentBody extends StatelessWidget {
     required this.onKeypadKey,
     required this.onQuickAmount,
     required this.onAddSplitTender,
+    required this.onAddPartialCreditTender,
+    required this.onPickCustomer,
     required this.onRemoveSplitTender,
     required this.onCommitAndPrint,
   });
 
   final PosCartState cart;
+  final PosCartCustomer selectedCustomer;
+  final int customerEffectiveBalance;
+  final bool creditEnabled;
+  final CreditLimitEvaluation? creditLimitEvaluation;
+  final bool creditRequiresRegisteredCustomer;
   final PosPaymentState state;
   final TextEditingController referenceController;
   final bool isCommitting;
@@ -538,6 +867,8 @@ class _WidePaymentBody extends StatelessWidget {
   final ValueChanged<KeypadKey> onKeypadKey;
   final ValueChanged<int> onQuickAmount;
   final VoidCallback onAddSplitTender;
+  final VoidCallback onAddPartialCreditTender;
+  final VoidCallback onPickCustomer;
   final ValueChanged<int> onRemoveSplitTender;
   final VoidCallback onCommitAndPrint;
 
@@ -557,9 +888,18 @@ class _WidePaymentBody extends StatelessWidget {
                 _PaymentSummaryCard(cart: cart, state: state),
                 _PaymentMethodSelector(
                   selected: state.activeMethod,
+                  creditEnabled: creditEnabled,
                   enabled: !isCommitting,
                   onSelect: onSelectMethod,
                 ),
+                if (state.hasCreditTender)
+                  _CreditCustomerCard(
+                    customer: selectedCustomer,
+                    effectiveBalance: customerEffectiveBalance,
+                    evaluation: creditLimitEvaluation,
+                    enabled: !isCommitting,
+                    onPickCustomer: onPickCustomer,
+                  ),
                 if (state.activeMethod == SalePaymentMethod.wallet)
                   _WalletProviderSelector(
                     selected: state.activeWalletProvider,
@@ -571,11 +911,16 @@ class _WidePaymentBody extends StatelessWidget {
                     key: const Key('pos_payment_reference_field'),
                     label: state.activeMethod == SalePaymentMethod.wallet
                         ? 'رقم العملية (اختياري)'
+                        : state.activeMethod == SalePaymentMethod.credit
+                        ? 'ملاحظة الآجل (اختياري)'
                         : 'آخر 4 أرقام / المرجع (اختياري)',
                     controller: referenceController,
                     enabled: !isCommitting,
                     clearable: true,
-                    textDirection: TextDirection.ltr,
+                    textDirection:
+                        state.activeMethod == SalePaymentMethod.credit
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
                     onChanged: onReferenceChanged,
                   ),
                 if (state.committedTenders.isNotEmpty)
@@ -602,8 +947,10 @@ class _WidePaymentBody extends StatelessWidget {
                     children: [
                       _TenderInputDisplay(
                         state: state,
+                        creditEnabled: creditEnabled,
                         enabled: !isCommitting,
                         onAddSplitTender: onAddSplitTender,
+                        onAddPartialCreditTender: onAddPartialCreditTender,
                       ),
                       _QuickDenominationsRow(
                         state: state,
@@ -616,7 +963,10 @@ class _WidePaymentBody extends StatelessWidget {
                 ),
               ),
               _CommitPrintFooter(
-                canSubmit: state.canSubmit && !isCommitting,
+                canSubmit:
+                    state.canSubmit &&
+                    !creditRequiresRegisteredCustomer &&
+                    !isCommitting,
                 isCommitting: isCommitting,
                 onCommitAndPrint: onCommitAndPrint,
               ),
@@ -739,43 +1089,175 @@ class _PaymentSummaryCard extends StatelessWidget {
 class _PaymentMethodSelector extends StatelessWidget {
   const new({
     required this.selected,
+    required this.creditEnabled,
     required this.enabled,
     required this.onSelect,
   });
 
   final SalePaymentMethod selected;
+  final bool creditEnabled;
   final bool enabled;
   final ValueChanged<SalePaymentMethod> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return ButtonGroup<SalePaymentMethod>(
-      key: const Key('pos_payment_method_group'),
-      variant: ButtonGroupVariant.connected,
-      expand: true,
-      selected: <SalePaymentMethod>{selected},
-      onSelectionChanged: enabled
-          ? (next) {
-              if (next.isNotEmpty) onSelect(next.first);
-            }
-          : null,
-      items: const <ButtonGroupItem<SalePaymentMethod>>[
-        ButtonGroupItem(
-          value: SalePaymentMethod.cash,
-          label: 'نقدي',
-          icon: Icons.payments_outlined,
-        ),
-        ButtonGroupItem(
-          value: SalePaymentMethod.card,
-          label: 'بطاقة',
-          icon: Icons.credit_card_outlined,
-        ),
-        ButtonGroupItem(
-          value: SalePaymentMethod.wallet,
-          label: 'محفظة',
-          icon: Icons.account_balance_wallet_outlined,
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final showIcons = !creditEnabled || constraints.maxWidth >= 420;
+        return ButtonGroup<SalePaymentMethod>(
+          key: const Key('pos_payment_method_group'),
+          variant: ButtonGroupVariant.connected,
+          expand: true,
+          selected: <SalePaymentMethod>{selected},
+          onSelectionChanged: enabled
+              ? (next) {
+                  if (next.isNotEmpty) onSelect(next.first);
+                }
+              : null,
+          items: <ButtonGroupItem<SalePaymentMethod>>[
+            ButtonGroupItem(
+              value: SalePaymentMethod.cash,
+              label: 'نقدي',
+              icon: showIcons ? Icons.payments_outlined : null,
+            ),
+            ButtonGroupItem(
+              value: SalePaymentMethod.card,
+              label: 'بطاقة',
+              icon: showIcons ? Icons.credit_card_outlined : null,
+            ),
+            ButtonGroupItem(
+              value: SalePaymentMethod.wallet,
+              label: 'محفظة',
+              icon: showIcons ? Icons.account_balance_wallet_outlined : null,
+            ),
+            if (creditEnabled)
+              ButtonGroupItem(
+                value: SalePaymentMethod.credit,
+                label: 'آجل',
+                icon: showIcons ? Icons.receipt_long_outlined : null,
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _CreditCustomerCard extends StatelessWidget {
+  const new({
+    required this.customer,
+    required this.effectiveBalance,
+    required this.evaluation,
+    required this.enabled,
+    required this.onPickCustomer,
+  });
+
+  final PosCartCustomer customer;
+  final int effectiveBalance;
+  final CreditLimitEvaluation? evaluation;
+  final bool enabled;
+  final VoidCallback onPickCustomer;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final sem = TashilSemanticColors.of(context);
+    final text = Theme.of(context).textTheme;
+
+    final needsCustomer = customer.isCashCustomer;
+    final isOverLimit = evaluation?.isOverLimit ?? false;
+    final containerColor = needsCustomer
+        ? scheme.errorContainer
+        : isOverLimit
+        ? sem.warningContainer
+        : scheme.surfaceContainerHigh;
+    final foregroundColor = needsCustomer
+        ? scheme.onErrorContainer
+        : isOverLimit
+        ? sem.onWarningContainer
+        : scheme.onSurface;
+
+    return Container(
+      key: const Key('pos_credit_customer_card'),
+      padding: const EdgeInsets.all(TashilSpacing.sm),
+      decoration: BoxDecoration(
+        color: containerColor,
+        borderRadius: BorderRadius.circular(TashilRadius.medium),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: TashilSpacing.xs,
+        children: [
+          Row(
+            children: [
+              Icon(
+                needsCustomer
+                    ? Icons.person_search_outlined
+                    : isOverLimit
+                    ? Icons.warning_amber_rounded
+                    : Icons.person_outline,
+                size: 20,
+                color: foregroundColor,
+              ),
+              const SizedBox(width: TashilSpacing.xs),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      needsCustomer ? 'اختر عميلاً للبيع الآجل' : customer.name,
+                      key: const Key('pos_credit_customer_name'),
+                      style: text.titleSmall?.copyWith(color: foregroundColor),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (!needsCustomer)
+                      Text(
+                        () {
+                          final bal = formatPartyBalanceSummaryAr(
+                            kind: PartyKind.customer,
+                            balancePiastres: effectiveBalance,
+                          );
+                          final lim = customer.creditLimit <= 0
+                              ? 'نقدي فقط'
+                              : Money.format(customer.creditLimit);
+                          return 'الرصيد: $bal · الحد: $lim';
+                        }(),
+                        key: const Key('pos_credit_customer_balance_line'),
+                        style: text.bodySmall?.copyWith(color: foregroundColor),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: TashilSpacing.xs),
+              FilledButton.tonal(
+                key: const Key('pos_credit_pick_customer_button'),
+                onPressed: enabled ? onPickCustomer : null,
+                child: Text(
+                  needsCustomer ? 'اختيار عميل' : 'تغيير عميل',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          if (isOverLimit && evaluation != null)
+            Text(
+              evaluation!.isCashOnlyCustomer
+                  ? 'تنبيه: هذا العميل محدد كنقدي فقط (بدون حد ائتمان).'
+                  : 'تنبيه: سيتم تجاوز حد الائتمان بمقدار '
+                        '${Money.format(evaluation!.exceededBy)}.',
+              key: const Key('pos_credit_over_limit_banner'),
+              style: text.labelMedium?.copyWith(
+                color: foregroundColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -880,13 +1362,17 @@ class _SplitTendersList extends StatelessWidget {
 class _TenderInputDisplay extends StatelessWidget {
   const new({
     required this.state,
+    required this.creditEnabled,
     required this.enabled,
     required this.onAddSplitTender,
+    required this.onAddPartialCreditTender,
   });
 
   final PosPaymentState state;
+  final bool creditEnabled;
   final bool enabled;
   final VoidCallback onAddSplitTender;
+  final VoidCallback onAddPartialCreditTender;
 
   @override
   Widget build(BuildContext context) {
@@ -896,6 +1382,10 @@ class _TenderInputDisplay extends StatelessWidget {
     final displayRaw = state.activeAmountRaw.isEmpty
         ? '0'
         : state.activeAmountRaw;
+    final showPartialCredit =
+        state.canAddSplitTender &&
+        creditEnabled &&
+        state.activeMethod != SalePaymentMethod.credit;
 
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -935,13 +1425,37 @@ class _TenderInputDisplay extends StatelessWidget {
             ),
           ),
           if (state.canAddSplitTender) ...[
-            const SizedBox(width: TashilSpacing.sm),
-            FilledButton.tonalIcon(
+            const SizedBox(width: TashilSpacing.xs),
+            FilledButton.tonal(
               key: const Key('pos_add_split_tender_button'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TashilSpacing.sm,
+                ),
+              ),
               onPressed: enabled ? onAddSplitTender : null,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text(
+              child: const Text(
                 'إضافة دفعة',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+          if (showPartialCredit) ...[
+            const SizedBox(width: TashilSpacing.xs),
+            OutlinedButton(
+              key: const Key('pos_add_partial_credit_button'),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TashilSpacing.sm,
+                ),
+              ),
+              onPressed: enabled ? onAddPartialCreditTender : null,
+              child: const Text(
+                'باقي آجل',
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.ellipsis,

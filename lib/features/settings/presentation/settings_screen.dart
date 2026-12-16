@@ -331,6 +331,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ),
                 ),
+                SwitchListTile(
+                  key: const Key('settings_block_over_credit_limit_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('منع البيع عند تجاوز حد الائتمان'),
+                  subtitle: const Text(
+                    'عند التفعيل يُمنع البيع الآجل المتجاوز للحد '
+                    'إلا بموافقة مدير',
+                  ),
+                  value: settings.blockOverCreditLimit,
+                  onChanged: (value) => unawaited(
+                    _persistLocalSetting(
+                      () => repo.setBlockOverCreditLimit(enabled: value),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: TashilSpacing.md),
                 SizedBox(
                   height: TashilSizes.minTouch,
