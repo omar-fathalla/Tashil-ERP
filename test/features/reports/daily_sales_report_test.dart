@@ -10,6 +10,7 @@ import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/device_identity.dart';
 import 'package:tashil_erp/core/auth/member.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/role.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
@@ -18,6 +19,7 @@ import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/core/printing/receipt_renderer.dart';
 import 'package:tashil_erp/core/providers.dart';
+import 'package:tashil_erp/features/home/home_screen.dart';
 import 'package:tashil_erp/features/reports/data/daily_sales_report_printer_service.dart';
 import 'package:tashil_erp/features/reports/data/daily_sales_report_service.dart';
 import 'package:tashil_erp/features/reports/domain/daily_sales_report_models.dart';
@@ -620,6 +622,7 @@ void main() {
               ),
             ),
           ),
+          canViewSalesReportsProvider.overrideWithValue(true),
           canViewProfitReportsProvider.overrideWithValue(canViewProfit),
           serverDailySummaryFetcherProvider.overrideWithValue(fetcher),
           receiptPrinterProvider.overrideWithValue(printer),
@@ -799,5 +802,173 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       },
     );
+
+    testWidgets('hides report tile and blocks screen for pos.cancel without '
+        'reports.view_sales', (tester) async {
+      const voidOnlyRole = Role(
+        id: 'supervisor_void_only',
+        name: 'مشرف إلغاء فقط',
+        isSystem: false,
+        permissions: <String>[AppPermission.posSell, AppPermission.posCancel],
+        maxDiscountBp: 500,
+        createdAtMs: _fixedNowMs,
+        updatedAtMs: _fixedNowMs,
+      );
+      const member = Member(
+        id: _cashierBId,
+        displayName: 'مشرف بدون تقارير',
+        roleId: 'supervisor_void_only',
+        status: MemberStatus.active,
+        createdAtMs: _fixedNowMs,
+        updatedAtMs: _fixedNowMs,
+        branchIds: <String>[_branchId],
+      );
+      final identity = DeviceIdentity(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        invoicePrefix: 'D1',
+        label: 'SUNMI V3',
+        activatedAtMs: _fixedNowMs,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey<String>('void_only_home'),
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enabledModulesProvider.overrideWithValue(const <String>{
+              AppModule.core,
+              AppModule.pos,
+              AppModule.reports,
+            }),
+            deviceActivationProvider.overrideWith(
+              () => _StaticActivationNotifier(
+                DeviceActivationState.fromIdentity(identity),
+              ),
+            ),
+            memberSessionProvider.overrideWith(
+              () => _StaticSessionNotifier(
+                const MemberSessionState(activeMember: member),
+              ),
+            ),
+            activeMemberRoleProvider.overrideWith((ref) async => voidOnlyRole),
+          ],
+          child: MaterialApp(
+            theme: TashilTheme.light(),
+            home: const Directionality(
+              textDirection: TextDirection.rtl,
+              child: HomeScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tile MUST be hidden when role only has pos.cancel
+      // (no reports.view_sales).
+      expect(
+        find.byKey(const Key('home_daily_sales_report_tile')),
+        findsNothing,
+      );
+
+      // Direct screen mount also shows forbidden message (defense in depth)
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey<String>('void_only_screen'),
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enabledModulesProvider.overrideWithValue(const <String>{
+              AppModule.core,
+              AppModule.pos,
+              AppModule.reports,
+            }),
+            deviceActivationProvider.overrideWith(
+              () => _StaticActivationNotifier(
+                DeviceActivationState.fromIdentity(identity),
+              ),
+            ),
+            memberSessionProvider.overrideWith(
+              () => _StaticSessionNotifier(
+                const MemberSessionState(activeMember: member),
+              ),
+            ),
+            activeMemberRoleProvider.overrideWith((ref) async => voidOnlyRole),
+          ],
+          child: MaterialApp(
+            theme: TashilTheme.light(),
+            home: const Directionality(
+              textDirection: TextDirection.rtl,
+              child: DailySalesReportScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('daily_report_forbidden_message')),
+        findsOneWidget,
+      );
+
+      // Role WITH reports.view_sales sees the tile
+      const reportRole = Role(
+        id: 'reports_viewer',
+        name: 'مشرف تقارير',
+        isSystem: false,
+        permissions: <String>[AppPermission.reportsViewSales],
+        maxDiscountBp: 0,
+        createdAtMs: _fixedNowMs,
+        updatedAtMs: _fixedNowMs,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey<String>('reports_viewer_home'),
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            enabledModulesProvider.overrideWithValue(const <String>{
+              AppModule.core,
+              AppModule.pos,
+              AppModule.reports,
+            }),
+            deviceActivationProvider.overrideWith(
+              () => _StaticActivationNotifier(
+                DeviceActivationState.fromIdentity(identity),
+              ),
+            ),
+            memberSessionProvider.overrideWith(
+              () => _StaticSessionNotifier(
+                const MemberSessionState(
+                  activeMember: Member(
+                    id: _cashierBId,
+                    displayName: 'مشرف تقارير',
+                    roleId: 'reports_viewer',
+                    status: MemberStatus.active,
+                    createdAtMs: _fixedNowMs,
+                    updatedAtMs: _fixedNowMs,
+                    branchIds: <String>[_branchId],
+                  ),
+                ),
+              ),
+            ),
+            activeMemberRoleProvider.overrideWith((ref) async => reportRole),
+          ],
+          child: MaterialApp(
+            theme: TashilTheme.light(),
+            home: const Directionality(
+              textDirection: TextDirection.rtl,
+              child: HomeScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('home_daily_sales_report_tile')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+    });
   });
 }

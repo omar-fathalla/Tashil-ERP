@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
 import 'package:tashil_erp/features/reports/domain/daily_sales_report_models.dart';
@@ -128,7 +129,8 @@ class FirestoreDailySummaryFetcher implements ServerDailySummaryFetcher {
           credit: credit,
         ),
       );
-    } on FirebaseException {
+    } on FirebaseException catch (e) {
+      debugPrint('FirestoreDailySummaryFetcher(${e.code}): ${e.message}');
       return const ServerDailySummarySnapshot.unavailable();
     } on Object {
       return const ServerDailySummarySnapshot.unavailable();

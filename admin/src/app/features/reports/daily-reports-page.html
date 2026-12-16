@@ -79,10 +79,10 @@
         mat-button
         type="button"
         class="nowrap-btn"
-        [disabled]="!fromDay() && !toDay()"
-        (click)="clearFilters()"
+        [disabled]="isDefaultWindow()"
+        (click)="resetWindow()"
       >
-        مسح
+        افتراضي
       </button>
     </div>
 

@@ -36,24 +36,16 @@ bool _memberHasPerm(
 }
 
 /// Whether the signed-in operator may open the Daily Sales Report screen.
+///
+/// Strictly gated on [AppPermission.reportsViewSales] (`reports.view_sales`) —
+/// never widens access to `pos.cancel` or other POS permissions.
 final canViewSalesReportsProvider = Provider<bool>((ref) {
   final enabledModules = ref.watch(enabledModulesProvider);
-  if (_memberHasPerm(
+  return _memberHasPerm(
     ref,
     permission: AppPermission.reportsViewSales,
     enabledModules: enabledModules,
-  )) {
-    return true;
-  }
-  // Allow POS managers/owners to inspect local device sales even when the
-  // optional cloud `reports` module is not yet enabled; the cloud server-row
-  // remains gated on `AppModule.reports`.
-  return enabledModules.contains(AppModule.pos) &&
-      _memberHasPerm(
-        ref,
-        permission: AppPermission.posCancel,
-        enabledModules: enabledModules,
-      );
+  );
 });
 
 /// Whether the signed-in operator may view snapshot COGS & estimated profit.

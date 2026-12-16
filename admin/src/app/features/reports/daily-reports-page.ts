@@ -20,6 +20,9 @@ import { ALL_BRANCHES_VALUE, TenantContextService } from '../../core/tenant/tena
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
 import { formatPiastres } from '../../core/utils/money';
 
+export const DEFAULT_DAILY_REPORTS_WINDOW_DAYS = 31;
+export const DEFAULT_DAILY_REPORTS_LIMIT = 300;
+
 export interface DailyReportTotals {
   readonly daysCount: number;
   readonly salesCount: number;
@@ -29,6 +32,37 @@ export interface DailyReportTotals {
   readonly returnsTotal: number;
   readonly netSalesTotal: number;
   readonly grossProfit: number;
+}
+
+function formatCairoIsoDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+export function buildDefaultDateWindow(now: Date = new Date()): {
+  readonly fromDay: string;
+  readonly toDay: string;
+} {
+  const toDay = formatCairoIsoDate(now);
+  const start = new Date(now.getTime() - (DEFAULT_DAILY_REPORTS_WINDOW_DAYS - 1) * 86_400_000);
+  const fromDay = formatCairoIsoDate(start);
+  return { fromDay, toDay };
+}
+
+function isoDateToBusinessDay(iso: string): string | null {
+  const trimmed = iso.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed.replaceAll('-', '');
+  }
+  return null;
 }
 
 @Component({
@@ -50,11 +84,18 @@ export class DailyReportsPageComponent {
   private readonly gateway = inject(FIREBASE_GATEWAY);
   protected readonly tenant = inject(TenantContextService);
 
+  private readonly defaultWindow = buildDefaultDateWindow();
   protected readonly summaries = signal<readonly DailySummaryRecord[]>([]);
   protected readonly loading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly fromDay = signal('');
-  protected readonly toDay = signal('');
+  protected readonly fromDay = signal(this.defaultWindow.fromDay);
+  protected readonly toDay = signal(this.defaultWindow.toDay);
+
+  protected readonly isDefaultWindow = computed(
+    () =>
+      this.fromDay() === this.defaultWindow.fromDay &&
+      this.toDay() === this.defaultWindow.toDay,
+  );
 
   protected readonly canViewProfit = computed(() =>
     this.tenant.hasAnyPermission(['reports.view_profit']),
@@ -85,20 +126,9 @@ export class DailyReportsPageComponent {
 
   protected readonly filteredSummaries = computed<readonly DailySummaryRecord[]>(() => {
     const selectedBranch = this.tenant.selectedBranchId();
-    const from = this.fromDay().trim();
-    const to = this.toDay().trim();
-    return this.summaries().filter((row) => {
-      if (selectedBranch !== ALL_BRANCHES_VALUE && row.branchId !== selectedBranch) {
-        return false;
-      }
-      if (from.length > 0 && row.day < from) {
-        return false;
-      }
-      if (to.length > 0 && row.day > to) {
-        return false;
-      }
-      return true;
-    });
+    return this.summaries().filter(
+      (row) => selectedBranch === ALL_BRANCHES_VALUE || row.branchId === selectedBranch,
+    );
   });
 
   protected readonly totals = computed<DailyReportTotals>(() => {
@@ -136,11 +166,20 @@ export class DailyReportsPageComponent {
   constructor() {
     effect(() => {
       const companyId = this.tenant.selectedCompanyId();
+      const from = this.fromDay();
+      const to = this.toDay();
       if (!companyId) {
         untracked(() => this.summaries.set([]));
         return;
       }
-      void untracked(() => this.loadSummaries(companyId));
+      const fallback = buildDefaultDateWindow();
+      const fromBusinessDay =
+        isoDateToBusinessDay(from) ?? isoDateToBusinessDay(fallback.fromDay)!;
+      const toBusinessDay =
+        isoDateToBusinessDay(to) ?? isoDateToBusinessDay(fallback.toDay)!;
+      void untracked(() =>
+        this.loadSummaries(companyId, fromBusinessDay, toBusinessDay),
+      );
     });
   }
 
@@ -152,24 +191,36 @@ export class DailyReportsPageComponent {
     return this.branchNames().get(branchId) ?? branchId;
   }
 
-  protected clearFilters(): void {
-    this.fromDay.set('');
-    this.toDay.set('');
+  protected resetWindow(): void {
+    this.fromDay.set(this.defaultWindow.fromDay);
+    this.toDay.set(this.defaultWindow.toDay);
   }
 
   protected async refresh(): Promise<void> {
     const companyId = this.tenant.selectedCompanyId();
-    if (companyId) {
-      await this.loadSummaries(companyId);
-    }
+    if (!companyId) return;
+    const fallback = buildDefaultDateWindow();
+    const fromBusinessDay =
+      isoDateToBusinessDay(this.fromDay()) ?? isoDateToBusinessDay(fallback.fromDay)!;
+    const toBusinessDay =
+      isoDateToBusinessDay(this.toDay()) ?? isoDateToBusinessDay(fallback.toDay)!;
+    await this.loadSummaries(companyId, fromBusinessDay, toBusinessDay);
   }
 
-  private async loadSummaries(companyId: string): Promise<void> {
+  private async loadSummaries(
+    companyId: string,
+    fromBusinessDay: string,
+    toBusinessDay: string,
+  ): Promise<void> {
     this.loading.set(true);
     this.errorMessage.set(null);
     try {
       const scope = this.tenant.resolvedBranchScope();
-      const rows = await this.gateway.listDailySummaries(companyId, scope);
+      const rows = await this.gateway.listDailySummaries(companyId, scope, {
+        fromBusinessDay,
+        toBusinessDay,
+        maxDocs: DEFAULT_DAILY_REPORTS_LIMIT,
+      });
       this.summaries.set(rows);
     } catch (error) {
       this.errorMessage.set(

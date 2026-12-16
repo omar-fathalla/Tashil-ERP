@@ -1,5 +1,8 @@
 import { vi } from 'vitest';
-import type { FirebaseGateway } from '../app/core/firebase/firebase-gateway';
+import type {
+  DailySummariesQueryOptions,
+  FirebaseGateway,
+} from '../app/core/firebase/firebase-gateway';
 import type {
   ActivateDeviceRequest,
   ActivateDeviceResult,
@@ -90,6 +93,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly upsertRoleSpy = vi.fn<FirebaseGateway['upsertRole']>();
   readonly activateDeviceSpy = vi.fn<FirebaseGateway['activateDevice']>();
   readonly revokeDeviceSpy = vi.fn<FirebaseGateway['revokeDevice']>();
+  readonly listDailySummariesSpy = vi.fn<FirebaseGateway['listDailySummaries']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
     this.currentSession = seed.initialSession ?? null;
@@ -241,13 +245,33 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   async listDailySummaries(
     companyId: string,
     branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
   ): Promise<readonly DailySummaryRecord[]> {
-    const all = this.dailySummariesByCompany[companyId] ?? [];
-    if (!branchScope || branchScope.length === 0) {
-      return all;
-    }
-    const allowed = new Set(branchScope);
-    return all.filter((item) => allowed.has(item.branchId));
+    this.listDailySummariesSpy(companyId, branchScope, options);
+    const fromDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.fromBusinessDay
+        : options.toBusinessDay;
+    const toDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.toBusinessDay
+        : options.fromBusinessDay;
+    const maxDocs = Math.max(1, Math.min(500, Math.trunc(options.maxDocs ?? 300)));
+    const allowed =
+      branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
+    return (this.dailySummariesByCompany[companyId] ?? [])
+      .filter((item) => {
+        if (allowed && !allowed.has(item.branchId)) {
+          return false;
+        }
+        return item.businessDay >= fromDay && item.businessDay <= toDay;
+      })
+      .sort(
+        (a, b) =>
+          b.businessDay.localeCompare(a.businessDay) ||
+          a.branchId.localeCompare(b.branchId),
+      )
+      .slice(0, maxDocs);
   }
 
   async upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult> {

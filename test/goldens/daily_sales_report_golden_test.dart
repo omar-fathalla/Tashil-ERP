@@ -137,6 +137,7 @@ void main() {
                   deviceActivationProvider.overrideWith(
                     _GoldenActivationNotifier.new,
                   ),
+                  canViewSalesReportsProvider.overrideWithValue(true),
                   canViewProfitReportsProvider.overrideWithValue(true),
                   dailySalesReportProvider(rangeKey).overrideWith(
                     (ref) => Stream<DailySalesReportData>.value(_sampleReport),

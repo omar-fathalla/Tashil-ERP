@@ -13,6 +13,8 @@ import {
   Firestore,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   where,
 } from '@angular/fire/firestore';
@@ -48,6 +50,15 @@ import {
   UpsertRoleResult,
   UserProfileDoc,
 } from '../models/admin.models';
+
+export interface DailySummariesQueryOptions {
+  /** Inclusive lower bound `yyyyMMdd` (Africa/Cairo). */
+  readonly fromBusinessDay: string;
+  /** Inclusive upper bound `yyyyMMdd` (Africa/Cairo). */
+  readonly toBusinessDay: string;
+  /** Upper limit per Firestore query (defaults to 300). */
+  readonly maxDocs?: number;
+}
 
 export interface FirebaseGateway {
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void;
@@ -86,6 +97,7 @@ export interface FirebaseGateway {
   listDailySummaries(
     companyId: string,
     branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
   ): Promise<readonly DailySummaryRecord[]>;
 
   upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult>;
@@ -584,8 +596,18 @@ function createAngularFireGateway(): FirebaseGateway {
       return Array.from(byId.values());
     },
 
-    async listDailySummaries(companyId, branchScope) {
+    async listDailySummaries(companyId, branchScope, options) {
       const colRef = collection(firestore, 'companies', companyId, 'dailySummaries');
+      const maxDocs = Math.max(1, Math.min(500, Math.trunc(options.maxDocs ?? 300)));
+      const fromDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.fromBusinessDay
+          : options.toBusinessDay;
+      const toDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.toBusinessDay
+          : options.fromBusinessDay;
+
       const mapPayment = (raw: unknown): DailyPaymentBreakdown => {
         if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
           return { cash: 0, card: 0, wallet: 0, credit: 0 };
@@ -652,7 +674,15 @@ function createAngularFireGateway(): FirebaseGateway {
         );
 
       if (!branchScope || branchScope.length === 0) {
-        const snapshot = await getDocs(colRef);
+        const snapshot = await getDocs(
+          query(
+            colRef,
+            where('businessDay', '>=', fromDay),
+            where('businessDay', '<=', toDay),
+            orderBy('businessDay', 'desc'),
+            limit(maxDocs),
+          ),
+        );
         return sortSummaries(
           snapshot.docs.map((snap) => mapSummaryDoc(snap.id, snap.data())),
         );
@@ -660,12 +690,21 @@ function createAngularFireGateway(): FirebaseGateway {
 
       const byId = new Map<string, DailySummaryRecord>();
       for (const chunk of chunkArray(branchScope, 10)) {
-        const snapshot = await getDocs(query(colRef, where('branchId', 'in', chunk)));
+        const snapshot = await getDocs(
+          query(
+            colRef,
+            where('branchId', 'in', chunk),
+            where('businessDay', '>=', fromDay),
+            where('businessDay', '<=', toDay),
+            orderBy('businessDay', 'desc'),
+            limit(maxDocs),
+          ),
+        );
         for (const snap of snapshot.docs) {
           byId.set(snap.id, mapSummaryDoc(snap.id, snap.data()));
         }
       }
-      return sortSummaries(Array.from(byId.values()));
+      return sortSummaries(Array.from(byId.values())).slice(0, maxDocs);
     },
 
     async upsertMaster(request) {

@@ -3,13 +3,23 @@ import { AuthService } from '../../core/auth/auth.service';
 import { FIREBASE_GATEWAY } from '../../core/firebase/firebase-gateway';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { DEFAULT_ADMIN_CLAIMS, FakeFirebaseGateway } from '../../../testing/fake-firebase-gateway';
-import { DailyReportsPageComponent } from './daily-reports-page';
+import {
+  buildDefaultDateWindow,
+  DailyReportsPageComponent,
+  DEFAULT_DAILY_REPORTS_LIMIT,
+} from './daily-reports-page';
 
 const BRANCH_A = '01JBR000000000000000000001';
 const BRANCH_B = '01JBR000000000000000000002';
 
 describe('DailyReportsPageComponent', () => {
   async function setup(role: 'owner' | 'manager' = 'owner') {
+    const defaultWindow = buildDefaultDateWindow();
+    const todayIso = defaultWindow.toDay;
+    const todayBiz = todayIso.replaceAll('-', '');
+    const fromIso = defaultWindow.fromDay;
+    const fromBiz = fromIso.replaceAll('-', '');
+
     const gateway = new FakeFirebaseGateway({
       initialSession: {
         uid: 'u1',
@@ -82,11 +92,11 @@ describe('DailyReportsPageComponent', () => {
       dailySummariesByCompany: {
         'comp-1': [
           {
-            id: `${BRANCH_A}_20261216`,
+            id: `${BRANCH_A}_${todayBiz}`,
             companyId: 'comp-1',
             branchId: BRANCH_A,
-            businessDay: '20261216',
-            day: '2026-12-16',
+            businessDay: todayBiz,
+            day: todayIso,
             salesCount: 3,
             returnsCount: 2,
             voidsCount: 1,
@@ -107,11 +117,11 @@ describe('DailyReportsPageComponent', () => {
             revision: 1,
           },
           {
-            id: `${BRANCH_B}_20261215`,
+            id: `${BRANCH_B}_${fromBiz}`,
             companyId: 'comp-1',
             branchId: BRANCH_B,
-            businessDay: '20261215',
-            day: '2026-12-15',
+            businessDay: fromBiz,
+            day: fromIso,
             salesCount: 2,
             returnsCount: 0,
             voidsCount: 0,
@@ -129,6 +139,32 @@ describe('DailyReportsPageComponent', () => {
             grossProfit: 6000,
             expensesTotal: 0,
             byPayment: { cash: 15000, card: 0, wallet: 0, credit: 0 },
+            revision: 1,
+          },
+          {
+            // Older than default 31-day window -> excluded by server query!
+            id: `${BRANCH_A}_20240101`,
+            companyId: 'comp-1',
+            branchId: BRANCH_A,
+            businessDay: '20240101',
+            day: '2024-01-01',
+            salesCount: 99,
+            returnsCount: 0,
+            voidsCount: 0,
+            partialReturnsCount: 0,
+            grossTotal: 99900,
+            discountsTotal: 0,
+            taxTotal: 0,
+            salesTotal: 99900,
+            returnsTotal: 0,
+            voidsTotal: 0,
+            partialReturnsTotal: 0,
+            netSalesTotal: 99900,
+            netRevenueExVat: 99900,
+            costTotal: 50000,
+            grossProfit: 49900,
+            expensesTotal: 0,
+            byPayment: { cash: 99900, card: 0, wallet: 0, credit: 0 },
             revision: 1,
           },
         ],
@@ -150,30 +186,55 @@ describe('DailyReportsPageComponent', () => {
     fixture.detectChanges();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    return { fixture, tenant };
+    return { fixture, tenant, gateway, defaultWindow };
   }
 
-  it('renders daily summary table per branch with exact integer piastre formatting and KPI totals', async () => {
-    const { fixture, tenant } = await setup('owner');
+  it('queries bounded 31-day window on server, excludes older docs, and refetches when date filters change', async () => {
+    const { fixture, tenant, gateway, defaultWindow } = await setup('owner');
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(gateway.listDailySummariesSpy).toHaveBeenCalledWith('comp-1', [], {
+      fromBusinessDay: defaultWindow.fromDay.replaceAll('-', ''),
+      toBusinessDay: defaultWindow.toDay.replaceAll('-', ''),
+      maxDocs: DEFAULT_DAILY_REPORTS_LIMIT,
+    });
 
     expect(text).toContain('التقارير اليومية');
     expect(text).toContain('الفرع الرئيسي');
     expect(text).toContain('فرع المعادي');
-    expect(text).toContain('2026-12-16');
-    expect(text).toContain('2026-12-15');
+    // Older 2024-01-01 doc excluded by bounded server query
+    expect(text).not.toContain('2024-01-01');
     // Combined net sales: 21660 + 15000 = 36660 -> 366.60 ج.م
     expect(text).toContain('366.60 ج.م');
     // Owner sees gross profit column (7000 + 6000 = 130.00 ج.م)
     expect(text).toContain('الربح التقريبي');
     expect(text).toContain('130.00 ج.م');
 
-    // Filter to Branch A via TenantContextService
-    tenant.selectBranch(BRANCH_A);
+    // Change date filters -> triggers fresh bounded server query for 2024-01-01!
+    const comp = fixture.componentInstance as unknown as {
+      fromDay: { set(v: string): void };
+      toDay: { set(v: string): void };
+    };
+    comp.fromDay.set('2024-01-01');
+    comp.toDay.set('2024-01-01');
     fixture.detectChanges();
-    const filteredText = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(filteredText).toContain('216.60 ج.م');
-    expect(filteredText).not.toContain('فرع المعادي');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(gateway.listDailySummariesSpy).toHaveBeenLastCalledWith('comp-1', [], {
+      fromBusinessDay: '20240101',
+      toBusinessDay: '20240101',
+      maxDocs: DEFAULT_DAILY_REPORTS_LIMIT,
+    });
+    const historicalText = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(historicalText).toContain('2024-01-01');
+    expect(historicalText).toContain('999.00 ج.م');
+
+    // Branch filter via TenantContextService
+    tenant.selectBranch(BRANCH_B);
+    fixture.detectChanges();
+    const emptyBranchText = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(emptyBranchText).toContain('لا توجد ملخصات يومية');
   });
 
   it('hides profit column when role lacks reports.view_profit and enforces 1-2 word nowrap button labels', async () => {

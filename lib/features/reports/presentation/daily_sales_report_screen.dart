@@ -205,6 +205,7 @@ class _DailySalesReportScreenState
     final activation = ref.watch(deviceActivationProvider);
     final branchId =
         widget.branchIdOverride ?? activation.identity?.branchId ?? '';
+    final canViewSales = ref.watch(canViewSalesReportsProvider);
     final canViewProfit = ref.watch(canViewProfitReportsProvider);
 
     final rangeKey = (
@@ -222,7 +223,19 @@ class _DailySalesReportScreenState
 
     return Scaffold(
       appBar: AppBar(title: const Text('تقرير مبيعات اليوم')),
-      body: branchId.trim().isEmpty
+      body: !canViewSales
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(TashilSpacing.page),
+                child: Text(
+                  'لا تملك صلاحية عرض تقارير المبيعات.',
+                  key: const Key('daily_report_forbidden_message'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge,
+                ),
+              ),
+            )
+          : branchId.trim().isEmpty
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(TashilSpacing.page),
