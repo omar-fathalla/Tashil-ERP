@@ -15,6 +15,9 @@ export const MAX_MANAGER_APPROVAL_TTL_MS = 5 * 60 * 1000;
 /** Backward clock tolerance between PIN check and commit (1 minute, matches Dart). */
 export const MANAGER_APPROVAL_CLOCK_SLACK_MS = 60 * 1000;
 
+/** Maximum forward clock tolerance vs server time for approval timestamps (5 minutes). */
+export const MAX_SERVER_APPROVAL_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
 /**
  * Cryptographic Manager PIN Override proof attached to `cashMovements/{id}`
  * (`TAS2-44` hardening).
@@ -456,6 +459,7 @@ export function authorizeCashMovementActor(options: {
   readonly type: "cash_in" | "cash_out";
   readonly amount: number;
   readonly deviceTimeMs: number;
+  readonly serverNowMs: number;
   readonly approvalProof: ManagerApprovalProof | null;
   readonly auditLogExists: boolean;
   readonly auditLogData: Record<string, unknown> | undefined;
@@ -528,9 +532,20 @@ export function authorizeCashMovementActor(options: {
     return { ok: false, reason: "approver_pin_not_configured" };
   }
 
-  // Client-clock sanity check on approval timestamps (not a server-enforced
-  // expiry guarantee; replay protection is enforced by the movementId +
-  // auditLogId signature binding and immutable tx.create).
+  // Server-time guard: reject approvals dated in the future relative to
+  // serverNowMs (beyond 5-minute clock-skew tolerance). Offline POS queues may
+  // legitimately sync hours later so we do NOT reject past offline approvals by
+  // wall-clock expiry; replay & substitution are prevented cryptographically by
+  // binding movementId + auditLogId + shiftId + amount + type into the
+  // server-only HMAC signature + immutable Firestore tx.create.
+  if (
+    proof.approvedAtMs >
+    options.serverNowMs + MAX_SERVER_APPROVAL_FUTURE_SKEW_MS
+  ) {
+    return { ok: false, reason: "approval_proof_future_dated" };
+  }
+
+  // Client-clock sanity check on approval commit window.
   const ttlMs = proof.expiresAtMs - proof.approvedAtMs;
   if (
     ttlMs <= 0 ||

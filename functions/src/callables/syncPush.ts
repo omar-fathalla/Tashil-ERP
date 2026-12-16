@@ -1204,6 +1204,7 @@ export const syncPush = onCall(
                     type: checked.type,
                     amount: checked.amount,
                     deviceTimeMs: item.deviceTime,
+                    serverNowMs,
                     approvalProof: checked.approvalProof,
                     auditLogExists: auditLogSnap?.exists ?? false,
                     auditLogData: auditLogSnap?.exists

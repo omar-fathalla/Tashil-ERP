@@ -13,6 +13,7 @@ import {
   computeCashMovementApprovalSignature,
   isShiftDocumentCollection,
   MAX_MANAGER_APPROVAL_TTL_MS,
+  MAX_SERVER_APPROVAL_FUTURE_SKEW_MS,
   validateCashMovementTarget,
   validateShiftCloseTarget,
   validateShiftDocumentPayload,
@@ -376,6 +377,7 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
       type: "cash_out" as const,
       amount: 15000,
       deviceTimeMs: NOW_MS,
+      serverNowMs: NOW_MS + 1000,
       approvalProof: validProof,
       auditLogExists: true,
       auditLogData: validAuditLog,
@@ -469,6 +471,21 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
         amount: 99000,
       })
     ).toEqual({ ok: false, reason: "approval_proof_invalid" });
+
+    // Server-time guard rejects future-dated approvals beyond skew tolerance,
+    // while allowing legitimate offline movements synced hours later.
+    expect(
+      authorizeCashMovementActor({
+        ...baseCashOut,
+        serverNowMs: NOW_MS - MAX_SERVER_APPROVAL_FUTURE_SKEW_MS - 1,
+      })
+    ).toEqual({ ok: false, reason: "approval_proof_future_dated" });
+    expect(
+      authorizeCashMovementActor({
+        ...baseCashOut,
+        serverNowMs: NOW_MS + 4 * 60 * 60 * 1000, // synced 4 hours later offline
+      })
+    ).toEqual({ ok: true });
 
     // Sanity-check timestamp window rejection.
     expect(
