@@ -29,6 +29,8 @@ const SaleLineSchema = z.object({
   productName: z.string().trim().min(1).max(240),
   barcode: z.string().trim().max(80).nullable().optional(),
   productUnitId: ulidSchema.nullable().optional(),
+  scaleLabelPricePiastres: z.number().int().positive().nullable().optional(),
+  scaleLabelCount: z.number().int().min(1).max(1000).nullable().optional(),
   unitName: z.string().trim().min(1).max(80),
   unitFactorMilli: z.number().int().positive().max(1_000_000_000),
   quantityMilli: z.number().int().positive(),
@@ -160,6 +162,162 @@ export interface SaleLinePriceCheckInput {
   readonly unitFactorMilli: number;
   readonly unitPrice: number;
   readonly priceOverridden: boolean;
+  readonly scaleLookupBarcode?: string | null;
+  readonly scaleLabelPricePiastres?: number | null;
+}
+
+export interface ScalePriceBarcodeConfig {
+  readonly prefixes: readonly string[];
+  readonly itemDigits: number;
+  readonly valueDigits: number;
+  readonly valueDecimals: number;
+  readonly validateCheckDigit: boolean;
+}
+
+export const DEFAULT_SCALE_PRICE_BARCODE_CONFIG: ScalePriceBarcodeConfig = {
+  prefixes: ["20", "21"],
+  itemDigits: 5,
+  valueDigits: 5,
+  valueDecimals: 2,
+  validateCheckDigit: false,
+};
+
+export interface ParsedScalePriceBarcode {
+  readonly rawBarcode: string;
+  readonly lookupBarcode: string;
+  readonly pricePiastres: number;
+}
+
+function isValidEan13CheckDigit(code: string): boolean {
+  if (!/^\d{13}$/.test(code)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    const digit = code.charCodeAt(i) - 0x30;
+    sum += i % 2 === 0 ? digit : digit * 3;
+  }
+  const expected = (10 - (sum % 10)) % 10;
+  return code.charCodeAt(12) - 0x30 === expected;
+}
+
+export function extractScalePriceBarcodeConfig(
+  productsModuleData: Record<string, unknown> | undefined
+): ScalePriceBarcodeConfig {
+  const settings = productsModuleData?.settings;
+  if (!settings || typeof settings !== "object") {
+    return DEFAULT_SCALE_PRICE_BARCODE_CONFIG;
+  }
+  const raw = (settings as Record<string, unknown>).scaleBarcode;
+  if (!raw || typeof raw !== "object") {
+    return DEFAULT_SCALE_PRICE_BARCODE_CONFIG;
+  }
+  const map = raw as Record<string, unknown>;
+  const prefixes = Array.isArray(map.prefixes)
+    ? map.prefixes
+        .filter((p): p is string => typeof p === "string")
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0)
+    : [];
+  const itemDigits =
+    typeof map.itemDigits === "number" && Number.isSafeInteger(map.itemDigits)
+      ? map.itemDigits
+      : DEFAULT_SCALE_PRICE_BARCODE_CONFIG.itemDigits;
+  const valueDigits =
+    typeof map.valueDigits === "number" && Number.isSafeInteger(map.valueDigits)
+      ? map.valueDigits
+      : DEFAULT_SCALE_PRICE_BARCODE_CONFIG.valueDigits;
+  const valueDecimals =
+    map.valueType === "price" &&
+    typeof map.valueDecimals === "number" &&
+    Number.isSafeInteger(map.valueDecimals)
+      ? map.valueDecimals
+      : DEFAULT_SCALE_PRICE_BARCODE_CONFIG.valueDecimals;
+  return {
+    prefixes:
+      prefixes.length > 0
+        ? prefixes
+        : DEFAULT_SCALE_PRICE_BARCODE_CONFIG.prefixes,
+    itemDigits,
+    valueDigits,
+    valueDecimals,
+    validateCheckDigit: map.validateCheckDigit === true,
+  };
+}
+
+/**
+ * Parses a price-embedded EAN-13 scale barcode (`core-schema §3.5`), mirroring
+ * Dart `parseScaleBarcode` (`ScaleValueType.price`).
+ */
+export function parseScalePriceBarcode(
+  rawBarcode: string,
+  config: ScalePriceBarcodeConfig = DEFAULT_SCALE_PRICE_BARCODE_CONFIG
+): ParsedScalePriceBarcode | null {
+  const code = rawBarcode.trim();
+  if (!/^\d{13}$/.test(code)) return null;
+  if (config.validateCheckDigit && !isValidEan13CheckDigit(code)) return null;
+  if (config.itemDigits <= 0 || config.valueDigits <= 0) return null;
+  if (config.valueDecimals < 0 || config.valueDecimals > 2) return null;
+
+  let matchedPrefix: string | null = null;
+  for (const prefix of config.prefixes) {
+    if (prefix.length > 0 && code.startsWith(prefix)) {
+      matchedPrefix = prefix;
+      break;
+    }
+  }
+  if (!matchedPrefix) return null;
+
+  const itemStart = matchedPrefix.length;
+  const itemEnd = itemStart + config.itemDigits;
+  const valueStart = itemEnd;
+  const valueEnd = valueStart + config.valueDigits;
+  if (valueEnd > 12) return null;
+
+  const itemCode = code.slice(itemStart, itemEnd);
+  const rawValue = Number.parseInt(code.slice(valueStart, valueEnd), 10);
+  if (!Number.isSafeInteger(rawValue) || rawValue <= 0) return null;
+
+  const multiplier = 10 ** (2 - config.valueDecimals);
+  return {
+    rawBarcode: code,
+    lookupBarcode: `${matchedPrefix}${itemCode}`,
+    pricePiastres: rawValue * multiplier,
+  };
+}
+
+export function validateScalePriceCatalogLines(options: {
+  readonly items: readonly SaleLinePriceCheckInput[];
+  readonly productsById: ReadonlyMap<string, Record<string, unknown>>;
+  readonly barcodesByCode: ReadonlyMap<string, Record<string, unknown>>;
+}): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  for (const line of options.items) {
+    if (
+      line.scaleLabelPricePiastres === undefined ||
+      line.scaleLabelPricePiastres === null
+    ) {
+      continue;
+    }
+    const productData = options.productsById.get(line.productId);
+    if (
+      !productData ||
+      (productData.deletedAt !== null && productData.deletedAt !== undefined) ||
+      productData.isWeighed !== true
+    ) {
+      return { ok: false, reason: "scale_label_not_weighed" };
+    }
+    const lookup = line.scaleLookupBarcode;
+    if (!lookup) {
+      return { ok: false, reason: "invalid_scale_label_barcode" };
+    }
+    const barcodeData = options.barcodesByCode.get(lookup);
+    if (
+      !barcodeData ||
+      (barcodeData.deletedAt !== null && barcodeData.deletedAt !== undefined) ||
+      barcodeData.productId !== line.productId
+    ) {
+      return { ok: false, reason: "scale_label_barcode_mismatch" };
+    }
+  }
+  return { ok: true };
 }
 
 export type PosPayloadValidation =
@@ -218,6 +376,7 @@ export function validatePosDocumentPayload(
   options?: {
     readonly expectedInvoicePrefix?: string;
     readonly deviceSeq?: number;
+    readonly scaleBarcodeConfig?: ScalePriceBarcodeConfig;
   }
 ): PosPayloadValidation {
   if (collection === "sales") {
@@ -258,6 +417,7 @@ export function validatePosDocumentPayload(
     let sumTax = 0;
     let sumTotal = 0;
     let hasPriceOverride = false;
+    const scaleLookupByLineNo = new Map<number, string>();
 
     for (const line of data.items) {
       if (seenLines.has(line.lineNo)) {
@@ -278,12 +438,55 @@ export function validatePosDocumentPayload(
         return { ok: false, reason: "sale_line_discount_exceeds_gross" };
       }
 
+      let lineGrossOverride: number | undefined;
+      if (
+        line.scaleLabelPricePiastres !== undefined &&
+        line.scaleLabelPricePiastres !== null
+      ) {
+        if (line.priceOverridden) {
+          return { ok: false, reason: "scale_label_price_override_conflict" };
+        }
+        if (line.productUnitId !== undefined && line.productUnitId !== null) {
+          return { ok: false, reason: "scale_label_unit_not_allowed" };
+        }
+        const rawBarcode = line.barcode?.trim() ?? "";
+        if (!rawBarcode) {
+          return { ok: false, reason: "scale_label_missing_barcode" };
+        }
+        const parsedScale = parseScalePriceBarcode(
+          rawBarcode,
+          options?.scaleBarcodeConfig
+        );
+        if (!parsedScale) {
+          return { ok: false, reason: "invalid_scale_label_barcode" };
+        }
+        const labelCount = line.scaleLabelCount ?? 1;
+        if (parsedScale.pricePiastres * labelCount !== line.scaleLabelPricePiastres) {
+          return { ok: false, reason: "scale_label_price_mismatch" };
+        }
+        if (line.unitPrice <= 0) {
+          return { ok: false, reason: "scale_label_zero_catalog_price" };
+        }
+        const rawUnitWeight = roundMulDiv(
+          parsedScale.pricePiastres,
+          1000,
+          line.unitPrice
+        );
+        const expectedUnitWeight = rawUnitWeight > 0 ? rawUnitWeight : 1;
+        if (line.quantityMilli !== expectedUnitWeight * labelCount) {
+          return { ok: false, reason: "scale_label_quantity_mismatch" };
+        }
+        lineGrossOverride = line.scaleLabelPricePiastres;
+        scaleLookupByLineNo.set(line.lineNo, parsedScale.lookupBarcode);
+      }
+
       const expectedLine = computeLine(
         {
           unitPrice: line.unitPrice,
           quantityMilli: line.quantityMilli,
           lineDiscount: line.lineDiscount,
           vatRateBp: line.vatRateBp,
+          lineGrossOverride,
         },
         data.pricesIncludeVat
       );
@@ -386,6 +589,8 @@ export function validatePosDocumentPayload(
         unitFactorMilli: l.unitFactorMilli,
         unitPrice: l.unitPrice,
         priceOverridden: l.priceOverridden,
+        scaleLookupBarcode: scaleLookupByLineNo.get(l.lineNo) ?? null,
+        scaleLabelPricePiastres: l.scaleLabelPricePiastres ?? null,
       })),
     };
   }

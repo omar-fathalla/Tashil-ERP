@@ -293,9 +293,10 @@ void main() {
       },
     );
 
-    test('EAN-13 scale price barcode derives exact integer weight', () async {
+    test('EAN-13 scale price barcode charges exact '
+        'printed label price', () async {
       final controller = container.read(posCartProvider.notifier);
-      // 20 + 12345 + 12000 (120.00 EGP) -> 0.500 kg @ 240.00 EGP/kg
+      // 20 + 12345 + 12000 (120.00 EGP) @ 240.00/kg -> 0.500 kg, exact 12000.
       final priceScaleEvent = ScanEvent.fromRaw(
         rawValue: '2012345120001',
         format: ScanFormat.ean13,
@@ -313,12 +314,22 @@ void main() {
         branchId: _branchId,
       );
       expect(res.found, isTrue);
+      expect(res.addResult!.line.isScalePriceLabel, isTrue);
+      expect(res.addResult!.line.scaleLabelPricePiastres, 12000);
+      expect(res.addResult!.line.scaleLabelCount, 1);
       expect(res.addResult!.line.quantityMilli, 500);
+      expect(res.addResult!.line.unitPrice, 24000);
+      expect(res.addResult!.line.priceOverridden, isFalse);
+      expect(res.addResult!.line.barcode, '2012345120001');
       expect(container.read(posCartProvider).totals.total, 12000);
+      final input1 = res.addResult!.line.toSaleLineInput();
+      expect(input1.unitPriceOverride, isNull);
+      expect(input1.scaleLabelPricePiastres, 12000);
+      expect(input1.scaleLabelCount, 1);
 
       // Non-divisible label price: 100.01 EGP (10001 piastres) @ 240.00 EGP/kg
-      // -> roundMulDiv(10001, 1000, 24000) = 417 milli -> lineGross = 10008
-      // (within integer-quantity rounding precision, matching computeLine).
+      // derives weight 417 milli (0.417 kg) for stock while charging the exact
+      // printed sticker price (10001, zero drift).
       controller.clearCart();
       final nonDivisibleEvent = ScanEvent.fromRaw(
         rawValue: '2012345100011',
@@ -337,7 +348,60 @@ void main() {
       );
       expect(res2.found, isTrue);
       expect(res2.addResult!.line.quantityMilli, 417);
-      expect(container.read(posCartProvider).totals.total, 10008);
+      expect(res2.addResult!.line.unitPrice, 24000);
+      expect(res2.addResult!.line.scaleLabelPricePiastres, 10001);
+      expect(container.read(posCartProvider).totals.total, 10001);
+
+      // Scanning a second pack of the same product with a different printed
+      // sticker price (55.50 EGP = 5550 piastres -> 0.231 kg) keeps both exact
+      // label totals and true derived weights.
+      final secondPackEvent = ScanEvent.fromRaw(
+        rawValue: '2012345055507',
+        format: ScanFormat.ean13,
+        source: ScanSource.camera,
+        scannedAtMs: _nowMs,
+        scaleConfig: const ScaleBarcodeConfig(
+          valueType: ScaleValueType.price,
+          valueDecimals: 2,
+        ),
+      );
+      final res3 = await controller.addFromScanEvent(
+        secondPackEvent,
+        searchRepo: searchRepo,
+        branchId: _branchId,
+      );
+      expect(res3.found, isTrue);
+      expect(res3.addResult!.incrementedExisting, isFalse);
+      expect(res3.addResult!.line.quantityMilli, 231);
+      expect(container.read(posCartProvider).lineCount, 2);
+      expect(container.read(posCartProvider).totals.total, 10001 + 5550);
+
+      // Scanning the identical 100.01 sticker again adds both derived weights
+      // (417 + 417 = 834) and both label prices (10001 + 10001 = 20002).
+      final res4 = await controller.addFromScanEvent(
+        nonDivisibleEvent,
+        searchRepo: searchRepo,
+        branchId: _branchId,
+      );
+      expect(res4.found, isTrue);
+      expect(res4.addResult!.incrementedExisting, isTrue);
+      expect(res4.addResult!.line.quantityMilli, 834);
+      expect(res4.addResult!.line.scaleLabelPricePiastres, 20002);
+      expect(res4.addResult!.line.scaleLabelCount, 2);
+      expect(container.read(posCartProvider).lineCount, 2);
+      expect(container.read(posCartProvider).totals.total, 20002 + 5550);
+
+      // Manually editing quantity clears the scale-label lock so totals revert
+      // to `qty * unitPrice` instead of keeping a stale sticker price.
+      controller.setLineQuantity(res4.addResult!.line.lineKey, 1000);
+      final edited = container
+          .read(posCartProvider)
+          .lines
+          .firstWhere((l) => !l.isScalePriceLabel);
+      expect(edited.scaleLabelPricePiastres, isNull);
+      expect(edited.quantityMilli, 1000);
+      expect(edited.lineGross, 24000);
+      expect(container.read(posCartProvider).totals.total, 24000 + 5550);
     });
 
     test('editing unit merges duplicate unit lines and applies discounts & '

@@ -12,6 +12,12 @@ export interface LinePriceInput {
   quantityMilli: number;
   lineDiscount?: number;
   vatRateBp: number;
+  /**
+   * Optional exact integer piastres gross for price-embedded scale barcode
+   * lines (`core-schema §3.5`), keeping `unitPrice` as per-kg catalog price
+   * and `quantityMilli` as derived weight for accurate stock deduction.
+   */
+  lineGrossOverride?: number;
 }
 
 export interface LinePriceResult {
@@ -79,7 +85,12 @@ export function computeLine(
     throw new RangeError(`vatRateBp must be >= 0, got ${input.vatRateBp}`);
   }
 
-  const lineGross = roundMulDiv(input.unitPrice, input.quantityMilli, 1000);
+  if (input.lineGrossOverride !== undefined) {
+    assertSafeInt(input.lineGrossOverride, "lineGrossOverride");
+  }
+  const lineGross =
+    input.lineGrossOverride ??
+    roundMulDiv(input.unitPrice, input.quantityMilli, 1000);
   const lineNet = lineGross - lineDiscount;
   const lineTax = pricesIncludeVat
     ? roundMulDiv(lineNet, input.vatRateBp, 10000 + input.vatRateBp)
@@ -146,6 +157,10 @@ export function computeInvoice(options: {
   const lineGrosses = options.lines.map((line) => {
     assertSafeInt(line.unitPrice, "unitPrice");
     assertSafeInt(line.quantityMilli, "quantityMilli");
+    if (line.lineGrossOverride !== undefined) {
+      assertSafeInt(line.lineGrossOverride, "lineGrossOverride");
+      return line.lineGrossOverride;
+    }
     return roundMulDiv(line.unitPrice, line.quantityMilli, 1000);
   });
 
@@ -173,6 +188,7 @@ export function computeInvoice(options: {
         quantityMilli: line.quantityMilli,
         lineDiscount: combinedDiscount,
         vatRateBp: line.vatRateBp,
+        lineGrossOverride: line.lineGrossOverride,
       },
       options.pricesIncludeVat
     );

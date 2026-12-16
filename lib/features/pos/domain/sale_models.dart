@@ -94,6 +94,8 @@ class SaleLineInput {
     this.barcode,
     this.unitPriceOverride,
     this.lineDiscount = 0,
+    this.scaleLabelPricePiastres,
+    this.scaleLabelCount,
   });
 
   final String productId;
@@ -104,7 +106,8 @@ class SaleLineInput {
   /// Optional packaging unit ULID from `product_units` (`null` = base unit).
   final String? productUnitId;
 
-  /// Optional scanned barcode snapshot for audit/receipt reference.
+  /// Optional scanned barcode snapshot for audit/receipt reference (required
+  /// when [scaleLabelPricePiastres] is set).
   final String? barcode;
 
   /// Optional overridden selling price in integer piastres per sale unit.
@@ -115,6 +118,17 @@ class SaleLineInput {
   /// Line-level discount in integer piastres (`>= 0`). Requires `pos.discount`
   /// on `createdBy` or `approvedBy` when `> 0`.
   final int lineDiscount;
+
+  /// Optional exact total sticker price in integer piastres for price-embedded
+  /// EAN-13 scale barcode lines (`core-schema §3.5`). Verified against
+  /// [barcode] so cashiers can sell weighed stickers at the exact label price
+  /// without `pos.price_override`, while [quantityMilli] carries the derived
+  /// weight for accurate stock deduction.
+  final int? scaleLabelPricePiastres;
+
+  /// Number of identical price-embedded scale labels aggregated on this line
+  /// (defaults to `1` when [scaleLabelPricePiastres] is non-null).
+  final int? scaleLabelCount;
 }
 
 /// Payment tender input for a POS sale (`sales.payments[]`).
@@ -198,6 +212,8 @@ class SaleLineSnapshot {
     required this.trackStock,
     this.barcode,
     this.productUnitId,
+    this.scaleLabelPricePiastres,
+    this.scaleLabelCount,
     this.etaUnitCode,
     this.etaItemType,
     this.etaItemCode,
@@ -212,6 +228,9 @@ class SaleLineSnapshot {
       productName: json['productName']! as String,
       barcode: json['barcode'] as String?,
       productUnitId: json['productUnitId'] as String?,
+      scaleLabelPricePiastres: (json['scaleLabelPricePiastres'] as num?)
+          ?.toInt(),
+      scaleLabelCount: (json['scaleLabelCount'] as num?)?.toInt(),
       unitName: json['unitName']! as String,
       unitFactorMilli: (json['unitFactorMilli']! as num).toInt(),
       quantityMilli: (json['quantityMilli']! as num).toInt(),
@@ -240,6 +259,8 @@ class SaleLineSnapshot {
   final String productName;
   final String? barcode;
   final String? productUnitId;
+  final int? scaleLabelPricePiastres;
+  final int? scaleLabelCount;
   final String unitName;
   final int unitFactorMilli;
   final int quantityMilli;
@@ -281,6 +302,9 @@ class SaleLineSnapshot {
     'productName': productName,
     'barcode': barcode,
     'productUnitId': productUnitId,
+    if (scaleLabelPricePiastres != null)
+      'scaleLabelPricePiastres': scaleLabelPricePiastres,
+    if (scaleLabelCount != null) 'scaleLabelCount': scaleLabelCount,
     'unitName': unitName,
     'unitFactorMilli': unitFactorMilli,
     'quantityMilli': quantityMilli,

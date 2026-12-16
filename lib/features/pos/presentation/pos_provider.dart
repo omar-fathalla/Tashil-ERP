@@ -17,6 +17,7 @@ import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_cart_controller.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
+import 'package:tashil_erp/features/scanning/camera_scanner_provider.dart';
 
 /// Sentinel category filter value showing pinned POS favorite products
 /// (`TAS2-22`).
@@ -167,6 +168,7 @@ final salesServiceProvider = Provider<SalesService>((ref) {
     committer: committer,
     stockReader: StockReader(db),
     enabledModules: () => ref.read(enabledModulesProvider),
+    scaleBarcodeConfig: () => ref.read(scaleBarcodeConfigProvider),
     now: clock,
   );
 });

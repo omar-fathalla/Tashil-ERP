@@ -37,9 +37,11 @@ import {
   authorizeSaleActor,
   authorizeSaleReturnActor,
   detectCatalogPriceOverride,
+  extractScalePriceBarcodeConfig,
   isPosDocumentCollection,
   validatePosDocumentPayload,
   validateSaleReturnTarget,
+  validateScalePriceCatalogLines,
 } from "../core/sales";
 import {
   classifyFirestoreTransactionError,
@@ -703,12 +705,40 @@ export const syncPush = onCall(
                 // Step 11 POS documents (`sales` -> `pos.sell` + discount/price
                 // override enforcement, `saleReturns` -> `pos.cancel` /
                 // `pos.refund` + atomic void/return guards, `TAS2-21`).
+                const rawSaleItems =
+                  item.collection === "sales" &&
+                  Array.isArray(cleanPayload.items)
+                    ? cleanPayload.items
+                    : [];
+                const hasScalePriceLines = rawSaleItems.some(
+                  (line) =>
+                    typeof line === "object" &&
+                    line !== null &&
+                    (line as Record<string, unknown>).scaleLabelPricePiastres !==
+                      undefined &&
+                    (line as Record<string, unknown>).scaleLabelPricePiastres !==
+                      null
+                );
+                const productsModuleSnap = hasScalePriceLines
+                  ? await tx.get(
+                      db.doc(`companies/${claims.companyId}/modules/products`)
+                    )
+                  : null;
+                const scaleBarcodeConfig = hasScalePriceLines
+                  ? extractScalePriceBarcodeConfig(
+                      productsModuleSnap?.exists
+                        ? (productsModuleSnap.data() as Record<string, unknown>)
+                        : undefined
+                    )
+                  : undefined;
+
                 const checked = validatePosDocumentPayload(
                   item.collection,
                   cleanPayload,
                   {
                     expectedInvoicePrefix: deviceInvoicePrefix || undefined,
                     deviceSeq: item.seq,
+                    scaleBarcodeConfig,
                   }
                 );
                 if (!checked.ok) {
@@ -811,37 +841,57 @@ export const syncPush = onCall(
                         .map((l) => `${l.productId}:${l.productUnitId!}`)
                     )
                   );
-                  const [prodSnaps, basePriceSnaps, unitPriceSnaps] =
-                    await Promise.all([
-                      Promise.all(
-                        uniqueProductIds.map((pid) =>
-                          tx.get(
-                            db.doc(
-                              `companies/${claims.companyId}/products/${pid}`
-                            )
+                  const uniqueScaleBarcodes = Array.from(
+                    new Set(
+                      checked.linePriceChecks
+                        .map((l) => l.scaleLookupBarcode)
+                        .filter((c): c is string => c !== null)
+                    )
+                  );
+                  const [
+                    prodSnaps,
+                    basePriceSnaps,
+                    unitPriceSnaps,
+                    scaleBarcodeSnaps,
+                  ] = await Promise.all([
+                    Promise.all(
+                      uniqueProductIds.map((pid) =>
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/products/${pid}`
                           )
                         )
-                      ),
-                      Promise.all(
-                        uniqueProductIds.map((pid) =>
-                          tx.get(
-                            db.doc(
-                              `companies/${claims.companyId}/productBranchPrices/${resolvedPosBranch}_${pid}_base`
-                            )
+                      )
+                    ),
+                    Promise.all(
+                      uniqueProductIds.map((pid) =>
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/productBranchPrices/${resolvedPosBranch}_${pid}_base`
                           )
                         )
-                      ),
-                      Promise.all(
-                        uniqueUnitKeys.map((key) => {
-                          const [pid, uid] = key.split(":");
-                          return tx.get(
-                            db.doc(
-                              `companies/${claims.companyId}/productBranchPrices/${resolvedPosBranch}_${pid}_${uid}`
-                            )
-                          );
-                        })
-                      ),
-                    ]);
+                      )
+                    ),
+                    Promise.all(
+                      uniqueUnitKeys.map((key) => {
+                        const [pid, uid] = key.split(":");
+                        return tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/productBranchPrices/${resolvedPosBranch}_${pid}_${uid}`
+                          )
+                        );
+                      })
+                    ),
+                    Promise.all(
+                      uniqueScaleBarcodes.map((code) =>
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/productBarcodes/${code}`
+                          )
+                        )
+                      )
+                    ),
+                  ]);
 
                   const productsById = new Map<
                     string,
@@ -855,6 +905,31 @@ export const syncPush = onCall(
                         snap.data() as Record<string, unknown>
                       );
                     }
+                  }
+                  const barcodesByCode = new Map<
+                    string,
+                    Record<string, unknown>
+                  >();
+                  for (let i = 0; i < uniqueScaleBarcodes.length; i++) {
+                    const snap = scaleBarcodeSnaps[i];
+                    if (snap?.exists) {
+                      barcodesByCode.set(
+                        uniqueScaleBarcodes[i]!,
+                        snap.data() as Record<string, unknown>
+                      );
+                    }
+                  }
+                  const scaleCatalogCheck = validateScalePriceCatalogLines({
+                    items: checked.linePriceChecks,
+                    productsById,
+                    barcodesByCode,
+                  });
+                  if (!scaleCatalogCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: scaleCatalogCheck.reason,
+                    };
                   }
                   const branchBasePrices = new Map<string, number>();
                   for (let i = 0; i < uniqueProductIds.length; i++) {
