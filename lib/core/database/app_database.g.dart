@@ -20506,7 +20506,8 @@ class SaleRow extends DataClass implements Insertable<SaleRow> {
   /// Snapshot of VAT mode (`true` = prices include VAT per `core-schema §2.2`).
   final bool pricesIncludeVat;
 
-  /// Gross subtotal (`SUM(lineGross)`) in integer piastres (`core-schema §1.4`).
+  /// Gross subtotal (`SUM(lineGross)`) in integer piastres
+  /// (`core-schema §1.4`).
   final int subTotal;
 
   /// Total discounts (`SUM(lineDiscount) + invoiceDiscount`) in integer
