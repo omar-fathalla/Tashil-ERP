@@ -125,3 +125,98 @@ String _formatPaymentLine(SalePaymentSnapshot payment) {
       : '${payment.method.labelAr} ($ref)';
   return '$methodPart ${Money.amount(payment.amount)}';
 }
+
+/// Builds a 58mm thermal [ReceiptDocument] for an already-committed partial or
+/// full sales return (`saleReturns/{id}`, `TAS2-34` AC #4).
+ReceiptDocument buildSaleReturnReceiptDocument({
+  required CommittedSaleReturn saleReturn,
+  CompanyProfileView? company,
+  String? cashierName,
+  bool isCopy = false,
+}) {
+  final storeName = company?.tradeName.trim().isNotEmpty == true
+      ? company!.tradeName.trim()
+      : 'تسهيل ERP';
+
+  final branchLineParts = <String>[
+    if (company?.branchName != null && company!.branchName!.trim().isNotEmpty)
+      company.branchName!.trim(),
+    if (company?.branchPhone != null && company!.branchPhone!.trim().isNotEmpty)
+      company.branchPhone!.trim(),
+  ];
+
+  final regLineParts = <String>[
+    if (company?.taxRegistrationNo != null &&
+        company!.taxRegistrationNo!.trim().isNotEmpty)
+      'الرقم الضريبي ${company.taxRegistrationNo!.trim()}',
+    if (company?.commercialRegisterNo != null &&
+        company!.commercialRegisterNo!.trim().isNotEmpty)
+      'س.ت ${company.commercialRegisterNo!.trim()}',
+  ];
+
+  final subtitleParts = <String>[
+    if (branchLineParts.isNotEmpty) branchLineParts.join(' · '),
+    if (regLineParts.isNotEmpty) regLineParts.join(' · '),
+    'فاتورة أصلية: ${saleReturn.invoiceNo}',
+    if (saleReturn.customerId != null &&
+        saleReturn.customerId != kCashCustomerId)
+      'العميل: ${saleReturn.customerName}',
+  ];
+
+  final isVoid = saleReturn.kind == SaleReturnKind.voidSale;
+  final bannerText = isCopy
+      ? (isVoid ? 'نسخة — إلغاء فاتورة' : 'نسخة — إيصال مرتجع')
+      : (isVoid ? 'إلغاء فاتورة' : 'إيصال مرتجع');
+
+  final receiptLines = <ReceiptLine>[
+    for (final line in saleReturn.items)
+      ReceiptLine(
+        name: line.unitName.trim().isEmpty
+            ? line.productName
+            : '${line.productName} (${line.unitName})',
+        quantityMilli: line.quantityMilli,
+        unitPricePiastres: line.unitPrice,
+        lineTotalPiastres: line.lineTotal,
+      ),
+  ];
+
+  final refundLines = <String>[
+    for (final r in saleReturn.refunds)
+      if (r.reference?.trim().isNotEmpty == true)
+        '${r.method.labelAr} (${r.reference!.trim()}) ${Money.amount(r.amount)}'
+      else
+        '${r.method.labelAr} ${Money.amount(r.amount)}',
+  ];
+
+  final footerParts = <String>[
+    if (refundLines.isNotEmpty) 'رد المبلغ: ${refundLines.join(' + ')}',
+    'السبب: ${saleReturn.reason}',
+    if (saleReturn.restock)
+      'تم إرجاع الكميات للمخزون'
+    else
+      'بدون إرجاع للمخزون',
+  ];
+
+  return ReceiptDocument(
+    storeName: storeName,
+    storeSubtitle: subtitleParts.isEmpty ? null : subtitleParts.join('\n'),
+    bannerText: bannerText,
+    invoiceNo: saleReturn.returnNo,
+    dateTime: formatCairoTimestamp(saleReturn.deviceTimeMs),
+    cashierName: cashierName?.trim().isEmpty == true
+        ? null
+        : cashierName?.trim(),
+    lines: receiptLines,
+    subtotalPiastres: saleReturn.subTotal,
+    vatPiastres: saleReturn.tax > 0 ? saleReturn.tax : null,
+    vatLabel: saleReturn.pricesIncludeVat ? 'يشمل ضريبة ق.م' : 'ضريبة ق.م',
+    totalPiastres: saleReturn.total,
+    paidPiastres: saleReturn.total,
+    changePiastres: 0,
+    qrData:
+        'tashil://ret/${saleReturn.returnNo}'
+        '?sale=${saleReturn.invoiceNo}&total=${saleReturn.total}',
+    qrCaption: 'إيصال مرتجع مبيعات',
+    footer: footerParts.join('\n'),
+  );
+}

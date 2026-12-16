@@ -131,9 +131,15 @@ void main() {
                 overrides: [
                   canSellPosProvider.overrideWithValue(true),
                   canCancelSaleProvider.overrideWithValue(true),
+                  canRefundSaleProvider.overrideWithValue(true),
                   filteredSalesHistoryProvider.overrideWith(
                     (_) => Stream<List<CommittedSale>>.value(
                       const <CommittedSale>[activeSale, voidedSale],
+                    ),
+                  ),
+                  filteredPartialReturnsProvider.overrideWith(
+                    (_) => Stream<List<CommittedSaleReturn>>.value(
+                      const <CommittedSaleReturn>[],
                     ),
                   ),
                 ],
@@ -147,6 +153,7 @@ void main() {
               child: ProviderScope(
                 overrides: [
                   canCancelSaleProvider.overrideWithValue(true),
+                  canRefundSaleProvider.overrideWithValue(true),
                   saleReturnsForSaleProvider(activeSale.id).overrideWith(
                     (_) => Stream<List<CommittedSaleReturn>>.value(
                       const <CommittedSaleReturn>[],

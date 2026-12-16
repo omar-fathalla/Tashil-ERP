@@ -253,6 +253,115 @@ class SaleReceiptPrinterService {
     }
   }
 
+  /// Builds a 58mm thermal [ReceiptDocument] for a committed sale void or
+  /// partial return (`TAS2-34`).
+  Future<ReceiptDocument> buildDocumentForReturn(
+    CommittedSaleReturn saleReturn, {
+    bool isCopy = false,
+    String? fallbackCashierName,
+  }) async {
+    CompanyProfileView? company;
+    try {
+      company = await settingsRepository
+          .watchCompanyProfile(branchId: saleReturn.branchId)
+          .first;
+    } on Object {
+      company = null;
+    }
+
+    final cashierName =
+        await _resolveMemberDisplayName(saleReturn.createdBy) ??
+        fallbackCashierName;
+
+    return buildSaleReturnReceiptDocument(
+      saleReturn: saleReturn,
+      company: company,
+      cashierName: cashierName,
+      isCopy: isCopy,
+    );
+  }
+
+  /// Renders and prints a committed sale return receipt to the 58mm thermal
+  /// printer (`TAS2-34` AC #4, `AGENTS.md` Rule #10). Never throws.
+  Future<SaleReceiptPrintResult> printSaleReturn(
+    CommittedSaleReturn saleReturn, {
+    bool isCopy = false,
+    int attemptCount = 1,
+    String? fallbackCashierName,
+  }) async {
+    final docType = isCopy ? 'sale_return_receipt_copy' : 'sale_return_receipt';
+    ReceiptDocument? document;
+    try {
+      document = await buildDocumentForReturn(
+        saleReturn,
+        isCopy: isCopy,
+        fallbackCashierName: fallbackCashierName,
+      );
+
+      final status = await checkPrinterStatus();
+      if (status != ReceiptPrinterStatus.ready &&
+          status != ReceiptPrinterStatus.unknown) {
+        _logPrintFailed(
+          documentType: docType,
+          errorCode: status.name.toUpperCase(),
+          attemptCount: attemptCount,
+        );
+        return SaleReceiptPrintResult(
+          outcome: SaleReceiptPrintOutcome.failed,
+          isCopy: isCopy,
+          document: document,
+          printerStatus: status,
+          errorMessageAr: status.labelAr,
+        );
+      }
+
+      final metrics = await renderer.renderAndPrint(
+        document: document,
+        printer: printer,
+      );
+      _logReceiptPrinted(
+        documentType: docType,
+        attemptCount: attemptCount,
+        durationMs: metrics.totalDuration.inMilliseconds,
+      );
+      return SaleReceiptPrintResult(
+        outcome: SaleReceiptPrintOutcome.printed,
+        isCopy: isCopy,
+        document: document,
+        metrics: metrics,
+        printerStatus: ReceiptPrinterStatus.ready,
+      );
+    } on PrinterException catch (error) {
+      _logPrintFailed(
+        documentType: docType,
+        errorCode: error.status.name.toUpperCase(),
+        attemptCount: attemptCount,
+      );
+      return SaleReceiptPrintResult(
+        outcome: SaleReceiptPrintOutcome.failed,
+        isCopy: isCopy,
+        document: document,
+        printerStatus: error.status,
+        errorMessageAr: error.messageAr,
+        retryable: error.retryable,
+      );
+    } on Object {
+      _logPrintFailed(
+        documentType: docType,
+        errorCode: 'RENDER_OR_PRINT_ERROR',
+        attemptCount: attemptCount,
+      );
+      return SaleReceiptPrintResult(
+        outcome: SaleReceiptPrintOutcome.failed,
+        isCopy: isCopy,
+        document: document,
+        printerStatus: ReceiptPrinterStatus.error,
+        errorMessageAr:
+            'تعذّرت طباعة إيصال المرتجع. المرتجع محفوظ ويمكنك الإعادة.',
+      );
+    }
+  }
+
   Future<String?> _resolveMemberDisplayName(String memberId) async {
     try {
       final row = await (db.select(

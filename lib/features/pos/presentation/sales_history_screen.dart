@@ -20,6 +20,7 @@ import 'package:tashil_erp/features/pos/data/sales_service.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/pos/presentation/sale_receipt_preview_sheet.dart';
+import 'package:tashil_erp/features/pos/presentation/sale_return_screen.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
 
 /// M3 RTL POS invoice history & manager-only void screen (`TAS2-25`,
@@ -78,7 +79,11 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   Widget build(BuildContext context) {
     final canSell = ref.watch(canSellPosProvider);
     final range = ref.watch(salesHistoryRangeProvider);
+    final searchQuery = ref.watch(salesHistoryQueryProvider);
     final salesAsync = ref.watch(filteredSalesHistoryProvider);
+    final partialReturns =
+        ref.watch(filteredPartialReturnsProvider).value ??
+        const <CommittedSaleReturn>[];
     final isWide = TashilBreakpoint.of(context) >= TashilBreakpoint.expanded;
 
     if (!canSell) {
@@ -198,6 +203,14 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                     );
                   }
 
+                  final visibleSaleIds = <String>{for (final s in sales) s.id};
+                  final scopedReturns = searchQuery.trim().isEmpty
+                      ? partialReturns
+                      : [
+                          for (final r in partialReturns)
+                            if (visibleSaleIds.contains(r.saleId)) r,
+                        ];
+
                   final listPane = Column(
                     children: [
                       Padding(
@@ -207,7 +220,10 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                           TashilSpacing.page,
                           TashilSpacing.sm,
                         ),
-                        child: _SalesHistorySummaryBar(sales: sales),
+                        child: _SalesHistorySummaryBar(
+                          sales: sales,
+                          partialReturns: scopedReturns,
+                        ),
                       ),
                       Expanded(
                         child: ListView.separated(
@@ -266,9 +282,13 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
 }
 
 class _SalesHistorySummaryBar extends StatelessWidget {
-  const new({required this.sales});
+  const new({
+    required this.sales,
+    this.partialReturns = const <CommittedSaleReturn>[],
+  });
 
   final List<CommittedSale> sales;
+  final List<CommittedSaleReturn> partialReturns;
 
   @override
   Widget build(BuildContext context) {
@@ -287,6 +307,12 @@ class _SalesHistorySummaryBar extends StatelessWidget {
       }
     }
 
+    var returnsTotalPiastres = 0;
+    for (final r in partialReturns) {
+      returnsTotalPiastres += r.total;
+    }
+    final netTotalPiastres = activeTotalPiastres - returnsTotalPiastres;
+
     return Container(
       key: const Key('sales_history_summary_bar'),
       padding: const EdgeInsets.symmetric(
@@ -297,35 +323,59 @@ class _SalesHistorySummaryBar extends StatelessWidget {
         color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(TashilRadius.medium),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: TashilSpacing.xs,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$activeCount فاتورة'
-                  '${voidedCount > 0 ? ' · $voidedCount ملغاة' : ''}',
-                  style: text.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$activeCount فاتورة'
+                      '${voidedCount > 0 ? ' · $voidedCount ملغاة' : ''}',
+                      style: text.labelMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      'صافي المبيعات',
+                      style: text.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  'صافي المبيعات',
-                  style: text.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+              ),
+              MoneyText(
+                netTotalPiastres,
+                key: const Key('sales_history_net_total'),
+                style: text.titleLarge?.copyWith(color: scheme.primary),
+              ),
+            ],
+          ),
+          if (returnsTotalPiastres > 0)
+            Row(
+              key: const Key('sales_history_returns_summary'),
+              children: [
+                Expanded(
+                  child: Text(
+                    'المرتجعات (${partialReturns.length})',
+                    style: text.labelSmall?.copyWith(color: scheme.error),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                ),
+                MoneyText(
+                  -returnsTotalPiastres,
+                  style: text.labelMedium?.copyWith(color: scheme.error),
                 ),
               ],
             ),
-          ),
-          MoneyText(
-            activeTotalPiastres,
-            key: const Key('sales_history_net_total'),
-            style: text.titleLarge?.copyWith(color: scheme.primary),
-          ),
         ],
       ),
     );
@@ -474,6 +524,28 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
     await SaleReceiptPreviewSheet.show(context, sale: widget.sale);
   }
 
+  Future<void> _openPartialReturn() async {
+    final shiftId = ref.read(activeShiftIdProvider);
+    await Navigator.of(context).push<CommittedSaleReturn>(
+      MaterialPageRoute<CommittedSaleReturn>(
+        builder: (_) => SaleReturnScreen(sale: widget.sale, shiftId: shiftId),
+      ),
+    );
+  }
+
+  Future<void> _reprintReturnReceipt(CommittedSaleReturn ret) async {
+    final result = await ref
+        .read(saleReceiptPrinterServiceProvider)
+        .printSaleReturn(ret, isCopy: true);
+    if (!mounted) return;
+    showTashilSnackBar(
+      context,
+      result.isPrinted
+          ? 'تمت إعادة طباعة إيصال المرتجع.'
+          : (result.errorMessageAr ?? 'تعذّرت طباعة إيصال المرتجع.'),
+    );
+  }
+
   Future<void> _handleVoidSale() async {
     if (_isVoiding || widget.sale.isVoided) return;
 
@@ -508,6 +580,7 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
     );
     if (!mounted || form == null) return;
 
+    final shiftId = ref.read(activeShiftIdProvider);
     setState(() => _isVoiding = true);
     try {
       final voidReturn = await ref
@@ -518,6 +591,7 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
             createdBy: activeMember.id,
             saleId: widget.sale.id,
             reason: form.reason,
+            shiftId: shiftId,
             restock: form.restock,
             approvedBy: decision.approvedBy?.id,
           );
@@ -554,6 +628,19 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
         sale.syncStatus == 'failed' || sale.syncStatus == 'poison';
     final canAttemptVoid =
         !sale.isVoided && !isSyncRejected && !hasActiveNonVoidReturns;
+    final returnedBaseByLine = <int, int>{};
+    for (final ret in returns) {
+      if (ret.hasSyncError) continue;
+      for (final item in ret.items) {
+        returnedBaseByLine[item.saleLineNo] =
+            (returnedBaseByLine[item.saleLineNo] ?? 0) + item.baseQuantityMilli;
+      }
+    }
+    final hasRemainingReturnableQty = sale.items.any(
+      (item) => (returnedBaseByLine[item.lineNo] ?? 0) < item.baseQuantityMilli,
+    );
+    final canAttemptPartialReturn =
+        !sale.isVoided && !isSyncRejected && hasRemainingReturnableQty;
 
     return Column(
       key: const Key('sale_details_panel'),
@@ -752,6 +839,16 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
                                     color: scheme.error,
                                   ),
                                 ),
+                                IconButton(
+                                  key: Key('sale_return_reprint_${ret.id}'),
+                                  tooltip: 'طباعة إيصال المرتجع',
+                                  onPressed: () =>
+                                      unawaited(_reprintReturnReceipt(ret)),
+                                  icon: const Icon(
+                                    Icons.print_outlined,
+                                    size: 18,
+                                  ),
+                                ),
                               ],
                             ),
                         ],
@@ -766,52 +863,76 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
           color: scheme.surfaceContainer,
           child: Padding(
             padding: const EdgeInsets.all(TashilSpacing.md),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: TashilSpacing.sm,
               children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    key: const Key('sale_detail_reprint_button'),
-                    style: FilledButton.styleFrom(
+                Row(
+                  spacing: TashilSpacing.sm,
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        key: const Key('sale_detail_reprint_button'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(
+                            TashilSizes.posButtonHeight,
+                          ),
+                        ),
+                        onPressed: _isVoiding ? null : _reprintCopy,
+                        icon: const Icon(Icons.print_outlined),
+                        label: const Text(
+                          'إعادة طباعة',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    if (canAttemptPartialReturn)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const Key('sale_detail_return_button'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(
+                              TashilSizes.posButtonHeight,
+                            ),
+                          ),
+                          onPressed: _isVoiding ? null : _openPartialReturn,
+                          icon: const Icon(Icons.assignment_return_outlined),
+                          label: const Text(
+                            'مرتجع جزئي',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (canAttemptVoid)
+                  OutlinedButton.icon(
+                    key: const Key('sale_detail_void_button'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.error,
+                      side: BorderSide(color: scheme.error),
                       minimumSize: const Size.fromHeight(
                         TashilSizes.posButtonHeight,
                       ),
                     ),
-                    onPressed: _isVoiding ? null : _reprintCopy,
-                    icon: const Icon(Icons.print_outlined),
+                    onPressed: _isVoiding ? null : _handleVoidSale,
+                    icon: _isVoiding
+                        ? const LoadingIndicator(size: 24)
+                        : Icon(
+                            canCancel
+                                ? Icons.cancel_outlined
+                                : Icons.lock_outline,
+                          ),
                     label: const Text(
-                      'إعادة طباعة',
+                      'إلغاء فاتورة',
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                if (canAttemptVoid)
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('sale_detail_void_button'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: scheme.error,
-                        side: BorderSide(color: scheme.error),
-                        minimumSize: const Size.fromHeight(
-                          TashilSizes.posButtonHeight,
-                        ),
-                      ),
-                      onPressed: _isVoiding ? null : _handleVoidSale,
-                      icon: _isVoiding
-                          ? const LoadingIndicator(size: 24)
-                          : Icon(
-                              canCancel
-                                  ? Icons.cancel_outlined
-                                  : Icons.lock_outline,
-                            ),
-                      label: const Text(
-                        'إلغاء فاتورة',
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                      ),
                     ),
                   ),
               ],
