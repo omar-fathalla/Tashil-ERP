@@ -665,6 +665,96 @@ export function derivePartyLedgerEntriesForDocument(
     ];
   }
 
+  // Customer receipt & supplier payment vouchers (`TAS2-46`, `tashil-erp.dbml`).
+  // - Receipt from customer (`kind === "receipt"`, `customerId`): reduces
+  //   customer receivable (`credit: amount`, `deltaBalance: -amount`); a void
+  //   voucher (`voidOfId` set) reverses it (`debit: amount`, `+amount`).
+  // - Payment to supplier (`kind === "payment"`, `supplierId`): reduces
+  //   supplier payable (`debit: amount`, `deltaBalance: +amount`); a void
+  //   voucher (`voidOfId` set) reverses it (`credit: amount`, `-amount`).
+  if (ctx.collection === "vouchers") {
+    const kind = ctx.data.kind;
+    const amount = ctx.data.amount;
+    if (
+      typeof amount !== "number" ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0
+    ) {
+      return [];
+    }
+    const isVoid =
+      typeof ctx.data.voidOfId === "string" &&
+      ctx.data.voidOfId.trim().length > 0;
+
+    if (kind === "receipt") {
+      const rawCustomerId =
+        typeof ctx.data.customerId === "string"
+          ? ctx.data.customerId.trim()
+          : "";
+      if (
+        !rawCustomerId ||
+        rawCustomerId === CASH_CUSTOMER_ID ||
+        !isValidUlid(rawCustomerId)
+      ) {
+        return [];
+      }
+      const debit = isVoid ? amount : 0;
+      const credit = isVoid ? 0 : amount;
+      return [
+        {
+          entryId: buildAccountEntryId("VOUCHER", ctx.docId),
+          partyBalanceId: buildPartyBalanceId("customer", rawCustomerId),
+          partyType: "customer",
+          partyId: rawCustomerId,
+          branchId,
+          debit,
+          credit,
+          deltaBalance: debit - credit,
+          sourceType: "VOUCHER",
+          sourceId: ctx.docId,
+          deviceId: ctx.deviceId,
+          deviceSeq: ctx.deviceSeq,
+          createdBy,
+          occurredAtMs: ctx.occurredAtMs,
+          businessDay: ctx.businessDay,
+        },
+      ];
+    }
+
+    if (kind === "payment") {
+      const rawSupplierId =
+        typeof ctx.data.supplierId === "string"
+          ? ctx.data.supplierId.trim()
+          : "";
+      if (!rawSupplierId || !isValidUlid(rawSupplierId)) {
+        return [];
+      }
+      const debit = isVoid ? 0 : amount;
+      const credit = isVoid ? amount : 0;
+      return [
+        {
+          entryId: buildAccountEntryId("VOUCHER", ctx.docId),
+          partyBalanceId: buildPartyBalanceId("supplier", rawSupplierId),
+          partyType: "supplier",
+          partyId: rawSupplierId,
+          branchId,
+          debit,
+          credit,
+          deltaBalance: debit - credit,
+          sourceType: "VOUCHER",
+          sourceId: ctx.docId,
+          deviceId: ctx.deviceId,
+          deviceSeq: ctx.deviceSeq,
+          createdBy,
+          occurredAtMs: ctx.occurredAtMs,
+          businessDay: ctx.businessDay,
+        },
+      ];
+    }
+
+    return [];
+  }
+
   // Supplier credit receiving documents (`purchases`, `purchaseReturns`, `purchaseVoids`).
   let sourceType: PartyLedgerSourceType;
   let isCreditReduction: boolean;

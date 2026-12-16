@@ -26919,6 +26919,1354 @@ class CashMovementsCompanion extends UpdateCompanion<CashMovementRow> {
   }
 }
 
+class $VouchersTable extends Vouchers
+    with TableInfo<$VouchersTable, VoucherRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $VouchersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceSeqMeta = const VerificationMeta(
+    'deviceSeq',
+  );
+  @override
+  late final GeneratedColumn<int> deviceSeq = GeneratedColumn<int>(
+    'device_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceTimeMeta = const VerificationMeta(
+    'deviceTime',
+  );
+  @override
+  late final GeneratedColumn<int> deviceTime = GeneratedColumn<int>(
+    'device_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<String> businessDay = GeneratedColumn<String>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  @override
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _syncedAtMeta = const VerificationMeta(
+    'syncedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAt = GeneratedColumn<int>(
+    'synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _voucherNoMeta = const VerificationMeta(
+    'voucherNo',
+  );
+  @override
+  late final GeneratedColumn<String> voucherNo = GeneratedColumn<String>(
+    'voucher_no',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _customerIdMeta = const VerificationMeta(
+    'customerId',
+  );
+  @override
+  late final GeneratedColumn<String> customerId = GeneratedColumn<String>(
+    'customer_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _supplierIdMeta = const VerificationMeta(
+    'supplierId',
+  );
+  @override
+  late final GeneratedColumn<String> supplierId = GeneratedColumn<String>(
+    'supplier_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _partyNameMeta = const VerificationMeta(
+    'partyName',
+  );
+  @override
+  late final GeneratedColumn<String> partyName = GeneratedColumn<String>(
+    'party_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<int> amount = GeneratedColumn<int>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _methodMeta = const VerificationMeta('method');
+  @override
+  late final GeneratedColumn<String> method = GeneratedColumn<String>(
+    'method',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _shiftIdMeta = const VerificationMeta(
+    'shiftId',
+  );
+  @override
+  late final GeneratedColumn<String> shiftId = GeneratedColumn<String>(
+    'shift_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _voidOfIdMeta = const VerificationMeta(
+    'voidOfId',
+  );
+  @override
+  late final GeneratedColumn<String> voidOfId = GeneratedColumn<String>(
+    'void_of_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _referenceMeta = const VerificationMeta(
+    'reference',
+  );
+  @override
+  late final GeneratedColumn<String> reference = GeneratedColumn<String>(
+    'reference',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cashierNameMeta = const VerificationMeta(
+    'cashierName',
+  );
+  @override
+  late final GeneratedColumn<String> cashierName = GeneratedColumn<String>(
+    'cashier_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _balanceBeforeMeta = const VerificationMeta(
+    'balanceBefore',
+  );
+  @override
+  late final GeneratedColumn<int> balanceBefore = GeneratedColumn<int>(
+    'balance_before',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _balanceAfterMeta = const VerificationMeta(
+    'balanceAfter',
+  );
+  @override
+  late final GeneratedColumn<int> balanceAfter = GeneratedColumn<int>(
+    'balance_after',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    voucherNo,
+    kind,
+    customerId,
+    supplierId,
+    partyName,
+    amount,
+    method,
+    shiftId,
+    voidOfId,
+    reference,
+    note,
+    cashierName,
+    balanceBefore,
+    balanceAfter,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'vouchers';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<VoucherRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('device_seq')) {
+      context.handle(
+        _deviceSeqMeta,
+        deviceSeq.isAcceptableOrUnknown(data['device_seq']!, _deviceSeqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceSeqMeta);
+    }
+    if (data.containsKey('device_time')) {
+      context.handle(
+        _deviceTimeMeta,
+        deviceTime.isAcceptableOrUnknown(data['device_time']!, _deviceTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceTimeMeta);
+    }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_businessDayMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    }
+    if (data.containsKey('synced_at')) {
+      context.handle(
+        _syncedAtMeta,
+        syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
+      );
+    }
+    if (data.containsKey('voucher_no')) {
+      context.handle(
+        _voucherNoMeta,
+        voucherNo.isAcceptableOrUnknown(data['voucher_no']!, _voucherNoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_voucherNoMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('customer_id')) {
+      context.handle(
+        _customerIdMeta,
+        customerId.isAcceptableOrUnknown(data['customer_id']!, _customerIdMeta),
+      );
+    }
+    if (data.containsKey('supplier_id')) {
+      context.handle(
+        _supplierIdMeta,
+        supplierId.isAcceptableOrUnknown(data['supplier_id']!, _supplierIdMeta),
+      );
+    }
+    if (data.containsKey('party_name')) {
+      context.handle(
+        _partyNameMeta,
+        partyName.isAcceptableOrUnknown(data['party_name']!, _partyNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_partyNameMeta);
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amountMeta);
+    }
+    if (data.containsKey('method')) {
+      context.handle(
+        _methodMeta,
+        method.isAcceptableOrUnknown(data['method']!, _methodMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_methodMeta);
+    }
+    if (data.containsKey('shift_id')) {
+      context.handle(
+        _shiftIdMeta,
+        shiftId.isAcceptableOrUnknown(data['shift_id']!, _shiftIdMeta),
+      );
+    }
+    if (data.containsKey('void_of_id')) {
+      context.handle(
+        _voidOfIdMeta,
+        voidOfId.isAcceptableOrUnknown(data['void_of_id']!, _voidOfIdMeta),
+      );
+    }
+    if (data.containsKey('reference')) {
+      context.handle(
+        _referenceMeta,
+        reference.isAcceptableOrUnknown(data['reference']!, _referenceMeta),
+      );
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('cashier_name')) {
+      context.handle(
+        _cashierNameMeta,
+        cashierName.isAcceptableOrUnknown(
+          data['cashier_name']!,
+          _cashierNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_cashierNameMeta);
+    }
+    if (data.containsKey('balance_before')) {
+      context.handle(
+        _balanceBeforeMeta,
+        balanceBefore.isAcceptableOrUnknown(
+          data['balance_before']!,
+          _balanceBeforeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('balance_after')) {
+      context.handle(
+        _balanceAfterMeta,
+        balanceAfter.isAcceptableOrUnknown(
+          data['balance_after']!,
+          _balanceAfterMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  VoucherRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return VoucherRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      deviceSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_seq'],
+      )!,
+      deviceTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}device_time'],
+      )!,
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}business_day'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+      syncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at'],
+      ),
+      voucherNo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}voucher_no'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      customerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}customer_id'],
+      ),
+      supplierId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_id'],
+      ),
+      partyName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}party_name'],
+      )!,
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount'],
+      )!,
+      method: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}method'],
+      )!,
+      shiftId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}shift_id'],
+      ),
+      voidOfId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}void_of_id'],
+      ),
+      reference: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reference'],
+      ),
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+      cashierName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cashier_name'],
+      )!,
+      balanceBefore: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}balance_before'],
+      )!,
+      balanceAfter: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}balance_after'],
+      )!,
+    );
+  }
+
+  @override
+  $VouchersTable createAlias(String alias) {
+    return $VouchersTable(attachedDatabase, alias);
+  }
+}
+
+class VoucherRow extends DataClass implements Insertable<VoucherRow> {
+  /// Monotonic 26-char Crockford ULID minted at commit.
+  final String id;
+  final String branchId;
+  final String deviceId;
+
+  /// Outbox sequence number (`= sync_outbox.seq`).
+  final int deviceSeq;
+
+  /// Business timestamp (epoch ms UTC).
+  final int deviceTime;
+
+  /// `yyyyMMdd` business day in company timezone (`Africa/Cairo`).
+  final String businessDay;
+
+  /// Acting member ULID (`core-schema §1.6(b)`).
+  final String createdBy;
+
+  /// SHA-256 hex digest of canonical JSON (`hash_v1`).
+  final String payloadHash;
+
+  /// Local mirror of outbox status: `pending | synced | poison`.
+  final String syncStatus;
+
+  /// Server ACK timestamp (epoch ms UTC) once synced.
+  final int? syncedAt;
+
+  /// Printed sequential voucher number (`RCV-{prefix}-{seq}` or
+  /// `PAY-{prefix}-{seq}`).
+  final String voucherNo;
+
+  /// `'receipt'` (تحصيل من عميل) or `'payment'` (سداد لمورد).
+  final String kind;
+
+  /// Customer ULID when `kind == 'receipt'`; null for supplier payments.
+  final String? customerId;
+
+  /// Supplier ULID when `kind == 'payment'`; null for customer receipts.
+  final String? supplierId;
+
+  /// Printed snapshot of customer/supplier display name (`AGENTS.md` Rule #11).
+  final String partyName;
+
+  /// Positive voucher amount in integer piastres (`core-schema §1.2`).
+  final int amount;
+
+  /// `'cash' | 'card' | 'wallet' | 'bank'`.
+  final String method;
+
+  /// Linked open shift ULID when cash moves through the register drawer.
+  final String? shiftId;
+
+  /// Original voucher ULID when this document voids a prior voucher.
+  final String? voidOfId;
+
+  /// Optional payment reference (wallet transaction / bank transfer ref).
+  final String? reference;
+
+  /// Optional note printed on the receipt.
+  final String? note;
+
+  /// Snapshot of acting cashier/member display name.
+  final String cashierName;
+
+  /// Snapshot of party effective ledger balance BEFORE this voucher (piastres).
+  final int balanceBefore;
+
+  /// Snapshot of party effective ledger balance AFTER this voucher (piastres).
+  final int balanceAfter;
+  const VoucherRow({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.deviceSeq,
+    required this.deviceTime,
+    required this.businessDay,
+    required this.createdBy,
+    required this.payloadHash,
+    required this.syncStatus,
+    this.syncedAt,
+    required this.voucherNo,
+    required this.kind,
+    this.customerId,
+    this.supplierId,
+    required this.partyName,
+    required this.amount,
+    required this.method,
+    this.shiftId,
+    this.voidOfId,
+    this.reference,
+    this.note,
+    required this.cashierName,
+    required this.balanceBefore,
+    required this.balanceAfter,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['branch_id'] = Variable<String>(branchId);
+    map['device_id'] = Variable<String>(deviceId);
+    map['device_seq'] = Variable<int>(deviceSeq);
+    map['device_time'] = Variable<int>(deviceTime);
+    map['business_day'] = Variable<String>(businessDay);
+    map['created_by'] = Variable<String>(createdBy);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || syncedAt != null) {
+      map['synced_at'] = Variable<int>(syncedAt);
+    }
+    map['voucher_no'] = Variable<String>(voucherNo);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || customerId != null) {
+      map['customer_id'] = Variable<String>(customerId);
+    }
+    if (!nullToAbsent || supplierId != null) {
+      map['supplier_id'] = Variable<String>(supplierId);
+    }
+    map['party_name'] = Variable<String>(partyName);
+    map['amount'] = Variable<int>(amount);
+    map['method'] = Variable<String>(method);
+    if (!nullToAbsent || shiftId != null) {
+      map['shift_id'] = Variable<String>(shiftId);
+    }
+    if (!nullToAbsent || voidOfId != null) {
+      map['void_of_id'] = Variable<String>(voidOfId);
+    }
+    if (!nullToAbsent || reference != null) {
+      map['reference'] = Variable<String>(reference);
+    }
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    map['cashier_name'] = Variable<String>(cashierName);
+    map['balance_before'] = Variable<int>(balanceBefore);
+    map['balance_after'] = Variable<int>(balanceAfter);
+    return map;
+  }
+
+  VouchersCompanion toCompanion(bool nullToAbsent) {
+    return VouchersCompanion(
+      id: Value(id),
+      branchId: Value(branchId),
+      deviceId: Value(deviceId),
+      deviceSeq: Value(deviceSeq),
+      deviceTime: Value(deviceTime),
+      businessDay: Value(businessDay),
+      createdBy: Value(createdBy),
+      payloadHash: Value(payloadHash),
+      syncStatus: Value(syncStatus),
+      syncedAt: syncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAt),
+      voucherNo: Value(voucherNo),
+      kind: Value(kind),
+      customerId: customerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(customerId),
+      supplierId: supplierId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supplierId),
+      partyName: Value(partyName),
+      amount: Value(amount),
+      method: Value(method),
+      shiftId: shiftId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(shiftId),
+      voidOfId: voidOfId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(voidOfId),
+      reference: reference == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reference),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      cashierName: Value(cashierName),
+      balanceBefore: Value(balanceBefore),
+      balanceAfter: Value(balanceAfter),
+    );
+  }
+
+  factory VoucherRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return VoucherRow(
+      id: serializer.fromJson<String>(json['id']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      deviceSeq: serializer.fromJson<int>(json['deviceSeq']),
+      deviceTime: serializer.fromJson<int>(json['deviceTime']),
+      businessDay: serializer.fromJson<String>(json['businessDay']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      payloadHash: serializer.fromJson<String>(json['payloadHash']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      syncedAt: serializer.fromJson<int?>(json['syncedAt']),
+      voucherNo: serializer.fromJson<String>(json['voucherNo']),
+      kind: serializer.fromJson<String>(json['kind']),
+      customerId: serializer.fromJson<String?>(json['customerId']),
+      supplierId: serializer.fromJson<String?>(json['supplierId']),
+      partyName: serializer.fromJson<String>(json['partyName']),
+      amount: serializer.fromJson<int>(json['amount']),
+      method: serializer.fromJson<String>(json['method']),
+      shiftId: serializer.fromJson<String?>(json['shiftId']),
+      voidOfId: serializer.fromJson<String?>(json['voidOfId']),
+      reference: serializer.fromJson<String?>(json['reference']),
+      note: serializer.fromJson<String?>(json['note']),
+      cashierName: serializer.fromJson<String>(json['cashierName']),
+      balanceBefore: serializer.fromJson<int>(json['balanceBefore']),
+      balanceAfter: serializer.fromJson<int>(json['balanceAfter']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'branchId': serializer.toJson<String>(branchId),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'deviceSeq': serializer.toJson<int>(deviceSeq),
+      'deviceTime': serializer.toJson<int>(deviceTime),
+      'businessDay': serializer.toJson<String>(businessDay),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'payloadHash': serializer.toJson<String>(payloadHash),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'syncedAt': serializer.toJson<int?>(syncedAt),
+      'voucherNo': serializer.toJson<String>(voucherNo),
+      'kind': serializer.toJson<String>(kind),
+      'customerId': serializer.toJson<String?>(customerId),
+      'supplierId': serializer.toJson<String?>(supplierId),
+      'partyName': serializer.toJson<String>(partyName),
+      'amount': serializer.toJson<int>(amount),
+      'method': serializer.toJson<String>(method),
+      'shiftId': serializer.toJson<String?>(shiftId),
+      'voidOfId': serializer.toJson<String?>(voidOfId),
+      'reference': serializer.toJson<String?>(reference),
+      'note': serializer.toJson<String?>(note),
+      'cashierName': serializer.toJson<String>(cashierName),
+      'balanceBefore': serializer.toJson<int>(balanceBefore),
+      'balanceAfter': serializer.toJson<int>(balanceAfter),
+    };
+  }
+
+  VoucherRow copyWith({
+    String? id,
+    String? branchId,
+    String? deviceId,
+    int? deviceSeq,
+    int? deviceTime,
+    String? businessDay,
+    String? createdBy,
+    String? payloadHash,
+    String? syncStatus,
+    Value<int?> syncedAt = const Value.absent(),
+    String? voucherNo,
+    String? kind,
+    Value<String?> customerId = const Value.absent(),
+    Value<String?> supplierId = const Value.absent(),
+    String? partyName,
+    int? amount,
+    String? method,
+    Value<String?> shiftId = const Value.absent(),
+    Value<String?> voidOfId = const Value.absent(),
+    Value<String?> reference = const Value.absent(),
+    Value<String?> note = const Value.absent(),
+    String? cashierName,
+    int? balanceBefore,
+    int? balanceAfter,
+  }) => VoucherRow(
+    id: id ?? this.id,
+    branchId: branchId ?? this.branchId,
+    deviceId: deviceId ?? this.deviceId,
+    deviceSeq: deviceSeq ?? this.deviceSeq,
+    deviceTime: deviceTime ?? this.deviceTime,
+    businessDay: businessDay ?? this.businessDay,
+    createdBy: createdBy ?? this.createdBy,
+    payloadHash: payloadHash ?? this.payloadHash,
+    syncStatus: syncStatus ?? this.syncStatus,
+    syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    voucherNo: voucherNo ?? this.voucherNo,
+    kind: kind ?? this.kind,
+    customerId: customerId.present ? customerId.value : this.customerId,
+    supplierId: supplierId.present ? supplierId.value : this.supplierId,
+    partyName: partyName ?? this.partyName,
+    amount: amount ?? this.amount,
+    method: method ?? this.method,
+    shiftId: shiftId.present ? shiftId.value : this.shiftId,
+    voidOfId: voidOfId.present ? voidOfId.value : this.voidOfId,
+    reference: reference.present ? reference.value : this.reference,
+    note: note.present ? note.value : this.note,
+    cashierName: cashierName ?? this.cashierName,
+    balanceBefore: balanceBefore ?? this.balanceBefore,
+    balanceAfter: balanceAfter ?? this.balanceAfter,
+  );
+  VoucherRow copyWithCompanion(VouchersCompanion data) {
+    return VoucherRow(
+      id: data.id.present ? data.id.value : this.id,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      deviceSeq: data.deviceSeq.present ? data.deviceSeq.value : this.deviceSeq,
+      deviceTime: data.deviceTime.present
+          ? data.deviceTime.value
+          : this.deviceTime,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      voucherNo: data.voucherNo.present ? data.voucherNo.value : this.voucherNo,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      customerId: data.customerId.present
+          ? data.customerId.value
+          : this.customerId,
+      supplierId: data.supplierId.present
+          ? data.supplierId.value
+          : this.supplierId,
+      partyName: data.partyName.present ? data.partyName.value : this.partyName,
+      amount: data.amount.present ? data.amount.value : this.amount,
+      method: data.method.present ? data.method.value : this.method,
+      shiftId: data.shiftId.present ? data.shiftId.value : this.shiftId,
+      voidOfId: data.voidOfId.present ? data.voidOfId.value : this.voidOfId,
+      reference: data.reference.present ? data.reference.value : this.reference,
+      note: data.note.present ? data.note.value : this.note,
+      cashierName: data.cashierName.present
+          ? data.cashierName.value
+          : this.cashierName,
+      balanceBefore: data.balanceBefore.present
+          ? data.balanceBefore.value
+          : this.balanceBefore,
+      balanceAfter: data.balanceAfter.present
+          ? data.balanceAfter.value
+          : this.balanceAfter,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VoucherRow(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('voucherNo: $voucherNo, ')
+          ..write('kind: $kind, ')
+          ..write('customerId: $customerId, ')
+          ..write('supplierId: $supplierId, ')
+          ..write('partyName: $partyName, ')
+          ..write('amount: $amount, ')
+          ..write('method: $method, ')
+          ..write('shiftId: $shiftId, ')
+          ..write('voidOfId: $voidOfId, ')
+          ..write('reference: $reference, ')
+          ..write('note: $note, ')
+          ..write('cashierName: $cashierName, ')
+          ..write('balanceBefore: $balanceBefore, ')
+          ..write('balanceAfter: $balanceAfter')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    branchId,
+    deviceId,
+    deviceSeq,
+    deviceTime,
+    businessDay,
+    createdBy,
+    payloadHash,
+    syncStatus,
+    syncedAt,
+    voucherNo,
+    kind,
+    customerId,
+    supplierId,
+    partyName,
+    amount,
+    method,
+    shiftId,
+    voidOfId,
+    reference,
+    note,
+    cashierName,
+    balanceBefore,
+    balanceAfter,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VoucherRow &&
+          other.id == this.id &&
+          other.branchId == this.branchId &&
+          other.deviceId == this.deviceId &&
+          other.deviceSeq == this.deviceSeq &&
+          other.deviceTime == this.deviceTime &&
+          other.businessDay == this.businessDay &&
+          other.createdBy == this.createdBy &&
+          other.payloadHash == this.payloadHash &&
+          other.syncStatus == this.syncStatus &&
+          other.syncedAt == this.syncedAt &&
+          other.voucherNo == this.voucherNo &&
+          other.kind == this.kind &&
+          other.customerId == this.customerId &&
+          other.supplierId == this.supplierId &&
+          other.partyName == this.partyName &&
+          other.amount == this.amount &&
+          other.method == this.method &&
+          other.shiftId == this.shiftId &&
+          other.voidOfId == this.voidOfId &&
+          other.reference == this.reference &&
+          other.note == this.note &&
+          other.cashierName == this.cashierName &&
+          other.balanceBefore == this.balanceBefore &&
+          other.balanceAfter == this.balanceAfter);
+}
+
+class VouchersCompanion extends UpdateCompanion<VoucherRow> {
+  final Value<String> id;
+  final Value<String> branchId;
+  final Value<String> deviceId;
+  final Value<int> deviceSeq;
+  final Value<int> deviceTime;
+  final Value<String> businessDay;
+  final Value<String> createdBy;
+  final Value<String> payloadHash;
+  final Value<String> syncStatus;
+  final Value<int?> syncedAt;
+  final Value<String> voucherNo;
+  final Value<String> kind;
+  final Value<String?> customerId;
+  final Value<String?> supplierId;
+  final Value<String> partyName;
+  final Value<int> amount;
+  final Value<String> method;
+  final Value<String?> shiftId;
+  final Value<String?> voidOfId;
+  final Value<String?> reference;
+  final Value<String?> note;
+  final Value<String> cashierName;
+  final Value<int> balanceBefore;
+  final Value<int> balanceAfter;
+  final Value<int> rowid;
+  const VouchersCompanion({
+    this.id = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.deviceSeq = const Value.absent(),
+    this.deviceTime = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    this.voucherNo = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.customerId = const Value.absent(),
+    this.supplierId = const Value.absent(),
+    this.partyName = const Value.absent(),
+    this.amount = const Value.absent(),
+    this.method = const Value.absent(),
+    this.shiftId = const Value.absent(),
+    this.voidOfId = const Value.absent(),
+    this.reference = const Value.absent(),
+    this.note = const Value.absent(),
+    this.cashierName = const Value.absent(),
+    this.balanceBefore = const Value.absent(),
+    this.balanceAfter = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  VouchersCompanion.insert({
+    required String id,
+    required String branchId,
+    required String deviceId,
+    required int deviceSeq,
+    required int deviceTime,
+    required String businessDay,
+    required String createdBy,
+    required String payloadHash,
+    this.syncStatus = const Value.absent(),
+    this.syncedAt = const Value.absent(),
+    required String voucherNo,
+    required String kind,
+    this.customerId = const Value.absent(),
+    this.supplierId = const Value.absent(),
+    required String partyName,
+    required int amount,
+    required String method,
+    this.shiftId = const Value.absent(),
+    this.voidOfId = const Value.absent(),
+    this.reference = const Value.absent(),
+    this.note = const Value.absent(),
+    required String cashierName,
+    this.balanceBefore = const Value.absent(),
+    this.balanceAfter = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       branchId = Value(branchId),
+       deviceId = Value(deviceId),
+       deviceSeq = Value(deviceSeq),
+       deviceTime = Value(deviceTime),
+       businessDay = Value(businessDay),
+       createdBy = Value(createdBy),
+       payloadHash = Value(payloadHash),
+       voucherNo = Value(voucherNo),
+       kind = Value(kind),
+       partyName = Value(partyName),
+       amount = Value(amount),
+       method = Value(method),
+       cashierName = Value(cashierName);
+  static Insertable<VoucherRow> custom({
+    Expression<String>? id,
+    Expression<String>? branchId,
+    Expression<String>? deviceId,
+    Expression<int>? deviceSeq,
+    Expression<int>? deviceTime,
+    Expression<String>? businessDay,
+    Expression<String>? createdBy,
+    Expression<String>? payloadHash,
+    Expression<String>? syncStatus,
+    Expression<int>? syncedAt,
+    Expression<String>? voucherNo,
+    Expression<String>? kind,
+    Expression<String>? customerId,
+    Expression<String>? supplierId,
+    Expression<String>? partyName,
+    Expression<int>? amount,
+    Expression<String>? method,
+    Expression<String>? shiftId,
+    Expression<String>? voidOfId,
+    Expression<String>? reference,
+    Expression<String>? note,
+    Expression<String>? cashierName,
+    Expression<int>? balanceBefore,
+    Expression<int>? balanceAfter,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (branchId != null) 'branch_id': branchId,
+      if (deviceId != null) 'device_id': deviceId,
+      if (deviceSeq != null) 'device_seq': deviceSeq,
+      if (deviceTime != null) 'device_time': deviceTime,
+      if (businessDay != null) 'business_day': businessDay,
+      if (createdBy != null) 'created_by': createdBy,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (syncedAt != null) 'synced_at': syncedAt,
+      if (voucherNo != null) 'voucher_no': voucherNo,
+      if (kind != null) 'kind': kind,
+      if (customerId != null) 'customer_id': customerId,
+      if (supplierId != null) 'supplier_id': supplierId,
+      if (partyName != null) 'party_name': partyName,
+      if (amount != null) 'amount': amount,
+      if (method != null) 'method': method,
+      if (shiftId != null) 'shift_id': shiftId,
+      if (voidOfId != null) 'void_of_id': voidOfId,
+      if (reference != null) 'reference': reference,
+      if (note != null) 'note': note,
+      if (cashierName != null) 'cashier_name': cashierName,
+      if (balanceBefore != null) 'balance_before': balanceBefore,
+      if (balanceAfter != null) 'balance_after': balanceAfter,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  VouchersCompanion copyWith({
+    Value<String>? id,
+    Value<String>? branchId,
+    Value<String>? deviceId,
+    Value<int>? deviceSeq,
+    Value<int>? deviceTime,
+    Value<String>? businessDay,
+    Value<String>? createdBy,
+    Value<String>? payloadHash,
+    Value<String>? syncStatus,
+    Value<int?>? syncedAt,
+    Value<String>? voucherNo,
+    Value<String>? kind,
+    Value<String?>? customerId,
+    Value<String?>? supplierId,
+    Value<String>? partyName,
+    Value<int>? amount,
+    Value<String>? method,
+    Value<String?>? shiftId,
+    Value<String?>? voidOfId,
+    Value<String?>? reference,
+    Value<String?>? note,
+    Value<String>? cashierName,
+    Value<int>? balanceBefore,
+    Value<int>? balanceAfter,
+    Value<int>? rowid,
+  }) {
+    return VouchersCompanion(
+      id: id ?? this.id,
+      branchId: branchId ?? this.branchId,
+      deviceId: deviceId ?? this.deviceId,
+      deviceSeq: deviceSeq ?? this.deviceSeq,
+      deviceTime: deviceTime ?? this.deviceTime,
+      businessDay: businessDay ?? this.businessDay,
+      createdBy: createdBy ?? this.createdBy,
+      payloadHash: payloadHash ?? this.payloadHash,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncedAt: syncedAt ?? this.syncedAt,
+      voucherNo: voucherNo ?? this.voucherNo,
+      kind: kind ?? this.kind,
+      customerId: customerId ?? this.customerId,
+      supplierId: supplierId ?? this.supplierId,
+      partyName: partyName ?? this.partyName,
+      amount: amount ?? this.amount,
+      method: method ?? this.method,
+      shiftId: shiftId ?? this.shiftId,
+      voidOfId: voidOfId ?? this.voidOfId,
+      reference: reference ?? this.reference,
+      note: note ?? this.note,
+      cashierName: cashierName ?? this.cashierName,
+      balanceBefore: balanceBefore ?? this.balanceBefore,
+      balanceAfter: balanceAfter ?? this.balanceAfter,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (deviceSeq.present) {
+      map['device_seq'] = Variable<int>(deviceSeq.value);
+    }
+    if (deviceTime.present) {
+      map['device_time'] = Variable<int>(deviceTime.value);
+    }
+    if (businessDay.present) {
+      map['business_day'] = Variable<String>(businessDay.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (syncedAt.present) {
+      map['synced_at'] = Variable<int>(syncedAt.value);
+    }
+    if (voucherNo.present) {
+      map['voucher_no'] = Variable<String>(voucherNo.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (customerId.present) {
+      map['customer_id'] = Variable<String>(customerId.value);
+    }
+    if (supplierId.present) {
+      map['supplier_id'] = Variable<String>(supplierId.value);
+    }
+    if (partyName.present) {
+      map['party_name'] = Variable<String>(partyName.value);
+    }
+    if (amount.present) {
+      map['amount'] = Variable<int>(amount.value);
+    }
+    if (method.present) {
+      map['method'] = Variable<String>(method.value);
+    }
+    if (shiftId.present) {
+      map['shift_id'] = Variable<String>(shiftId.value);
+    }
+    if (voidOfId.present) {
+      map['void_of_id'] = Variable<String>(voidOfId.value);
+    }
+    if (reference.present) {
+      map['reference'] = Variable<String>(reference.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (cashierName.present) {
+      map['cashier_name'] = Variable<String>(cashierName.value);
+    }
+    if (balanceBefore.present) {
+      map['balance_before'] = Variable<int>(balanceBefore.value);
+    }
+    if (balanceAfter.present) {
+      map['balance_after'] = Variable<int>(balanceAfter.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VouchersCompanion(')
+          ..write('id: $id, ')
+          ..write('branchId: $branchId, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('deviceSeq: $deviceSeq, ')
+          ..write('deviceTime: $deviceTime, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('voucherNo: $voucherNo, ')
+          ..write('kind: $kind, ')
+          ..write('customerId: $customerId, ')
+          ..write('supplierId: $supplierId, ')
+          ..write('partyName: $partyName, ')
+          ..write('amount: $amount, ')
+          ..write('method: $method, ')
+          ..write('shiftId: $shiftId, ')
+          ..write('voidOfId: $voidOfId, ')
+          ..write('reference: $reference, ')
+          ..write('note: $note, ')
+          ..write('cashierName: $cashierName, ')
+          ..write('balanceBefore: $balanceBefore, ')
+          ..write('balanceAfter: $balanceAfter, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SyncOutboxTable extends SyncOutbox
     with TableInfo<$SyncOutboxTable, OutboxRow> {
   @override
@@ -28527,6 +29875,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ShiftsTable shifts = $ShiftsTable(this);
   late final $ShiftClosesTable shiftCloses = $ShiftClosesTable(this);
   late final $CashMovementsTable cashMovements = $CashMovementsTable(this);
+  late final $VouchersTable vouchers = $VouchersTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
   late final $SyncCursorsTable syncCursors = $SyncCursorsTable(this);
   late final $SyncStateTable syncState = $SyncStateTable(this);
@@ -28663,6 +30012,22 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_cash_movements_branch_time',
     'CREATE INDEX idx_cash_movements_branch_time ON cash_movements (branch_id, device_time)',
   );
+  late final Index idxVouchersBranchTime = Index(
+    'idx_vouchers_branch_time',
+    'CREATE INDEX idx_vouchers_branch_time ON vouchers (branch_id, device_time)',
+  );
+  late final Index idxVouchersCustomerTime = Index(
+    'idx_vouchers_customer_time',
+    'CREATE INDEX idx_vouchers_customer_time ON vouchers (customer_id, device_time)',
+  );
+  late final Index idxVouchersSupplierTime = Index(
+    'idx_vouchers_supplier_time',
+    'CREATE INDEX idx_vouchers_supplier_time ON vouchers (supplier_id, device_time)',
+  );
+  late final Index idxVouchersShiftTime = Index(
+    'idx_vouchers_shift_time',
+    'CREATE INDEX idx_vouchers_shift_time ON vouchers (shift_id, device_time)',
+  );
   late final Index idxOutboxStatusSeq = Index(
     'idx_outbox_status_seq',
     'CREATE INDEX idx_outbox_status_seq ON sync_outbox (status, seq)',
@@ -28705,6 +30070,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     shifts,
     shiftCloses,
     cashMovements,
+    vouchers,
     syncOutbox,
     syncCursors,
     syncState,
@@ -28742,6 +30108,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxShiftClosesShift,
     idxCashMovementsShiftTime,
     idxCashMovementsBranchTime,
+    idxVouchersBranchTime,
+    idxVouchersCustomerTime,
+    idxVouchersSupplierTime,
+    idxVouchersShiftTime,
     idxOutboxStatusSeq,
   ];
 }
@@ -41360,6 +42730,589 @@ typedef $$CashMovementsTableProcessedTableManager =
       CashMovementRow,
       PrefetchHooks Function()
     >;
+typedef $$VouchersTableCreateCompanionBuilder = VouchersCompanion Function({
+  required String id,
+  required String branchId,
+  required String deviceId,
+  required int deviceSeq,
+  required int deviceTime,
+  required String businessDay,
+  required String createdBy,
+  required String payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  required String voucherNo,
+  required String kind,
+  Value<String?> customerId,
+  Value<String?> supplierId,
+  required String partyName,
+  required int amount,
+  required String method,
+  Value<String?> shiftId,
+  Value<String?> voidOfId,
+  Value<String?> reference,
+  Value<String?> note,
+  required String cashierName,
+  Value<int> balanceBefore,
+  Value<int> balanceAfter,
+  Value<int> rowid,
+});
+typedef $$VouchersTableUpdateCompanionBuilder = VouchersCompanion Function({
+  Value<String> id,
+  Value<String> branchId,
+  Value<String> deviceId,
+  Value<int> deviceSeq,
+  Value<int> deviceTime,
+  Value<String> businessDay,
+  Value<String> createdBy,
+  Value<String> payloadHash,
+  Value<String> syncStatus,
+  Value<int?> syncedAt,
+  Value<String> voucherNo,
+  Value<String> kind,
+  Value<String?> customerId,
+  Value<String?> supplierId,
+  Value<String> partyName,
+  Value<int> amount,
+  Value<String> method,
+  Value<String?> shiftId,
+  Value<String?> voidOfId,
+  Value<String?> reference,
+  Value<String?> note,
+  Value<String> cashierName,
+  Value<int> balanceBefore,
+  Value<int> balanceAfter,
+  Value<int> rowid,
+});
+
+class $$VouchersTableFilterComposer
+    extends Composer<_$AppDatabase, $VouchersTable> {
+  $$VouchersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get voucherNo => $composableBuilder(
+    column: $table.voucherNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get partyName => $composableBuilder(
+    column: $table.partyName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get method => $composableBuilder(
+    column: $table.method,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get shiftId => $composableBuilder(
+    column: $table.shiftId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get voidOfId => $composableBuilder(
+    column: $table.voidOfId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reference => $composableBuilder(
+    column: $table.reference,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cashierName => $composableBuilder(
+    column: $table.cashierName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get balanceBefore => $composableBuilder(
+    column: $table.balanceBefore,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get balanceAfter => $composableBuilder(
+    column: $table.balanceAfter,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$VouchersTableOrderingComposer
+    extends Composer<_$AppDatabase, $VouchersTable> {
+  $$VouchersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceSeq => $composableBuilder(
+    column: $table.deviceSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAt => $composableBuilder(
+    column: $table.syncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get voucherNo => $composableBuilder(
+    column: $table.voucherNo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get partyName => $composableBuilder(
+    column: $table.partyName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get method => $composableBuilder(
+    column: $table.method,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get shiftId => $composableBuilder(
+    column: $table.shiftId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get voidOfId => $composableBuilder(
+    column: $table.voidOfId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reference => $composableBuilder(
+    column: $table.reference,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cashierName => $composableBuilder(
+    column: $table.cashierName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get balanceBefore => $composableBuilder(
+    column: $table.balanceBefore,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get balanceAfter => $composableBuilder(
+    column: $table.balanceAfter,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$VouchersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $VouchersTable> {
+  $$VouchersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceSeq =>
+      $composableBuilder(column: $table.deviceSeq, builder: (column) => column);
+
+  GeneratedColumn<int> get deviceTime => $composableBuilder(
+    column: $table.deviceTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAt =>
+      $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get voucherNo =>
+      $composableBuilder(column: $table.voucherNo, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get partyName =>
+      $composableBuilder(column: $table.partyName, builder: (column) => column);
+
+  GeneratedColumn<int> get amount =>
+      $composableBuilder(column: $table.amount, builder: (column) => column);
+
+  GeneratedColumn<String> get method =>
+      $composableBuilder(column: $table.method, builder: (column) => column);
+
+  GeneratedColumn<String> get shiftId =>
+      $composableBuilder(column: $table.shiftId, builder: (column) => column);
+
+  GeneratedColumn<String> get voidOfId =>
+      $composableBuilder(column: $table.voidOfId, builder: (column) => column);
+
+  GeneratedColumn<String> get reference =>
+      $composableBuilder(column: $table.reference, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<String> get cashierName => $composableBuilder(
+    column: $table.cashierName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get balanceBefore => $composableBuilder(
+    column: $table.balanceBefore,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get balanceAfter => $composableBuilder(
+    column: $table.balanceAfter,
+    builder: (column) => column,
+  );
+}
+
+class $$VouchersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $VouchersTable,
+          VoucherRow,
+          $$VouchersTableFilterComposer,
+          $$VouchersTableOrderingComposer,
+          $$VouchersTableAnnotationComposer,
+          $$VouchersTableCreateCompanionBuilder,
+          $$VouchersTableUpdateCompanionBuilder,
+          (
+            VoucherRow,
+            BaseReferences<_$AppDatabase, $VouchersTable, VoucherRow>,
+          ),
+          VoucherRow,
+          PrefetchHooks Function()
+        > {
+  $$VouchersTableTableManager(_$AppDatabase db, $VouchersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$VouchersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$VouchersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$VouchersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> deviceSeq = const Value.absent(),
+                Value<int> deviceTime = const Value.absent(),
+                Value<String> businessDay = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                Value<String> voucherNo = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> customerId = const Value.absent(),
+                Value<String?> supplierId = const Value.absent(),
+                Value<String> partyName = const Value.absent(),
+                Value<int> amount = const Value.absent(),
+                Value<String> method = const Value.absent(),
+                Value<String?> shiftId = const Value.absent(),
+                Value<String?> voidOfId = const Value.absent(),
+                Value<String?> reference = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<String> cashierName = const Value.absent(),
+                Value<int> balanceBefore = const Value.absent(),
+                Value<int> balanceAfter = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => VouchersCompanion(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                voucherNo: voucherNo,
+                kind: kind,
+                customerId: customerId,
+                supplierId: supplierId,
+                partyName: partyName,
+                amount: amount,
+                method: method,
+                shiftId: shiftId,
+                voidOfId: voidOfId,
+                reference: reference,
+                note: note,
+                cashierName: cashierName,
+                balanceBefore: balanceBefore,
+                balanceAfter: balanceAfter,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String branchId,
+                required String deviceId,
+                required int deviceSeq,
+                required int deviceTime,
+                required String businessDay,
+                required String createdBy,
+                required String payloadHash,
+                Value<String> syncStatus = const Value.absent(),
+                Value<int?> syncedAt = const Value.absent(),
+                required String voucherNo,
+                required String kind,
+                Value<String?> customerId = const Value.absent(),
+                Value<String?> supplierId = const Value.absent(),
+                required String partyName,
+                required int amount,
+                required String method,
+                Value<String?> shiftId = const Value.absent(),
+                Value<String?> voidOfId = const Value.absent(),
+                Value<String?> reference = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                required String cashierName,
+                Value<int> balanceBefore = const Value.absent(),
+                Value<int> balanceAfter = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => VouchersCompanion.insert(
+                id: id,
+                branchId: branchId,
+                deviceId: deviceId,
+                deviceSeq: deviceSeq,
+                deviceTime: deviceTime,
+                businessDay: businessDay,
+                createdBy: createdBy,
+                payloadHash: payloadHash,
+                syncStatus: syncStatus,
+                syncedAt: syncedAt,
+                voucherNo: voucherNo,
+                kind: kind,
+                customerId: customerId,
+                supplierId: supplierId,
+                partyName: partyName,
+                amount: amount,
+                method: method,
+                shiftId: shiftId,
+                voidOfId: voidOfId,
+                reference: reference,
+                note: note,
+                cashierName: cashierName,
+                balanceBefore: balanceBefore,
+                balanceAfter: balanceAfter,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$VouchersTable, VoucherRow>(table),
+                  BaseReferences<_$AppDatabase, $VouchersTable, VoucherRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$VouchersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $VouchersTable,
+      VoucherRow,
+      $$VouchersTableFilterComposer,
+      $$VouchersTableOrderingComposer,
+      $$VouchersTableAnnotationComposer,
+      $$VouchersTableCreateCompanionBuilder,
+      $$VouchersTableUpdateCompanionBuilder,
+      (VoucherRow, BaseReferences<_$AppDatabase, $VouchersTable, VoucherRow>),
+      VoucherRow,
+      PrefetchHooks Function()
+    >;
 typedef $$SyncOutboxTableCreateCompanionBuilder = SyncOutboxCompanion Function({
   Value<int> seq,
   required String docType,
@@ -42301,6 +44254,8 @@ class $AppDatabaseManager {
       $$ShiftClosesTableTableManager(_db, _db.shiftCloses);
   $$CashMovementsTableTableManager get cashMovements =>
       $$CashMovementsTableTableManager(_db, _db.cashMovements);
+  $$VouchersTableTableManager get vouchers =>
+      $$VouchersTableTableManager(_db, _db.vouchers);
   $$SyncOutboxTableTableManager get syncOutbox =>
       $$SyncOutboxTableTableManager(_db, _db.syncOutbox);
   $$SyncCursorsTableTableManager get syncCursors =>

@@ -63,6 +63,7 @@ class PartiesRepository {
         _db.partyBalances,
         _db.sales,
         _db.saleReturns,
+        _db.vouchers,
       ]),
     )) {
       yield await searchCustomers(
@@ -143,6 +144,7 @@ class PartiesRepository {
         _db.purchases,
         _db.purchaseReturns,
         _db.purchaseVoids,
+        _db.vouchers,
       ]),
     )) {
       yield await searchSuppliers(

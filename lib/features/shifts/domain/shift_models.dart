@@ -59,6 +59,8 @@ class ShiftCashSummary {
     this.creditRefunds = 0,
     this.cashIn = 0,
     this.cashOut = 0,
+    this.cashVoucherReceipts = 0,
+    this.cashVoucherPayments = 0,
     this.cashExpenses = 0,
     this.salesCount = 0,
     this.returnsCount = 0,
@@ -66,6 +68,8 @@ class ShiftCashSummary {
     this.partialReturnsCount = 0,
     this.cashInCount = 0,
     this.cashOutCount = 0,
+    this.voucherReceiptsCount = 0,
+    this.voucherPaymentsCount = 0,
   });
 
   final int openingCash;
@@ -95,6 +99,14 @@ class ShiftCashSummary {
   /// Manual drawer withdrawals (`cash_out`, `TAS2-44`), piastres.
   final int cashOut;
 
+  /// Cash customer receipt vouchers received into the drawer (`TAS2-46`),
+  /// piastres.
+  final int cashVoucherReceipts;
+
+  /// Cash supplier payment vouchers paid out of the drawer (`TAS2-46`),
+  /// piastres.
+  final int cashVoucherPayments;
+
   /// Cash expenses paid from the drawer (`expenses`, Step 14), piastres.
   final int cashExpenses;
 
@@ -104,16 +116,20 @@ class ShiftCashSummary {
   final int partialReturnsCount;
   final int cashInCount;
   final int cashOutCount;
+  final int voucherReceiptsCount;
+  final int voucherPaymentsCount;
 
   /// Expected cash inside the physical drawer in integer piastres:
   /// `openingCash + cashSalesNet - cashRefunds + cashIn - cashOut`
-  /// `- cashExpenses`.
+  /// `+ cashVoucherReceipts - cashVoucherPayments - cashExpenses`.
   int get expectedCash =>
       openingCash +
       cashSalesNet -
       cashRefunds +
       cashIn -
-      cashOut -
+      cashOut +
+      cashVoucherReceipts -
+      cashVoucherPayments -
       cashExpenses;
 
   /// Gross sales across all tenders before returns, in piastres.

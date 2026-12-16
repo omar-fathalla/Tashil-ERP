@@ -10,6 +10,9 @@ import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/credit/domain/credit_models.dart';
+import 'package:tashil_erp/features/credit/domain/voucher_models.dart';
+import 'package:tashil_erp/features/credit/presentation/credit_provider.dart';
+import 'package:tashil_erp/features/credit/presentation/vouchers_screen.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/parties/presentation/parties_provider.dart';
 import 'package:tashil_erp/features/parties/presentation/party_form_screen.dart';
@@ -85,6 +88,7 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
     required bool canEdit,
     required bool isOnline,
   }) async {
+    final canCollect = ref.read(canCollectCreditProvider);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -182,6 +186,30 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                     ),
                   ),
                 ),
+                if (canCollect && !customer.isCashCustomer) ...[
+                  const SizedBox(height: TashilSpacing.md),
+                  FilledButton.icon(
+                    key: const Key('party_details_collect_button'),
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => VouchersScreen(
+                            initialPartyId: customer.id,
+                            initialPartyName: customer.name,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text(
+                      'تحصيل',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
                 if (canEdit && !customer.isPendingSync) ...[
                   const SizedBox(height: TashilSpacing.md),
                   FilledButton.tonalIcon(
@@ -219,6 +247,7 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
     required bool canEdit,
     required bool isOnline,
   }) async {
+    final canCollect = ref.read(canCollectCreditProvider);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -289,6 +318,31 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                     ),
                   ),
                 ),
+                if (canCollect) ...[
+                  const SizedBox(height: TashilSpacing.md),
+                  FilledButton.icon(
+                    key: const Key('party_details_pay_button'),
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => VouchersScreen(
+                            initialKind: VoucherKind.payment,
+                            initialPartyId: supplier.id,
+                            initialPartyName: supplier.name,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text(
+                      'سداد',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
                 if (canEdit) ...[
                   const SizedBox(height: TashilSpacing.md),
                   FilledButton.tonalIcon(
