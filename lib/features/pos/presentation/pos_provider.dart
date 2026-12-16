@@ -23,6 +23,7 @@ import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/products/presentation/product_search_provider.dart';
 import 'package:tashil_erp/features/scanning/camera_scanner_provider.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_provider.dart';
+import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
 
 /// Sentinel category filter value showing pinned POS favorite products
 /// (`TAS2-22`).
@@ -322,11 +323,10 @@ final StreamProvider<List<CommittedSale>> filteredSalesHistoryProvider =
           );
     });
 
-/// Active open shift ULID for the current device/cashier (`TAS2-34`, `TAS2-35`).
-///
-/// Returns `null` until `TAS2-35` wires the live open shift from Drift.
-// TODO(TAS2-35): wire to active open shift stream in Drift.
-final Provider<String?> activeShiftIdProvider = Provider<String?>((_) => null);
+/// Active open shift ULID for the current device/branch (`TAS2-34`, `TAS2-35`).
+final Provider<String?> activeShiftIdProvider = Provider<String?>(
+  (ref) => ref.watch(activeShiftProvider).value?.id,
+);
 
 /// Live stream of active partial sale returns (`kind = 'return'`) matching the
 /// active date range on `SalesHistoryScreen` (`TAS2-34` AC #4).

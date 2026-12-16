@@ -201,6 +201,39 @@ _seedDb(AppDatabase db) async {
   }
 
   await db
+      .into(db.shifts)
+      .insert(
+        ShiftsCompanion.insert(
+          id: _shiftId,
+          branchId: _branchId,
+          deviceId: _deviceId,
+          deviceSeq: 0,
+          deviceTime: _yesterdayMs,
+          businessDay: '20261215',
+          createdBy: _cashierId,
+          payloadHash: 'seed_shift_hash_1',
+          cashierName: cashier.displayName,
+          openingCash: 0,
+        ),
+      );
+  await db
+      .into(db.shifts)
+      .insert(
+        ShiftsCompanion.insert(
+          id: _activeShiftId,
+          branchId: _branchId,
+          deviceId: _deviceId,
+          deviceSeq: 0,
+          deviceTime: _todayMs,
+          businessDay: '20261216',
+          createdBy: _cashierId,
+          payloadHash: 'seed_shift_hash_2',
+          cashierName: cashier.displayName,
+          openingCash: 0,
+        ),
+      );
+
+  await db
       .into(db.units)
       .insert(
         UnitsCompanion.insert(

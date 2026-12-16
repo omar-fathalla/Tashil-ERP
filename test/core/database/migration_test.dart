@@ -15,35 +15,35 @@ void main() {
     });
 
     test(
-      'drift_schema_v7.json matches live AppDatabase at version 7',
+      'drift_schema_v8.json matches live AppDatabase at version 8',
       () async {
-        final connection = await verifier.startAt(7);
+        final connection = await verifier.startAt(8);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 7);
+        await verifier.migrateAndValidate(db, 8);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v7 preserving existing data (TAS2-21)',
+      'migrates cleanly from v1 to v8 preserving existing data (TAS2-35)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 7);
+        await verifier.migrateAndValidate(db, 8);
       },
     );
 
     test(
-      'migrates cleanly from v6 to v7 adding sales and sale_returns (TAS2-21)',
+      'migrates cleanly from v7 to v8 adding shifts and shift_closes (TAS2-35)',
       () async {
-        final connection = await verifier.startAt(6);
+        final connection = await verifier.startAt(7);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 7);
+        await verifier.migrateAndValidate(db, 8);
       },
     );
 

@@ -119,6 +119,29 @@ Map<String, DocumentStatusMirrorCallback> defaultDocumentStatusMirrors() {
             ),
           );
         },
+    'shifts': (db, {required docId, required syncStatus, syncedAtMs}) async {
+      await (db.update(db.shifts)..where((t) => t.id.equals(docId))).write(
+        ShiftsCompanion(
+          syncStatus: Value(syncStatus),
+          syncedAt: syncedAtMs != null
+              ? Value(syncedAtMs)
+              : const Value.absent(),
+        ),
+      );
+    },
+    'shiftCloses':
+        (db, {required docId, required syncStatus, syncedAtMs}) async {
+          await (db.update(
+            db.shiftCloses,
+          )..where((t) => t.id.equals(docId))).write(
+            ShiftClosesCompanion(
+              syncStatus: Value(syncStatus),
+              syncedAt: syncedAtMs != null
+                  ? Value(syncedAtMs)
+                  : const Value.absent(),
+            ),
+          );
+        },
   };
 }
 

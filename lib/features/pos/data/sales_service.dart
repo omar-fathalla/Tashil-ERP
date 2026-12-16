@@ -165,6 +165,13 @@ class SalesService {
         );
       }
 
+      // 1b) Enforce an active, open shift on this device (`TAS2-35` AC #2).
+      final resolvedShiftId = await _resolveOpenShiftId(
+        explicitShiftId: cleanShiftId,
+        branchId: branchId,
+        deviceId: deviceId,
+      );
+
       // 2) Resolve customer & buyer snapshot (defaults to Cash Customer).
       var resolvedCustomerName = kCashCustomerName;
       var buyerSnapshot = const SaleBuyerSnapshot(
@@ -793,7 +800,7 @@ class SalesService {
             'businessDay': env.businessDay,
             'createdBy': env.createdBy,
             'cashierMemberId': env.createdBy,
-            'shiftId': cleanShiftId,
+            'shiftId': resolvedShiftId,
             'customerId': cleanCustomerId,
             'customerName': resolvedCustomerName,
             'buyerSnapshot': buyerSnapshotMap,
@@ -830,7 +837,7 @@ class SalesService {
                   createdBy: meta.createdBy,
                   payloadHash: meta.payloadHash,
                   invoiceNo: invoiceNo,
-                  shiftId: Value(cleanShiftId),
+                  shiftId: Value(resolvedShiftId),
                   customerId: Value(cleanCustomerId),
                   customerName: resolvedCustomerName,
                   buyerSnapshotJson: Value(encodedBuyer),
@@ -859,7 +866,7 @@ class SalesService {
             deviceTimeMs: meta.deviceTimeMs,
             businessDay: meta.businessDay,
             createdBy: meta.createdBy,
-            shiftId: cleanShiftId,
+            shiftId: resolvedShiftId,
             customerId: cleanCustomerId,
             customerName: resolvedCustomerName,
             buyerSnapshot: buyerSnapshot,
@@ -1293,6 +1300,15 @@ class SalesService {
         throw const SaleException(
           'لا تملك صلاحية عمل مرتجع مبيعات. يلزم موافقة المدير.',
           code: 'pos_refund_forbidden',
+        );
+      }
+
+      // 1b) If linked to a shift, verify that shift is open on this device.
+      if (cleanShiftId != null) {
+        await _resolveOpenShiftId(
+          explicitShiftId: cleanShiftId,
+          branchId: branchId,
+          deviceId: deviceId,
         );
       }
 
@@ -1756,6 +1772,68 @@ class SalesService {
       }
     }
     return totals;
+  }
+
+  Future<String> _resolveOpenShiftId({
+    required String? explicitShiftId,
+    required String branchId,
+    required String deviceId,
+  }) async {
+    if (explicitShiftId != null) {
+      final shiftRow = await (_db.select(
+        _db.shifts,
+      )..where((t) => t.id.equals(explicitShiftId))).getSingleOrNull();
+      if (shiftRow == null ||
+          shiftRow.branchId != branchId ||
+          shiftRow.deviceId != deviceId ||
+          _rejectedSyncStatuses.contains(shiftRow.syncStatus)) {
+        throw const SaleException(
+          'الوردية غير موجودة أو غير صالحة على هذا الجهاز.',
+          code: 'shift_not_found',
+        );
+      }
+      final closeRow =
+          await (_db.select(_db.shiftCloses)
+                ..where(
+                  (t) =>
+                      t.shiftId.equals(explicitShiftId) &
+                      t.syncStatus.isNotIn(_rejectedSyncStatuses),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (closeRow != null) {
+        throw const SaleException(
+          'تم إغلاق هذه الوردية. افتح وردية جديدة أولاً.',
+          code: 'shift_closed',
+        );
+      }
+      return shiftRow.id;
+    }
+
+    final openQuery =
+        _db.select(_db.shifts).join(<Join<HasResultSet, Object?>>[
+            leftOuterJoin(
+              _db.shiftCloses,
+              _db.shiftCloses.shiftId.equalsExp(_db.shifts.id) &
+                  _db.shiftCloses.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ),
+          ])
+          ..where(
+            _db.shifts.branchId.equals(branchId) &
+                _db.shifts.deviceId.equals(deviceId) &
+                _db.shifts.syncStatus.isNotIn(_rejectedSyncStatuses) &
+                _db.shiftCloses.id.isNull(),
+          )
+          ..orderBy(<OrderingTerm>[OrderingTerm.desc(_db.shifts.deviceTime)])
+          ..limit(1);
+    final rows = await openQuery.get();
+    if (rows.isEmpty) {
+      throw const SaleException(
+        'يجب فتح وردية قبل إتمام البيع.',
+        code: 'shift_required',
+      );
+    }
+    return rows.first.readTable(_db.shifts).id;
   }
 
   Future<String> _readDeviceInvoicePrefix() async {

@@ -1,0 +1,98 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show StreamProviderFamily;
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/auth/member_session_provider.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
+import 'package:tashil_erp/core/database/database_provider.dart';
+import 'package:tashil_erp/core/database/document_committer.dart';
+import 'package:tashil_erp/core/sync/sync_provider.dart';
+import 'package:tashil_erp/features/shifts/data/shift_service.dart';
+import 'package:tashil_erp/features/shifts/domain/shift_models.dart';
+
+/// Offline-first [ShiftService] wired with `AppDatabase`, [clockProvider],
+/// [enabledModulesProvider], and background sync trigger (`TAS2-35`).
+final Provider<ShiftService> shiftServiceProvider = Provider<ShiftService>((
+  ref,
+) {
+  final db = ref.watch(appDatabaseProvider);
+  final clock = ref.watch(clockProvider);
+  final committer = DocumentCommitter(
+    db,
+    now: clock,
+    onAfterCommit: () async {
+      final controller = ref.read(syncLifecycleProvider);
+      if (controller.isActive && controller.scheduler != null) {
+        unawaited(controller.scheduler!.triggerIfPending());
+      }
+    },
+  );
+  return ShiftService(
+    db,
+    committer: committer,
+    now: clock,
+    enabledModules: () => ref.read(enabledModulesProvider),
+  );
+});
+
+bool _watchShiftPermission(Ref ref, String permission) {
+  final enabledModules = ref.watch(enabledModulesProvider);
+  if (!enabledModules.contains(AppModule.cashShifts)) return false;
+  final session = ref.watch(memberSessionProvider);
+  if (!session.isSignedIn) return false;
+  final role = ref.watch(activeMemberRoleProvider).value;
+  if (role == null) return false;
+  return hasPermission(
+    roleId: role.id,
+    rolePermissions: role.permissions,
+    enabledModules: enabledModules,
+    permission: permission,
+  );
+}
+
+/// Whether the active member can open and close cash-drawer shifts
+/// (`shifts.open_close`).
+final Provider<bool> canOpenCloseShiftProvider = Provider<bool>(
+  (ref) => _watchShiftPermission(ref, AppPermission.shiftsOpenClose),
+);
+
+/// Live stream of the currently open shift for this activated device/branch,
+/// or `null` when no shift is open (`TAS2-35`).
+final StreamProvider<ShiftView?> activeShiftProvider =
+    StreamProvider.autoDispose<ShiftView?>((ref) {
+      final identity = ref.watch(
+        deviceActivationProvider.select((s) => s.identity),
+      );
+      if (identity == null ||
+          identity.branchId.isEmpty ||
+          identity.deviceId.isEmpty) {
+        return Stream<ShiftView?>.value(null);
+      }
+      return ref
+          .watch(shiftServiceProvider)
+          .watchActiveShift(
+            branchId: identity.branchId,
+            deviceId: identity.deviceId,
+          );
+    });
+
+/// Live stream of recent shifts (open and closed) for the active branch.
+final StreamProvider<List<ShiftView>> shiftsHistoryProvider =
+    StreamProvider.autoDispose<List<ShiftView>>((ref) {
+      final branchId = ref.watch(
+        deviceActivationProvider.select((s) => s.identity?.branchId),
+      );
+      if (branchId == null || branchId.isEmpty) {
+        return Stream<List<ShiftView>>.value(const <ShiftView>[]);
+      }
+      return ref.watch(shiftServiceProvider).watchShifts(branchId: branchId);
+    });
+
+/// Live cash-drawer summary for a specific `shiftId` (`TAS2-35`).
+final StreamProviderFamily<ShiftCashSummary, String> shiftCashSummaryProvider =
+    StreamProvider.autoDispose.family<ShiftCashSummary, String>(
+      (ref, shiftId) =>
+          ref.watch(shiftServiceProvider).watchShiftCashSummary(shiftId),
+    );

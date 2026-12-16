@@ -1,0 +1,743 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:tashil_erp/core/auth/permissions.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/database/document_committer.dart';
+import 'package:tashil_erp/core/database/sync_state_keys.dart';
+import 'package:tashil_erp/core/ids/ulid_factory.dart';
+import 'package:tashil_erp/features/pos/domain/sale_models.dart';
+import 'package:tashil_erp/features/shifts/domain/shift_models.dart';
+
+/// Offline-first POS cash-drawer & shift coordinator (`TAS2-35`,
+/// `core-schema §1.7`, `tashil-erp.dbml`, `docs/plan/steps/11-pos-shifts.md`).
+///
+/// Guarantees:
+/// - Opening a shift commits `shifts/{shiftId}` + 1 `sync_outbox` row in ONE
+///   Drift transaction; enforces `shifts.open_close`, at most one open shift
+///   per device, and `companies.max_offline_hours` since `last_pull_at`.
+/// - Closing a shift commits a separate immutable `shiftCloses/{shiftId}`
+///   document (`explicitDocId: shiftId`) + 1 `sync_outbox` row in ONE Drift
+///   transaction; computes `expectedCash` strictly from linked `sales` and
+///   `sale_returns` documents (never mutating `shifts/{shiftId}`).
+/// - Closing works 100% offline (`syncStatus = 'pending'`).
+class ShiftService {
+  new(
+    this._db, {
+    DocumentCommitter? committer,
+    DateTime Function()? now,
+    Set<String> Function()? enabledModules,
+  }) : _now = now ?? DateTime.now,
+       _committer = committer ?? DocumentCommitter(_db, now: now),
+       _enabledModules = enabledModules ?? _defaultEnabledModules;
+
+  static Set<String> _defaultEnabledModules() => AppModule.all;
+
+  static const List<String> _rejectedSyncStatuses = <String>[
+    'failed',
+    'poison',
+  ];
+
+  final AppDatabase _db;
+  final DocumentCommitter _committer;
+  final DateTime Function() _now;
+  final Set<String> Function() _enabledModules;
+
+  /// Opens a new cash-drawer shift on [deviceId] in [branchId] with integer
+  /// [openingCash] piastres (`shifts/{id}`, `TAS2-35`).
+  Future<ShiftView> openShift({
+    required String branchId,
+    required String deviceId,
+    required String createdBy,
+    required int openingCash,
+    String? notes,
+  }) async {
+    _validateScope(
+      branchId: branchId,
+      deviceId: deviceId,
+      createdBy: createdBy,
+    );
+    if (openingCash < 0) {
+      throw const ShiftException(
+        'الرصيد الافتتاحي لا يمكن أن يكون سالباً.',
+        code: 'invalid_opening_cash',
+      );
+    }
+    final cleanNotes = _cleanOptional(notes);
+
+    final shift = await _db.transaction<ShiftView>(() async {
+      final actor = await _authorizeOpenClose(
+        memberId: createdBy,
+        branchId: branchId,
+      );
+
+      // 1) Block opening a second shift while one is already open on device.
+      final existingOpen = await _findOpenShiftRow(
+        branchId: branchId,
+        deviceId: deviceId,
+      );
+      if (existingOpen != null) {
+        throw const ShiftException(
+          'توجد وردية مفتوحة بالفعل على هذا الجهاز. أقفلها أولاً.',
+          code: 'shift_already_open',
+        );
+      }
+
+      // 2) Enforce `companies.max_offline_hours` since `last_pull_at`
+      //    (`tashil-erp.dbml:240`, `docs/plan/steps/11-pos-shifts.md`).
+      await _checkMaxOfflineHours();
+
+      final committed = await _committer.commit<ShiftView>(
+        docType: 'shift',
+        collection: 'shifts',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'branchId': env.branchId,
+          'deviceId': env.deviceId,
+          'deviceSeq': env.deviceSeq,
+          'deviceTime': env.deviceTimeMs,
+          'businessDay': env.businessDay,
+          'createdBy': env.createdBy,
+          'cashierName': actor.displayName,
+          'openingCash': openingCash,
+          'notes': cleanNotes,
+        },
+        writeDocument: (meta) async {
+          await _db
+              .into(_db.shifts)
+              .insert(
+                ShiftsCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  cashierName: actor.displayName,
+                  openingCash: openingCash,
+                  notes: Value(cleanNotes),
+                ),
+              );
+          return ShiftView(
+            id: meta.id,
+            branchId: meta.branchId,
+            deviceId: meta.deviceId,
+            openedBy: meta.createdBy,
+            cashierName: actor.displayName,
+            openedAtMs: meta.deviceTimeMs,
+            businessDay: meta.businessDay,
+            openingCash: openingCash,
+            openSyncStatus: 'pending',
+            openNotes: cleanNotes,
+          );
+        },
+      );
+
+      return committed.value;
+    });
+
+    await _committer.runAfterCommit();
+    return shift;
+  }
+
+  /// Closes an open shift [shiftId] with actual [countedCash] piastres (and
+  /// optional Egyptian banknote [denominations] breakdown), committing an
+  /// immutable `shiftCloses/{shiftId}` document atomically (`TAS2-35`).
+  ///
+  /// Works completely offline (`syncStatus = 'pending'`).
+  Future<ShiftView> closeShift({
+    required String shiftId,
+    required String branchId,
+    required String deviceId,
+    required String createdBy,
+    required int countedCash,
+    Map<int, int>? denominations,
+    String? notes,
+  }) async {
+    _validateScope(
+      branchId: branchId,
+      deviceId: deviceId,
+      createdBy: createdBy,
+    );
+    if (!isValidUlid(shiftId)) {
+      throw const ShiftException(
+        'معرّف الوردية غير صالح.',
+        code: 'invalid_shift',
+      );
+    }
+    if (countedCash < 0) {
+      throw const ShiftException(
+        'النقدية الفعلية لا يمكن أن تكون سالبة.',
+        code: 'invalid_counted_cash',
+      );
+    }
+
+    final normalizedDenoms = normalizeDenominationsPayload(denominations);
+    if (denominations != null) {
+      for (final entry in denominations.entries) {
+        if (entry.key <= 0 || entry.value < 0) {
+          throw const ShiftException(
+            'قيم فئات العد النقدي غير صالحة.',
+            code: 'invalid_denominations',
+          );
+        }
+      }
+      if (normalizedDenoms != null) {
+        final denomTotal = computeDenominationTotalPiastres(denominations);
+        if (denomTotal != countedCash) {
+          throw const ShiftException(
+            'مجموع الفئات النقدية لا يطابق النقدية الفعلية المدخلة.',
+            code: 'denominations_total_mismatch',
+          );
+        }
+      }
+    }
+    final cleanNotes = _cleanOptional(notes);
+
+    final closed = await _db.transaction<ShiftView>(() async {
+      await _authorizeOpenClose(memberId: createdBy, branchId: branchId);
+
+      final shiftRow = await (_db.select(
+        _db.shifts,
+      )..where((t) => t.id.equals(shiftId))).getSingleOrNull();
+      if (shiftRow == null ||
+          shiftRow.branchId != branchId ||
+          shiftRow.deviceId != deviceId) {
+        throw const ShiftException(
+          'الوردية غير موجودة على هذا الجهاز.',
+          code: 'shift_not_found',
+        );
+      }
+      if (_rejectedSyncStatuses.contains(shiftRow.syncStatus)) {
+        throw const ShiftException(
+          'لا يمكن إغلاق وردية مرفوضة من الخادم.',
+          code: 'shift_sync_failed',
+        );
+      }
+
+      final existingClose = await _activeCloseForShift(shiftId);
+      if (existingClose != null) {
+        throw const ShiftException(
+          'تم إغلاق هذه الوردية بالفعل.',
+          code: 'shift_already_closed',
+        );
+      }
+
+      final summary = await _computeCashSummary(shiftRow);
+      final expectedCash = summary.expectedCash;
+      final difference = countedCash - expectedCash;
+      final denomJson = encodeDenominationsJson(denominations);
+
+      final committed = await _committer.commit<ShiftView>(
+        docType: 'shift_close',
+        collection: 'shiftCloses',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        explicitDocId: shiftId,
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'shiftId': shiftId,
+          'branchId': env.branchId,
+          'deviceId': env.deviceId,
+          'deviceSeq': env.deviceSeq,
+          'deviceTime': env.deviceTimeMs,
+          'businessDay': env.businessDay,
+          'createdBy': env.createdBy,
+          'openingCash': summary.openingCash,
+          'cashSalesNet': summary.cashSalesNet,
+          'cashRefunds': summary.cashRefunds,
+          'cashIn': summary.cashIn,
+          'cashOut': summary.cashOut,
+          'cashExpenses': summary.cashExpenses,
+          'expectedCash': expectedCash,
+          'countedCash': countedCash,
+          'difference': difference,
+          'denominations': normalizedDenoms,
+          'notes': cleanNotes,
+        },
+        writeDocument: (meta) async {
+          await _db
+              .into(_db.shiftCloses)
+              .insert(
+                ShiftClosesCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  shiftId: shiftId,
+                  openingCash: summary.openingCash,
+                  cashSalesNet: Value(summary.cashSalesNet),
+                  cashRefunds: Value(summary.cashRefunds),
+                  cashIn: Value(summary.cashIn),
+                  cashOut: Value(summary.cashOut),
+                  cashExpenses: Value(summary.cashExpenses),
+                  expectedCash: expectedCash,
+                  countedCash: countedCash,
+                  difference: difference,
+                  denominationsJson: Value(denomJson),
+                  notes: Value(cleanNotes),
+                ),
+              );
+
+          return _mapShift(
+            shiftRow,
+            ShiftCloseRow(
+              id: meta.id,
+              branchId: meta.branchId,
+              deviceId: meta.deviceId,
+              deviceSeq: meta.deviceSeq,
+              deviceTime: meta.deviceTimeMs,
+              businessDay: meta.businessDay,
+              createdBy: meta.createdBy,
+              payloadHash: meta.payloadHash,
+              syncStatus: 'pending',
+              shiftId: shiftId,
+              openingCash: summary.openingCash,
+              cashSalesNet: summary.cashSalesNet,
+              cashRefunds: summary.cashRefunds,
+              cashIn: summary.cashIn,
+              cashOut: summary.cashOut,
+              cashExpenses: summary.cashExpenses,
+              expectedCash: expectedCash,
+              countedCash: countedCash,
+              difference: difference,
+              denominationsJson: denomJson,
+              notes: cleanNotes,
+            ),
+          );
+        },
+      );
+
+      return committed.value;
+    });
+
+    await _committer.runAfterCommit();
+    return closed;
+  }
+
+  /// Returns the currently open shift on [deviceId] in [branchId], or `null`.
+  Future<ShiftView?> getActiveShift({
+    required String branchId,
+    required String deviceId,
+  }) async {
+    final row = await _findOpenShiftRow(branchId: branchId, deviceId: deviceId);
+    if (row == null) return null;
+    return _mapShift(row, null);
+  }
+
+  /// Watches the currently open shift on [deviceId] in [branchId] (reacting to
+  /// both `shifts` and `shift_closes` changes).
+  Stream<ShiftView?> watchActiveShift({
+    required String branchId,
+    required String deviceId,
+  }) {
+    final query =
+        _db.select(_db.shifts).join(<Join<HasResultSet, Object?>>[
+            leftOuterJoin(
+              _db.shiftCloses,
+              _db.shiftCloses.shiftId.equalsExp(_db.shifts.id) &
+                  _db.shiftCloses.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ),
+          ])
+          ..where(
+            _db.shifts.branchId.equals(branchId) &
+                _db.shifts.deviceId.equals(deviceId) &
+                _db.shifts.syncStatus.isNotIn(_rejectedSyncStatuses) &
+                _db.shiftCloses.id.isNull(),
+          )
+          ..orderBy(<OrderingTerm>[OrderingTerm.desc(_db.shifts.deviceTime)])
+          ..limit(1);
+
+    return query.watch().map((rows) {
+      if (rows.isEmpty) return null;
+      return _mapShift(rows.first.readTable(_db.shifts), null);
+    });
+  }
+
+  /// Watches recent shifts (open and closed) for [branchId], newest first.
+  Stream<List<ShiftView>> watchShifts({
+    required String branchId,
+    int limit = 50,
+  }) {
+    final query =
+        _db.select(_db.shifts).join(<Join<HasResultSet, Object?>>[
+            leftOuterJoin(
+              _db.shiftCloses,
+              _db.shiftCloses.shiftId.equalsExp(_db.shifts.id) &
+                  _db.shiftCloses.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ),
+          ])
+          ..where(
+            _db.shifts.branchId.equals(branchId) &
+                _db.shifts.syncStatus.isNotIn(_rejectedSyncStatuses),
+          )
+          ..orderBy(<OrderingTerm>[OrderingTerm.desc(_db.shifts.deviceTime)])
+          ..limit(limit);
+
+    return query.watch().map(
+      (rows) => List<ShiftView>.unmodifiable([
+        for (final r in rows)
+          _mapShift(
+            r.readTable(_db.shifts),
+            r.readTableOrNull(_db.shiftCloses),
+          ),
+      ]),
+    );
+  }
+
+  /// Computes the current [ShiftCashSummary] for [shiftId] from immutable
+  /// `sales` and `sale_returns` rows linked to [shiftId].
+  Future<ShiftCashSummary> getShiftCashSummary(String shiftId) async {
+    final shiftRow = await (_db.select(
+      _db.shifts,
+    )..where((t) => t.id.equals(shiftId))).getSingleOrNull();
+    if (shiftRow == null) {
+      throw const ShiftException(
+        'الوردية غير موجودة.',
+        code: 'shift_not_found',
+      );
+    }
+    return await _computeCashSummary(shiftRow);
+  }
+
+  /// Watches live [ShiftCashSummary] for [shiftId], recomputing whenever
+  /// `sales` or `sale_returns` linked to [shiftId] change.
+  Stream<ShiftCashSummary> watchShiftCashSummary(String shiftId) {
+    return _db
+        .customSelect(
+          'SELECT COUNT(*) AS c FROM ( '
+          'SELECT id FROM sales WHERE shift_id = ? '
+          'UNION ALL '
+          'SELECT id FROM sale_returns WHERE shift_id = ? '
+          ')',
+          variables: <Variable<Object>>[
+            Variable.withString(shiftId),
+            Variable.withString(shiftId),
+          ],
+          readsFrom: <TableInfo<Table, Object?>>{
+            _db.shifts,
+            _db.sales,
+            _db.saleReturns,
+          },
+        )
+        .watch()
+        .asyncMap((_) => getShiftCashSummary(shiftId));
+  }
+
+  Future<ShiftCashSummary> _computeCashSummary(ShiftRow shiftRow) async {
+    final saleRows =
+        await (_db.select(_db.sales)..where(
+              (t) =>
+                  t.shiftId.equals(shiftRow.id) &
+                  t.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ))
+            .get();
+    final returnRows =
+        await (_db.select(_db.saleReturns)..where(
+              (t) =>
+                  t.shiftId.equals(shiftRow.id) &
+                  t.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ))
+            .get();
+
+    var cashSalesNet = 0;
+    var cardSales = 0;
+    var walletSales = 0;
+    var creditSales = 0;
+
+    for (final s in saleRows) {
+      var remainingChange = s.changeDue;
+      final payments = _decodePayments(s.paymentsJson);
+      for (final p in payments) {
+        var net = p.amount;
+        if (p.method == SalePaymentMethod.cash && remainingChange > 0) {
+          final deduction = net < remainingChange ? net : remainingChange;
+          net -= deduction;
+          remainingChange -= deduction;
+        }
+        if (net <= 0) continue;
+        switch (p.method) {
+          case SalePaymentMethod.cash:
+            cashSalesNet += net;
+          case SalePaymentMethod.card:
+            cardSales += net;
+          case SalePaymentMethod.wallet:
+            walletSales += net;
+          case SalePaymentMethod.credit:
+            creditSales += net;
+        }
+      }
+    }
+
+    var cashRefunds = 0;
+    var cardRefunds = 0;
+    var walletRefunds = 0;
+
+    for (final r in returnRows) {
+      final refunds = _decodeRefunds(r.refundsJson, r.refundMethod, r.total);
+      for (final ref in refunds) {
+        if (ref.amount <= 0) continue;
+        switch (ref.method) {
+          case SalePaymentMethod.cash:
+            cashRefunds += ref.amount;
+          case SalePaymentMethod.card:
+            cardRefunds += ref.amount;
+          case SalePaymentMethod.wallet:
+            walletRefunds += ref.amount;
+          case SalePaymentMethod.credit:
+            break;
+        }
+      }
+    }
+
+    return ShiftCashSummary(
+      openingCash: shiftRow.openingCash,
+      cashSalesNet: cashSalesNet,
+      cardSales: cardSales,
+      walletSales: walletSales,
+      creditSales: creditSales,
+      cashRefunds: cashRefunds,
+      cardRefunds: cardRefunds,
+      walletRefunds: walletRefunds,
+      salesCount: saleRows.length,
+      returnsCount: returnRows.length,
+    );
+  }
+
+  Future<ShiftRow?> _findOpenShiftRow({
+    required String branchId,
+    required String deviceId,
+  }) async {
+    final query =
+        _db.select(_db.shifts).join(<Join<HasResultSet, Object?>>[
+            leftOuterJoin(
+              _db.shiftCloses,
+              _db.shiftCloses.shiftId.equalsExp(_db.shifts.id) &
+                  _db.shiftCloses.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ),
+          ])
+          ..where(
+            _db.shifts.branchId.equals(branchId) &
+                _db.shifts.deviceId.equals(deviceId) &
+                _db.shifts.syncStatus.isNotIn(_rejectedSyncStatuses) &
+                _db.shiftCloses.id.isNull(),
+          )
+          ..orderBy(<OrderingTerm>[OrderingTerm.desc(_db.shifts.deviceTime)])
+          ..limit(1);
+    final rows = await query.get();
+    if (rows.isEmpty) return null;
+    final shift = rows.first.readTable(_db.shifts);
+    return shift;
+  }
+
+  Future<ShiftCloseRow?> _activeCloseForShift(String shiftId) {
+    return (_db.select(_db.shiftCloses)
+          ..where(
+            (t) =>
+                t.shiftId.equals(shiftId) &
+                t.syncStatus.isNotIn(_rejectedSyncStatuses),
+          )
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  Future<void> _checkMaxOfflineHours() async {
+    final pullRow = await (_db.select(
+      _db.syncState,
+    )..where((t) => t.key.equals(SyncStateKeys.lastPullAt))).getSingleOrNull();
+    final lastPullMs = int.tryParse(pullRow?.value.trim() ?? '');
+    if (lastPullMs == null || lastPullMs <= 0) return;
+
+    final companyRow = await (_db.select(
+      _db.company,
+    )..limit(1)).getSingleOrNull();
+    final maxHours = companyRow?.maxOfflineHours ?? 24;
+    if (maxHours <= 0) return;
+
+    final nowMs = _now().toUtc().millisecondsSinceEpoch;
+    final elapsedMs = nowMs - lastPullMs;
+    if (elapsedMs > maxHours * 3600 * 1000) {
+      throw ShiftException(
+        'مضى أكثر من $maxHours ساعة بدون مزامنة. يرجى الاتصال بالإنترنت '
+        'وإجراء المزامنة قبل فتح وردية جديدة.',
+        code: 'offline_sync_required',
+      );
+    }
+  }
+
+  Future<MemberRow> _authorizeOpenClose({
+    required String memberId,
+    required String branchId,
+  }) async {
+    final modules = _enabledModules();
+    if (!modules.contains(AppModule.cashShifts)) {
+      throw const ShiftException(
+        'وحدة الخزنة والورديات غير مفعّلة لهذه الشركة.',
+        code: 'module_disabled',
+      );
+    }
+
+    final member = await (_db.select(
+      _db.members,
+    )..where((t) => t.id.equals(memberId))).getSingleOrNull();
+    if (member == null ||
+        member.deletedAt != null ||
+        member.status != 'active') {
+      throw const ShiftException(
+        'حساب المستخدم غير نشط أو غير موجود.',
+        code: 'actor_inactive',
+      );
+    }
+
+    final branchIds = _decodeStringList(member.branchIdsJson);
+    if (branchIds.isNotEmpty && !branchIds.contains(branchId)) {
+      throw const ShiftException(
+        'لا تملك صلاحية الوصول إلى هذا الفرع.',
+        code: 'actor_branch_forbidden',
+      );
+    }
+
+    final role = await (_db.select(
+      _db.roles,
+    )..where((t) => t.id.equals(member.roleId))).getSingleOrNull();
+    if (role == null || role.deletedAt != null) {
+      throw const ShiftException(
+        'دور المستخدم غير موجود.',
+        code: 'role_not_found',
+      );
+    }
+
+    if (role.id != SystemRoleId.owner) {
+      final perms = _decodeStringList(role.permissionsJson).toSet();
+      if (!perms.contains(AppPermission.shiftsOpenClose)) {
+        throw const ShiftException(
+          'لا تملك صلاحية فتح أو إغلاق الورديات.',
+          code: 'shifts_open_close_forbidden',
+        );
+      }
+    }
+    return member;
+  }
+
+  void _validateScope({
+    required String branchId,
+    required String deviceId,
+    required String createdBy,
+  }) {
+    if (!isValidUlid(branchId)) {
+      throw const ShiftException(
+        'معرّف الفرع غير صالح.',
+        code: 'invalid_branch',
+      );
+    }
+    if (!isValidUlid(deviceId)) {
+      throw const ShiftException(
+        'معرّف الجهاز غير صالح.',
+        code: 'invalid_device',
+      );
+    }
+    if (!isValidUlid(createdBy)) {
+      throw const ShiftException(
+        'معرّف المستخدم غير صالح.',
+        code: 'invalid_actor',
+      );
+    }
+  }
+
+  static ShiftView _mapShift(ShiftRow open, ShiftCloseRow? close) {
+    return ShiftView(
+      id: open.id,
+      branchId: open.branchId,
+      deviceId: open.deviceId,
+      openedBy: open.createdBy,
+      cashierName: open.cashierName,
+      openedAtMs: open.deviceTime,
+      businessDay: open.businessDay,
+      openingCash: open.openingCash,
+      openSyncStatus: open.syncStatus,
+      openNotes: open.notes,
+      closedAtMs: close?.deviceTime,
+      closedBy: close?.createdBy,
+      cashSalesNet: close?.cashSalesNet ?? 0,
+      cashRefunds: close?.cashRefunds ?? 0,
+      cashIn: close?.cashIn ?? 0,
+      cashOut: close?.cashOut ?? 0,
+      cashExpenses: close?.cashExpenses ?? 0,
+      expectedCash: close?.expectedCash,
+      countedCash: close?.countedCash,
+      difference: close?.difference,
+      denominations: decodeDenominationsJson(close?.denominationsJson),
+      closeNotes: close?.notes,
+      closeSyncStatus: close?.syncStatus,
+    );
+  }
+
+  static List<SalePaymentSnapshot> _decodePayments(String raw) {
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return [
+        for (final item in list)
+          SalePaymentSnapshot.fromJson(
+            (item as Map<Object?, Object?>).cast<String, Object?>(),
+          ),
+      ];
+    } on Object {
+      return const <SalePaymentSnapshot>[];
+    }
+  }
+
+  static List<SaleRefundSnapshot> _decodeRefunds(
+    String raw,
+    String fallbackMethod,
+    int fallbackTotal,
+  ) {
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      if (list.isEmpty && fallbackTotal > 0) {
+        return <SaleRefundSnapshot>[
+          SaleRefundSnapshot(
+            lineNo: 1,
+            method: SalePaymentMethod.parse(fallbackMethod),
+            amount: fallbackTotal,
+          ),
+        ];
+      }
+      return [
+        for (final item in list)
+          SaleRefundSnapshot.fromJson(
+            (item as Map<Object?, Object?>).cast<String, Object?>(),
+          ),
+      ];
+    } on Object {
+      return const <SaleRefundSnapshot>[];
+    }
+  }
+
+  static List<String> _decodeStringList(String raw) {
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return [
+        for (final v in list)
+          if (v is String) v,
+      ];
+    } on Object {
+      return const <String>[];
+    }
+  }
+
+  static String? _cleanOptional(String? value) {
+    final trimmed = value?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+}

@@ -61,6 +61,8 @@ void main() {
           'purchase_returns',
           'sales',
           'sale_returns',
+          'shifts',
+          'shift_closes',
           'sync_outbox',
           'sync_cursors',
           'sync_state',
@@ -68,7 +70,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 7);
+      expect(db.schemaVersion, 8);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '

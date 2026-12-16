@@ -44,6 +44,12 @@ import {
   validateScalePriceCatalogLines,
 } from "../core/sales";
 import {
+  authorizeShiftActor,
+  isShiftDocumentCollection,
+  validateShiftCloseTarget,
+  validateShiftDocumentPayload,
+} from "../core/shifts";
+import {
   classifyFirestoreTransactionError,
   computeDocumentFlags,
   evaluateDeviceSyncProgress,
@@ -1078,6 +1084,83 @@ export const syncPush = onCall(
                           ? {}
                           : { createdAt: nowTs }),
                       },
+                    };
+                  }
+                }
+              } else if (isShiftDocumentCollection(item.collection)) {
+                const checked = validateShiftDocumentPayload(
+                  item.collection,
+                  cleanPayload,
+                  { docId: item.docId }
+                );
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
+                const actorMemberRef = db.doc(
+                  `companies/${claims.companyId}/members/${checked.createdBy}`
+                );
+                const actorMemberSnap = await tx.get(actorMemberRef);
+                const actorMemberData = actorMemberSnap.exists
+                  ? (actorMemberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const actorRoleId =
+                  typeof actorMemberData?.roleId === "string"
+                    ? actorMemberData.roleId
+                    : "";
+                const actorRoleSnap =
+                  actorMemberSnap.exists &&
+                  actorRoleId &&
+                  actorRoleId !== "owner"
+                    ? await tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${actorRoleId}`
+                        )
+                      )
+                    : null;
+                const resolvedShiftBranch =
+                  item.resolvedBranchId ?? claims.branchId;
+                const shiftAuthz = authorizeShiftActor({
+                  branchId: resolvedShiftBranch,
+                  actor: {
+                    memberExists: actorMemberSnap.exists,
+                    memberData: actorMemberData,
+                    roleExists: actorRoleSnap?.exists ?? false,
+                    roleData: actorRoleSnap?.exists
+                      ? (actorRoleSnap.data() as Record<string, unknown>)
+                      : undefined,
+                  },
+                });
+                if (!shiftAuthz.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: shiftAuthz.reason,
+                  };
+                }
+                if (checked.collection === "shiftCloses") {
+                  const targetShiftSnap = await tx.get(
+                    db.doc(
+                      `companies/${claims.companyId}/shifts/${checked.shiftId}`
+                    )
+                  );
+                  const targetCheck = validateShiftCloseTarget({
+                    shiftExists: targetShiftSnap.exists,
+                    shiftData: targetShiftSnap.exists
+                      ? (targetShiftSnap.data() as Record<string, unknown>)
+                      : undefined,
+                    branchId: resolvedShiftBranch,
+                    deviceId: claims.deviceId,
+                    openingCash: checked.openingCash,
+                  });
+                  if (!targetCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: targetCheck.reason,
                     };
                   }
                 }
