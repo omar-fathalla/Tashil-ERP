@@ -1,0 +1,164 @@
+<section class="reports-page" dir="rtl">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">التقارير اليومية</h1>
+      <p class="page-subtitle">
+        ملخص المبيعات اليومي المجمّع على الخادم لكل فرع (بتوقيت القاهرة — أرقام بالجنيه والقرش).
+      </p>
+    </div>
+
+    <button
+      mat-stroked-button
+      type="button"
+      class="nowrap-btn"
+      [disabled]="loading()"
+      (click)="refresh()"
+    >
+      تحديث
+    </button>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل التقارير اليومية" />
+  }
+
+  @if (errorMessage(); as error) {
+    <div class="feedback-banner feedback-banner--error" role="alert">{{ error }}</div>
+  }
+
+  <div class="kpi-grid">
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">صافي المبيعات</span>
+      <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().netSalesTotal) }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">عدد الفواتير</span>
+      <strong class="kpi-value" dir="ltr">{{ totals().salesCount }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">إجمالي الخصومات</span>
+      <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().discountsTotal) }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">المرتجعات والملغي</span>
+      <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().returnsTotal) }}</strong>
+    </mat-card>
+    @if (canViewProfit()) {
+      <mat-card appearance="outlined" class="kpi-card">
+        <span class="kpi-label">الربح التقريبي</span>
+        <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().grossProfit) }}</strong>
+      </mat-card>
+    }
+  </div>
+
+  <mat-card appearance="outlined" class="panel-card">
+    <div class="filter-row">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>من تاريخ</mat-label>
+        <input
+          matInput
+          type="date"
+          dir="ltr"
+          [ngModel]="fromDay()"
+          (ngModelChange)="fromDay.set($event)"
+        />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>إلى تاريخ</mat-label>
+        <input
+          matInput
+          type="date"
+          dir="ltr"
+          [ngModel]="toDay()"
+          (ngModelChange)="toDay.set($event)"
+        />
+      </mat-form-field>
+
+      <button
+        mat-button
+        type="button"
+        class="nowrap-btn"
+        [disabled]="!fromDay() && !toDay()"
+        (click)="clearFilters()"
+      >
+        مسح
+      </button>
+    </div>
+
+    @if (filteredSummaries().length === 0 && !loading()) {
+      <p class="empty-note">لا توجد ملخصات يومية مطابقة للفترة أو الفرع المحدد.</p>
+    } @else {
+      <div class="table-wrap">
+        <table mat-table [dataSource]="filteredSummaries()" class="reports-table">
+          <ng-container matColumnDef="day">
+            <th mat-header-cell *matHeaderCellDef>اليوم</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ row.day }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="branch">
+            <th mat-header-cell *matHeaderCellDef>الفرع</th>
+            <td mat-cell *matCellDef="let row">{{ branchName(row.branchId) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="salesCount">
+            <th mat-header-cell *matHeaderCellDef>الفواتير</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ row.salesCount }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="grossTotal">
+            <th mat-header-cell *matHeaderCellDef>الإجمالي</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ formatMoney(row.grossTotal) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="discountsTotal">
+            <th mat-header-cell *matHeaderCellDef>الخصومات</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ formatMoney(row.discountsTotal) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="taxTotal">
+            <th mat-header-cell *matHeaderCellDef>الضريبة</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ formatMoney(row.taxTotal) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="returnsTotal">
+            <th mat-header-cell *matHeaderCellDef>المرتجعات والملغي</th>
+            <td mat-cell *matCellDef="let row">
+              <div dir="ltr">{{ formatMoney(row.returnsTotal) }}</div>
+              <div class="secondary-note">
+                ملغي: {{ row.voidsCount }} • مرتجع: {{ row.partialReturnsCount }}
+              </div>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="netSalesTotal">
+            <th mat-header-cell *matHeaderCellDef>الصافي</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.netSalesTotal) }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="byPayment">
+            <th mat-header-cell *matHeaderCellDef>طرق الدفع</th>
+            <td mat-cell *matCellDef="let row" class="payment-cell">
+              <span>نقدي: <strong dir="ltr">{{ formatMoney(row.byPayment.cash) }}</strong></span>
+              <span>بطاقة: <strong dir="ltr">{{ formatMoney(row.byPayment.card) }}</strong></span>
+              <span>محفظة: <strong dir="ltr">{{ formatMoney(row.byPayment.wallet) }}</strong></span>
+              <span>آجل: <strong dir="ltr">{{ formatMoney(row.byPayment.credit) }}</strong></span>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="grossProfit">
+            <th mat-header-cell *matHeaderCellDef>الربح التقريبي</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.grossProfit) }}
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="displayedColumns()"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns()"></tr>
+        </table>
+      </div>
+    }
+  </mat-card>
+</section>

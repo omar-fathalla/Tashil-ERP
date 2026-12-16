@@ -50,6 +50,15 @@ export const routes: Routes = [
           import('./features/devices/devices-page').then((m) => m.DevicesPageComponent),
         title: 'أجهزة نقطة البيع — لوحة إدارة تسهيل',
       },
+      {
+        path: 'reports',
+        canActivate: [permissionGuard(['reports.view_sales'])],
+        loadComponent: () =>
+          import('./features/reports/daily-reports-page').then(
+            (m) => m.DailyReportsPageComponent,
+          ),
+        title: 'التقارير اليومية — لوحة إدارة تسهيل',
+      },
     ],
   },
   { path: '**', redirectTo: 'overview' },

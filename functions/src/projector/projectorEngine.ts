@@ -2038,6 +2038,8 @@ export async function rebuildCompanyStockLevels(
   // 1) Delete existing projection outputs (never touches source documents)
   //    and reset derived `products.costPrice` back to baseline (0) so
   //    OPENING/PURCHASE history reproduces weighted average cost identically.
+  // Note: deletes run outside a transaction before replay, so readers may
+  // briefly observe missing summaries/levels during an admin-only rebuild.
   await deleteCollectionDocs(db, `companies/${companyId}/stockMovements`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockLevels`);
   await deleteCollectionDocs(db, `companies/${companyId}/stockAlerts`);

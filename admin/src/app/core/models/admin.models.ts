@@ -201,6 +201,44 @@ export interface ProductBranchPriceSummary {
   readonly revision: number;
 }
 
+export interface DailyPaymentBreakdown {
+  readonly cash: number;
+  readonly card: number;
+  readonly wallet: number;
+  readonly credit: number;
+}
+
+/**
+ * Server-projected daily sales summary (`companies/{cid}/dailySummaries/{branchId}_{yyyyMMdd}`).
+ * Note: `returnsCount` and `returnsTotal` include both full voids (`voidsCount`/`voidsTotal`)
+ * and partial returns (`partialReturnsCount`/`partialReturnsTotal`); never double-subtract.
+ */
+export interface DailySummaryRecord {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly businessDay: string;
+  readonly day: string;
+  readonly salesCount: number;
+  readonly returnsCount: number;
+  readonly voidsCount: number;
+  readonly partialReturnsCount: number;
+  readonly grossTotal: number;
+  readonly discountsTotal: number;
+  readonly taxTotal: number;
+  readonly salesTotal: number;
+  readonly returnsTotal: number;
+  readonly voidsTotal: number;
+  readonly partialReturnsTotal: number;
+  readonly netSalesTotal: number;
+  readonly netRevenueExVat: number;
+  readonly costTotal: number;
+  readonly grossProfit: number;
+  readonly expensesTotal: number;
+  readonly byPayment: DailyPaymentBreakdown;
+  readonly revision: number;
+}
+
 export type MasterCollectionName =
   | 'company'
   | 'branches'

@@ -45,6 +45,11 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: 'أجهزة نقطة البيع',
     requiredPermissions: ['admin.devices'],
   },
+  {
+    path: '/reports',
+    label: 'التقارير اليومية',
+    requiredPermissions: ['reports.view_sales'],
+  },
 ];
 
 @Component({

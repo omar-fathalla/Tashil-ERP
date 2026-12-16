@@ -9,6 +9,7 @@ import type {
   CategorySummary,
   CompanyMembership,
   CompanySummary,
+  DailySummaryRecord,
   DeviceSummary,
   MemberSummary,
   ProductBarcodeSummary,
@@ -54,6 +55,7 @@ export interface FakeGatewaySeed {
   barcodesByCompany?: Readonly<Record<string, readonly ProductBarcodeSummary[]>>;
   branchPricesByCompany?: Readonly<Record<string, readonly ProductBranchPriceSummary[]>>;
   devicesByCompany?: Readonly<Record<string, readonly DeviceSummary[]>>;
+  dailySummariesByCompany?: Readonly<Record<string, readonly DailySummaryRecord[]>>;
 }
 
 export class FakeFirebaseGateway implements FirebaseGateway {
@@ -74,6 +76,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   barcodesByCompany: Record<string, readonly ProductBarcodeSummary[]>;
   branchPricesByCompany: Record<string, readonly ProductBranchPriceSummary[]>;
   devicesByCompany: Record<string, readonly DeviceSummary[]>;
+  dailySummariesByCompany: Record<string, readonly DailySummaryRecord[]>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
@@ -104,6 +107,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.barcodesByCompany = { ...(seed.barcodesByCompany ?? {}) };
     this.branchPricesByCompany = { ...(seed.branchPricesByCompany ?? {}) };
     this.devicesByCompany = { ...(seed.devicesByCompany ?? {}) };
+    this.dailySummariesByCompany = { ...(seed.dailySummariesByCompany ?? {}) };
   }
 
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void {
@@ -232,6 +236,18 @@ export class FakeFirebaseGateway implements FirebaseGateway {
 
   async listDevices(companyId: string): Promise<readonly DeviceSummary[]> {
     return this.devicesByCompany[companyId] ?? [];
+  }
+
+  async listDailySummaries(
+    companyId: string,
+    branchScope: readonly string[] | null,
+  ): Promise<readonly DailySummaryRecord[]> {
+    const all = this.dailySummariesByCompany[companyId] ?? [];
+    if (!branchScope || branchScope.length === 0) {
+      return all;
+    }
+    const allowed = new Set(branchScope);
+    return all.filter((item) => allowed.has(item.branchId));
   }
 
   async upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult> {

@@ -413,6 +413,7 @@ export function deriveDailySummaryDeltaForDocument(
       partialReturnsTotalDelta: 0,
       salesCostTotalDelta,
       returnsCostTotalDelta: 0,
+      // TODO(Step 14 / TAS2-40): project `expenses` documents into `expensesTotalDelta`.
       expensesTotalDelta: 0,
       salesByPaymentDelta,
       refundsByPaymentDelta: emptyPaymentBreakdown(),
