@@ -322,6 +322,12 @@ final StreamProvider<List<CommittedSale>> filteredSalesHistoryProvider =
           );
     });
 
+/// Active open shift ULID for the current device/cashier (`TAS2-34`, `TAS2-35`).
+///
+/// Returns `null` until `TAS2-35` wires the live open shift from Drift.
+// TODO(TAS2-35): wire to active open shift stream in Drift.
+final Provider<String?> activeShiftIdProvider = Provider<String?>((_) => null);
+
 /// Live stream of active partial sale returns (`kind = 'return'`) matching the
 /// active date range on `SalesHistoryScreen` (`TAS2-34` AC #4).
 final StreamProvider<List<CommittedSaleReturn>> filteredPartialReturnsProvider =

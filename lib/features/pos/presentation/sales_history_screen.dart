@@ -525,9 +525,10 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
   }
 
   Future<void> _openPartialReturn() async {
+    final shiftId = ref.read(activeShiftIdProvider);
     await Navigator.of(context).push<CommittedSaleReturn>(
       MaterialPageRoute<CommittedSaleReturn>(
-        builder: (_) => SaleReturnScreen(sale: widget.sale),
+        builder: (_) => SaleReturnScreen(sale: widget.sale, shiftId: shiftId),
       ),
     );
   }
@@ -579,6 +580,7 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
     );
     if (!mounted || form == null) return;
 
+    final shiftId = ref.read(activeShiftIdProvider);
     setState(() => _isVoiding = true);
     try {
       final voidReturn = await ref
@@ -589,6 +591,7 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
             createdBy: activeMember.id,
             saleId: widget.sale.id,
             reason: form.reason,
+            shiftId: shiftId,
             restock: form.restock,
             approvedBy: decision.approvedBy?.id,
           );
@@ -625,6 +628,19 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
         sale.syncStatus == 'failed' || sale.syncStatus == 'poison';
     final canAttemptVoid =
         !sale.isVoided && !isSyncRejected && !hasActiveNonVoidReturns;
+    final returnedBaseByLine = <int, int>{};
+    for (final ret in returns) {
+      if (ret.hasSyncError) continue;
+      for (final item in ret.items) {
+        returnedBaseByLine[item.saleLineNo] =
+            (returnedBaseByLine[item.saleLineNo] ?? 0) + item.baseQuantityMilli;
+      }
+    }
+    final hasRemainingReturnableQty = sale.items.any(
+      (item) => (returnedBaseByLine[item.lineNo] ?? 0) < item.baseQuantityMilli,
+    );
+    final canAttemptPartialReturn =
+        !sale.isVoided && !isSyncRejected && hasRemainingReturnableQty;
 
     return Column(
       key: const Key('sale_details_panel'),
@@ -873,7 +889,7 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
                         ),
                       ),
                     ),
-                    if (!sale.isVoided && !isSyncRejected)
+                    if (canAttemptPartialReturn)
                       Expanded(
                         child: OutlinedButton.icon(
                           key: const Key('sale_detail_return_button'),

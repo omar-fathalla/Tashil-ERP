@@ -726,7 +726,50 @@ describe("POS sales & saleReturns core validation/authz (TAS2-21)", () => {
       nextReturnedByLineNo: { "1": 1000 },
       nextReturnedNetByLineNo: { "1": 67 },
       nextReturnedTaxByLineNo: { "1": 9 },
+      nextReturnedRefundsByMethod: { cash: 76 },
       nextReturnIds: [RET_ID],
+    });
+
+    // Reject partial return trying to refund cash against a card-paid sale
+    const cardSaleData = {
+      ...saleData,
+      payments: [{ lineNo: 1, method: "card", amount: 228 }],
+    };
+    expect(
+      validateSaleReturnTarget({
+        saleExists: true,
+        saleData: cardSaleData,
+        voidLockExists: false,
+        voidLockData: undefined,
+        returnProgressExists: false,
+        returnProgressData: undefined,
+        returnDocId: RET_ID,
+        branchId: BRANCH_ID,
+        returnPayload: validReturn,
+      })
+    ).toEqual({ ok: false, reason: "sale_return_refund_split_mismatch" });
+
+    // Accept partial return refunding against card when original sale was card
+    expect(
+      validateSaleReturnTarget({
+        saleExists: true,
+        saleData: cardSaleData,
+        voidLockExists: false,
+        voidLockData: undefined,
+        returnProgressExists: false,
+        returnProgressData: undefined,
+        returnDocId: RET_ID,
+        branchId: BRANCH_ID,
+        returnPayload: {
+          ...validReturn,
+          refundMethod: "card",
+          refunds: [{ lineNo: 1, method: "card", amount: 76 }],
+        },
+      })
+    ).toMatchObject({
+      ok: true,
+      kind: "return",
+      nextReturnedRefundsByMethod: { card: 76 },
     });
 
     // Reject 3rd return with 67/9 instead of exact remainder 66/10

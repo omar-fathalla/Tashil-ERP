@@ -1070,6 +1070,8 @@ export const syncPush = onCall(
                           targetCheck.nextReturnedNetByLineNo,
                         returnedTaxByLineNo:
                           targetCheck.nextReturnedTaxByLineNo,
+                        returnedRefundsByMethod:
+                          targetCheck.nextReturnedRefundsByMethod,
                         returnIds: targetCheck.nextReturnIds,
                         updatedAt: nowTs,
                         ...(returnProgressSnap.exists

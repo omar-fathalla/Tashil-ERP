@@ -10,7 +10,6 @@ import 'package:tashil_erp/core/auth/role.dart' show formatCairoTimestamp;
 import 'package:tashil_erp/core/design/bidi.dart';
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
-import 'package:tashil_erp/core/design/widgets/button_group.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
@@ -38,17 +37,21 @@ class SaleReturnScreen extends ConsumerStatefulWidget {
     required this.sale,
     this.shiftId,
     this.initialPriorByLine,
+    this.initialPriorRefundedByMethod,
     this.onReturnCompleted,
   });
 
   final CommittedSale sale;
 
-  /// Optional active shift ULID (`TAS2-35`).
+  /// Optional active shift ULID (`TAS2-34`, `TAS2-35`).
   final String? shiftId;
 
   /// Optional pre-loaded prior returned progress (used in goldens/previews to
   /// skip async Drift hydration).
   final Map<int, SaleLineReturnProgress>? initialPriorByLine;
+
+  /// Optional pre-loaded prior refunded totals per payment method.
+  final Map<SalePaymentMethod, int>? initialPriorRefundedByMethod;
 
   /// Optional callback invoked right after commit.
   final ValueChanged<CommittedSaleReturn>? onReturnCompleted;
@@ -64,35 +67,16 @@ class _SaleReturnScreenState extends ConsumerState<SaleReturnScreen> {
     'صنف خطأ',
   ];
 
-  static const List<ButtonGroupItem<SalePaymentMethod>> _refundMethodItems =
-      <ButtonGroupItem<SalePaymentMethod>>[
-        ButtonGroupItem(
-          value: SalePaymentMethod.cash,
-          label: 'نقدي',
-          icon: Icons.payments_outlined,
-        ),
-        ButtonGroupItem(
-          value: SalePaymentMethod.card,
-          label: 'بطاقة',
-          icon: Icons.credit_card_outlined,
-        ),
-        ButtonGroupItem(
-          value: SalePaymentMethod.wallet,
-          label: 'محفظة',
-          icon: Icons.account_balance_wallet_outlined,
-        ),
-      ];
-
   final TextEditingController _reasonController = TextEditingController();
-  final TextEditingController _referenceController = TextEditingController();
   final Map<int, int> _qtyMilliByLine = <int, int>{};
 
   Map<int, SaleLineReturnProgress> _priorByLine =
       const <int, SaleLineReturnProgress>{};
+  Map<SalePaymentMethod, int> _priorRefundedByMethod =
+      const <SalePaymentMethod, int>{};
   bool _isLoading = true;
   bool _isCommitting = false;
   bool _restock = true;
-  SalePaymentMethod _refundMethod = SalePaymentMethod.cash;
   String? _reasonErrorAr;
   String? _submitErrorAr;
 
@@ -110,6 +94,9 @@ class _SaleReturnScreenState extends ConsumerState<SaleReturnScreen> {
     }
     if (widget.initialPriorByLine != null) {
       _priorByLine = widget.initialPriorByLine!;
+      _priorRefundedByMethod =
+          widget.initialPriorRefundedByMethod ??
+          const <SalePaymentMethod, int>{};
       _isLoading = false;
     } else {
       unawaited(_loadPriorProgress());
@@ -119,18 +106,20 @@ class _SaleReturnScreenState extends ConsumerState<SaleReturnScreen> {
   @override
   void dispose() {
     _reasonController.dispose();
-    _referenceController.dispose();
     super.dispose();
   }
 
   Future<void> _loadPriorProgress() async {
     try {
-      final prior = await ref
-          .read(salesServiceProvider)
-          .getReturnedProgressByLine(widget.sale.id);
+      final service = ref.read(salesServiceProvider);
+      final prior = await service.getReturnedProgressByLine(widget.sale.id);
+      final priorRefunds = await service.getRefundedTotalsByMethod(
+        widget.sale.id,
+      );
       if (!mounted) return;
       setState(() {
         _priorByLine = prior;
+        _priorRefundedByMethod = priorRefunds;
         _isLoading = false;
       });
     } on Object {
@@ -262,6 +251,7 @@ class _SaleReturnScreenState extends ConsumerState<SaleReturnScreen> {
     });
 
     // 2) Commit atomically FIRST (`AGENTS.md` Rule #10: Commit, then print).
+    final effectiveShiftId = widget.shiftId ?? ref.read(activeShiftIdProvider);
     final CommittedSaleReturn committed;
     try {
       committed = await ref
@@ -273,9 +263,7 @@ class _SaleReturnScreenState extends ConsumerState<SaleReturnScreen> {
             saleId: widget.sale.id,
             lines: inputs,
             reason: cleanReason,
-            refundMethod: _refundMethod,
-            refundReference: _referenceController.text,
-            shiftId: widget.shiftId,
+            shiftId: effectiveShiftId,
             restock: _restock,
             approvedBy: decision.approvedBy?.id,
           );
@@ -475,46 +463,12 @@ class _SaleReturnScreenState extends ConsumerState<SaleReturnScreen> {
                                   enabled: !_isCommitting,
                                   onChanged: (next) => _setLineQty(line, next),
                                 ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                spacing: TashilSpacing.xs,
-                                children: [
-                                  Text(
-                                    'طريقة رد المبلغ',
-                                    style: text.labelLarge,
-                                  ),
-                                  ButtonGroup<SalePaymentMethod>(
-                                    key: const Key('sale_return_method_group'),
-                                    variant: ButtonGroupVariant.connected,
-                                    expand: true,
-                                    selected: <SalePaymentMethod>{
-                                      _refundMethod,
-                                    },
-                                    onSelectionChanged: _isCommitting
-                                        ? null
-                                        : (next) {
-                                            if (next.isNotEmpty) {
-                                              setState(() {
-                                                _refundMethod = next.first;
-                                                if (_refundMethod ==
-                                                    SalePaymentMethod.cash) {
-                                                  _referenceController.clear();
-                                                }
-                                              });
-                                            }
-                                          },
-                                    items: _refundMethodItems,
-                                  ),
-                                ],
+                              _RefundBreakdownCard(
+                                key: const Key('sale_return_refund_breakdown'),
+                                sale: widget.sale,
+                                refundTotalPiastres: _totalRefundPiastres,
+                                priorRefundedByMethod: _priorRefundedByMethod,
                               ),
-                              if (_refundMethod != SalePaymentMethod.cash)
-                                TashilTextField(
-                                  key: const Key('sale_return_reference_field'),
-                                  label: 'مرجع العملية (اختياري)',
-                                  controller: _referenceController,
-                                  enabled: !_isCommitting,
-                                  textDirection: TextDirection.ltr,
-                                ),
                               SwitchListTile.adaptive(
                                 key: const Key('sale_return_restock_switch'),
                                 contentPadding: EdgeInsets.zero,
@@ -853,7 +807,8 @@ class SaleReturnCompletedView extends StatelessWidget {
                       spacing: TashilSpacing.xs,
                       children: [
                         Text(
-                          'المبلغ المسترد (${saleReturn.refundMethod.labelAr})',
+                          'المبلغ المسترد '
+                          '(${_formatRefundSummary(saleReturn)})',
                           style: text.titleMedium?.copyWith(
                             color: scheme.onErrorContainer,
                           ),
@@ -865,6 +820,28 @@ class SaleReturnCompletedView extends StatelessWidget {
                             color: scheme.onErrorContainer,
                           ),
                         ),
+                        if (saleReturn.refunds.length > 1)
+                          for (final refund in saleReturn.refunds)
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  refund.reference == null
+                                      ? refund.method.labelAr
+                                      : '${refund.method.labelAr} · '
+                                            '${refund.reference}',
+                                  style: text.bodySmall?.copyWith(
+                                    color: scheme.onErrorContainer,
+                                  ),
+                                ),
+                                MoneyText(
+                                  refund.amount,
+                                  style: text.bodyMedium?.copyWith(
+                                    color: scheme.onErrorContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
                       ],
                     ),
                   ),
@@ -1004,4 +981,104 @@ class SaleReturnCompletedView extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RefundBreakdownCard extends StatelessWidget {
+  const new({
+    super.key,
+    required this.sale,
+    required this.refundTotalPiastres,
+    required this.priorRefundedByMethod,
+  });
+
+  final CommittedSale sale;
+  final int refundTotalPiastres;
+  final Map<SalePaymentMethod, int> priorRefundedByMethod;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final splits = refundTotalPiastres > 0
+        ? buildPartialRefundsFromSale(
+            sale: sale,
+            refundTotal: refundTotalPiastres,
+            priorRefundedByMethod: priorRefundedByMethod,
+          )
+        : buildVoidRefundsFromSale(sale);
+    final hasCashRefund = splits.any(
+      (r) => r.method == SalePaymentMethod.cash && r.amount > 0,
+    );
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(TashilSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: TashilSpacing.xs,
+          children: [
+            Text('طريقة رد المبلغ (حسب الدفع الأصلي)', style: text.titleSmall),
+            for (final split in splits)
+              Row(
+                children: [
+                  Icon(
+                    _iconForMethod(split.method),
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: TashilSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      split.reference == null
+                          ? split.method.labelAr
+                          : '${split.method.labelAr} · ${split.reference}',
+                      style: text.bodyMedium,
+                    ),
+                  ),
+                  if (refundTotalPiastres > 0)
+                    MoneyText(
+                      split.amount,
+                      style: text.titleSmall?.copyWith(color: scheme.error),
+                    ),
+                ],
+              ),
+            Text(
+              hasCashRefund
+                  ? 'يُخصم الجزء النقدي فقط من درج الكاشير، ويُسجل الباقي '
+                        'بنفس وسيلة الدفع الأصلية.'
+                  : 'يُسجل المرتجع بنفس وسيلة الدفع الأصلية دون سحب نقدي '
+                        'من درج الكاشير.',
+              style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+IconData _iconForMethod(SalePaymentMethod method) {
+  switch (method) {
+    case SalePaymentMethod.cash:
+      return Icons.payments_outlined;
+    case SalePaymentMethod.card:
+      return Icons.credit_card_outlined;
+    case SalePaymentMethod.wallet:
+      return Icons.account_balance_wallet_outlined;
+    case SalePaymentMethod.credit:
+      return Icons.receipt_long_outlined;
+  }
+}
+
+String _formatRefundSummary(CommittedSaleReturn saleReturn) {
+  if (saleReturn.refunds.isEmpty) {
+    return saleReturn.refundMethod.labelAr;
+  }
+  final labels = <String>[];
+  for (final r in saleReturn.refunds) {
+    final label = r.method.labelAr;
+    if (!labels.contains(label)) labels.add(label);
+  }
+  return labels.join(' + ');
 }

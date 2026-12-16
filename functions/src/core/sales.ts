@@ -1091,6 +1091,38 @@ function readIntMap(raw: unknown): Record<string, number> {
   return out;
 }
 
+function computeSaleNetPaymentsByMethod(
+  saleData: Record<string, unknown>
+): Map<string, number> | null {
+  const rawOrigPayments = saleData.payments;
+  if (!Array.isArray(rawOrigPayments)) return null;
+  const expectedByMethod = new Map<string, number>();
+  let remainingChange =
+    typeof saleData.changeDue === "number" &&
+    Number.isSafeInteger(saleData.changeDue) &&
+    saleData.changeDue > 0
+      ? saleData.changeDue
+      : 0;
+  for (const rawPay of rawOrigPayments) {
+    if (typeof rawPay !== "object" || rawPay === null) continue;
+    const payObj = rawPay as Record<string, unknown>;
+    const method = typeof payObj.method === "string" ? payObj.method : "cash";
+    let amount =
+      typeof payObj.amount === "number" && Number.isSafeInteger(payObj.amount)
+        ? payObj.amount
+        : 0;
+    if (method === "cash" && remainingChange > 0) {
+      const deduction = Math.min(amount, remainingChange);
+      amount -= deduction;
+      remainingChange -= deduction;
+    }
+    if (amount > 0) {
+      expectedByMethod.set(method, (expectedByMethod.get(method) ?? 0) + amount);
+    }
+  }
+  return expectedByMethod;
+}
+
 export type SaleReturnTargetValidation =
   | {
       readonly ok: true;
@@ -1102,6 +1134,7 @@ export type SaleReturnTargetValidation =
       readonly nextReturnedByLineNo: Record<string, number>;
       readonly nextReturnedNetByLineNo: Record<string, number>;
       readonly nextReturnedTaxByLineNo: Record<string, number>;
+      readonly nextReturnedRefundsByMethod: Record<string, number>;
       readonly nextReturnIds: string[];
     }
   | { readonly ok: false; readonly reason: string };
@@ -1190,37 +1223,8 @@ export function validateSaleReturnTarget(options: {
 
     // Verify void refunds mirror the original sale's net payment split (with
     // cash reduced by changeDue) so shift expected_cash stays exact.
-    const rawOrigPayments = options.saleData.payments;
-    if (Array.isArray(rawOrigPayments)) {
-      const expectedByMethod = new Map<string, number>();
-      let remainingChange =
-        typeof options.saleData.changeDue === "number" &&
-        Number.isSafeInteger(options.saleData.changeDue) &&
-        options.saleData.changeDue > 0
-          ? options.saleData.changeDue
-          : 0;
-      for (const rawPay of rawOrigPayments) {
-        if (typeof rawPay !== "object" || rawPay === null) continue;
-        const payObj = rawPay as Record<string, unknown>;
-        const method =
-          typeof payObj.method === "string" ? payObj.method : "cash";
-        let amount =
-          typeof payObj.amount === "number" && Number.isSafeInteger(payObj.amount)
-            ? payObj.amount
-            : 0;
-        if (method === "cash" && remainingChange > 0) {
-          const deduction = Math.min(amount, remainingChange);
-          amount -= deduction;
-          remainingChange -= deduction;
-        }
-        if (amount > 0) {
-          expectedByMethod.set(
-            method,
-            (expectedByMethod.get(method) ?? 0) + amount
-          );
-        }
-      }
-
+    const expectedByMethod = computeSaleNetPaymentsByMethod(options.saleData);
+    if (expectedByMethod !== null) {
       const actualByMethod = new Map<string, number>();
       for (const refund of ret.refunds) {
         if (refund.amount > 0) {
@@ -1256,6 +1260,9 @@ export function validateSaleReturnTarget(options: {
   const prevTaxMap = readIntMap(
     options.returnProgressData?.returnedTaxByLineNo
   );
+  const prevRefundsByMethod = readIntMap(
+    options.returnProgressData?.returnedRefundsByMethod
+  );
   const prevIds = Array.isArray(options.returnProgressData?.returnIds)
     ? options.returnProgressData!.returnIds.filter(
         (id): id is string => typeof id === "string"
@@ -1265,6 +1272,25 @@ export function validateSaleReturnTarget(options: {
   const nextQtyMap: Record<string, number> = { ...prevQtyMap };
   const nextNetMap: Record<string, number> = { ...prevNetMap };
   const nextTaxMap: Record<string, number> = { ...prevTaxMap };
+  const nextRefundsByMethod: Record<string, number> = {
+    ...prevRefundsByMethod,
+  };
+
+  // Verify partial return refunds only draw from the original sale's net
+  // payment methods (never refunding card/wallet sales as cash) and never
+  // exceed any original tender's cumulative net amount (`TAS2-34`).
+  const origNetByMethod = computeSaleNetPaymentsByMethod(options.saleData);
+  for (const refund of ret.refunds) {
+    if (refund.amount <= 0) continue;
+    const nextAmt = (nextRefundsByMethod[refund.method] ?? 0) + refund.amount;
+    if (origNetByMethod !== null) {
+      const origAmt = origNetByMethod.get(refund.method) ?? 0;
+      if (nextAmt > origAmt) {
+        return { ok: false, reason: "sale_return_refund_split_mismatch" };
+      }
+    }
+    nextRefundsByMethod[refund.method] = nextAmt;
+  }
 
   const salePricesIncludeVat =
     typeof options.saleData.pricesIncludeVat === "boolean"
@@ -1341,6 +1367,7 @@ export function validateSaleReturnTarget(options: {
     nextReturnedByLineNo: nextQtyMap,
     nextReturnedNetByLineNo: nextNetMap,
     nextReturnedTaxByLineNo: nextTaxMap,
+    nextReturnedRefundsByMethod: nextRefundsByMethod,
     nextReturnIds,
   };
 }

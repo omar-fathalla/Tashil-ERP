@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,13 +30,18 @@ import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/pos/data/sales_service.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_receipt_builder.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/pos/presentation/sales_history_screen.dart';
 
 // 2026-12-16 10:00 UTC => 12:00 Cairo => businessDay 20261216.
 const _todayMs = 1797415200000;
+// 2026-12-15 10:00 UTC => 12:00 Cairo => businessDay 20261215.
+const _yesterdayMs = 1797328800000;
 const _companyId = '01J0000000C0MPANY000000001';
 const _branchId = '01J0000000BRANCH0000000001';
 const _deviceId = '01J0000000DEV1CE0000000001';
+const _shiftId = '01J0000000SH1FT00000000001';
+const _activeShiftId = '01J0000000SH1FT00000000002';
 const _ownerId = '01J0000000MEMBER0000000001';
 const _cashierId = '01J0000000MEMBER0000000002';
 const _unitPiece = '01J0000000VN1T000000000001';
@@ -271,6 +278,7 @@ _seedDb(AppDatabase db) async {
     deviceId: _deviceId,
     createdBy: _cashierId,
     customerId: kCashCustomerId,
+    shiftId: _shiftId,
     lines: const <SaleLineInput>[
       SaleLineInput(productId: _prodMilk, quantityMilli: 3000),
       SaleLineInput(productId: _prodJuice, quantityMilli: 2000),
@@ -291,6 +299,7 @@ Future<void> _pumpHistoryApp(
   required List<Role> roles,
   required FakeReceiptPrinter printer,
   required _StubReceiptRenderer renderer,
+  String? activeShiftId,
 }) async {
   tester.view.physicalSize = const Size(360, 780);
   tester.view.devicePixelRatio = 1.0;
@@ -328,6 +337,8 @@ Future<void> _pumpHistoryApp(
         memberSessionProvider.overrideWith(
           () => _FixedMemberSessionNotifier(activeMember, allMembers),
         ),
+        if (activeShiftId != null)
+          activeShiftIdProvider.overrideWithValue(activeShiftId),
         receiptPrinterProvider.overrideWithValue(printer),
         receiptRendererProvider.overrideWithValue(renderer),
       ],
@@ -429,16 +440,18 @@ void main() {
           SaleReturnLineInput(saleLineNo: 1, quantityMilli: 2000),
         ],
         reason: 'تغيير رأي',
-        refundMethod: SalePaymentMethod.wallet,
-        refundReference: 'InstaPay',
       );
 
       expect(second.total, 9000);
+      // Does NOT inherit an earlier closed sale.shiftId when caller omits
+      // shiftId (matches voidSale rule in TAS2-21).
+      expect(second.shiftId, isNull);
       // Zero-drift across cumulative partial returns.
       expect(first.total + second.total, milkLine.lineTotal);
       expect(first.tax + second.tax, milkLine.lineTax);
       expect(first.subTotal + second.subTotal, milkLine.lineNet);
-      expect(second.refunds.single.reference, 'InstaPay');
+      expect(second.refunds.single.method, SalePaymentMethod.cash);
+      expect(second.refunds.single.amount, 9000);
 
       // Attempting to return even 1 more unit must fail.
       await expectLater(
@@ -461,6 +474,113 @@ void main() {
         ),
       );
     });
+
+    test(
+      'refunds strictly by original payment methods (card, wallet, and '
+      'split-tender cash+card) and persists explicit shiftId in outbox',
+      () async {
+        // 1) Card-only sale: partial return MUST refund as card, never cash.
+        final cardSale = await service.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          customerId: kCashCustomerId,
+          shiftId: _shiftId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(productId: _prodMilk, quantityMilli: 2000),
+          ],
+          payments: const <SalePaymentInput>[
+            SalePaymentInput(
+              method: SalePaymentMethod.card,
+              amount: 9000,
+              reference: 'AUTH-99',
+            ),
+          ],
+        );
+        final cardReturn = await service.createPartialReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _ownerId,
+          saleId: cardSale.id,
+          shiftId: _activeShiftId,
+          lines: const <SaleReturnLineInput>[
+            SaleReturnLineInput(saleLineNo: 1, quantityMilli: 1000),
+          ],
+          reason: 'منتج تالف',
+        );
+        expect(cardReturn.shiftId, _activeShiftId);
+        expect(cardReturn.refundMethod, SalePaymentMethod.card);
+        expect(cardReturn.refunds, hasLength(1));
+        expect(cardReturn.refunds.single.method, SalePaymentMethod.card);
+        expect(cardReturn.refunds.single.amount, 4500);
+        expect(cardReturn.refunds.single.reference, 'AUTH-99');
+
+        final outboxRow = await (db.select(
+          db.syncOutbox,
+        )..where((t) => t.docId.equals(cardReturn.id))).getSingle();
+        final payload =
+            jsonDecode(outboxRow.payloadJson) as Map<String, dynamic>;
+        expect(payload['shiftId'], _activeShiftId);
+        expect(payload['refundMethod'], 'card');
+
+        // 2) Split-tender sale (100 EGP cash + 95 EGP card = 195 EGP).
+        final splitSale = await service.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          customerId: kCashCustomerId,
+          shiftId: _shiftId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(productId: _prodMilk, quantityMilli: 3000),
+            SaleLineInput(productId: _prodJuice, quantityMilli: 2000),
+          ],
+          payments: const <SalePaymentInput>[
+            SalePaymentInput(method: SalePaymentMethod.cash, amount: 10000),
+            SalePaymentInput(
+              method: SalePaymentMethod.card,
+              amount: 9500,
+              reference: 'VISA-42',
+            ),
+          ],
+        );
+
+        // 1st return: 3x Milk = 135 EGP -> 100 EGP cash + 35 EGP card.
+        final splitRet1 = await service.createPartialReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _ownerId,
+          saleId: splitSale.id,
+          shiftId: _activeShiftId,
+          lines: const <SaleReturnLineInput>[
+            SaleReturnLineInput(saleLineNo: 1, quantityMilli: 3000),
+          ],
+          reason: 'منتج تالف',
+        );
+        expect(splitRet1.refunds, hasLength(2));
+        expect(splitRet1.refunds[0].method, SalePaymentMethod.cash);
+        expect(splitRet1.refunds[0].amount, 10000);
+        expect(splitRet1.refunds[1].method, SalePaymentMethod.card);
+        expect(splitRet1.refunds[1].amount, 3500);
+        expect(splitRet1.refunds[1].reference, 'VISA-42');
+
+        // 2nd return: 2x Juice = 60 EGP -> remaining 60 EGP card ONLY (0 cash).
+        final splitRet2 = await service.createPartialReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _ownerId,
+          saleId: splitSale.id,
+          shiftId: _activeShiftId,
+          lines: const <SaleReturnLineInput>[
+            SaleReturnLineInput(saleLineNo: 2, quantityMilli: 2000),
+          ],
+          reason: 'تغيير رأي',
+        );
+        expect(splitRet2.refunds, hasLength(1));
+        expect(splitRet2.refunds.single.method, SalePaymentMethod.card);
+        expect(splitRet2.refunds.single.amount, 6000);
+        expect(splitRet2.refunds.single.reference, 'VISA-42');
+      },
+    );
 
     test('enforces pos.refund permission (cashier blocked without approvedBy, '
         'allowed with manager override) and supports restock=false', () async {
@@ -539,17 +659,31 @@ void main() {
     test(
       'buildSaleReturnReceiptDocument formats 58mm return & copy receipts',
       () async {
+        final cardSale = await service.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          customerId: kCashCustomerId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(productId: _prodMilk, quantityMilli: 2000),
+          ],
+          payments: const <SalePaymentInput>[
+            SalePaymentInput(
+              method: SalePaymentMethod.card,
+              amount: 9000,
+              reference: 'AUTH-99',
+            ),
+          ],
+        );
         final ret = await service.createPartialReturn(
           branchId: _branchId,
           deviceId: _deviceId,
           createdBy: _ownerId,
-          saleId: sale.id,
+          saleId: cardSale.id,
           lines: const <SaleReturnLineInput>[
             SaleReturnLineInput(saleLineNo: 1, quantityMilli: 1000),
           ],
           reason: 'منتج تالف',
-          refundMethod: SalePaymentMethod.card,
-          refundReference: 'AUTH-99',
         );
 
         final originalDoc = buildSaleReturnReceiptDocument(
@@ -558,13 +692,13 @@ void main() {
         );
         expect(originalDoc.bannerText, 'إيصال مرتجع');
         expect(originalDoc.invoiceNo, ret.returnNo);
-        expect(originalDoc.storeSubtitle, contains(sale.invoiceNo));
+        expect(originalDoc.storeSubtitle, contains(cardSale.invoiceNo));
         expect(originalDoc.totalPiastres, 4500);
         expect(originalDoc.footer, contains('منتج تالف'));
         expect(originalDoc.footer, contains('AUTH-99'));
         expect(
           originalDoc.qrData,
-          'tashil://ret/${ret.returnNo}?sale=${sale.invoiceNo}&total=4500',
+          'tashil://ret/${ret.returnNo}?sale=${cardSale.invoiceNo}&total=4500',
         );
 
         final copyDoc = buildSaleReturnReceiptDocument(
@@ -599,6 +733,7 @@ void main() {
           roles: seeded.roles,
           printer: printer,
           renderer: renderer,
+          activeShiftId: _activeShiftId,
         );
 
         // Open sale details sheet and launch partial return screen.
@@ -648,12 +783,14 @@ void main() {
         await tester.tap(find.byKey(const Key('sale_return_done_button')));
         await tester.pumpAndSettle();
 
-        // Linked return appears in SaleDetailsPanel with copy-reprint button.
+        // Linked return appears in SaleDetailsPanel with active shiftId and
+        // copy-reprint button.
         final committedReturns = await tester.runAsync(
           () => SalesService(db).getReturnsForSale(seeded.sale.id),
         );
         expect(committedReturns, hasLength(1));
-        final returnId = committedReturns!.single.id;
+        expect(committedReturns!.single.shiftId, _activeShiftId);
+        final returnId = committedReturns.single.id;
         final reprintBtn = find.byKey(Key('sale_return_reprint_$returnId'));
         await tester.ensureVisible(reprintBtn);
         await tester.tap(reprintBtn);
@@ -704,6 +841,7 @@ void main() {
           roles: seeded.roles,
           printer: printer,
           renderer: renderer,
+          activeShiftId: _activeShiftId,
         );
 
         await tester.tap(
@@ -806,6 +944,119 @@ void main() {
         expect(rows!.single.createdBy, _cashierId);
         expect(rows.single.approvedBy, _ownerId);
         expect(rows.single.total, 3000);
+      },
+    );
+
+    testWidgets(
+      'scanning receipt QR opens an older invoice for partial return, refunds '
+      'by original wallet method, and hides return button once fully returned',
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(Duration.zero);
+          await db.close();
+        });
+        final seeded = await _seedDb(db);
+
+        // Seed a yesterday wallet-paid invoice so scanning its QR from the
+        // default "اليوم" tab must auto-switch to "الكل" and find it.
+        final yesterdayService = SalesService(
+          db,
+          enabledModules: () => AppModule.all,
+          now: () =>
+              DateTime.fromMillisecondsSinceEpoch(_yesterdayMs, isUtc: true),
+        );
+        final oldWalletSale = await yesterdayService.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          customerId: kCashCustomerId,
+          shiftId: _shiftId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(productId: _prodJuice, quantityMilli: 1000),
+          ],
+          payments: const <SalePaymentInput>[
+            SalePaymentInput(
+              method: SalePaymentMethod.wallet,
+              amount: 3000,
+              reference: 'InstaPay',
+            ),
+          ],
+        );
+
+        final printer = FakeReceiptPrinter();
+        final renderer = _StubReceiptRenderer();
+
+        await _pumpHistoryApp(
+          tester,
+          db: db,
+          activeMember: seeded.owner,
+          allMembers: [seeded.owner, seeded.cashier],
+          roles: seeded.roles,
+          printer: printer,
+          renderer: renderer,
+          activeShiftId: _activeShiftId,
+        );
+
+        // Enter scanned receipt QR payload in search field.
+        final qrPayload =
+            'tashil://inv/${oldWalletSale.invoiceNo}?total=${oldWalletSale.total}';
+        await tester.enterText(
+          find.byKey(const Key('sales_history_search_field')),
+          qrPayload,
+        );
+        await tester.pumpAndSettle();
+
+        // Card appears -> open details -> open partial return screen.
+        final oldCard = find.byKey(
+          Key('sale_history_card_${oldWalletSale.id}'),
+        );
+        expect(oldCard, findsOneWidget);
+        await tester.tap(oldCard);
+        await tester.pumpAndSettle();
+
+        final returnBtn = find.byKey(const Key('sale_detail_return_button'));
+        expect(returnBtn, findsOneWidget);
+        await tester.tap(returnBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('sale_return_screen')), findsOneWidget);
+        expect(
+          find.byKey(const Key('sale_return_refund_breakdown')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('محفظة · InstaPay'), findsOneWidget);
+
+        // Return full remaining qty (1 of 1) and commit.
+        await tester.tap(find.byKey(const Key('sale_return_max_1')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('منتج تالف'));
+        await tester.tap(find.text('منتج تالف'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('sale_return_confirm_button')));
+        await tester.pumpAndSettle();
+
+        // Persisted return uses active shiftId and original wallet method.
+        final committed = await tester.runAsync(
+          () => SalesService(db).getReturnsForSale(oldWalletSale.id),
+        );
+        expect(committed, hasLength(1));
+        expect(committed!.single.shiftId, _activeShiftId);
+        expect(committed.single.refundMethod, SalePaymentMethod.wallet);
+        expect(
+          committed.single.refunds.single.method,
+          SalePaymentMethod.wallet,
+        );
+        expect(committed.single.refunds.single.reference, 'InstaPay');
+
+        // Return to SaleDetailsPanel -> button hidden since 0 qty remains.
+        await tester.tap(find.byKey(const Key('sale_return_done_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('sale_detail_return_button')),
+          findsNothing,
+        );
       },
     );
   });

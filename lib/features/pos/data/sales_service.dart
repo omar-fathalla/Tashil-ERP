@@ -1194,6 +1194,9 @@ class SalesService {
   ///   been voided.
   /// - Cumulative returned `baseQuantityMilli` per `saleLineNo` across all
   ///   active prior `sale_returns` never exceeds the original sold quantity.
+  /// - Refund tenders always mirror the original sale's net payment methods
+  ///   (via [buildPartialRefundsFromSale]), so cash refunds deduct from the
+  ///   drawer while card/wallet refunds stay on their original tender.
   Future<CommittedSaleReturn> createPartialReturn({
     required String branchId,
     required String deviceId,
@@ -1201,8 +1204,6 @@ class SalesService {
     required String saleId,
     required List<SaleReturnLineInput> lines,
     required String reason,
-    SalePaymentMethod refundMethod = SalePaymentMethod.cash,
-    String? refundReference,
     String? shiftId,
     bool restock = true,
     String? approvedBy,
@@ -1242,9 +1243,6 @@ class SalesService {
         code: 'invalid_approver',
       );
     }
-    final cleanRefundRef = refundMethod == SalePaymentMethod.cash
-        ? null
-        : _cleanOptional(refundReference);
 
     final seenLineNos = <int>{};
     for (final line in lines) {
@@ -1326,6 +1324,7 @@ class SalesService {
       }
 
       final priorByLine = await getReturnedProgressByLine(saleId);
+      final priorRefundedByMethod = await getRefundedTotalsByMethod(saleId);
       final sale = _mapSaleRow(saleRow);
       final origByLineNo = <int, SaleLineSnapshot>{
         for (final item in sale.items) item.lineNo: item,
@@ -1393,14 +1392,14 @@ class SalesService {
         }
       }
 
-      final refunds = <SaleRefundSnapshot>[
-        SaleRefundSnapshot(
-          lineNo: 1,
-          method: refundMethod,
-          amount: total,
-          reference: cleanRefundRef,
-        ),
-      ];
+      final refunds = buildPartialRefundsFromSale(
+        sale: sale,
+        refundTotal: total,
+        priorRefundedByMethod: priorRefundedByMethod,
+      );
+      final effectiveRefundMethod = refunds.isNotEmpty
+          ? refunds.first.method
+          : SalePaymentMethod.cash;
 
       final itemsJsonList = [for (final item in returnItems) item.toJson()];
       final refundsJsonList = [for (final r in refunds) r.toJson()];
@@ -1438,7 +1437,7 @@ class SalesService {
             'customerName': sale.customerName,
             'pricesIncludeVat': sale.pricesIncludeVat,
             'reason': cleanReason,
-            'refundMethod': refundMethod.code,
+            'refundMethod': effectiveRefundMethod.code,
             'refunds': refundsJsonList,
             'approvedBy': cleanApprovedBy,
             'subTotal': subTotal,
@@ -1475,7 +1474,7 @@ class SalesService {
                   customerName: sale.customerName,
                   pricesIncludeVat: Value(sale.pricesIncludeVat),
                   reason: cleanReason,
-                  refundMethod: Value(refundMethod.code),
+                  refundMethod: Value(effectiveRefundMethod.code),
                   refundsJson: Value(encodedRefunds),
                   approvedBy: Value(cleanApprovedBy),
                   subTotal: subTotal,
@@ -1504,8 +1503,8 @@ class SalesService {
             customerName: sale.customerName,
             pricesIncludeVat: sale.pricesIncludeVat,
             reason: cleanReason,
-            refundMethod: refundMethod,
-            refunds: List<SaleRefundSnapshot>.unmodifiable(refunds),
+            refundMethod: effectiveRefundMethod,
+            refunds: refunds,
             approvedBy: cleanApprovedBy,
             subTotal: subTotal,
             tax: tax,
@@ -1728,6 +1727,35 @@ class SalesService {
           taxPiastres: taxByLine[lineNo] ?? 0,
         ),
     };
+  }
+
+  /// Returns cumulative already-refunded amounts (piastres) keyed by
+  /// [SalePaymentMethod] across active (non-`failed`, non-`poison`)
+  /// `sale_returns` for [saleId] (`TAS2-34`).
+  Future<Map<SalePaymentMethod, int>> getRefundedTotalsByMethod(
+    String saleId,
+  ) async {
+    final rows = await _activeReturnsForSale(saleId);
+    final totals = <SalePaymentMethod, int>{};
+    for (final row in rows) {
+      final rawList = jsonDecode(row.refundsJson) as List<dynamic>;
+      if (rawList.isEmpty && row.total > 0) {
+        final m = SalePaymentMethod.parse(row.refundMethod);
+        totals[m] = (totals[m] ?? 0) + row.total;
+        continue;
+      }
+      for (final entry in rawList) {
+        final map = (entry as Map<Object?, Object?>).cast<String, Object?>();
+        final method = SalePaymentMethod.parse(
+          (map['method'] as String?) ?? row.refundMethod,
+        );
+        final amount = (map['amount'] as num?)?.toInt() ?? 0;
+        if (amount > 0) {
+          totals[method] = (totals[method] ?? 0) + amount;
+        }
+      }
+    }
+    return totals;
   }
 
   Future<String> _readDeviceInvoicePrefix() async {

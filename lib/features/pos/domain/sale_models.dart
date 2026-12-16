@@ -601,6 +601,79 @@ List<SaleRefundSnapshot> buildVoidRefundsFromSale(CommittedSale sale) {
   return List<SaleRefundSnapshot>.unmodifiable(refunds);
 }
 
+/// Allocates [refundTotal] piastres across the original sale's net payment
+/// tenders (after subtracting `sale.changeDue` from cash tenders and
+/// [priorRefundedByMethod] from earlier active partial returns on the same
+/// sale), mirroring the `TAS2-21` void refund rule (`TAS2-34`).
+///
+/// Cash-paid amounts refund from the drawer (`cash`), while card/wallet
+/// amounts refund against their original method so drawer expected cash stays
+/// accurate for shifts and Z-reports (`TAS2-35`, `TAS2-45`).
+List<SaleRefundSnapshot> buildPartialRefundsFromSale({
+  required CommittedSale sale,
+  required int refundTotal,
+  Map<SalePaymentMethod, int> priorRefundedByMethod =
+      const <SalePaymentMethod, int>{},
+}) {
+  final netTenders = buildVoidRefundsFromSale(sale);
+  if (refundTotal <= 0) {
+    final fallbackMethod = netTenders.isNotEmpty
+        ? netTenders.first.method
+        : SalePaymentMethod.cash;
+    return List<SaleRefundSnapshot>.unmodifiable(<SaleRefundSnapshot>[
+      SaleRefundSnapshot(lineNo: 1, method: fallbackMethod, amount: 0),
+    ]);
+  }
+
+  final remainingPrior = <SalePaymentMethod, int>{...priorRefundedByMethod};
+  final refunds = <SaleRefundSnapshot>[];
+  var remainingToRefund = refundTotal;
+  var lineNo = 0;
+
+  for (final tender in netTenders) {
+    if (remainingToRefund <= 0) break;
+    var available = tender.amount;
+    final priorUsed = remainingPrior[tender.method] ?? 0;
+    if (priorUsed > 0) {
+      final consumed = available < priorUsed ? available : priorUsed;
+      available -= consumed;
+      remainingPrior[tender.method] = priorUsed - consumed;
+    }
+    if (available <= 0) continue;
+
+    final allocate = available < remainingToRefund
+        ? available
+        : remainingToRefund;
+    lineNo++;
+    refunds.add(
+      SaleRefundSnapshot(
+        lineNo: lineNo,
+        method: tender.method,
+        amount: allocate,
+        reference: tender.reference,
+      ),
+    );
+    remainingToRefund -= allocate;
+  }
+
+  // Fallback safeguard for malformed legacy fixtures without payments.
+  if (remainingToRefund > 0) {
+    final fallbackMethod = netTenders.isNotEmpty
+        ? netTenders.first.method
+        : SalePaymentMethod.cash;
+    lineNo++;
+    refunds.add(
+      SaleRefundSnapshot(
+        lineNo: lineNo,
+        method: fallbackMethod,
+        amount: remainingToRefund,
+      ),
+    );
+  }
+
+  return List<SaleRefundSnapshot>.unmodifiable(refunds);
+}
+
 /// Immutable committed POS void or partial return (`saleReturns/{id}`,
 /// `TAS2-21`, `TAS2-34`).
 @immutable
