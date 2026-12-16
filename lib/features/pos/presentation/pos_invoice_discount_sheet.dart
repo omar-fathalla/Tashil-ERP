@@ -117,7 +117,7 @@ class _PosInvoiceDiscountSheetState extends State<PosInvoiceDiscountSheet> {
 
     if (discount > 0) {
       final preview = widget.cart.copyWith(invoiceDiscount: discount);
-      final effectiveBp = preview.effectiveDiscountBp;
+      final effectiveBp = preview.effectiveManualDiscountBp;
       final needsOverride =
           !widget.canDiscount ||
           (widget.maxDiscountBp < 10000 && effectiveBp > widget.maxDiscountBp);
@@ -208,6 +208,18 @@ class _PosInvoiceDiscountSheetState extends State<PosInvoiceDiscountSheet> {
                 const SizedBox(height: TashilSpacing.xs),
                 Text(
                   'تطبيق الخصم سيطلب رمز PIN المدير عند التأكيد.',
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ] else if (widget.maxDiscountBp > 0 &&
+                  widget.maxDiscountBp < 10000) ...[
+                const SizedBox(height: TashilSpacing.xs),
+                Text(
+                  'حد الخصم اليدوي المسموح لدورك: '
+                  '${_formatInvoiceCapBp(widget.maxDiscountBp)} '
+                  '(الأعلى يطلب موافقة مدير).',
+                  key: const Key('pos_invoice_discount_cap_hint'),
                   style: text.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -383,4 +395,15 @@ class _SummaryRow extends StatelessWidget {
       ],
     );
   }
+}
+
+String _formatInvoiceCapBp(int bp) {
+  final whole = bp ~/ 100;
+  final frac = bp % 100;
+  if (frac == 0) return '$whole%';
+  final fracStr = frac
+      .toString()
+      .padLeft(2, '0')
+      .replaceAll(RegExp(r'0+$'), '');
+  return '$whole.$fracStr%';
 }

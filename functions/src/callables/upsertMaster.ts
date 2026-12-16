@@ -323,6 +323,21 @@ export const upsertMaster = onCall(
           updatedAt: now,
           updatedBy: caller.memberId,
         });
+        if (parsed.collection === "offers") {
+          const revRef = db.doc(
+            `companies/${caller.companyId}/offers/${parsed.id}/revisions/${revision}`
+          );
+          tx.create(revRef, {
+            ...(existingData ?? {}),
+            id: parsed.id,
+            companyId: caller.companyId,
+            revision,
+            isActive: false,
+            deletedAt: now,
+            updatedAt: now,
+            updatedBy: caller.memberId,
+          });
+        }
         writePriceLogs();
         return revision;
       }
@@ -384,6 +399,17 @@ export const upsertMaster = onCall(
       } else {
         payloadToWrite.createdAt = now;
         tx.create(docRef, payloadToWrite);
+      }
+
+      // Persist an immutable revision snapshot for every offer create/edit so
+      // offline POS sales referencing an older `offerRevision` can always be
+      // verified authoritatively even if the offer is later edited, disabled,
+      // shortened, or deleted (`TAS2-38`).
+      if (parsed.collection === "offers") {
+        const revRef = db.doc(
+          `companies/${caller.companyId}/offers/${parsed.id}/revisions/${revision}`
+        );
+        tx.create(revRef, payloadToWrite);
       }
 
       for (const bc of inlineBarcodeSnaps) {

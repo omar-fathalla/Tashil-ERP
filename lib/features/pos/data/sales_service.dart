@@ -13,6 +13,8 @@ import 'package:tashil_erp/core/pricing/price_resolver.dart';
 import 'package:tashil_erp/core/scanning/scale_barcode_parser.dart';
 import 'package:tashil_erp/features/inventory/domain/inventory_models.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
+import 'package:tashil_erp/features/pos/domain/offer_engine.dart';
+import 'package:tashil_erp/features/pos/domain/offer_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 
 /// Offline-first POS sales & void service (`core-schema §1.4`, `§1.6`, `§1.7`,
@@ -47,7 +49,8 @@ class SalesService {
     Set<String> Function()? enabledModules,
     ScaleBarcodeConfig Function()? scaleBarcodeConfig,
     DateTime Function()? now,
-  }) : _committer = committer ?? DocumentCommitter(_db, now: now),
+  }) : _now = now ?? DateTime.now,
+       _committer = committer ?? DocumentCommitter(_db, now: now),
        _stockReader = stockReader ?? StockReader(_db),
        _enabledModules = enabledModules ?? _defaultEnabledModules,
        _scaleBarcodeConfig = scaleBarcodeConfig ?? _defaultScaleBarcodeConfig;
@@ -63,6 +66,7 @@ class SalesService {
   ];
 
   final AppDatabase _db;
+  final DateTime Function() _now;
   final DocumentCommitter _committer;
   final StockReader _stockReader;
   final Set<String> Function() _enabledModules;
@@ -99,6 +103,7 @@ class SalesService {
     bool? pricesIncludeVat,
     int? defaultVatRateBp,
     bool strictNoNegativeStock = false,
+    bool applyAutoOffers = true,
   }) async {
     _requireActorAndBranch(
       branchId: branchId,
@@ -141,6 +146,9 @@ class SalesService {
     }
 
     final cleanNotes = _cleanOptional(notes);
+
+    final saleDeviceTimeUtc = _now().toUtc();
+    final saleDeviceTimeMs = saleDeviceTimeUtc.millisecondsSinceEpoch;
 
     final committedSale = await _db.transaction<CommittedSale>(() async {
       final cleanPrefix = await _readDeviceInvoicePrefix();
@@ -277,12 +285,29 @@ class SalesService {
         }
       }
 
+      // 4b) Load active scheduled offers for this timestamp (`TAS2-38`).
+      final activeOffers = applyAutoOffers
+          ? [
+              for (final row
+                  in await (_db.select(_db.offers)..where(
+                        (t) =>
+                            t.deletedAt.isNull() &
+                            t.isActive.equals(true) &
+                            t.startsAt.isSmallerOrEqualValue(saleDeviceTimeMs) &
+                            t.endsAt.isBiggerOrEqualValue(saleDeviceTimeMs),
+                      ))
+                      .get())
+                ScheduledOffer.fromRow(row),
+            ]
+          : const <ScheduledOffer>[];
+
       // 5) Validate lines, resolve prices & snapshots, and check permissions.
       final resolvedLines = <_ResolvedSaleLine>[];
       final priceInputs = <LinePriceInput>[];
       var totalPreNet = 0;
       var totalGross = 0;
-      var totalLineDiscounts = 0;
+      var totalOfferDiscount = 0;
+      var totalManualLineDiscounts = 0;
       var anyPriceOverridden = false;
 
       for (var i = 0; i < lines.length; i++) {
@@ -480,15 +505,30 @@ class SalesService {
         final lineGross =
             validatedScaleLabelPrice ??
             roundMulDiv(effectiveUnitPrice, input.quantityMilli, 1000);
-        if (input.lineDiscount > lineGross) {
+        final appliedOffer = activeOffers.isEmpty
+            ? null
+            : OfferEngine.evaluateBestOffer(
+                offers: activeOffers,
+                productId: product.id,
+                categoryId: product.categoryId,
+                unitPrice: effectiveUnitPrice,
+                quantityMilli: input.quantityMilli,
+                lineGross: lineGross,
+                nowMs: saleDeviceTimeMs,
+                branchId: branchId,
+              );
+        final offerDiscount = appliedOffer?.discountPiastres ?? 0;
+        final combinedLineDiscount = offerDiscount + input.lineDiscount;
+        if (combinedLineDiscount > lineGross) {
           throw const SaleException(
             'خصم السطر لا يمكن أن يتجاوز إجمالي السطر.',
             code: 'line_discount_exceeds_gross',
           );
         }
         totalGross += lineGross;
-        totalLineDiscounts += input.lineDiscount;
-        totalPreNet += lineGross - input.lineDiscount;
+        totalOfferDiscount += offerDiscount;
+        totalManualLineDiscounts += input.lineDiscount;
+        totalPreNet += lineGross - combinedLineDiscount;
 
         final vatBp = product.vatRateBp ?? effectiveDefaultVatBp;
         if (vatBp < 0 || vatBp > 10000) {
@@ -509,7 +549,7 @@ class SalesService {
           LinePriceInput(
             unitPrice: effectiveUnitPrice,
             quantityMilli: input.quantityMilli,
-            lineDiscount: input.lineDiscount,
+            lineDiscount: combinedLineDiscount,
             vatRateBp: vatBp,
             lineGrossOverride: validatedScaleLabelPrice,
           ),
@@ -531,7 +571,11 @@ class SalesService {
             unitCost: baseUnitCost,
             costPrice: saleUnitCost,
             priceOverridden: isPriceOverridden,
-            lineDiscount: input.lineDiscount,
+            lineDiscount: combinedLineDiscount,
+            offerId: appliedOffer?.offerId,
+            offerRevision: appliedOffer?.offerRevision,
+            offerName: appliedOffer?.offerName,
+            offerDiscount: offerDiscount,
             vatRateBp: vatBp,
           ),
         );
@@ -544,13 +588,16 @@ class SalesService {
         );
       }
 
-      // 6) Enforce discount & price-override permissions (cashier NEVER
-      //    discounts or overrides prices without authorized manager override).
-      final totalDiscount = totalLineDiscounts + invoiceDiscount;
-      if (totalDiscount > 0) {
+      // 6) Enforce manual discount & price-override permissions (`TAS2-38`
+      //    AC #4): scheduled automatic offers apply without `pos.discount`,
+      //    while manual line/invoice discounts strictly enforce `pos.discount`
+      //    and `role.maxDiscountBp` against the post-offer net subtotal.
+      final totalManualDiscount = totalManualLineDiscounts + invoiceDiscount;
+      if (totalManualDiscount > 0) {
+        final manualBase = totalGross - totalOfferDiscount;
         final requestedBp = computeDiscountBp(
-          subTotalPiastres: totalGross,
-          discountPiastres: totalDiscount,
+          subTotalPiastres: manualBase,
+          discountPiastres: totalManualDiscount,
         );
         final actorAllowed = _memberHasDiscountPermission(
           actor,
@@ -744,6 +791,10 @@ class SalesService {
             costPrice: item.costPrice,
             priceOverridden: item.priceOverridden,
             lineDiscount: effectiveLineDiscount,
+            offerId: item.offerId,
+            offerRevision: item.offerRevision,
+            offerName: item.offerName,
+            offerDiscount: item.offerDiscount,
             vatRateBp: item.vatRateBp,
             lineGross: computed.lineGross,
             lineNet: computed.lineNet,
@@ -783,6 +834,7 @@ class SalesService {
         branchId: branchId,
         deviceId: deviceId,
         createdBy: createdBy,
+        explicitDeviceTime: saleDeviceTimeUtc,
         movements: movements,
         buildPayload: (env) {
           final invoiceNo = formatSaleInvoiceNo(
@@ -2150,6 +2202,10 @@ class _ResolvedSaleLine {
     required this.priceOverridden,
     required this.lineDiscount,
     required this.vatRateBp,
+    this.offerId,
+    this.offerRevision,
+    this.offerName,
+    this.offerDiscount = 0,
     this.scaleLabelPricePiastres,
     this.scaleLabelCount,
   });
@@ -2170,5 +2226,9 @@ class _ResolvedSaleLine {
   final int costPrice;
   final bool priceOverridden;
   final int lineDiscount;
+  final String? offerId;
+  final int? offerRevision;
+  final String? offerName;
+  final int offerDiscount;
   final int vatRateBp;
 }

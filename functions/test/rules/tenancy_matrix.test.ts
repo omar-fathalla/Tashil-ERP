@@ -191,6 +191,7 @@ const TENANCY_MATRIX: readonly MatrixRow[] = [
   { label: "sales (branch Y)", docPath: `companies/${CO_A}/sales/s-y`, allowRead: BRANCH_Y_ACTIVE },
   { label: "saleReturns (branch X)", docPath: `companies/${CO_A}/saleReturns/sr-x`, allowRead: BRANCH_X_ACTIVE },
   { label: "saleReturns (branch Y)", docPath: `companies/${CO_A}/saleReturns/sr-y`, allowRead: BRANCH_Y_ACTIVE },
+  { label: "offers", docPath: `companies/${CO_A}/offers/off-1`, allowRead: ALL_ACTIVE_TENANT },
 
   // Cash Shifts
   { label: "shifts (branch X)", docPath: `companies/${CO_A}/shifts/sh-x`, allowRead: BRANCH_X_ACTIVE },
@@ -261,6 +262,7 @@ const MODULE_GATING_MATRIX: readonly ModuleGateRow[] = [
   { moduleId: "receiving", docPath: `companies/${CO_A}/purchaseReturns/pr-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "pos", docPath: `companies/${CO_A}/sales/s-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "pos", docPath: `companies/${CO_A}/saleReturns/sr-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
+  { moduleId: "pos", docPath: `companies/${CO_A}/offers/off-1`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "cash_shifts", docPath: `companies/${CO_A}/shifts/sh-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "cash_shifts", docPath: `companies/${CO_A}/shiftCloses/shc-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "cash_shifts", docPath: `companies/${CO_A}/cashMovements/cm-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
@@ -316,6 +318,7 @@ const NEW_DOC_CREATE_PATHS: readonly string[] = [
   `companies/${CO_A}/purchaseReturns/new-pr`,
   `companies/${CO_A}/sales/new-sale`,
   `companies/${CO_A}/saleReturns/new-sr`,
+  `companies/${CO_A}/offers/new-off`,
   `companies/${CO_A}/shifts/new-sh`,
   `companies/${CO_A}/shiftCloses/new-shc`,
   `companies/${CO_A}/cashMovements/new-cm`,
@@ -485,6 +488,12 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
       });
       await setDoc(doc(db, `companies/${CO_A}/purchaseReturns/pr-y`), {
         branchId: BRANCH_Y,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/offers/off-1`), {
+        name: "خصم 10%",
+        branchId: null,
+        isActive: true,
+        revision: 1,
       });
     });
 

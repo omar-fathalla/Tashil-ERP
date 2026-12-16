@@ -22927,6 +22927,992 @@ class SaleReturnsCompanion extends UpdateCompanion<SaleReturnRow> {
   }
 }
 
+class $OffersTable extends Offers with TableInfo<$OffersTable, OfferRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OffersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetTypeMeta = const VerificationMeta(
+    'targetType',
+  );
+  @override
+  late final GeneratedColumn<String> targetType = GeneratedColumn<String>(
+    'target_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetIdMeta = const VerificationMeta(
+    'targetId',
+  );
+  @override
+  late final GeneratedColumn<String> targetId = GeneratedColumn<String>(
+    'target_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _discountBpMeta = const VerificationMeta(
+    'discountBp',
+  );
+  @override
+  late final GeneratedColumn<int> discountBp = GeneratedColumn<int>(
+    'discount_bp',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _discountAmountPiastresMeta =
+      const VerificationMeta('discountAmountPiastres');
+  @override
+  late final GeneratedColumn<int> discountAmountPiastres = GeneratedColumn<int>(
+    'discount_amount_piastres',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _buyQtyMilliMeta = const VerificationMeta(
+    'buyQtyMilli',
+  );
+  @override
+  late final GeneratedColumn<int> buyQtyMilli = GeneratedColumn<int>(
+    'buy_qty_milli',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _freeQtyMilliMeta = const VerificationMeta(
+    'freeQtyMilli',
+  );
+  @override
+  late final GeneratedColumn<int> freeQtyMilli = GeneratedColumn<int>(
+    'free_qty_milli',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _startsAtMeta = const VerificationMeta(
+    'startsAt',
+  );
+  @override
+  late final GeneratedColumn<int> startsAt = GeneratedColumn<int>(
+    'starts_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endsAtMeta = const VerificationMeta('endsAt');
+  @override
+  late final GeneratedColumn<int> endsAt = GeneratedColumn<int>(
+    'ends_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isActiveMeta = const VerificationMeta(
+    'isActive',
+  );
+  @override
+  late final GeneratedColumn<bool> isActive = GeneratedColumn<bool>(
+    'is_active',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_active" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    revision,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    name,
+    kind,
+    targetType,
+    targetId,
+    branchId,
+    discountBp,
+    discountAmountPiastres,
+    buyQtyMilli,
+    freeQtyMilli,
+    startsAt,
+    endsAt,
+    isActive,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'offers';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OfferRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('target_type')) {
+      context.handle(
+        _targetTypeMeta,
+        targetType.isAcceptableOrUnknown(data['target_type']!, _targetTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_targetTypeMeta);
+    }
+    if (data.containsKey('target_id')) {
+      context.handle(
+        _targetIdMeta,
+        targetId.isAcceptableOrUnknown(data['target_id']!, _targetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_targetIdMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    }
+    if (data.containsKey('discount_bp')) {
+      context.handle(
+        _discountBpMeta,
+        discountBp.isAcceptableOrUnknown(data['discount_bp']!, _discountBpMeta),
+      );
+    }
+    if (data.containsKey('discount_amount_piastres')) {
+      context.handle(
+        _discountAmountPiastresMeta,
+        discountAmountPiastres.isAcceptableOrUnknown(
+          data['discount_amount_piastres']!,
+          _discountAmountPiastresMeta,
+        ),
+      );
+    }
+    if (data.containsKey('buy_qty_milli')) {
+      context.handle(
+        _buyQtyMilliMeta,
+        buyQtyMilli.isAcceptableOrUnknown(
+          data['buy_qty_milli']!,
+          _buyQtyMilliMeta,
+        ),
+      );
+    }
+    if (data.containsKey('free_qty_milli')) {
+      context.handle(
+        _freeQtyMilliMeta,
+        freeQtyMilli.isAcceptableOrUnknown(
+          data['free_qty_milli']!,
+          _freeQtyMilliMeta,
+        ),
+      );
+    }
+    if (data.containsKey('starts_at')) {
+      context.handle(
+        _startsAtMeta,
+        startsAt.isAcceptableOrUnknown(data['starts_at']!, _startsAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startsAtMeta);
+    }
+    if (data.containsKey('ends_at')) {
+      context.handle(
+        _endsAtMeta,
+        endsAt.isAcceptableOrUnknown(data['ends_at']!, _endsAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_endsAtMeta);
+    }
+    if (data.containsKey('is_active')) {
+      context.handle(
+        _isActiveMeta,
+        isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OfferRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OfferRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      targetType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_type'],
+      )!,
+      targetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      ),
+      discountBp: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}discount_bp'],
+      )!,
+      discountAmountPiastres: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}discount_amount_piastres'],
+      )!,
+      buyQtyMilli: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}buy_qty_milli'],
+      )!,
+      freeQtyMilli: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}free_qty_milli'],
+      )!,
+      startsAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}starts_at'],
+      )!,
+      endsAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ends_at'],
+      )!,
+      isActive: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_active'],
+      )!,
+    );
+  }
+
+  @override
+  $OffersTable createAlias(String alias) {
+    return $OffersTable(attachedDatabase, alias);
+  }
+}
+
+class OfferRow extends DataClass implements Insertable<OfferRow> {
+  /// Monotonic 26-char Crockford ULID or natural key (`core-schema §1.1`).
+  final String id;
+
+  /// Monotonically incremented by Cloud Functions (`upsertMaster`, etc.).
+  final int revision;
+
+  /// Epoch milliseconds UTC.
+  final int createdAt;
+
+  /// Server timestamp (epoch ms UTC), used as pull cursor.
+  final int updatedAt;
+
+  /// Tombstone timestamp (epoch ms UTC); null when active.
+  final int? deletedAt;
+  final String name;
+
+  /// `'percent' | 'fixed_amount' | 'buy_x_get_y'`.
+  final String kind;
+
+  /// `'product' | 'category'`.
+  final String targetType;
+
+  /// Product ULID or Category ULID depending on [targetType].
+  final String targetId;
+
+  /// Optional branch ULID (`null` = applies across all branches).
+  final String? branchId;
+
+  /// Percentage discount in basis points (`0..10000`, used when `percent`).
+  final int discountBp;
+
+  /// Fixed discount in integer piastres per unit (used when `fixed_amount`).
+  final int discountAmountPiastres;
+
+  /// Required purchased quantity in `*Milli` (used when `buy_x_get_y`).
+  final int buyQtyMilli;
+
+  /// Free quantity granted per bundle in `*Milli` (used when `buy_x_get_y`).
+  final int freeQtyMilli;
+
+  /// Inclusive schedule start timestamp (epoch ms UTC).
+  final int startsAt;
+
+  /// Inclusive schedule end timestamp (epoch ms UTC, strictly `> startsAt`).
+  final int endsAt;
+  final bool isActive;
+  const OfferRow({
+    required this.id,
+    required this.revision,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.name,
+    required this.kind,
+    required this.targetType,
+    required this.targetId,
+    this.branchId,
+    required this.discountBp,
+    required this.discountAmountPiastres,
+    required this.buyQtyMilli,
+    required this.freeQtyMilli,
+    required this.startsAt,
+    required this.endsAt,
+    required this.isActive,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['revision'] = Variable<int>(revision);
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<int>(deletedAt);
+    }
+    map['name'] = Variable<String>(name);
+    map['kind'] = Variable<String>(kind);
+    map['target_type'] = Variable<String>(targetType);
+    map['target_id'] = Variable<String>(targetId);
+    if (!nullToAbsent || branchId != null) {
+      map['branch_id'] = Variable<String>(branchId);
+    }
+    map['discount_bp'] = Variable<int>(discountBp);
+    map['discount_amount_piastres'] = Variable<int>(discountAmountPiastres);
+    map['buy_qty_milli'] = Variable<int>(buyQtyMilli);
+    map['free_qty_milli'] = Variable<int>(freeQtyMilli);
+    map['starts_at'] = Variable<int>(startsAt);
+    map['ends_at'] = Variable<int>(endsAt);
+    map['is_active'] = Variable<bool>(isActive);
+    return map;
+  }
+
+  OffersCompanion toCompanion(bool nullToAbsent) {
+    return OffersCompanion(
+      id: Value(id),
+      revision: Value(revision),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      name: Value(name),
+      kind: Value(kind),
+      targetType: Value(targetType),
+      targetId: Value(targetId),
+      branchId: branchId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(branchId),
+      discountBp: Value(discountBp),
+      discountAmountPiastres: Value(discountAmountPiastres),
+      buyQtyMilli: Value(buyQtyMilli),
+      freeQtyMilli: Value(freeQtyMilli),
+      startsAt: Value(startsAt),
+      endsAt: Value(endsAt),
+      isActive: Value(isActive),
+    );
+  }
+
+  factory OfferRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OfferRow(
+      id: serializer.fromJson<String>(json['id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      deletedAt: serializer.fromJson<int?>(json['deletedAt']),
+      name: serializer.fromJson<String>(json['name']),
+      kind: serializer.fromJson<String>(json['kind']),
+      targetType: serializer.fromJson<String>(json['targetType']),
+      targetId: serializer.fromJson<String>(json['targetId']),
+      branchId: serializer.fromJson<String?>(json['branchId']),
+      discountBp: serializer.fromJson<int>(json['discountBp']),
+      discountAmountPiastres: serializer.fromJson<int>(
+        json['discountAmountPiastres'],
+      ),
+      buyQtyMilli: serializer.fromJson<int>(json['buyQtyMilli']),
+      freeQtyMilli: serializer.fromJson<int>(json['freeQtyMilli']),
+      startsAt: serializer.fromJson<int>(json['startsAt']),
+      endsAt: serializer.fromJson<int>(json['endsAt']),
+      isActive: serializer.fromJson<bool>(json['isActive']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'revision': serializer.toJson<int>(revision),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'deletedAt': serializer.toJson<int?>(deletedAt),
+      'name': serializer.toJson<String>(name),
+      'kind': serializer.toJson<String>(kind),
+      'targetType': serializer.toJson<String>(targetType),
+      'targetId': serializer.toJson<String>(targetId),
+      'branchId': serializer.toJson<String?>(branchId),
+      'discountBp': serializer.toJson<int>(discountBp),
+      'discountAmountPiastres': serializer.toJson<int>(discountAmountPiastres),
+      'buyQtyMilli': serializer.toJson<int>(buyQtyMilli),
+      'freeQtyMilli': serializer.toJson<int>(freeQtyMilli),
+      'startsAt': serializer.toJson<int>(startsAt),
+      'endsAt': serializer.toJson<int>(endsAt),
+      'isActive': serializer.toJson<bool>(isActive),
+    };
+  }
+
+  OfferRow copyWith({
+    String? id,
+    int? revision,
+    int? createdAt,
+    int? updatedAt,
+    Value<int?> deletedAt = const Value.absent(),
+    String? name,
+    String? kind,
+    String? targetType,
+    String? targetId,
+    Value<String?> branchId = const Value.absent(),
+    int? discountBp,
+    int? discountAmountPiastres,
+    int? buyQtyMilli,
+    int? freeQtyMilli,
+    int? startsAt,
+    int? endsAt,
+    bool? isActive,
+  }) => OfferRow(
+    id: id ?? this.id,
+    revision: revision ?? this.revision,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    name: name ?? this.name,
+    kind: kind ?? this.kind,
+    targetType: targetType ?? this.targetType,
+    targetId: targetId ?? this.targetId,
+    branchId: branchId.present ? branchId.value : this.branchId,
+    discountBp: discountBp ?? this.discountBp,
+    discountAmountPiastres:
+        discountAmountPiastres ?? this.discountAmountPiastres,
+    buyQtyMilli: buyQtyMilli ?? this.buyQtyMilli,
+    freeQtyMilli: freeQtyMilli ?? this.freeQtyMilli,
+    startsAt: startsAt ?? this.startsAt,
+    endsAt: endsAt ?? this.endsAt,
+    isActive: isActive ?? this.isActive,
+  );
+  OfferRow copyWithCompanion(OffersCompanion data) {
+    return OfferRow(
+      id: data.id.present ? data.id.value : this.id,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      name: data.name.present ? data.name.value : this.name,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      targetType: data.targetType.present
+          ? data.targetType.value
+          : this.targetType,
+      targetId: data.targetId.present ? data.targetId.value : this.targetId,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      discountBp: data.discountBp.present
+          ? data.discountBp.value
+          : this.discountBp,
+      discountAmountPiastres: data.discountAmountPiastres.present
+          ? data.discountAmountPiastres.value
+          : this.discountAmountPiastres,
+      buyQtyMilli: data.buyQtyMilli.present
+          ? data.buyQtyMilli.value
+          : this.buyQtyMilli,
+      freeQtyMilli: data.freeQtyMilli.present
+          ? data.freeQtyMilli.value
+          : this.freeQtyMilli,
+      startsAt: data.startsAt.present ? data.startsAt.value : this.startsAt,
+      endsAt: data.endsAt.present ? data.endsAt.value : this.endsAt,
+      isActive: data.isActive.present ? data.isActive.value : this.isActive,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfferRow(')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('name: $name, ')
+          ..write('kind: $kind, ')
+          ..write('targetType: $targetType, ')
+          ..write('targetId: $targetId, ')
+          ..write('branchId: $branchId, ')
+          ..write('discountBp: $discountBp, ')
+          ..write('discountAmountPiastres: $discountAmountPiastres, ')
+          ..write('buyQtyMilli: $buyQtyMilli, ')
+          ..write('freeQtyMilli: $freeQtyMilli, ')
+          ..write('startsAt: $startsAt, ')
+          ..write('endsAt: $endsAt, ')
+          ..write('isActive: $isActive')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    revision,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    name,
+    kind,
+    targetType,
+    targetId,
+    branchId,
+    discountBp,
+    discountAmountPiastres,
+    buyQtyMilli,
+    freeQtyMilli,
+    startsAt,
+    endsAt,
+    isActive,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OfferRow &&
+          other.id == this.id &&
+          other.revision == this.revision &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.name == this.name &&
+          other.kind == this.kind &&
+          other.targetType == this.targetType &&
+          other.targetId == this.targetId &&
+          other.branchId == this.branchId &&
+          other.discountBp == this.discountBp &&
+          other.discountAmountPiastres == this.discountAmountPiastres &&
+          other.buyQtyMilli == this.buyQtyMilli &&
+          other.freeQtyMilli == this.freeQtyMilli &&
+          other.startsAt == this.startsAt &&
+          other.endsAt == this.endsAt &&
+          other.isActive == this.isActive);
+}
+
+class OffersCompanion extends UpdateCompanion<OfferRow> {
+  final Value<String> id;
+  final Value<int> revision;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<int?> deletedAt;
+  final Value<String> name;
+  final Value<String> kind;
+  final Value<String> targetType;
+  final Value<String> targetId;
+  final Value<String?> branchId;
+  final Value<int> discountBp;
+  final Value<int> discountAmountPiastres;
+  final Value<int> buyQtyMilli;
+  final Value<int> freeQtyMilli;
+  final Value<int> startsAt;
+  final Value<int> endsAt;
+  final Value<bool> isActive;
+  final Value<int> rowid;
+  const OffersCompanion({
+    this.id = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.name = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.targetType = const Value.absent(),
+    this.targetId = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.discountBp = const Value.absent(),
+    this.discountAmountPiastres = const Value.absent(),
+    this.buyQtyMilli = const Value.absent(),
+    this.freeQtyMilli = const Value.absent(),
+    this.startsAt = const Value.absent(),
+    this.endsAt = const Value.absent(),
+    this.isActive = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OffersCompanion.insert({
+    required String id,
+    required int revision,
+    required int createdAt,
+    required int updatedAt,
+    this.deletedAt = const Value.absent(),
+    required String name,
+    required String kind,
+    required String targetType,
+    required String targetId,
+    this.branchId = const Value.absent(),
+    this.discountBp = const Value.absent(),
+    this.discountAmountPiastres = const Value.absent(),
+    this.buyQtyMilli = const Value.absent(),
+    this.freeQtyMilli = const Value.absent(),
+    required int startsAt,
+    required int endsAt,
+    this.isActive = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       revision = Value(revision),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt),
+       name = Value(name),
+       kind = Value(kind),
+       targetType = Value(targetType),
+       targetId = Value(targetId),
+       startsAt = Value(startsAt),
+       endsAt = Value(endsAt);
+  static Insertable<OfferRow> custom({
+    Expression<String>? id,
+    Expression<int>? revision,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<int>? deletedAt,
+    Expression<String>? name,
+    Expression<String>? kind,
+    Expression<String>? targetType,
+    Expression<String>? targetId,
+    Expression<String>? branchId,
+    Expression<int>? discountBp,
+    Expression<int>? discountAmountPiastres,
+    Expression<int>? buyQtyMilli,
+    Expression<int>? freeQtyMilli,
+    Expression<int>? startsAt,
+    Expression<int>? endsAt,
+    Expression<bool>? isActive,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (revision != null) 'revision': revision,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (name != null) 'name': name,
+      if (kind != null) 'kind': kind,
+      if (targetType != null) 'target_type': targetType,
+      if (targetId != null) 'target_id': targetId,
+      if (branchId != null) 'branch_id': branchId,
+      if (discountBp != null) 'discount_bp': discountBp,
+      if (discountAmountPiastres != null)
+        'discount_amount_piastres': discountAmountPiastres,
+      if (buyQtyMilli != null) 'buy_qty_milli': buyQtyMilli,
+      if (freeQtyMilli != null) 'free_qty_milli': freeQtyMilli,
+      if (startsAt != null) 'starts_at': startsAt,
+      if (endsAt != null) 'ends_at': endsAt,
+      if (isActive != null) 'is_active': isActive,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OffersCompanion copyWith({
+    Value<String>? id,
+    Value<int>? revision,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<int?>? deletedAt,
+    Value<String>? name,
+    Value<String>? kind,
+    Value<String>? targetType,
+    Value<String>? targetId,
+    Value<String?>? branchId,
+    Value<int>? discountBp,
+    Value<int>? discountAmountPiastres,
+    Value<int>? buyQtyMilli,
+    Value<int>? freeQtyMilli,
+    Value<int>? startsAt,
+    Value<int>? endsAt,
+    Value<bool>? isActive,
+    Value<int>? rowid,
+  }) {
+    return OffersCompanion(
+      id: id ?? this.id,
+      revision: revision ?? this.revision,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      name: name ?? this.name,
+      kind: kind ?? this.kind,
+      targetType: targetType ?? this.targetType,
+      targetId: targetId ?? this.targetId,
+      branchId: branchId ?? this.branchId,
+      discountBp: discountBp ?? this.discountBp,
+      discountAmountPiastres:
+          discountAmountPiastres ?? this.discountAmountPiastres,
+      buyQtyMilli: buyQtyMilli ?? this.buyQtyMilli,
+      freeQtyMilli: freeQtyMilli ?? this.freeQtyMilli,
+      startsAt: startsAt ?? this.startsAt,
+      endsAt: endsAt ?? this.endsAt,
+      isActive: isActive ?? this.isActive,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<int>(deletedAt.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (targetType.present) {
+      map['target_type'] = Variable<String>(targetType.value);
+    }
+    if (targetId.present) {
+      map['target_id'] = Variable<String>(targetId.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (discountBp.present) {
+      map['discount_bp'] = Variable<int>(discountBp.value);
+    }
+    if (discountAmountPiastres.present) {
+      map['discount_amount_piastres'] = Variable<int>(
+        discountAmountPiastres.value,
+      );
+    }
+    if (buyQtyMilli.present) {
+      map['buy_qty_milli'] = Variable<int>(buyQtyMilli.value);
+    }
+    if (freeQtyMilli.present) {
+      map['free_qty_milli'] = Variable<int>(freeQtyMilli.value);
+    }
+    if (startsAt.present) {
+      map['starts_at'] = Variable<int>(startsAt.value);
+    }
+    if (endsAt.present) {
+      map['ends_at'] = Variable<int>(endsAt.value);
+    }
+    if (isActive.present) {
+      map['is_active'] = Variable<bool>(isActive.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OffersCompanion(')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('name: $name, ')
+          ..write('kind: $kind, ')
+          ..write('targetType: $targetType, ')
+          ..write('targetId: $targetId, ')
+          ..write('branchId: $branchId, ')
+          ..write('discountBp: $discountBp, ')
+          ..write('discountAmountPiastres: $discountAmountPiastres, ')
+          ..write('buyQtyMilli: $buyQtyMilli, ')
+          ..write('freeQtyMilli: $freeQtyMilli, ')
+          ..write('startsAt: $startsAt, ')
+          ..write('endsAt: $endsAt, ')
+          ..write('isActive: $isActive, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $ShiftsTable extends Shifts with TableInfo<$ShiftsTable, ShiftRow> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -27478,6 +28464,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $SalesTable sales = $SalesTable(this);
   late final $SaleReturnsTable saleReturns = $SaleReturnsTable(this);
+  late final $OffersTable offers = $OffersTable(this);
   late final $ShiftsTable shifts = $ShiftsTable(this);
   late final $ShiftClosesTable shiftCloses = $ShiftClosesTable(this);
   late final $CashMovementsTable cashMovements = $CashMovementsTable(this);
@@ -27585,6 +28572,14 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_sale_returns_shift_time',
     'CREATE INDEX idx_sale_returns_shift_time ON sale_returns (shift_id, device_time)',
   );
+  late final Index idxOffersActiveWindow = Index(
+    'idx_offers_active_window',
+    'CREATE INDEX idx_offers_active_window ON offers (is_active, starts_at, ends_at)',
+  );
+  late final Index idxOffersTarget = Index(
+    'idx_offers_target',
+    'CREATE INDEX idx_offers_target ON offers (target_type, target_id)',
+  );
   late final Index idxShiftsBranchTime = Index(
     'idx_shifts_branch_time',
     'CREATE INDEX idx_shifts_branch_time ON shifts (branch_id, device_time)',
@@ -27647,6 +28642,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     purchaseReturns,
     sales,
     saleReturns,
+    offers,
     shifts,
     shiftCloses,
     cashMovements,
@@ -27679,6 +28675,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxSaleReturnsBranchTime,
     idxSaleReturnsSale,
     idxSaleReturnsShiftTime,
+    idxOffersActiveWindow,
+    idxOffersTarget,
     idxShiftsBranchTime,
     idxShiftsDeviceTime,
     idxShiftClosesBranchTime,
@@ -38513,6 +39511,445 @@ typedef $$SaleReturnsTableProcessedTableManager =
       SaleReturnRow,
       PrefetchHooks Function()
     >;
+typedef $$OffersTableCreateCompanionBuilder = OffersCompanion Function({
+  required String id,
+  required int revision,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required String name,
+  required String kind,
+  required String targetType,
+  required String targetId,
+  Value<String?> branchId,
+  Value<int> discountBp,
+  Value<int> discountAmountPiastres,
+  Value<int> buyQtyMilli,
+  Value<int> freeQtyMilli,
+  required int startsAt,
+  required int endsAt,
+  Value<bool> isActive,
+  Value<int> rowid,
+});
+typedef $$OffersTableUpdateCompanionBuilder = OffersCompanion Function({
+  Value<String> id,
+  Value<int> revision,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<String> name,
+  Value<String> kind,
+  Value<String> targetType,
+  Value<String> targetId,
+  Value<String?> branchId,
+  Value<int> discountBp,
+  Value<int> discountAmountPiastres,
+  Value<int> buyQtyMilli,
+  Value<int> freeQtyMilli,
+  Value<int> startsAt,
+  Value<int> endsAt,
+  Value<bool> isActive,
+  Value<int> rowid,
+});
+
+class $$OffersTableFilterComposer
+    extends Composer<_$AppDatabase, $OffersTable> {
+  $$OffersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetType => $composableBuilder(
+    column: $table.targetType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get discountBp => $composableBuilder(
+    column: $table.discountBp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get discountAmountPiastres => $composableBuilder(
+    column: $table.discountAmountPiastres,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get buyQtyMilli => $composableBuilder(
+    column: $table.buyQtyMilli,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get freeQtyMilli => $composableBuilder(
+    column: $table.freeQtyMilli,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startsAt => $composableBuilder(
+    column: $table.startsAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get endsAt => $composableBuilder(
+    column: $table.endsAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OffersTableOrderingComposer
+    extends Composer<_$AppDatabase, $OffersTable> {
+  $$OffersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetType => $composableBuilder(
+    column: $table.targetType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get discountBp => $composableBuilder(
+    column: $table.discountBp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get discountAmountPiastres => $composableBuilder(
+    column: $table.discountAmountPiastres,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get buyQtyMilli => $composableBuilder(
+    column: $table.buyQtyMilli,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get freeQtyMilli => $composableBuilder(
+    column: $table.freeQtyMilli,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startsAt => $composableBuilder(
+    column: $table.startsAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get endsAt => $composableBuilder(
+    column: $table.endsAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OffersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $OffersTable> {
+  $$OffersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get targetType => $composableBuilder(
+    column: $table.targetType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get targetId =>
+      $composableBuilder(column: $table.targetId, builder: (column) => column);
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<int> get discountBp => $composableBuilder(
+    column: $table.discountBp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get discountAmountPiastres => $composableBuilder(
+    column: $table.discountAmountPiastres,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get buyQtyMilli => $composableBuilder(
+    column: $table.buyQtyMilli,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get freeQtyMilli => $composableBuilder(
+    column: $table.freeQtyMilli,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get startsAt =>
+      $composableBuilder(column: $table.startsAt, builder: (column) => column);
+
+  GeneratedColumn<int> get endsAt =>
+      $composableBuilder(column: $table.endsAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isActive =>
+      $composableBuilder(column: $table.isActive, builder: (column) => column);
+}
+
+class $$OffersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OffersTable,
+          OfferRow,
+          $$OffersTableFilterComposer,
+          $$OffersTableOrderingComposer,
+          $$OffersTableAnnotationComposer,
+          $$OffersTableCreateCompanionBuilder,
+          $$OffersTableUpdateCompanionBuilder,
+          (OfferRow, BaseReferences<_$AppDatabase, $OffersTable, OfferRow>),
+          OfferRow,
+          PrefetchHooks Function()
+        > {
+  $$OffersTableTableManager(_$AppDatabase db, $OffersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OffersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OffersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OffersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int?> deletedAt = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> targetType = const Value.absent(),
+                Value<String> targetId = const Value.absent(),
+                Value<String?> branchId = const Value.absent(),
+                Value<int> discountBp = const Value.absent(),
+                Value<int> discountAmountPiastres = const Value.absent(),
+                Value<int> buyQtyMilli = const Value.absent(),
+                Value<int> freeQtyMilli = const Value.absent(),
+                Value<int> startsAt = const Value.absent(),
+                Value<int> endsAt = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OffersCompanion(
+                id: id,
+                revision: revision,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                name: name,
+                kind: kind,
+                targetType: targetType,
+                targetId: targetId,
+                branchId: branchId,
+                discountBp: discountBp,
+                discountAmountPiastres: discountAmountPiastres,
+                buyQtyMilli: buyQtyMilli,
+                freeQtyMilli: freeQtyMilli,
+                startsAt: startsAt,
+                endsAt: endsAt,
+                isActive: isActive,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required int revision,
+                required int createdAt,
+                required int updatedAt,
+                Value<int?> deletedAt = const Value.absent(),
+                required String name,
+                required String kind,
+                required String targetType,
+                required String targetId,
+                Value<String?> branchId = const Value.absent(),
+                Value<int> discountBp = const Value.absent(),
+                Value<int> discountAmountPiastres = const Value.absent(),
+                Value<int> buyQtyMilli = const Value.absent(),
+                Value<int> freeQtyMilli = const Value.absent(),
+                required int startsAt,
+                required int endsAt,
+                Value<bool> isActive = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OffersCompanion.insert(
+                id: id,
+                revision: revision,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                name: name,
+                kind: kind,
+                targetType: targetType,
+                targetId: targetId,
+                branchId: branchId,
+                discountBp: discountBp,
+                discountAmountPiastres: discountAmountPiastres,
+                buyQtyMilli: buyQtyMilli,
+                freeQtyMilli: freeQtyMilli,
+                startsAt: startsAt,
+                endsAt: endsAt,
+                isActive: isActive,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$OffersTable, OfferRow>(table),
+                  BaseReferences<_$AppDatabase, $OffersTable, OfferRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OffersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OffersTable,
+      OfferRow,
+      $$OffersTableFilterComposer,
+      $$OffersTableOrderingComposer,
+      $$OffersTableAnnotationComposer,
+      $$OffersTableCreateCompanionBuilder,
+      $$OffersTableUpdateCompanionBuilder,
+      (OfferRow, BaseReferences<_$AppDatabase, $OffersTable, OfferRow>),
+      OfferRow,
+      PrefetchHooks Function()
+    >;
 typedef $$ShiftsTableCreateCompanionBuilder = ShiftsCompanion Function({
   required String id,
   required String branchId,
@@ -40776,6 +42213,8 @@ class $AppDatabaseManager {
       $$SalesTableTableManager(_db, _db.sales);
   $$SaleReturnsTableTableManager get saleReturns =>
       $$SaleReturnsTableTableManager(_db, _db.saleReturns);
+  $$OffersTableTableManager get offers =>
+      $$OffersTableTableManager(_db, _db.offers);
   $$ShiftsTableTableManager get shifts =>
       $$ShiftsTableTableManager(_db, _db.shifts);
   $$ShiftClosesTableTableManager get shiftCloses =>

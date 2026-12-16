@@ -61,6 +61,7 @@ void main() {
           'purchase_returns',
           'sales',
           'sale_returns',
+          'offers',
           'shifts',
           'shift_closes',
           'cash_movements',
@@ -71,7 +72,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 10);
+      expect(db.schemaVersion, 11);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '

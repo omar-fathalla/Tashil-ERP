@@ -624,6 +624,12 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      match /offers/{id} {
+        allow read: if superAdmin()
+          || (tenantOk(cid) && callerActive(cid) && hasModule('pos'));
+        allow write: if false;
+      }
+
       // ---- Cash Shifts (`hasModule('cash_shifts')`) ----
 
       match /shifts/{id} {

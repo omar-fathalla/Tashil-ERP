@@ -545,4 +545,171 @@ describe("POS sales & saleReturns via syncPush (Auth + Firestore + Functions Emu
       reason: "sale_already_voided",
     });
   });
+
+  it("persists immutable offer revisions on upsertMaster and accepts offline sales against stale/deleted revisions with audit flag (TAS2-38)", async () => {
+    const db = getFirestore();
+    const offerId = ulids.next();
+    const nowMs = Date.now();
+    const startsAt = nowMs - 60_000;
+    const endsAt = nowMs + 3_600_000;
+
+    // 1) Create offer rev 1 (10% off prodId)
+    const createOfferRes = await callFunction<{ revision: number }>(
+      "upsertMaster",
+      {
+        collection: "offers",
+        id: offerId,
+        expectedRevision: 0,
+        data: {
+          name: "عرض 10%",
+          kind: "percent",
+          targetType: "product",
+          targetId: prodId,
+          discountBp: 1000,
+          startsAt,
+          endsAt,
+          isActive: true,
+        },
+      },
+      ownerToken
+    );
+    expect(createOfferRes.status).toBe(200);
+    expect(createOfferRes.result?.revision).toBe(1);
+
+    const rev1Snap = await db
+      .doc(`companies/${companyId}/offers/${offerId}/revisions/1`)
+      .get();
+    expect(rev1Snap.exists).toBe(true);
+    expect(rev1Snap.data()).toMatchObject({
+      id: offerId,
+      revision: 1,
+      discountBp: 1000,
+      isActive: true,
+      deletedAt: null,
+    });
+
+    // 2) Edit offer -> rev 2 (5% off), then soft-delete -> rev 3
+    const editOfferRes = await callFunction<{ revision: number }>(
+      "upsertMaster",
+      {
+        collection: "offers",
+        id: offerId,
+        expectedRevision: 1,
+        data: {
+          name: "عرض 5%",
+          kind: "percent",
+          targetType: "product",
+          targetId: prodId,
+          discountBp: 500,
+          startsAt,
+          endsAt,
+          isActive: true,
+        },
+      },
+      ownerToken
+    );
+    expect(editOfferRes.status).toBe(200);
+    expect(editOfferRes.result?.revision).toBe(2);
+
+    const delOfferRes = await callFunction<{ revision: number }>(
+      "upsertMaster",
+      {
+        collection: "offers",
+        id: offerId,
+        expectedRevision: 2,
+        delete: true,
+      },
+      ownerToken
+    );
+    expect(delOfferRes.status).toBe(200);
+    expect(delOfferRes.result?.revision).toBe(3);
+
+    // Revision 1 snapshot remains immutable; revision 3 records deletion
+    expect(
+      (
+        await db
+          .doc(`companies/${companyId}/offers/${offerId}/revisions/1`)
+          .get()
+      ).data()?.discountBp
+    ).toBe(1000);
+    const rev3Data = (
+      await db
+        .doc(`companies/${companyId}/offers/${offerId}/revisions/3`)
+        .get()
+    ).data();
+    expect(rev3Data?.isActive).toBe(false);
+    expect(rev3Data?.deletedAt).not.toBeNull();
+
+    // 3) Offline cashier sale committed with rev 1 (10% off 11400 = 1140)
+    //    arrives after offer was edited & deleted -> ACCEPTED with stale flag + audit log!
+    const offlineSaleId = ulids.next();
+    const offlineSaleRes = await pushDoc(
+      "sales",
+      "sale",
+      {
+        invoiceNo: `${devicePrefix}-20261216-0010`,
+        createdBy: cashierMemberId,
+        cashierMemberId,
+        customerId: "00000000000000000000000000",
+        customerName: "عميل نقدي",
+        pricesIncludeVat: true,
+        subTotal: 11400,
+        discount: 1140,
+        invoiceDiscount: 0,
+        tax: 0,
+        total: 10260,
+        paidTotal: 10260,
+        changeDue: 0,
+        items: [
+          {
+            lineNo: 1,
+            productId: prodId,
+            productName: "لبن 1 لتر",
+            unitName: "قطعة",
+            unitFactorMilli: 1000,
+            quantityMilli: 1000,
+            baseQuantityMilli: 1000,
+            unitPrice: 11400,
+            unitCost: 8000,
+            costPrice: 8000,
+            priceOverridden: false,
+            lineDiscount: 1140,
+            offerId,
+            offerName: "عرض 10%",
+            offerDiscount: 1140,
+            offerRevision: 1,
+            vatRateBp: 0,
+            lineGross: 11400,
+            lineNet: 10260,
+            lineTax: 0,
+            lineTotal: 10260,
+            trackStock: true,
+          },
+        ],
+        payments: [{ lineNo: 1, method: "cash", amount: 10260 }],
+      },
+      offlineSaleId
+    );
+    expect(offlineSaleRes.status).toBe(200);
+    expect(offlineSaleRes.result?.results[0]?.status).toBe("created");
+    expect(offlineSaleRes.result?.results[0]?.flags).toContain(
+      "stale_offer_revision"
+    );
+
+    const saleSnap = await db
+      .doc(`companies/${companyId}/sales/${offlineSaleId}`)
+      .get();
+    expect(saleSnap.exists).toBe(true);
+    expect(saleSnap.data()?.offerVerification).toBe("stale");
+
+    const auditSnap = await db
+      .collection(`companies/${companyId}/auditLogs`)
+      .where("entityId", "==", offlineSaleId)
+      .where("action", "==", "sale.offer_review_flag")
+      .get();
+    expect(auditSnap.size).toBe(1);
+    expect(auditSnap.docs[0]?.data()?.flags).toContain(
+      "stale_offer_revision"
+    );
+  });
 });

@@ -22,7 +22,9 @@ import 'package:tashil_erp/features/catalog/domain/catalog_models.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/parties/presentation/party_picker_sheet.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
+import 'package:tashil_erp/features/pos/domain/offer_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
+import 'package:tashil_erp/features/pos/presentation/offers_screen.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_held_carts_sheet.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_invoice_discount_sheet.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_line_editor_sheet.dart';
@@ -274,11 +276,16 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
     final canOverridePrice = ref.read(canOverridePricePosProvider);
     final canDiscount = ref.read(canDiscountPosProvider);
+    final member = ref.read(memberSessionProvider).activeMember;
     final role = ref.read(activeMemberRoleProvider).value;
-    final maxDiscountBp = role?.isOwner == true
+    final maxDiscountBp =
+        (member?.roleId == SystemRoleId.owner || role?.isOwner == true)
         ? 10000
         : (role?.maxDiscountBp ?? 0);
     final cart = ref.read(posCartProvider);
+    final activeOffers =
+        ref.read(activeOffersProvider).value ?? const <ScheduledOffer>[];
+    final nowMs = ref.read(clockProvider)().toUtc().millisecondsSinceEpoch;
 
     final result = await showModalBottomSheet<PosLineEditorResult>(
       context: context,
@@ -291,6 +298,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         canOverridePrice: canOverridePrice,
         canDiscount: canDiscount,
         maxDiscountBp: maxDiscountBp,
+        activeOffers: activeOffers,
+        nowMs: nowMs,
+        branchId: _activeBranchId,
         onRequestPriceOverride: () => _requestOverride(
           permission: AppPermission.posPriceOverride,
           action: 'sale.price_override',
@@ -338,8 +348,10 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     }
 
     final canDiscount = ref.read(canDiscountPosProvider);
+    final member = ref.read(memberSessionProvider).activeMember;
     final role = ref.read(activeMemberRoleProvider).value;
-    final maxDiscountBp = role?.isOwner == true
+    final maxDiscountBp =
+        (member?.roleId == SystemRoleId.owner || role?.isOwner == true)
         ? 10000
         : (role?.maxDiscountBp ?? 0);
 
@@ -493,6 +505,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Keep scheduled offers stream active while on POS so automatic cart
+    // discounts update live (`TAS2-38`).
+    ref.watch(activeOffersProvider);
     final cart = ref.watch(posCartProvider);
     final totals = cart.totals;
     final canSell = ref.watch(canSellPosProvider);
@@ -546,6 +561,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                         builder: (_) => const ShiftScreen(),
                       ),
                     );
+                  case 'offers':
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const OffersScreen(),
+                      ),
+                    );
                   case 'discount':
                     unawaited(_openInvoiceDiscountSheet());
                   case 'hold':
@@ -562,6 +583,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.point_of_sale_outlined),
                     title: Text('الوردية والدرج'),
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'offers',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.local_offer_outlined),
+                    title: Text('العروض والخصومات'),
                   ),
                 ),
                 PopupMenuItem<String>(
@@ -984,6 +1014,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     label: 'المجموع الفرعي',
                     piastres: totals.subTotal,
                   ),
+                  if (cart.totalOfferDiscount > 0)
+                    _CartSummaryRow(
+                      label: 'خصم العروض التلقائية',
+                      piastres: -cart.totalOfferDiscount,
+                      valueColor: scheme.primary,
+                    ),
                   if (totals.discount > 0)
                     _CartSummaryRow(
                       label: 'إجمالي الخصم',
@@ -1242,6 +1278,29 @@ class _PosCartLineRow extends StatelessWidget {
                             'سعر معدّل',
                             style: text.labelSmall?.copyWith(
                               color: scheme.tertiary,
+                            ),
+                          ),
+                        if (line.hasOffer)
+                          Container(
+                            key: Key('pos_cart_line_offer_${line.lineKey}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TashilSpacing.xs,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(
+                                TashilRadius.small,
+                              ),
+                            ),
+                            child: Text(
+                              'عرض: ${line.offerName ?? ''} '
+                              '(-${Money.amount(line.offerDiscount)})',
+                              style: text.labelSmall?.copyWith(
+                                color: scheme.onSecondaryContainer,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         if (line.lineDiscount > 0)

@@ -52,6 +52,7 @@ export const MASTER_COLLECTIONS = [
   "customers",
   "suppliers",
   "expenseCategories",
+  "offers",
 ] as const;
 
 export type MasterCollection = (typeof MASTER_COLLECTIONS)[number];
@@ -112,6 +113,11 @@ export const MASTER_COLLECTION_SPECS: Readonly<
   },
   expenseCategories: {
     permission: PERMISSIONS.expensesCreate,
+    allowTombstone: true,
+    idKind: "ulid",
+  },
+  offers: {
+    permission: PERMISSIONS.productsPriceChange,
     allowTombstone: true,
     idKind: "ulid",
   },
@@ -233,6 +239,23 @@ const SupplierDataSchema = z
 const ExpenseCategoryDataSchema = z
   .object({
     name: nonEmptyStr(120),
+    isActive: z.boolean().default(true),
+  })
+  .strict();
+
+const OfferDataSchema = z
+  .object({
+    name: nonEmptyStr(160),
+    kind: z.enum(["percent", "fixed_amount", "buy_x_get_y"]),
+    targetType: z.enum(["product", "category"]),
+    targetId: ulidSchema,
+    branchId: ulidSchema.nullable().optional(),
+    discountBp: z.number().int().min(0).max(10000).default(0),
+    discountAmountPiastres: z.number().int().min(0).default(0),
+    buyQtyMilli: z.number().int().min(0).default(0),
+    freeQtyMilli: z.number().int().min(0).default(0),
+    startsAt: z.number().int().positive(),
+    endsAt: z.number().int().positive(),
     isActive: z.boolean().default(true),
   })
   .strict();
@@ -364,6 +387,7 @@ function validateCollectionPayload(
     customers: CustomerDataSchema,
     suppliers: SupplierDataSchema,
     expenseCategories: ExpenseCategoryDataSchema,
+    offers: OfferDataSchema,
   };
 
   const parsed = schemaMap[collection].safeParse(data);
@@ -506,6 +530,69 @@ function validateCollectionPayload(
     };
   }
 
+  if (collection === "offers") {
+    const startsAt = normalized.startsAt as number;
+    const endsAt = normalized.endsAt as number;
+    if (endsAt <= startsAt) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Offer 'endsAt' must be strictly greater than 'startsAt'."
+      );
+    }
+    const kind = normalized.kind as string;
+    const discountBp = (normalized.discountBp as number) ?? 0;
+    const discountAmountPiastres =
+      (normalized.discountAmountPiastres as number) ?? 0;
+    const buyQtyMilli = (normalized.buyQtyMilli as number) ?? 0;
+    const freeQtyMilli = (normalized.freeQtyMilli as number) ?? 0;
+    if (kind === "percent") {
+      if (discountBp < 1 || discountBp > 10000) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Percent offer requires 'discountBp' between 1 and 10000."
+        );
+      }
+      return {
+        ...normalized,
+        branchId: (normalized.branchId as string | null | undefined) ?? null,
+        discountBp,
+        discountAmountPiastres: 0,
+        buyQtyMilli: 0,
+        freeQtyMilli: 0,
+      };
+    }
+    if (kind === "fixed_amount") {
+      if (discountAmountPiastres < 1) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Fixed-amount offer requires 'discountAmountPiastres' >= 1."
+        );
+      }
+      return {
+        ...normalized,
+        branchId: (normalized.branchId as string | null | undefined) ?? null,
+        discountBp: 0,
+        discountAmountPiastres,
+        buyQtyMilli: 0,
+        freeQtyMilli: 0,
+      };
+    }
+    if (buyQtyMilli < 1 || freeQtyMilli < 1) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Buy-X-Get-Y offer requires positive 'buyQtyMilli' and 'freeQtyMilli'."
+      );
+    }
+    return {
+      ...normalized,
+      branchId: (normalized.branchId as string | null | undefined) ?? null,
+      discountBp: 0,
+      discountAmountPiastres: 0,
+      buyQtyMilli,
+      freeQtyMilli,
+    };
+  }
+
   return normalized;
 }
 
@@ -592,6 +679,40 @@ export function enforceSecondaryMasterGuards(options: {
           "permission-denied",
           "Caller cannot modify branch prices outside their assigned branch scope."
         );
+      }
+    }
+    if (collection === "offers") {
+      if (existingData !== undefined) {
+        const existingBranchId =
+          typeof existingData.branchId === "string" &&
+          existingData.branchId.trim().length > 0
+            ? existingData.branchId.trim()
+            : null;
+        if (
+          existingBranchId === null ||
+          !caller.branchIds.includes(existingBranchId)
+        ) {
+          throw new HttpsError(
+            "permission-denied",
+            "Branch-scoped caller cannot modify company-wide or out-of-scope offers."
+          );
+        }
+      }
+      if (!isDelete) {
+        const incomingBranchId =
+          typeof incomingData?.branchId === "string" &&
+          incomingData.branchId.trim().length > 0
+            ? incomingData.branchId.trim()
+            : null;
+        if (
+          incomingBranchId === null ||
+          !caller.branchIds.includes(incomingBranchId)
+        ) {
+          throw new HttpsError(
+            "permission-denied",
+            "Branch-scoped caller cannot create or reassign company-wide or out-of-scope offers."
+          );
+        }
       }
     }
   }

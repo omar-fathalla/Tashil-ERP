@@ -1,8 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tashil_erp/core/auth/device_activation_provider.dart';
+import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
 import 'package:tashil_erp/core/scanning/scale_barcode_parser.dart';
 import 'package:tashil_erp/core/scanning/scanner_input.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
+import 'package:tashil_erp/features/pos/domain/offer_engine.dart';
+import 'package:tashil_erp/features/pos/domain/offer_models.dart';
+import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/products/data/product_search_repository.dart';
 import 'package:tashil_erp/features/products/domain/product_search_models.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_provider.dart';
@@ -20,6 +25,9 @@ import 'package:tashil_erp/features/settings/presentation/settings_provider.dart
 ///   never exceeds `lineGross` and `invoiceDiscount` never exceeds
 ///   `preNetTotal`.
 class PosCartController extends Notifier<PosCartState> {
+  List<ScheduledOffer> _activeOffers = const <ScheduledOffer>[];
+  String? _activeBranchId;
+
   @override
   PosCartState build() {
     // Keep VAT settings in sync with the company profile without resetting
@@ -33,11 +41,43 @@ class PosCartController extends Notifier<PosCartState> {
       );
     });
 
+    // Keep scheduled offers & branch context in sync so automatic offers
+    // recalculate immediately on the live cart (`TAS2-38`).
+    ref.listen(activeOffersProvider, (_, next) {
+      final offers = next.value;
+      if (offers == null) return;
+      syncOffers(offers);
+    });
+    ref.listen(deviceActivationProvider, (_, next) {
+      final nextBranch = next.identity?.branchId;
+      if (nextBranch == _activeBranchId) return;
+      _activeBranchId = nextBranch;
+      if (state.isNotEmpty) {
+        state = _normalizeState(state);
+      }
+    });
+
+    _activeOffers =
+        ref.read(activeOffersProvider).value ?? const <ScheduledOffer>[];
+    _activeBranchId = ref.read(deviceActivationProvider).identity?.branchId;
+
     final initialProfile = ref.read(companyProfileProvider).value;
     return PosCartState(
       pricesIncludeVat: initialProfile?.pricesIncludeVat ?? true,
       defaultVatRateBp: initialProfile?.defaultVatRateBp ?? 1400,
     );
+  }
+
+  /// Updates the active scheduled offers list and re-evaluates automatic
+  /// discounts on every line in the cart (`TAS2-38`).
+  void syncOffers(List<ScheduledOffer> offers, {String? branchId}) {
+    _activeOffers = List<ScheduledOffer>.unmodifiable(offers);
+    if (branchId != null) {
+      _activeBranchId = branchId;
+    }
+    if (state.isNotEmpty) {
+      state = _normalizeState(state);
+    }
   }
 
   /// Updates the active cart's VAT preview mode when company settings load or
@@ -65,6 +105,7 @@ class PosCartController extends Notifier<PosCartState> {
     int? scaleLabelPricePiastres,
     String? scannedBarcodeOverride,
     int? vatRateBpOverride,
+    String? categoryIdOverride,
     bool allowNegativeStock = true,
   }) {
     final isScalePrice =
@@ -89,6 +130,7 @@ class PosCartController extends Notifier<PosCartState> {
     if (existingIdx != -1) {
       final current = updatedLines[existingIdx];
       resultLine = current.copyWith(
+        categoryId: categoryIdOverride ?? hit.categoryId ?? current.categoryId,
         quantityMilli: current.quantityMilli + deltaMilli,
         scaleLabelPricePiastres: isScalePrice
             ? (current.scaleLabelPricePiastres ?? 0) + scaleLabelPricePiastres
@@ -106,6 +148,7 @@ class PosCartController extends Notifier<PosCartState> {
       resultLine = PosCartLine(
         productId: hit.productId,
         productName: hit.name,
+        categoryId: categoryIdOverride ?? hit.categoryId,
         productUnitId: hit.matchedUnitId,
         barcode: scannedBarcodeOverride ?? hit.matchedBarcode,
         unitName: hit.displayUnitName,
@@ -128,10 +171,14 @@ class PosCartController extends Notifier<PosCartState> {
     }
 
     state = _normalizeState(state.copyWith(lines: updatedLines));
+    final normalizedLine = state.lines.firstWhere(
+      (l) => l.lineKey == resultLine.lineKey,
+      orElse: () => resultLine,
+    );
     return PosCartAddResult(
-      line: resultLine,
+      line: normalizedLine,
       incrementedExisting: incremented,
-      stockWarning: resultLine.exceedsAvailableStock,
+      stockWarning: normalizedLine.exceedsAvailableStock,
     );
   }
 
@@ -151,6 +198,7 @@ class PosCartController extends Notifier<PosCartState> {
       hit,
       quantityMilliOverride: quantityMilliOverride,
       vatRateBpOverride: details?.vatRateBp,
+      categoryIdOverride: details?.summary.categoryId,
       allowNegativeStock: details?.allowNegativeStock ?? true,
     );
   }
@@ -220,6 +268,7 @@ class PosCartController extends Notifier<PosCartState> {
       scaleLabelPricePiastres: scaleLabelPricePiastres,
       scannedBarcodeOverride: usedScale ? event.normalizedCode : null,
       vatRateBpOverride: details?.vatRateBp,
+      categoryIdOverride: details?.summary.categoryId,
       allowNegativeStock: details?.allowNegativeStock ?? true,
     );
     return PosBarcodeScanResult.added(lookupCode, addResult);
@@ -455,13 +504,45 @@ class PosCartController extends Notifier<PosCartState> {
   }
 
   PosCartState _normalizeState(PosCartState next) {
-    final immutableLines = List<PosCartLine>.unmodifiable(next.lines);
+    final nowMs = ref.read(clockProvider)().toUtc().millisecondsSinceEpoch;
+    final evaluatedLines = <PosCartLine>[];
+    for (final line in next.lines) {
+      final applied = _activeOffers.isEmpty
+          ? null
+          : OfferEngine.evaluateBestOffer(
+              offers: _activeOffers,
+              productId: line.productId,
+              categoryId: line.categoryId,
+              unitPrice: line.unitPrice,
+              quantityMilli: line.quantityMilli,
+              lineGross: line.lineGross,
+              nowMs: nowMs,
+              branchId: _activeBranchId,
+            );
+      final offerDisc = applied?.discountPiastres ?? 0;
+      final maxManual = line.lineGross - offerDisc;
+      final safeManual = line.lineDiscount > maxManual
+          ? (maxManual < 0 ? 0 : maxManual)
+          : line.lineDiscount;
+      evaluatedLines.add(
+        applied != null
+            ? line.copyWith(
+                lineDiscount: safeManual,
+                offerId: applied.offerId,
+                offerName: applied.offerName,
+                offerDiscount: offerDisc,
+              )
+            : line.copyWith(lineDiscount: safeManual, clearOffer: true),
+      );
+    }
+
+    final immutableLines = List<PosCartLine>.unmodifiable(evaluatedLines);
     var normalized = next.copyWith(lines: immutableLines);
     final clampedInv = normalized.clampedInvoiceDiscount;
     if (clampedInv != normalized.invoiceDiscount) {
       normalized = normalized.copyWith(invoiceDiscount: clampedInv);
     }
-    if (!normalized.hasPriceOverride && !normalized.hasDiscount) {
+    if (!normalized.hasPriceOverride && !normalized.hasManualDiscount) {
       normalized = normalized.copyWith(clearApproval: true);
     }
     return normalized;

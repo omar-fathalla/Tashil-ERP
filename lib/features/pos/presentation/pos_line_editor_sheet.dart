@@ -6,6 +6,8 @@ import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
 import 'package:tashil_erp/features/pos/domain/cart_models.dart';
+import 'package:tashil_erp/features/pos/domain/offer_engine.dart';
+import 'package:tashil_erp/features/pos/domain/offer_models.dart';
 import 'package:tashil_erp/features/products/domain/product_form_models.dart';
 
 /// Selectable packaging/base unit option inside [PosLineEditorSheet].
@@ -87,6 +89,9 @@ class PosLineEditorSheet extends StatefulWidget {
     required this.canOverridePrice,
     required this.canDiscount,
     this.maxDiscountBp = 0,
+    this.activeOffers = const <ScheduledOffer>[],
+    this.nowMs,
+    this.branchId,
     this.onRequestPriceOverride,
     this.onRequestDiscountOverride,
   });
@@ -99,6 +104,11 @@ class PosLineEditorSheet extends StatefulWidget {
 
   /// Active member's role discount cap in basis points (`0..10000`).
   final int maxDiscountBp;
+
+  /// Active scheduled offers for live automatic discount preview (`TAS2-38`).
+  final List<ScheduledOffer> activeOffers;
+  final int? nowMs;
+  final String? branchId;
 
   /// Invoked when a member without `pos.price_override` requests manager
   /// approval to unlock unit price editing.
@@ -196,28 +206,68 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
     return roundMulDiv(price, qty, 1000);
   }
 
+  AppliedOfferResult? get _previewOffer {
+    final qty = _parsedQtyMilli;
+    final price = _parsedUnitPrice;
+    final gross = _previewGross;
+    if (qty == null || qty <= 0 || price == null || price < 0 || gross <= 0) {
+      return null;
+    }
+    if (widget.activeOffers.isEmpty) return null;
+    return OfferEngine.evaluateBestOffer(
+      offers: widget.activeOffers,
+      productId: widget.line.productId,
+      categoryId: widget.line.categoryId,
+      unitPrice: price,
+      quantityMilli: qty,
+      lineGross: gross,
+      nowMs: widget.nowMs ?? DateTime.now().toUtc().millisecondsSinceEpoch,
+      branchId: widget.branchId,
+    );
+  }
+
+  int get _previewOfferDiscount =>
+      _previewOffer?.discountPiastres ??
+      (widget.activeOffers.isEmpty ? widget.line.offerDiscount : 0);
+
+  String? get _previewOfferName =>
+      _previewOffer?.offerName ??
+      (widget.activeOffers.isEmpty ? widget.line.offerName : null);
+
+  int get _previewManualBase {
+    final base = _previewGross - _previewOfferDiscount;
+    return base < 0 ? 0 : base;
+  }
+
   int? get _parsedLineDiscountPiastres {
     if (_discountMode == PosDiscountMode.amount) {
       return Money.parsePiastres(_discountAmountController.text);
     }
     final bp = parsePercentToBp(_discountPercentController.text);
     if (bp == null) return null;
-    return discountPiastresFromBp(basePiastres: _previewGross, rateBp: bp);
+    return discountPiastresFromBp(basePiastres: _previewManualBase, rateBp: bp);
   }
 
   LinePriceResult? get _previewResult {
     final qty = _parsedQtyMilli;
     final price = _parsedUnitPrice;
-    final disc = _parsedLineDiscountPiastres;
-    if (qty == null || qty <= 0 || price == null || price < 0 || disc == null) {
+    final manualDisc = _parsedLineDiscountPiastres;
+    if (qty == null ||
+        qty <= 0 ||
+        price == null ||
+        price < 0 ||
+        manualDisc == null) {
       return null;
     }
-    final clampedDisc = disc > _previewGross ? _previewGross : disc;
+    final offerDisc = _previewOfferDiscount;
+    final totalDisc = (offerDisc + manualDisc) > _previewGross
+        ? _previewGross
+        : (offerDisc + manualDisc);
     return computeLine(
       LinePriceInput(
         unitPrice: price,
         quantityMilli: qty,
-        lineDiscount: clampedDisc,
+        lineDiscount: totalDisc,
         vatRateBp: widget.line.vatRateBp,
         lineGrossOverride: _keepsScaleLabelLock
             ? widget.line.scaleLabelPricePiastres
@@ -319,8 +369,13 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
     final gross = _keepsScaleLabelLock
         ? widget.line.scaleLabelPricePiastres!
         : roundMulDiv(unitPrice, qtyMilli, 1000);
-    if (lineDiscount > gross) {
-      setState(() => _errorText = 'الخصم لا يمكن أن يتجاوز إجمالي السطر.');
+    final offerDisc = _previewOfferDiscount;
+    final manualBase = gross - offerDisc;
+    if (lineDiscount > manualBase) {
+      setState(
+        () =>
+            _errorText = 'الخصم اليدوي لا يمكن أن يتجاوز صافي السطر بعد العرض.',
+      );
       return;
     }
 
@@ -330,7 +385,7 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
         return;
       }
       final requestedBp = discountBpFromPiastres(
-        grossPiastres: gross,
+        grossPiastres: manualBase,
         discountPiastres: lineDiscount,
       );
       final exceedsCap =
@@ -550,9 +605,58 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
                 ],
               ),
               const SizedBox(height: TashilSpacing.md),
+              if (_previewOfferDiscount > 0 && _previewOfferName != null) ...[
+                Container(
+                  key: const Key('pos_line_editor_offer_banner'),
+                  padding: const EdgeInsets.all(TashilSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: scheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(TashilRadius.medium),
+                  ),
+                  child: Row(
+                    spacing: TashilSpacing.xs,
+                    children: [
+                      Icon(
+                        Icons.local_offer_outlined,
+                        size: 18,
+                        color: scheme.onSecondaryContainer,
+                      ),
+                      Expanded(
+                        child: Text(
+                          'عرض تلقائي: $_previewOfferName '
+                          '(-${Money.format(_previewOfferDiscount)})',
+                          style: text.labelMedium?.copyWith(
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: TashilSpacing.sm),
+              ],
               Row(
                 children: [
-                  Expanded(child: Text('خصم السطر', style: text.labelLarge)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('خصم السطر اليدوي', style: text.labelLarge),
+                        if (_canEditDiscount &&
+                            !_discountUnlockedByOverride &&
+                            widget.maxDiscountBp > 0 &&
+                            widget.maxDiscountBp < 10000)
+                          Text(
+                            'الحد المسموح بدون موافقة: '
+                            '${_formatManualCapBp(widget.maxDiscountBp)}',
+                            key: const Key('pos_line_discount_cap_hint'),
+                            style: text.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(width: TashilSpacing.sm),
                   if (!_canEditDiscount &&
                       widget.onRequestDiscountOverride != null)
@@ -707,4 +811,15 @@ class _PosLineEditorSheetState extends State<PosLineEditorSheet> {
       ),
     );
   }
+}
+
+String _formatManualCapBp(int bp) {
+  final whole = bp ~/ 100;
+  final frac = bp % 100;
+  if (frac == 0) return '$whole%';
+  final fracStr = frac
+      .toString()
+      .padLeft(2, '0')
+      .replaceAll(RegExp(r'0+$'), '');
+  return '$whole.$fracStr%';
 }

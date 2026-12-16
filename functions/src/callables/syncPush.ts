@@ -34,8 +34,15 @@ import {
   validateReceivingDocumentPayload,
 } from "../core/receiving";
 import {
+  offerRevisionKey,
+  type OfferReviewFlag,
+  type OfferVerificationStatus,
+  validateSaleOffers,
+} from "../core/offers";
+import {
   authorizeSaleActor,
   authorizeSaleReturnActor,
+  computeDiscountBp,
   detectCatalogPriceOverride,
   extractScalePriceBarcodeConfig,
   isPosDocumentCollection,
@@ -267,6 +274,10 @@ export const syncPush = onCall(
               exists: boolean;
               data: Record<string, unknown>;
             } | null = null;
+            let saleOfferVerification: OfferVerificationStatus = "none";
+            let saleOfferReviewFlags: readonly OfferReviewFlag[] = [];
+            let saleOfferActorMemberId: string | null = null;
+            let saleOfferBranchId: string | null = null;
 
             // Perform ALL actor-authorization reads BEFORE any `tx.create` write
             // (Firestore transactions require all reads before all writes).
@@ -856,11 +867,35 @@ export const syncPush = onCall(
                         .filter((c): c is string => c !== null)
                     )
                   );
+                  const uniqueOfferIds = Array.from(
+                    new Set(
+                      checked.lineOfferChecks
+                        .map((l) => l.offerId)
+                        .filter((id): id is string => id !== null)
+                    )
+                  );
+                  const uniqueOfferRevisionRefs = Array.from(
+                    new Map(
+                      checked.lineOfferChecks
+                        .filter(
+                          (l) => l.offerId !== null && l.offerRevision !== null
+                        )
+                        .map((l) => [
+                          offerRevisionKey(l.offerId!, l.offerRevision!),
+                          {
+                            offerId: l.offerId!,
+                            revision: l.offerRevision!,
+                          },
+                        ])
+                    ).entries()
+                  );
                   const [
                     prodSnaps,
                     basePriceSnaps,
                     unitPriceSnaps,
                     scaleBarcodeSnaps,
+                    offerSnaps,
+                    offerRevSnaps,
                   ] = await Promise.all([
                     Promise.all(
                       uniqueProductIds.map((pid) =>
@@ -895,6 +930,24 @@ export const syncPush = onCall(
                         tx.get(
                           db.doc(
                             `companies/${claims.companyId}/productBarcodes/${code}`
+                          )
+                        )
+                      )
+                    ),
+                    Promise.all(
+                      uniqueOfferIds.map((oid) =>
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/offers/${oid}`
+                          )
+                        )
+                      )
+                    ),
+                    Promise.all(
+                      uniqueOfferRevisionRefs.map(([, ref]) =>
+                        tx.get(
+                          db.doc(
+                            `companies/${claims.companyId}/offers/${ref.offerId}/revisions/${ref.revision}`
                           )
                         )
                       )
@@ -977,13 +1030,72 @@ export const syncPush = onCall(
                     branchUnitPrices,
                   });
 
+                  const offersById = new Map<string, Record<string, unknown>>();
+                  for (let i = 0; i < uniqueOfferIds.length; i++) {
+                    const snap = offerSnaps[i];
+                    if (snap?.exists) {
+                      offersById.set(
+                        uniqueOfferIds[i]!,
+                        snap.data() as Record<string, unknown>
+                      );
+                    }
+                  }
+                  const offerRevisionsByKey = new Map<
+                    string,
+                    Record<string, unknown>
+                  >();
+                  for (let i = 0; i < uniqueOfferRevisionRefs.length; i++) {
+                    const snap = offerRevSnaps[i];
+                    if (snap?.exists) {
+                      offerRevisionsByKey.set(
+                        uniqueOfferRevisionRefs[i]![0],
+                        snap.data() as Record<string, unknown>
+                      );
+                    }
+                  }
+                  const offerCheck = validateSaleOffers({
+                    items: checked.lineOfferChecks,
+                    branchId: resolvedPosBranch,
+                    deviceTimeMs: item.deviceTime,
+                    offersById,
+                    offerRevisionsByKey,
+                    productsById,
+                  });
+                  if (!offerCheck.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: offerCheck.reason,
+                    };
+                  }
+                  saleOfferVerification = offerCheck.verification;
+                  for (const flag of offerCheck.flags) {
+                    if (!flags.includes(flag)) {
+                      flags.push(flag);
+                    }
+                  }
+                  if (offerCheck.reviewFlags.length > 0) {
+                    saleOfferReviewFlags = offerCheck.reviewFlags;
+                    saleOfferActorMemberId = actorMemberId;
+                    saleOfferBranchId = resolvedPosBranch;
+                  }
+
+                  const manualDiscount =
+                    checked.totalDiscount - offerCheck.totalOfferDiscount;
+                  const manualBase =
+                    checked.subTotal - offerCheck.totalOfferDiscount;
+                  const hasManualDiscount = manualDiscount > 0;
+                  const manualDiscountBp = hasManualDiscount
+                    ? computeDiscountBp(manualBase, manualDiscount)
+                    : 0;
+
                   const authz = authorizeSaleActor({
                     branchId: resolvedPosBranch,
                     actor: actorSnapshot,
                     approver: approverSnapshot,
                     enabledModules: enabledModulesList,
-                    hasDiscount: checked.hasDiscount,
-                    discountBp: checked.discountBp,
+                    hasDiscount: hasManualDiscount,
+                    discountBp: manualDiscountBp,
                     hasPriceOverride:
                       checked.hasPriceOverride || catalogPriceOverride,
                     hasCreditPayment: checked.hasCreditPayment,
@@ -1324,8 +1436,38 @@ export const syncPush = onCall(
             if (item.docType !== undefined) {
               docToWrite.docType = item.docType;
             }
+            if (saleOfferVerification !== "none") {
+              docToWrite.offerVerification = saleOfferVerification;
+            }
 
             tx.create(docRef, docToWrite);
+
+            if (saleOfferReviewFlags.length > 0) {
+              const auditId = nextUlid();
+              const auditRef = db.doc(
+                `companies/${claims.companyId}/auditLogs/${auditId}`
+              );
+              tx.create(auditRef, {
+                id: auditId,
+                companyId: claims.companyId,
+                branchId: saleOfferBranchId ?? claims.branchId,
+                deviceId: claims.deviceId,
+                action: "sale.offer_review_flag",
+                entityType: "sale",
+                entityId: item.docId,
+                actorMemberId: saleOfferActorMemberId,
+                offerVerification: saleOfferVerification,
+                flags: saleOfferReviewFlags.map((f) => f.flag),
+                details: {
+                  saleId: item.docId,
+                  deviceSeq: item.seq,
+                  deviceTimeMs: item.deviceTime,
+                  reviewFlags: saleOfferReviewFlags,
+                },
+                occurredAt: nowTs,
+                createdAt: nowTs,
+              });
+            }
 
             if (purchaseVoidLockToWrite) {
               tx.create(

@@ -61,6 +61,7 @@ part 'app_database.g.dart';
     PurchaseReturns,
     Sales,
     SaleReturns,
+    Offers,
     Shifts,
     ShiftCloses,
     CashMovements,
@@ -107,8 +108,10 @@ class AppDatabase extends _$AppDatabase {
   /// Version `9` (`TAS2-44`, Step 11): adds `cash_movements`.
   /// Version `10` (`TAS2-44` hardening): adds nullable
   /// `members.pin_approval_params` (public salt + iterations only, no secret).
+  /// Version `11` (`TAS2-38`, Step 11): adds `offers` scheduled promotions
+  /// reference table.
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -173,6 +176,11 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 10 && to >= 10) {
         await m.addColumn(members, members.pinApprovalParams);
+      }
+      if (from < 11 && to >= 11) {
+        await m.createTable(offers);
+        await m.createIndex(idxOffersActiveWindow);
+        await m.createIndex(idxOffersTarget);
       }
     },
     beforeOpen: (details) async {
