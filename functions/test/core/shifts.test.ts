@@ -114,6 +114,14 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
         { docId: SHIFT_ID }
       )
     ).toEqual({ ok: false, reason: "shift_denominations_total_mismatch" });
+
+    expect(
+      validateShiftDocumentPayload(
+        "shiftCloses",
+        { ...validClose, countedCash: 777, difference: -79223, denominations: { "777": 1 } },
+        { docId: SHIFT_ID }
+      )
+    ).toEqual({ ok: false, reason: "invalid_shift_denominations" });
   });
 
   it("enforces shifts.open_close permission and target shift checks", () => {

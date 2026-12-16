@@ -476,9 +476,9 @@ void main() {
       );
 
       expect(second.total, 9000);
-      // Does NOT inherit an earlier closed sale.shiftId when caller omits
-      // shiftId (matches voidSale rule in TAS2-21).
-      expect(second.shiftId, isNull);
+      // Automatically links to the active open shift (never null or closed
+      // shift, TAS2-35 AC #4).
+      expect(second.shiftId, _activeShiftId);
       // Zero-drift across cumulative partial returns.
       expect(first.total + second.total, milkLine.lineTotal);
       expect(first.tax + second.tax, milkLine.lineTax);
@@ -688,6 +688,158 @@ void main() {
         ),
       );
     });
+
+    test(
+      'enforces open shift on voids and partial returns (rejects missing or '
+      'closed shift, and auto-links active shift when shiftId is omitted)',
+      () async {
+        // Close both seeded shifts so NO shift is open on the device.
+        for (final sid in [_shiftId, _activeShiftId]) {
+          await db
+              .into(db.shiftCloses)
+              .insert(
+                ShiftClosesCompanion.insert(
+                  id: sid,
+                  branchId: _branchId,
+                  deviceId: _deviceId,
+                  deviceSeq: 0,
+                  deviceTime: _todayMs + 1000,
+                  businessDay: '20261216',
+                  createdBy: _cashierId,
+                  payloadHash: 'close_$sid',
+                  shiftId: sid,
+                  openingCash: 0,
+                  expectedCash: 0,
+                  countedCash: 0,
+                  difference: 0,
+                ),
+              );
+        }
+
+        // 1) Void with no open shift -> shift_required.
+        await expectLater(
+          service.voidSale(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _ownerId,
+            saleId: sale.id,
+            reason: 'إلغاء بدون وردية',
+          ),
+          throwsA(
+            isA<SaleException>().having(
+              (e) => e.code,
+              'code',
+              'shift_required',
+            ),
+          ),
+        );
+
+        // 2) Partial return with no open shift -> shift_required.
+        await expectLater(
+          service.createPartialReturn(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _ownerId,
+            saleId: sale.id,
+            lines: const <SaleReturnLineInput>[
+              SaleReturnLineInput(saleLineNo: 1, quantityMilli: 1000),
+            ],
+            reason: 'مرتجع بدون وردية',
+          ),
+          throwsA(
+            isA<SaleException>().having(
+              (e) => e.code,
+              'code',
+              'shift_required',
+            ),
+          ),
+        );
+
+        // 3) Void and partial return against an explicit closed shift ->
+        //    shift_closed.
+        await expectLater(
+          service.voidSale(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _ownerId,
+            saleId: sale.id,
+            shiftId: _activeShiftId,
+            reason: 'إلغاء على وردية مغلقة',
+          ),
+          throwsA(
+            isA<SaleException>().having((e) => e.code, 'code', 'shift_closed'),
+          ),
+        );
+        await expectLater(
+          service.createPartialReturn(
+            branchId: _branchId,
+            deviceId: _deviceId,
+            createdBy: _ownerId,
+            saleId: sale.id,
+            shiftId: _activeShiftId,
+            lines: const <SaleReturnLineInput>[
+              SaleReturnLineInput(saleLineNo: 1, quantityMilli: 1000),
+            ],
+            reason: 'مرتجع على وردية مغلقة',
+          ),
+          throwsA(
+            isA<SaleException>().having((e) => e.code, 'code', 'shift_closed'),
+          ),
+        );
+
+        // 4) Open a fresh shift -> omitting shiftId auto-links the open shift
+        //    for both partial return and void (on a fresh sale).
+        const freshShiftId = '01J0000000SH1FT00000000003';
+        await db
+            .into(db.shifts)
+            .insert(
+              ShiftsCompanion.insert(
+                id: freshShiftId,
+                branchId: _branchId,
+                deviceId: _deviceId,
+                deviceSeq: 0,
+                deviceTime: _todayMs + 2000,
+                businessDay: '20261216',
+                createdBy: _cashierId,
+                payloadHash: 'fresh_shift_hash',
+                cashierName: 'كريم الكاشير',
+                openingCash: 10000,
+              ),
+            );
+
+        final ret = await service.createPartialReturn(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _ownerId,
+          saleId: sale.id,
+          lines: const <SaleReturnLineInput>[
+            SaleReturnLineInput(saleLineNo: 1, quantityMilli: 1000),
+          ],
+          reason: 'مرتجع مع وردية مفتوحة',
+        );
+        expect(ret.shiftId, freshShiftId);
+
+        final freshSale = await service.commitSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _cashierId,
+          lines: const <SaleLineInput>[
+            SaleLineInput(productId: _prodMilk, quantityMilli: 1000),
+          ],
+          payments: const <SalePaymentInput>[
+            SalePaymentInput(method: SalePaymentMethod.cash, amount: 4500),
+          ],
+        );
+        final voided = await service.voidSale(
+          branchId: _branchId,
+          deviceId: _deviceId,
+          createdBy: _ownerId,
+          saleId: freshSale.id,
+          reason: 'إلغاء مع وردية مفتوحة',
+        );
+        expect(voided.shiftId, freshShiftId);
+      },
+    );
 
     test(
       'buildSaleReturnReceiptDocument formats 58mm return & copy receipts',
@@ -1090,6 +1242,74 @@ void main() {
           find.byKey(const Key('sale_detail_return_button')),
           findsNothing,
         );
+      },
+    );
+
+    testWidgets(
+      'void and partial return entry points prompt OpenShiftSheet when no '
+      'shift is open',
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(Duration.zero);
+          await db.close();
+        });
+        final seeded = await _seedDb(db);
+        // Close both seeded shifts so no shift is open.
+        for (final sid in [_shiftId, _activeShiftId]) {
+          await db
+              .into(db.shiftCloses)
+              .insert(
+                ShiftClosesCompanion.insert(
+                  id: sid,
+                  branchId: _branchId,
+                  deviceId: _deviceId,
+                  deviceSeq: 0,
+                  deviceTime: _todayMs + 1000,
+                  businessDay: '20261216',
+                  createdBy: _cashierId,
+                  payloadHash: 'close_$sid',
+                  shiftId: sid,
+                  openingCash: 0,
+                  expectedCash: 0,
+                  countedCash: 0,
+                  difference: 0,
+                ),
+              );
+        }
+
+        final printer = FakeReceiptPrinter();
+        final renderer = _StubReceiptRenderer();
+        await _pumpHistoryApp(
+          tester,
+          db: db,
+          activeMember: seeded.owner,
+          allMembers: [seeded.owner, seeded.cashier],
+          roles: seeded.roles,
+          printer: printer,
+          renderer: renderer,
+        );
+
+        await tester.tap(
+          find.byKey(Key('sale_history_card_${seeded.sale.id}')),
+        );
+        await tester.pumpAndSettle();
+
+        // Tapping "مرتجع جزئي" with no open shift opens OpenShiftSheet.
+        await tester.tap(find.byKey(const Key('sale_detail_return_button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('open_shift_sheet')), findsOneWidget);
+
+        // Dismiss OpenShiftSheet without opening -> tapping "إلغاء فاتورة"
+        // also opens OpenShiftSheet.
+        Navigator.of(tester.element(find.byKey(const Key('open_shift_sheet'))))
+            .pop();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('sale_detail_void_button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('open_shift_sheet')), findsOneWidget);
       },
     );
   });

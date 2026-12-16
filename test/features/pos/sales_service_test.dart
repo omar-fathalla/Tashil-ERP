@@ -927,8 +927,47 @@ void main() {
       expect(splitSale.paidTotal, 11000);
       expect(splitSale.changeDue, 500);
 
+      // Close the original shift and open a new active shift on the device so
+      // voidSale links to the CURRENT open shift (never the closed shift!).
+      const nextOpenShiftId = '01J0000000SH1FT00000000002';
+      await db
+          .into(db.shiftCloses)
+          .insert(
+            ShiftClosesCompanion.insert(
+              id: closedShiftId,
+              branchId: _branchId,
+              deviceId: _deviceId,
+              deviceSeq: 0,
+              deviceTime: _day1Ms + 1000,
+              businessDay: '20261216',
+              createdBy: _cashierId,
+              payloadHash: 'seed_close_hash',
+              shiftId: closedShiftId,
+              openingCash: 0,
+              expectedCash: 4500,
+              countedCash: 4500,
+              difference: 0,
+            ),
+          );
+      await db
+          .into(db.shifts)
+          .insert(
+            ShiftsCompanion.insert(
+              id: nextOpenShiftId,
+              branchId: _branchId,
+              deviceId: _deviceId,
+              deviceSeq: 0,
+              deviceTime: _day1Ms + 2000,
+              businessDay: '20261216',
+              createdBy: _cashierId,
+              payloadHash: 'seed_shift_hash_2',
+              cashierName: 'كاشير',
+              openingCash: 0,
+            ),
+          );
+
       // Void mirrors exact net split: 6000 card + 4500 cash (5000 - 500 change)
-      // == 10500 total, and does NOT inherit the original closed shiftId!
+      // == 10500 total, and links to the active open shift (never closed).
       final splitVoid = await service.voidSale(
         branchId: _branchId,
         deviceId: _deviceId,
@@ -937,7 +976,8 @@ void main() {
         reason: 'إلغاء فاتورة مقسمة',
       );
       expect(splitVoid.returnNo, 'D7-20261216-R-0002');
-      expect(splitVoid.shiftId, isNull);
+      expect(splitVoid.shiftId, nextOpenShiftId);
+      expect(splitVoid.shiftId, isNot(closedShiftId));
       expect(splitVoid.refunds, hasLength(2));
       expect(splitVoid.refunds[0].method, SalePaymentMethod.card);
       expect(splitVoid.refunds[0].amount, 6000);

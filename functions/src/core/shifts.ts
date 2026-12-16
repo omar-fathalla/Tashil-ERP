@@ -7,6 +7,17 @@ const ulidSchema = z.string().refine(isValidUlid, "invalid_ulid");
 const nonNegInt = z.number().int().nonnegative().safe();
 const signedInt = z.number().int().safe();
 
+/** Standard Egyptian banknotes in piastres (matches `kEgyptianBanknotesPiastres`). */
+const ALLOWED_EGYPTIAN_BANKNOTE_KEYS = new Set<string>([
+  "20000",
+  "10000",
+  "5000",
+  "2000",
+  "1000",
+  "500",
+  "100",
+]);
+
 /**
  * Canonical `shifts/{shiftId}` open document payload (`TAS2-35`,
  * `core-schema §1.7`).
@@ -122,13 +133,10 @@ export function validateShiftDocumentPayload(
   if (data.denominations && Object.keys(data.denominations).length > 0) {
     let denomSum = 0;
     for (const [key, count] of Object.entries(data.denominations)) {
-      if (!/^[1-9]\d*$/.test(key)) {
+      if (!ALLOWED_EGYPTIAN_BANKNOTE_KEYS.has(key)) {
         return { ok: false, reason: "invalid_shift_denominations" };
       }
       const denom = Number(key);
-      if (!Number.isSafeInteger(denom) || denom <= 0) {
-        return { ok: false, reason: "invalid_shift_denominations" };
-      }
       denomSum += denom * count;
     }
     if (denomSum !== data.countedCash) {

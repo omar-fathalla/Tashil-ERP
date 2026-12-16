@@ -980,6 +980,13 @@ class SalesService {
         );
       }
 
+      // 1b) Enforce an active, open shift on this device (`TAS2-35` AC #4).
+      final resolvedShiftId = await _resolveOpenShiftId(
+        explicitShiftId: cleanShiftId,
+        branchId: branchId,
+        deviceId: deviceId,
+      );
+
       // 2) Load target sale and enforce sync status + no active prior void or
       //    partial return.
       final saleRow = await (_db.select(
@@ -1094,7 +1101,7 @@ class SalesService {
             'deviceTime': env.deviceTimeMs,
             'businessDay': env.businessDay,
             'createdBy': env.createdBy,
-            'shiftId': cleanShiftId,
+            'shiftId': resolvedShiftId,
             'kind': SaleReturnKind.voidSale.code,
             'restock': restock,
             'customerId': sale.customerId,
@@ -1131,7 +1138,7 @@ class SalesService {
                   returnNo: returnNo,
                   saleId: sale.id,
                   invoiceNo: sale.invoiceNo,
-                  shiftId: Value(cleanShiftId),
+                  shiftId: Value(resolvedShiftId),
                   kind: SaleReturnKind.voidSale.code,
                   restock: Value(restock),
                   customerId: Value(sale.customerId),
@@ -1160,7 +1167,7 @@ class SalesService {
             deviceTimeMs: meta.deviceTimeMs,
             businessDay: meta.businessDay,
             createdBy: meta.createdBy,
-            shiftId: cleanShiftId,
+            shiftId: resolvedShiftId,
             kind: SaleReturnKind.voidSale,
             restock: restock,
             customerId: sale.customerId,
@@ -1303,14 +1310,12 @@ class SalesService {
         );
       }
 
-      // 1b) If linked to a shift, verify that shift is open on this device.
-      if (cleanShiftId != null) {
-        await _resolveOpenShiftId(
-          explicitShiftId: cleanShiftId,
-          branchId: branchId,
-          deviceId: deviceId,
-        );
-      }
+      // 1b) Enforce an active, open shift on this device (`TAS2-35` AC #4).
+      final resolvedShiftId = await _resolveOpenShiftId(
+        explicitShiftId: cleanShiftId,
+        branchId: branchId,
+        deviceId: deviceId,
+      );
 
       // 2) Load target sale and enforce branch, sync status, and not voided.
       final saleRow = await (_db.select(
@@ -1446,7 +1451,7 @@ class SalesService {
             'deviceTime': env.deviceTimeMs,
             'businessDay': env.businessDay,
             'createdBy': env.createdBy,
-            'shiftId': cleanShiftId,
+            'shiftId': resolvedShiftId,
             'kind': SaleReturnKind.partialReturn.code,
             'restock': restock,
             'customerId': sale.customerId,
@@ -1483,7 +1488,7 @@ class SalesService {
                   returnNo: returnNo,
                   saleId: sale.id,
                   invoiceNo: sale.invoiceNo,
-                  shiftId: Value(cleanShiftId),
+                  shiftId: Value(resolvedShiftId),
                   kind: SaleReturnKind.partialReturn.code,
                   restock: Value(restock),
                   customerId: Value(sale.customerId),
@@ -1512,7 +1517,7 @@ class SalesService {
             deviceTimeMs: meta.deviceTimeMs,
             businessDay: meta.businessDay,
             createdBy: meta.createdBy,
-            shiftId: cleanShiftId,
+            shiftId: resolvedShiftId,
             kind: SaleReturnKind.partialReturn,
             restock: restock,
             customerId: sale.customerId,
