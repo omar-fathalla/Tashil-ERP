@@ -279,7 +279,7 @@ void main() {
       expect(original.storeName, 'ماركت تسهيل');
       expect(original.storeSubtitle, contains('فرع المعادي'));
       expect(original.storeSubtitle, contains('123-456-789'));
-      expect(original.storeSubtitle, isNot(contains('نسخة')));
+      expect(original.bannerText, isNull);
       expect(original.invoiceNo, 'D1-20261216-0001');
       expect(original.cashierName, 'كريم الكاشير');
       expect(original.lines, hasLength(1));
@@ -287,6 +287,7 @@ void main() {
       expect(original.subtotalPiastres, 15000);
       expect(original.discountPiastres, 1000);
       expect(original.vatPiastres, 1719);
+      expect(original.vatLabel, 'يشمل ضريبة ق.م');
       expect(original.totalPiastres, 14000);
       expect(original.paidPiastres, 20000);
       expect(original.changePiastres, 6000);
@@ -300,7 +301,7 @@ void main() {
         cashierName: 'كريم الكاشير',
         isCopy: true,
       );
-      expect(copy.storeSubtitle, contains('نسخة إيصال'));
+      expect(copy.bannerText, 'نسخة');
     });
   });
 }

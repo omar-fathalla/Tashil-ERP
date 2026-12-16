@@ -87,8 +87,10 @@ class ReceiptPreview extends StatelessWidget {
     this.storeSubtitle,
     this.cashierName,
     this.vatPiastres,
+    this.vatLabel = 'يشمل ضريبة ق.م',
     this.paidPiastres,
     this.changePiastres,
+    this.bannerText,
     this.qrData,
     this.qrCaption = 'امسح للتحقق من الفاتورة',
   });
@@ -106,8 +108,10 @@ class ReceiptPreview extends StatelessWidget {
   final String? storeSubtitle;
   final String? cashierName;
   final int? vatPiastres;
+  final String vatLabel;
   final int? paidPiastres;
   final int? changePiastres;
+  final String? bannerText;
   final String? qrData;
   final String qrCaption;
 
@@ -161,6 +165,26 @@ class ReceiptPreview extends StatelessWidget {
             ),
             if (storeSubtitle != null && storeSubtitle!.isNotEmpty)
               Text(storeSubtitle!, textAlign: TextAlign.center, style: small),
+            if (bannerText != null && bannerText!.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Container(
+                key: const Key('receipt_copy_banner'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  border: Border.all(width: 2),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '*** ${bannerText!.trim()} ***',
+                  textAlign: TextAlign.center,
+                  style: bold.copyWith(fontSize: 20),
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
             Text(
               'فاتورة ${Bidi.ltr(invoiceNo)}',
               textAlign: TextAlign.center,
@@ -189,7 +213,7 @@ class ReceiptPreview extends StatelessWidget {
             if (discountPiastres != 0)
               row('خصم', '-${Money.amount(discountPiastres)}'),
             if (vatPiastres != null)
-              row('يشمل ضريبة ق.م', Money.amount(vatPiastres!), style: small),
+              row(vatLabel, Money.amount(vatPiastres!), style: small),
             row(
               'الإجمالي',
               Money.format(totalPiastres),
