@@ -24274,21 +24274,23 @@ class ShiftCloseRow extends DataClass implements Insertable<ShiftCloseRow> {
   /// Manual cash deposits (`cash_movements` `cash_in`, `TAS2-44`, piastres).
   final int cashIn;
 
-  /// Manual cash withdrawals (`cash_movements` `cash_out`, `TAS2-44`, piastres).
+  /// Manual cash withdrawals (`cash_movements` `cash_out`, `TAS2-44`),
+  /// piastres.
   final int cashOut;
 
   /// Cash expenses paid from the drawer (`expenses`, Step 14, piastres).
   final int cashExpenses;
 
   /// Expected drawer cash in piastres:
-  /// `openingCash + cashSalesNet - cashRefunds + cashIn - cashOut - cashExpenses`.
+  /// `openingCash + cashSalesNet - cashRefunds + cashIn - cashOut`
+  /// `- cashExpenses`.
   final int expectedCash;
 
   /// Actual cash counted by the cashier in integer piastres (`>= 0`).
   final int countedCash;
 
   /// Variance in integer piastres (`countedCash - expectedCash`): negative =
-  /// shortage (عجز), positive = overage (زيادة), zero = balanced (مطابق).
+  /// shortage (عجز), positive = overage (زيادة), zero = balanced.
   final int difference;
 
   /// Optional JSON map of Egyptian banknote denomination (piastres string key)
