@@ -9,6 +9,7 @@ import 'package:tashil_erp/core/database/tables/parties_tables.dart';
 import 'package:tashil_erp/core/database/tables/pos_tables.dart';
 import 'package:tashil_erp/core/database/tables/products_tables.dart';
 import 'package:tashil_erp/core/database/tables/receiving_tables.dart';
+import 'package:tashil_erp/core/database/tables/shift_tables.dart';
 import 'package:tashil_erp/core/database/tables/stock_sync_tables.dart';
 
 export 'tables/core_tables.dart';
@@ -18,6 +19,7 @@ export 'tables/parties_tables.dart';
 export 'tables/pos_tables.dart';
 export 'tables/products_tables.dart';
 export 'tables/receiving_tables.dart';
+export 'tables/shift_tables.dart';
 export 'tables/stock_sync_tables.dart';
 
 part 'app_database.g.dart';
@@ -59,6 +61,8 @@ part 'app_database.g.dart';
     PurchaseReturns,
     Sales,
     SaleReturns,
+    Shifts,
+    ShiftCloses,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -98,8 +102,9 @@ class AppDatabase extends _$AppDatabase {
   /// Version `5` (`TAS2-20`, Step 10): adds `purchase_voids`.
   /// Version `6` (`TAS2-43`, Step 10): adds `purchase_returns`.
   /// Version `7` (`TAS2-21`, Step 11): adds `sales` and `sale_returns`.
+  /// Version `8` (`TAS2-35`, Step 11): adds `shifts` and `shift_closes`.
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -148,6 +153,14 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(idxSaleReturnsBranchTime);
         await m.createIndex(idxSaleReturnsSale);
         await m.createIndex(idxSaleReturnsShiftTime);
+      }
+      if (from < 8) {
+        await m.createTable(shifts);
+        await m.createIndex(idxShiftsBranchTime);
+        await m.createIndex(idxShiftsDeviceTime);
+        await m.createTable(shiftCloses);
+        await m.createIndex(idxShiftClosesBranchTime);
+        await m.createIndex(idxShiftClosesShift);
       }
     },
     beforeOpen: (details) async {

@@ -145,6 +145,23 @@ Future<CommittedSale> _seedAndCommitSampleSale(
       );
 
   await db
+      .into(db.shifts)
+      .insert(
+        ShiftsCompanion.insert(
+          id: '01J0000000SH1FT00000000001',
+          branchId: _branchId,
+          deviceId: _deviceId,
+          deviceSeq: 0,
+          deviceTime: _nowMs,
+          businessDay: '20261216',
+          createdBy: _cashierId,
+          payloadHash: 'seed_shift_hash',
+          cashierName: 'سارة محمود',
+          openingCash: 0,
+        ),
+      );
+
+  await db
       .into(db.units)
       .insert(
         UnitsCompanion.insert(

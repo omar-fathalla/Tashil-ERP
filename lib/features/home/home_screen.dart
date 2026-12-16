@@ -30,6 +30,8 @@ import 'package:tashil_erp/features/products/presentation/product_search_screen.
 import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_screen.dart';
+import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
+import 'package:tashil_erp/features/shifts/presentation/shift_screen.dart';
 import 'package:tashil_erp/features/sync/presentation/sync_inspector_screen.dart';
 
 /// Placeholder dashboard until the POS and goods-receipt screens land (step 3).
@@ -208,6 +210,8 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
+            const SizedBox(height: TashilSpacing.sm),
+            _HomeShiftTile(),
             const SizedBox(height: TashilSpacing.md),
           ],
           Card(
@@ -523,5 +527,33 @@ class HomeScreen extends ConsumerWidget {
         .padLeft(3, '0')
         .replaceFirst(RegExp(r'0+$'), '');
     return '$prefix$whole.$fracStr';
+  }
+}
+
+class _HomeShiftTile extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeShift = ref.watch(activeShiftProvider).value;
+    final hasOpen = activeShift != null;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Card(
+      child: ListTile(
+        key: const Key('home_shift_tile'),
+        leading: Icon(
+          Icons.point_of_sale_outlined,
+          color: hasOpen ? scheme.primary : scheme.error,
+        ),
+        title: const Text('الوردية والدرج'),
+        subtitle: Text(
+          hasOpen
+              ? 'وردية مفتوحة · ${activeShift.cashierName}'
+              : 'لا توجد وردية مفتوحة — افتح وردية للبدء في البيع',
+        ),
+        trailing: const MirroredIcon(Icons.chevron_right),
+        onTap: () => Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => const ShiftScreen())),
+      ),
+    );
   }
 }

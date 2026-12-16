@@ -22,6 +22,8 @@ import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
 import 'package:tashil_erp/features/pos/presentation/sale_receipt_preview_sheet.dart';
 import 'package:tashil_erp/features/pos/presentation/sale_return_screen.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
+import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
+import 'package:tashil_erp/features/shifts/presentation/shift_screen.dart';
 
 /// M3 RTL POS invoice history & manager-only void screen (`TAS2-25`,
 /// `docs/plan/steps/11-pos-shifts.md`).
@@ -524,8 +526,32 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
     await SaleReceiptPreviewSheet.show(context, sale: widget.sale);
   }
 
+  Future<String?> _ensureOpenShiftId() async {
+    final cachedId = ref.read(activeShiftIdProvider);
+    if (cachedId != null) return cachedId;
+
+    final identity = ref.read(deviceActivationProvider).identity;
+    if (identity != null &&
+        identity.branchId.isNotEmpty &&
+        identity.deviceId.isNotEmpty) {
+      final liveShift = await ref
+          .read(shiftServiceProvider)
+          .getActiveShift(
+            branchId: identity.branchId,
+            deviceId: identity.deviceId,
+          );
+      if (!mounted) return null;
+      if (liveShift != null) return liveShift.id;
+    }
+
+    final opened = await ShiftScreen.showOpenShiftSheet(context);
+    if (!mounted || opened == null) return null;
+    return opened.id;
+  }
+
   Future<void> _openPartialReturn() async {
-    final shiftId = ref.read(activeShiftIdProvider);
+    final shiftId = await _ensureOpenShiftId();
+    if (!mounted || shiftId == null) return;
     await Navigator.of(context).push<CommittedSaleReturn>(
       MaterialPageRoute<CommittedSaleReturn>(
         builder: (_) => SaleReturnScreen(sale: widget.sale, shiftId: shiftId),
@@ -559,6 +585,9 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
       return;
     }
 
+    final shiftId = await _ensureOpenShiftId();
+    if (!mounted || shiftId == null) return;
+
     // 1) Enforce manager-only `pos.cancel` authorization (`TAS2-25` AC #3).
     //    Managers/Owners pass directly; cashiers must obtain Manager PIN
     //    Override (`authorizeSensitiveAction`).
@@ -580,7 +609,6 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
     );
     if (!mounted || form == null) return;
 
-    final shiftId = ref.read(activeShiftIdProvider);
     setState(() => _isVoiding = true);
     try {
       final voidReturn = await ref

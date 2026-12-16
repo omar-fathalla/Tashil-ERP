@@ -167,6 +167,7 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
     //    Only `commitSale` runs in this pre-commit try block so any post-commit
     //    failure can NEVER show "تعذّر حفظ الفاتورة" or allow re-submitting the
     //    same cart.
+    final effectiveShiftId = widget.shiftId ?? ref.read(activeShiftIdProvider);
     final CommittedSale sale;
     try {
       sale = await ref
@@ -175,7 +176,7 @@ class _PosPaymentScreenState extends ConsumerState<PosPaymentScreen> {
             branchId: identity.branchId,
             deviceId: identity.deviceId,
             createdBy: activeMember.id,
-            shiftId: widget.shiftId,
+            shiftId: effectiveShiftId,
             customerId: widget.cart.customer.id,
             lines: widget.cart.toSaleLineInputs(),
             payments: _paymentState.toSalePaymentInputs(),

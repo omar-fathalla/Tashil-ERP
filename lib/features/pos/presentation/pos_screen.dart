@@ -34,6 +34,7 @@ import 'package:tashil_erp/features/products/presentation/product_search_provide
 import 'package:tashil_erp/features/scanning/barcode_scanner_listener.dart';
 import 'package:tashil_erp/features/scanning/camera_barcode_scanner_screen.dart';
 import 'package:tashil_erp/features/scanning/camera_scanner_provider.dart';
+import 'package:tashil_erp/features/shifts/presentation/shift_screen.dart';
 
 /// Compact-window tab switch on [PosScreen] (`< 840dp`, SUNMI V3 360dp).
 enum PosCompactTab {
@@ -470,10 +471,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       if (widget.onCheckout != null) {
         await widget.onCheckout!(context, cart);
       } else {
-        // TODO(TAS2-35): wire active open shiftId into PosPaymentScreen.
+        var shiftId = ref.read(activeShiftIdProvider);
+        if (shiftId == null) {
+          final opened = await ShiftScreen.showOpenShiftSheet(context);
+          if (!mounted || opened == null) return;
+          shiftId = opened.id;
+        }
         final completed = await Navigator.of(context).push<CommittedSale>(
           MaterialPageRoute<CommittedSale>(
-            builder: (_) => PosPaymentScreen(cart: cart),
+            builder: (_) => PosPaymentScreen(cart: cart, shiftId: shiftId),
           ),
         );
         if (mounted && completed != null) {
@@ -490,6 +496,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     final cart = ref.watch(posCartProvider);
     final totals = cart.totals;
     final canSell = ref.watch(canSellPosProvider);
+    final activeShiftId = ref.watch(activeShiftIdProvider);
     final heldCarts =
         ref.watch(posHeldCartsProvider).value ?? const <PosHeldCart>[];
     final breakpoint = TashilBreakpoint.of(context);
@@ -533,6 +540,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               tooltip: 'خيارات السلة',
               onSelected: (value) {
                 switch (value) {
+                  case 'shift':
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ShiftScreen(),
+                      ),
+                    );
                   case 'discount':
                     unawaited(_openInvoiceDiscountSheet());
                   case 'hold':
@@ -542,6 +555,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                 }
               },
               itemBuilder: (_) => [
+                const PopupMenuItem<String>(
+                  value: 'shift',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.point_of_sale_outlined),
+                    title: Text('الوردية والدرج'),
+                  ),
+                ),
                 PopupMenuItem<String>(
                   value: 'discount',
                   enabled: cart.isNotEmpty,
@@ -576,66 +598,83 @@ class _PosScreenState extends ConsumerState<PosScreen> {
             ),
           ],
         ),
-        body: isWide
-            ? Row(
-                children: [
-                  Expanded(flex: 3, child: _buildCatalogPane(context, cart)),
-                  const VerticalDivider(width: 1),
-                  SizedBox(
-                    width: breakpoint.fixedPaneWidth ?? 360,
-                    child: Column(
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (activeShiftId == null)
+              _PosNoShiftBanner(
+                onOpenShift: () =>
+                    unawaited(ShiftScreen.showOpenShiftSheet(context)),
+              ),
+            Expanded(
+              child: isWide
+                  ? Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: _buildCatalogPane(context, cart),
+                        ),
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                          width: breakpoint.fixedPaneWidth ?? 360,
+                          child: Column(
+                            children: [
+                              _buildContextStrip(context, cart),
+                              const Divider(height: 1),
+                              Expanded(
+                                child: _buildCartPane(context, cart, totals),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _buildContextStrip(context, cart),
-                        const Divider(height: 1),
-                        Expanded(child: _buildCartPane(context, cart, totals)),
-                      ],
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildContextStrip(context, cart),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      TashilSpacing.page,
-                      TashilSpacing.xs,
-                      TashilSpacing.page,
-                      TashilSpacing.sm,
-                    ),
-                    child: ButtonGroup<PosCompactTab>(
-                      key: const Key('pos_compact_tab_group'),
-                      variant: ButtonGroupVariant.connected,
-                      size: ButtonGroupSize.xs,
-                      selected: {_compactTab},
-                      onSelectionChanged: (sel) {
-                        if (sel.isEmpty) return;
-                        setState(() => _compactTab = sel.first);
-                      },
-                      items: [
-                        const ButtonGroupItem(
-                          value: PosCompactTab.catalog,
-                          label: 'الأصناف',
-                          icon: Icons.grid_view_outlined,
+                        Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            TashilSpacing.page,
+                            TashilSpacing.xs,
+                            TashilSpacing.page,
+                            TashilSpacing.sm,
+                          ),
+                          child: ButtonGroup<PosCompactTab>(
+                            key: const Key('pos_compact_tab_group'),
+                            variant: ButtonGroupVariant.connected,
+                            size: ButtonGroupSize.xs,
+                            selected: {_compactTab},
+                            onSelectionChanged: (sel) {
+                              if (sel.isEmpty) return;
+                              setState(() => _compactTab = sel.first);
+                            },
+                            items: [
+                              const ButtonGroupItem(
+                                value: PosCompactTab.catalog,
+                                label: 'الأصناف',
+                                icon: Icons.grid_view_outlined,
+                              ),
+                              ButtonGroupItem(
+                                value: PosCompactTab.cart,
+                                label: cart.isEmpty
+                                    ? 'السلة'
+                                    : 'السلة (${cart.lineCount})',
+                                icon: Icons.shopping_cart_outlined,
+                              ),
+                            ],
+                          ),
                         ),
-                        ButtonGroupItem(
-                          value: PosCompactTab.cart,
-                          label: cart.isEmpty
-                              ? 'السلة'
-                              : 'السلة (${cart.lineCount})',
-                          icon: Icons.shopping_cart_outlined,
+                        Expanded(
+                          child: _compactTab == PosCompactTab.catalog
+                              ? _buildCatalogPane(context, cart)
+                              : _buildCartPane(context, cart, totals),
                         ),
                       ],
                     ),
-                  ),
-                  Expanded(
-                    child: _compactTab == PosCompactTab.catalog
-                        ? _buildCatalogPane(context, cart)
-                        : _buildCartPane(context, cart, totals),
-                  ),
-                ],
-              ),
+            ),
+          ],
+        ),
         bottomNavigationBar: _PosPersistentCheckoutBar(
           cart: cart,
           totals: totals,
@@ -1358,6 +1397,55 @@ class _PosPersistentCheckoutBar extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PosNoShiftBanner extends StatelessWidget {
+  const new({required this.onOpenShift});
+
+  final VoidCallback onOpenShift;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+
+    return Container(
+      key: const Key('pos_no_shift_banner'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: TashilSpacing.page,
+        vertical: TashilSpacing.xs,
+      ),
+      color: scheme.errorContainer,
+      child: Row(
+        spacing: TashilSpacing.sm,
+        children: [
+          Icon(
+            Icons.warning_amber_outlined,
+            size: 20,
+            color: scheme.onErrorContainer,
+          ),
+          Expanded(
+            child: Text(
+              'لا توجد وردية مفتوحة للبيع.',
+              style: text.labelLarge?.copyWith(color: scheme.onErrorContainer),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          FilledButton(
+            key: const Key('pos_open_shift_button'),
+            onPressed: onOpenShift,
+            child: const Text(
+              'فتح وردية',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }

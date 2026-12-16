@@ -1,0 +1,220 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show immutable;
+
+/// Standard Egyptian pound banknotes in integer piastres (highest to lowest)
+/// for optional denomination counting when closing a shift (`TAS2-35` AC #3).
+const List<int> kEgyptianBanknotesPiastres = <int>[
+  20000, // 200 EGP
+  10000, // 100 EGP
+  5000, // 50 EGP
+  2000, // 20 EGP
+  1000, // 10 EGP
+  500, // 5 EGP
+  100, // 1 EGP
+];
+
+/// Derived lifecycle status of a shift (`core-schema §1.7`).
+///
+/// Never mutated on `shifts/{id}` — derived from whether an active
+/// `shiftCloses/{shiftId}` document exists.
+enum ShiftStatus {
+  open('open', 'مفتوحة'),
+  closed('closed', 'مغلقة');
+
+  new(this.code, this.labelAr);
+
+  final String code;
+  final String labelAr;
+}
+
+/// Domain exception raised by `ShiftService` with Arabic user-facing message
+/// and stable machine-readable [code].
+class ShiftException implements Exception {
+  const new(this.messageAr, {required this.code});
+
+  final String messageAr;
+  final String code;
+
+  @override
+  String toString() => 'ShiftException($code): $messageAr';
+}
+
+/// Live or closed cash-drawer summary for one shift, computed exclusively from
+/// source documents (`sales`, `sale_returns`, and future `cash_movements` /
+/// `expenses`) in integer piastres (`tashil-erp.dbml`, `TAS2-35`).
+@immutable
+class ShiftCashSummary {
+  const new({
+    required this.openingCash,
+    this.cashSalesNet = 0,
+    this.cardSales = 0,
+    this.walletSales = 0,
+    this.creditSales = 0,
+    this.cashRefunds = 0,
+    this.cardRefunds = 0,
+    this.walletRefunds = 0,
+    this.cashIn = 0,
+    this.cashOut = 0,
+    this.cashExpenses = 0,
+    this.salesCount = 0,
+    this.returnsCount = 0,
+  });
+
+  final int openingCash;
+
+  /// Net cash received from sales (`cash tender - changeDue`), piastres.
+  final int cashSalesNet;
+  final int cardSales;
+  final int walletSales;
+  final int creditSales;
+
+  /// Cash refunded from the drawer on voids and partial returns, piastres.
+  final int cashRefunds;
+  final int cardRefunds;
+  final int walletRefunds;
+
+  /// Manual drawer deposits (`cash_in`, `TAS2-44`), piastres.
+  final int cashIn;
+
+  /// Manual drawer withdrawals (`cash_out`, `TAS2-44`), piastres.
+  final int cashOut;
+
+  /// Cash expenses paid from the drawer (`expenses`, Step 14), piastres.
+  final int cashExpenses;
+
+  final int salesCount;
+  final int returnsCount;
+
+  /// Expected cash inside the physical drawer in integer piastres:
+  /// `openingCash + cashSalesNet - cashRefunds + cashIn - cashOut`
+  /// `- cashExpenses`.
+  int get expectedCash =>
+      openingCash +
+      cashSalesNet -
+      cashRefunds +
+      cashIn -
+      cashOut -
+      cashExpenses;
+
+  /// Gross sales across all tenders before returns, in piastres.
+  int get grossSales => cashSalesNet + cardSales + walletSales + creditSales;
+
+  /// Total refunds across all tenders, in piastres.
+  int get totalRefunds => cashRefunds + cardRefunds + walletRefunds;
+
+  /// Net sales across all tenders after returns, in piastres.
+  int get netSales => grossSales - totalRefunds;
+}
+
+/// Read-only view combining an immutable `shifts/{id}` open document with its
+/// optional immutable `shiftCloses/{id}` close document (`TAS2-35`).
+@immutable
+class ShiftView {
+  const new({
+    required this.id,
+    required this.branchId,
+    required this.deviceId,
+    required this.openedBy,
+    required this.cashierName,
+    required this.openedAtMs,
+    required this.businessDay,
+    required this.openingCash,
+    required this.openSyncStatus,
+    this.openNotes,
+    this.closedAtMs,
+    this.closedBy,
+    this.cashSalesNet = 0,
+    this.cashRefunds = 0,
+    this.cashIn = 0,
+    this.cashOut = 0,
+    this.cashExpenses = 0,
+    this.expectedCash,
+    this.countedCash,
+    this.difference,
+    this.denominations = const <int, int>{},
+    this.closeNotes,
+    this.closeSyncStatus,
+  });
+
+  final String id;
+  final String branchId;
+  final String deviceId;
+  final String openedBy;
+  final String cashierName;
+  final int openedAtMs;
+  final String businessDay;
+  final int openingCash;
+  final String openSyncStatus;
+  final String? openNotes;
+
+  final int? closedAtMs;
+  final String? closedBy;
+  final int cashSalesNet;
+  final int cashRefunds;
+  final int cashIn;
+  final int cashOut;
+  final int cashExpenses;
+  final int? expectedCash;
+  final int? countedCash;
+  final int? difference;
+  final Map<int, int> denominations;
+  final String? closeNotes;
+  final String? closeSyncStatus;
+
+  bool get isClosed => closedAtMs != null;
+  bool get isOpen => !isClosed;
+  ShiftStatus get status => isClosed ? ShiftStatus.closed : ShiftStatus.open;
+
+  /// Effective sync status for UI display (shows pending when closed offline).
+  String get effectiveSyncStatus => closeSyncStatus ?? openSyncStatus;
+}
+
+/// Computes the exact integer piastre sum of banknote denomination counts
+/// (`denominationPiastres -> count`).
+int computeDenominationTotalPiastres(Map<int, int> counts) {
+  var total = 0;
+  for (final entry in counts.entries) {
+    if (entry.key > 0 && entry.value > 0) {
+      total += entry.key * entry.value;
+    }
+  }
+  return total;
+}
+
+/// Converts a denomination map to canonical JSON-safe `<String, int>` sorted by
+/// denomination descending (omitting zero counts), or `null` if empty.
+Map<String, int>? normalizeDenominationsPayload(Map<int, int>? counts) {
+  if (counts == null || counts.isEmpty) return null;
+  final entries = counts.entries.where((e) => e.value > 0).toList()
+    ..sort((a, b) => b.key.compareTo(a.key));
+  if (entries.isEmpty) return null;
+  return <String, int>{for (final e in entries) '${e.key}': e.value};
+}
+
+/// Encodes normalized denominations to JSON string, or `null` when empty.
+String? encodeDenominationsJson(Map<int, int>? counts) {
+  final map = normalizeDenominationsPayload(counts);
+  if (map == null) return null;
+  return jsonEncode(map);
+}
+
+/// Decodes persisted `shift_closes.denominationsJson` back into `<int, int>`.
+Map<int, int> decodeDenominationsJson(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const <int, int>{};
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<Object?, Object?>) return const <int, int>{};
+    final out = <int, int>{};
+    for (final entry in decoded.entries) {
+      final denom = int.tryParse('${entry.key}');
+      final count = entry.value is num ? (entry.value! as num).toInt() : null;
+      if (denom != null && denom > 0 && count != null && count > 0) {
+        out[denom] = count;
+      }
+    }
+    return Map<int, int>.unmodifiable(out);
+  } on FormatException {
+    return const <int, int>{};
+  }
+}
