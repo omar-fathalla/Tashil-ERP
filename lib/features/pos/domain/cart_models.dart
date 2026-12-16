@@ -6,7 +6,19 @@ import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 /// Deterministic line key grouping identical `(productId, productUnitId)` rows
 /// in the POS cart so scanning or tapping the same item increments quantity
 /// (`TAS2-22`).
-String buildPosCartLineKey(String productId, String? productUnitId) {
+///
+/// Price-embedded scale barcode lines include [scalePriceLabelPiastres] in
+/// their key so two labels of the same weighed product with different printed
+/// sticker prices remain distinct exact-price rows, while scanning the exact
+/// same sticker price twice increments quantity.
+String buildPosCartLineKey(
+  String productId,
+  String? productUnitId, {
+  int? scalePriceLabelPiastres,
+}) {
+  if (scalePriceLabelPiastres != null) {
+    return '$productId::scale_price::$scalePriceLabelPiastres';
+  }
   final unitPart = (productUnitId == null || productUnitId.isEmpty)
       ? 'base'
       : productUnitId;
@@ -162,6 +174,7 @@ class PosCartLine {
     this.productUnitId,
     this.barcode,
     this.lineDiscount = 0,
+    this.scalePriceLabelPiastres,
     this.allowsFractional = false,
     this.isWeighed = false,
     this.trackStock = true,
@@ -181,6 +194,7 @@ class PosCartLine {
     catalogUnitPrice: (json['catalogUnitPrice'] as num?)?.toInt() ?? 0,
     unitPrice: (json['unitPrice'] as num?)?.toInt() ?? 0,
     lineDiscount: (json['lineDiscount'] as num?)?.toInt() ?? 0,
+    scalePriceLabelPiastres: (json['scalePriceLabelPiastres'] as num?)?.toInt(),
     vatRateBp: (json['vatRateBp'] as num?)?.toInt() ?? 0,
     allowsFractional: (json['allowsFractional'] as bool?) ?? false,
     isWeighed: (json['isWeighed'] as bool?) ?? false,
@@ -209,6 +223,12 @@ class PosCartLine {
   /// Line-level discount in integer piastres (`>= 0`, `<= lineGross`).
   final int lineDiscount;
 
+  /// Non-null when this line originated from a price-embedded EAN-13 scale
+  /// barcode (`ScaleValueType.price`, `core-schema §3.5`), storing the exact
+  /// printed sticker price in integer piastres so the customer always pays the
+  /// exact label amount with zero rounding drift.
+  final int? scalePriceLabelPiastres;
+
   /// Effective VAT rate in basis points for live cart preview (server &
   /// `SalesService` recompute authoritatively from the catalog on commit).
   final int vatRateBp;
@@ -220,7 +240,13 @@ class PosCartLine {
   final int? availableStockMilli;
   final int minStockMilli;
 
-  String get lineKey => buildPosCartLineKey(productId, productUnitId);
+  bool get isScalePriceLabel => scalePriceLabelPiastres != null;
+
+  String get lineKey => buildPosCartLineKey(
+    productId,
+    productUnitId,
+    scalePriceLabelPiastres: scalePriceLabelPiastres,
+  );
 
   bool get priceOverridden => unitPrice != catalogUnitPrice;
 
@@ -246,7 +272,9 @@ class PosCartLine {
     quantityMilli: quantityMilli,
     productUnitId: productUnitId,
     barcode: barcode,
-    unitPriceOverride: priceOverridden ? unitPrice : null,
+    unitPriceOverride: (priceOverridden || isScalePriceLabel)
+        ? unitPrice
+        : null,
     lineDiscount: lineDiscount,
   );
 
@@ -261,6 +289,8 @@ class PosCartLine {
     int? catalogUnitPrice,
     int? unitPrice,
     int? lineDiscount,
+    int? scalePriceLabelPiastres,
+    bool clearScalePriceLabel = false,
     int? vatRateBp,
     bool? allowsFractional,
     bool? isWeighed,
@@ -282,6 +312,9 @@ class PosCartLine {
       catalogUnitPrice: catalogUnitPrice ?? this.catalogUnitPrice,
       unitPrice: unitPrice ?? this.unitPrice,
       lineDiscount: lineDiscount ?? this.lineDiscount,
+      scalePriceLabelPiastres: clearScalePriceLabel
+          ? null
+          : (scalePriceLabelPiastres ?? this.scalePriceLabelPiastres),
       vatRateBp: vatRateBp ?? this.vatRateBp,
       allowsFractional: allowsFractional ?? this.allowsFractional,
       isWeighed: isWeighed ?? this.isWeighed,
@@ -303,6 +336,7 @@ class PosCartLine {
     'catalogUnitPrice': catalogUnitPrice,
     'unitPrice': unitPrice,
     'lineDiscount': lineDiscount,
+    'scalePriceLabelPiastres': scalePriceLabelPiastres,
     'vatRateBp': vatRateBp,
     'allowsFractional': allowsFractional,
     'isWeighed': isWeighed,
@@ -326,6 +360,7 @@ class PosCartLine {
           catalogUnitPrice == other.catalogUnitPrice &&
           unitPrice == other.unitPrice &&
           lineDiscount == other.lineDiscount &&
+          scalePriceLabelPiastres == other.scalePriceLabelPiastres &&
           vatRateBp == other.vatRateBp &&
           allowsFractional == other.allowsFractional &&
           isWeighed == other.isWeighed &&
@@ -346,6 +381,7 @@ class PosCartLine {
     catalogUnitPrice,
     unitPrice,
     lineDiscount,
+    scalePriceLabelPiastres,
     vatRateBp,
     allowsFractional,
     isWeighed,

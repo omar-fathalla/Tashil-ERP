@@ -246,7 +246,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     if (!mounted) return;
 
     final unitChoices = <PosUnitChoice>[
-      if (details != null) ...[
+      if (line.isScalePriceLabel)
+        PosUnitChoice(
+          productUnitId: line.productUnitId,
+          name: line.unitName,
+          factorMilli: line.unitFactorMilli,
+          catalogPricePiastres: line.catalogUnitPrice,
+        )
+      else if (details != null) ...[
         PosUnitChoice(
           name: details.summary.baseUnitName,
           factorMilli: 1000,

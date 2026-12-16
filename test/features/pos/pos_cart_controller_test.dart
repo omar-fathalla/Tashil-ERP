@@ -293,9 +293,10 @@ void main() {
       },
     );
 
-    test('EAN-13 scale price barcode derives exact integer weight', () async {
+    test('EAN-13 scale price barcode charges exact '
+        'printed label price', () async {
       final controller = container.read(posCartProvider.notifier);
-      // 20 + 12345 + 12000 (120.00 EGP) -> 0.500 kg @ 240.00 EGP/kg
+      // 20 + 12345 + 12000 (120.00 EGP) -> exact 12000 piastres.
       final priceScaleEvent = ScanEvent.fromRaw(
         rawValue: '2012345120001',
         format: ScanFormat.ean13,
@@ -313,12 +314,16 @@ void main() {
         branchId: _branchId,
       );
       expect(res.found, isTrue);
-      expect(res.addResult!.line.quantityMilli, 500);
+      expect(res.addResult!.line.isScalePriceLabel, isTrue);
+      expect(res.addResult!.line.scalePriceLabelPiastres, 12000);
+      expect(res.addResult!.line.quantityMilli, 1000);
+      expect(res.addResult!.line.unitPrice, 12000);
+      expect(res.addResult!.line.priceOverridden, isFalse);
+      expect(res.addResult!.line.barcode, '2012345120001');
       expect(container.read(posCartProvider).totals.total, 12000);
 
       // Non-divisible label price: 100.01 EGP (10001 piastres) @ 240.00 EGP/kg
-      // -> roundMulDiv(10001, 1000, 24000) = 417 milli -> lineGross = 10008
-      // (within integer-quantity rounding precision, matching computeLine).
+      // MUST charge the exact printed label price (10001, zero drift).
       controller.clearCart();
       final nonDivisibleEvent = ScanEvent.fromRaw(
         rawValue: '2012345100011',
@@ -336,8 +341,43 @@ void main() {
         branchId: _branchId,
       );
       expect(res2.found, isTrue);
-      expect(res2.addResult!.line.quantityMilli, 417);
-      expect(container.read(posCartProvider).totals.total, 10008);
+      expect(res2.addResult!.line.quantityMilli, 1000);
+      expect(res2.addResult!.line.unitPrice, 10001);
+      expect(container.read(posCartProvider).totals.total, 10001);
+
+      // Scanning a second pack of the same product with a different printed
+      // sticker price (55.50 EGP = 5550 piastres) keeps both exact totals.
+      final secondPackEvent = ScanEvent.fromRaw(
+        rawValue: '2012345055507',
+        format: ScanFormat.ean13,
+        source: ScanSource.camera,
+        scannedAtMs: _nowMs,
+        scaleConfig: const ScaleBarcodeConfig(
+          valueType: ScaleValueType.price,
+          valueDecimals: 2,
+        ),
+      );
+      final res3 = await controller.addFromScanEvent(
+        secondPackEvent,
+        searchRepo: searchRepo,
+        branchId: _branchId,
+      );
+      expect(res3.found, isTrue);
+      expect(res3.addResult!.incrementedExisting, isFalse);
+      expect(container.read(posCartProvider).lineCount, 2);
+      expect(container.read(posCartProvider).totals.total, 10001 + 5550);
+
+      // Scanning the identical 100.01 sticker again increments that line's qty.
+      final res4 = await controller.addFromScanEvent(
+        nonDivisibleEvent,
+        searchRepo: searchRepo,
+        branchId: _branchId,
+      );
+      expect(res4.found, isTrue);
+      expect(res4.addResult!.incrementedExisting, isTrue);
+      expect(res4.addResult!.line.quantityMilli, 2000);
+      expect(container.read(posCartProvider).lineCount, 2);
+      expect(container.read(posCartProvider).totals.total, 10001 * 2 + 5550);
     });
 
     test('editing unit merges duplicate unit lines and applies discounts & '
