@@ -435,6 +435,20 @@ class CommittedSale {
   bool get isVoided => voidId != null;
 }
 
+/// Line-level quantity input for a partial or full POS sale return
+/// (`SalesService.createPartialReturn`, `TAS2-34`).
+@immutable
+class SaleReturnLineInput {
+  const new({required this.saleLineNo, required this.quantityMilli});
+
+  /// 1-based `lineNo` on the original `CommittedSale.items`.
+  final int saleLineNo;
+
+  /// Returned quantity in thousandths of the original line's sale unit
+  /// (`*Milli`, `> 0`).
+  final int quantityMilli;
+}
+
 /// Immutable line snapshot persisted on `sale_returns.itemsJson`.
 @immutable
 class SaleReturnLineSnapshot {

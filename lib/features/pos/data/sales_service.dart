@@ -1179,6 +1179,350 @@ class SalesService {
     return voidDoc;
   }
 
+  /// Commits an immutable partial or full POS sale return
+  /// (`saleReturns/{id}`, `kind = 'return'`) for one or more lines of
+  /// [saleId], computing exact pro-rata net/tax/total via
+  /// [computeProRataSaleReturnLine], writing positive `SALE_RETURN` movements
+  /// (when [restock] is `true`), and enqueueing one `sync_outbox` row
+  /// atomically in ONE Drift transaction (`AGENTS.md` Rules #7 & #8,
+  /// `TAS2-34`).
+  ///
+  /// Enforces:
+  /// - `pos.refund` on [createdBy] or [approvedBy] (cashier cannot refund
+  ///   without Manager PIN Override).
+  /// - Target sale exists in [branchId], is not rejected by server, and has not
+  ///   been voided.
+  /// - Cumulative returned `baseQuantityMilli` per `saleLineNo` across all
+  ///   active prior `sale_returns` never exceeds the original sold quantity.
+  Future<CommittedSaleReturn> createPartialReturn({
+    required String branchId,
+    required String deviceId,
+    required String createdBy,
+    required String saleId,
+    required List<SaleReturnLineInput> lines,
+    required String reason,
+    SalePaymentMethod refundMethod = SalePaymentMethod.cash,
+    String? refundReference,
+    String? shiftId,
+    bool restock = true,
+    String? approvedBy,
+  }) async {
+    _requireActorAndBranch(
+      branchId: branchId,
+      deviceId: deviceId,
+      createdBy: createdBy,
+    );
+    if (!isValidUlid(saleId)) {
+      throw const SaleException(
+        'معرّف الفاتورة غير صالح.',
+        code: 'invalid_sale',
+      );
+    }
+    if (lines.isEmpty) {
+      throw const SaleException(
+        'اختر صنفاً واحداً على الأقل للإرجاع.',
+        code: 'empty_return_lines',
+      );
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      throw const SaleException('سبب المرتجع مطلوب.', code: 'empty_reason');
+    }
+    final cleanShiftId = _cleanOptional(shiftId);
+    if (cleanShiftId != null && !isValidUlid(cleanShiftId)) {
+      throw const SaleException(
+        'معرّف الوردية غير صالح.',
+        code: 'invalid_shift',
+      );
+    }
+    final cleanApprovedBy = _cleanOptional(approvedBy);
+    if (cleanApprovedBy != null && !isValidUlid(cleanApprovedBy)) {
+      throw const SaleException(
+        'معرّف المدير الموافق غير صالح.',
+        code: 'invalid_approver',
+      );
+    }
+    final cleanRefundRef = refundMethod == SalePaymentMethod.cash
+        ? null
+        : _cleanOptional(refundReference);
+
+    final seenLineNos = <int>{};
+    for (final line in lines) {
+      if (line.saleLineNo < 1) {
+        throw const SaleException(
+          'رقم السطر غير صالح.',
+          code: 'invalid_return_line',
+        );
+      }
+      if (!seenLineNos.add(line.saleLineNo)) {
+        throw const SaleException(
+          'لا يمكن تكرار نفس السطر في نفس مستند المرتجع.',
+          code: 'duplicate_return_line',
+        );
+      }
+      if (line.quantityMilli <= 0) {
+        throw const SaleException(
+          'الكمية المرتجعة يجب أن تكون أكبر من صفر.',
+          code: 'invalid_return_qty',
+        );
+      }
+    }
+
+    final returnDoc = await _db.transaction<CommittedSaleReturn>(() async {
+      final cleanPrefix = await _readDeviceInvoicePrefix();
+      // 1) Authorize `pos.refund` on actor OR manager override approver.
+      final modules = _enabledModules();
+      final actor = await _loadAuthorizedMember(
+        memberId: createdBy,
+        branchId: branchId,
+      );
+      _AuthorizedMember? approver;
+      if (cleanApprovedBy != null) {
+        approver = await _loadAuthorizedMember(
+          memberId: cleanApprovedBy,
+          branchId: branchId,
+        );
+      }
+      final actorAllowed = _memberHasPermission(
+        actor,
+        modules,
+        AppPermission.posRefund,
+      );
+      final approverAllowed =
+          approver != null &&
+          _memberHasPermission(approver, modules, AppPermission.posRefund);
+      if (!actorAllowed && !approverAllowed) {
+        throw const SaleException(
+          'لا تملك صلاحية عمل مرتجع مبيعات. يلزم موافقة المدير.',
+          code: 'pos_refund_forbidden',
+        );
+      }
+
+      // 2) Load target sale and enforce branch, sync status, and not voided.
+      final saleRow = await (_db.select(
+        _db.sales,
+      )..where((t) => t.id.equals(saleId))).getSingleOrNull();
+      if (saleRow == null || saleRow.branchId != branchId) {
+        throw const SaleException(
+          'فاتورة البيع غير موجودة في هذا الفرع.',
+          code: 'sale_not_found',
+        );
+      }
+      if (_rejectedSyncStatuses.contains(saleRow.syncStatus)) {
+        throw const SaleException(
+          'لا يمكن عمل مرتجع على فاتورة مرفوضة من الخادم.',
+          code: 'sale_sync_failed',
+        );
+      }
+
+      final activeReturns = await _activeReturnsForSale(saleId);
+      for (final existing in activeReturns) {
+        if (existing.kind == SaleReturnKind.voidSale.code) {
+          throw const SaleException(
+            'تم إلغاء هذه الفاتورة بالكامل بالفعل.',
+            code: 'sale_already_voided',
+          );
+        }
+      }
+
+      final priorByLine = await getReturnedProgressByLine(saleId);
+      final sale = _mapSaleRow(saleRow);
+      final origByLineNo = <int, SaleLineSnapshot>{
+        for (final item in sale.items) item.lineNo: item,
+      };
+
+      final returnItems = <SaleReturnLineSnapshot>[];
+      final movements = <LocalMovementInput>[];
+      var subTotal = 0;
+      var tax = 0;
+      var total = 0;
+
+      for (var i = 0; i < lines.length; i++) {
+        final input = lines[i];
+        final orig = origByLineNo[input.saleLineNo];
+        if (orig == null) {
+          throw const SaleException(
+            'السطر المحدد غير موجود في الفاتورة الأصلية.',
+            code: 'return_line_not_found',
+          );
+        }
+
+        final prior =
+            priorByLine[orig.lineNo] ?? const SaleLineReturnProgress();
+        final baseQtyMilli = roundMulDiv(
+          input.quantityMilli,
+          orig.unitFactorMilli,
+          1000,
+        );
+        if (baseQtyMilli <= 0) {
+          throw const SaleException(
+            'الكمية المرتجعة صغيرة جداً.',
+            code: 'invalid_return_qty',
+          );
+        }
+        if (prior.baseQuantityMilli + baseQtyMilli > orig.baseQuantityMilli) {
+          throw const SaleException(
+            'الكمية المرتجعة تتجاوز الكمية المتبقية في الفاتورة.',
+            code: 'return_qty_exceeded',
+          );
+        }
+
+        final lineNo = i + 1;
+        final snap = computeProRataSaleReturnLine(
+          lineNo: lineNo,
+          originalLine: orig,
+          quantityMilli: input.quantityMilli,
+          pricesIncludeVat: sale.pricesIncludeVat,
+          restock: restock,
+          prior: prior,
+        );
+        returnItems.add(snap);
+        subTotal += snap.lineNet;
+        tax += snap.lineTax;
+        total += snap.lineTotal;
+
+        if (restock && orig.trackStock) {
+          movements.add(
+            LocalMovementInput(
+              productId: orig.productId,
+              quantityMilli: snap.baseQuantityMilli,
+              sourceType: StockMovementSourceType.saleReturn.code,
+              lineNo: lineNo,
+            ),
+          );
+        }
+      }
+
+      final refunds = <SaleRefundSnapshot>[
+        SaleRefundSnapshot(
+          lineNo: 1,
+          method: refundMethod,
+          amount: total,
+          reference: cleanRefundRef,
+        ),
+      ];
+
+      final itemsJsonList = [for (final item in returnItems) item.toJson()];
+      final refundsJsonList = [for (final r in refunds) r.toJson()];
+      final encodedItems = jsonEncode(itemsJsonList);
+      final encodedRefunds = jsonEncode(refundsJsonList);
+
+      final committed = await _committer.commit<CommittedSaleReturn>(
+        docType: 'sale_return',
+        collection: 'saleReturns',
+        branchId: branchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        movements: movements,
+        buildPayload: (env) {
+          final returnNo = formatSaleReturnNo(
+            prefix: cleanPrefix,
+            businessDay: env.businessDay,
+            deviceSeq: env.deviceSeq,
+          );
+          return <String, Object?>{
+            'id': env.id,
+            'returnNo': returnNo,
+            'saleId': sale.id,
+            'invoiceNo': sale.invoiceNo,
+            'branchId': env.branchId,
+            'deviceId': env.deviceId,
+            'deviceSeq': env.deviceSeq,
+            'deviceTime': env.deviceTimeMs,
+            'businessDay': env.businessDay,
+            'createdBy': env.createdBy,
+            'shiftId': cleanShiftId,
+            'kind': SaleReturnKind.partialReturn.code,
+            'restock': restock,
+            'customerId': sale.customerId,
+            'customerName': sale.customerName,
+            'pricesIncludeVat': sale.pricesIncludeVat,
+            'reason': cleanReason,
+            'refundMethod': refundMethod.code,
+            'refunds': refundsJsonList,
+            'approvedBy': cleanApprovedBy,
+            'subTotal': subTotal,
+            'tax': tax,
+            'total': total,
+            'items': itemsJsonList,
+          };
+        },
+        writeDocument: (meta) async {
+          final returnNo = formatSaleReturnNo(
+            prefix: cleanPrefix,
+            businessDay: meta.businessDay,
+            deviceSeq: meta.deviceSeq,
+          );
+          await _db
+              .into(_db.saleReturns)
+              .insert(
+                SaleReturnsCompanion.insert(
+                  id: meta.id,
+                  branchId: meta.branchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  returnNo: returnNo,
+                  saleId: sale.id,
+                  invoiceNo: sale.invoiceNo,
+                  shiftId: Value(cleanShiftId),
+                  kind: SaleReturnKind.partialReturn.code,
+                  restock: Value(restock),
+                  customerId: Value(sale.customerId),
+                  customerName: sale.customerName,
+                  pricesIncludeVat: Value(sale.pricesIncludeVat),
+                  reason: cleanReason,
+                  refundMethod: Value(refundMethod.code),
+                  refundsJson: Value(encodedRefunds),
+                  approvedBy: Value(cleanApprovedBy),
+                  subTotal: subTotal,
+                  tax: Value(tax),
+                  total: total,
+                  itemsJson: encodedItems,
+                  lineCount: returnItems.length,
+                ),
+              );
+
+          return CommittedSaleReturn(
+            id: meta.id,
+            returnNo: returnNo,
+            saleId: sale.id,
+            invoiceNo: sale.invoiceNo,
+            branchId: meta.branchId,
+            deviceId: meta.deviceId,
+            deviceSeq: meta.deviceSeq,
+            deviceTimeMs: meta.deviceTimeMs,
+            businessDay: meta.businessDay,
+            createdBy: meta.createdBy,
+            shiftId: cleanShiftId,
+            kind: SaleReturnKind.partialReturn,
+            restock: restock,
+            customerId: sale.customerId,
+            customerName: sale.customerName,
+            pricesIncludeVat: sale.pricesIncludeVat,
+            reason: cleanReason,
+            refundMethod: refundMethod,
+            refunds: List<SaleRefundSnapshot>.unmodifiable(refunds),
+            approvedBy: cleanApprovedBy,
+            subTotal: subTotal,
+            tax: tax,
+            total: total,
+            items: List<SaleReturnLineSnapshot>.unmodifiable(returnItems),
+            syncStatus: 'pending',
+          );
+        },
+      );
+
+      return committed.value;
+    });
+
+    await _committer.runAfterCommit();
+    return returnDoc;
+  }
+
   /// Loads one committed sale by ID (with derived void status), or `null`.
   Future<CommittedSale?> getSaleById(String saleId) async {
     final row = await (_db.select(
@@ -1308,6 +1652,32 @@ class SalesService {
             r.readTable(_db.saleReturns),
             syncErrorReason: r.readTableOrNull(_db.syncOutbox)?.lastError,
           ),
+      ]),
+    );
+  }
+
+  /// Watches active (non-`failed`, non-`poison`) partial sale returns
+  /// (`kind = 'return'`) for [branchId] and optional Cairo [businessDay]
+  /// (`yyyyMMdd`) so daily summaries and sales history report returns
+  /// accurately (`TAS2-34` AC #4).
+  Stream<List<CommittedSaleReturn>> watchPartialReturns({
+    required String branchId,
+    String? businessDay,
+  }) {
+    final cleanDay = _cleanOptional(businessDay);
+    var predicate =
+        _db.saleReturns.branchId.equals(branchId) &
+        _db.saleReturns.kind.equals(SaleReturnKind.partialReturn.code) &
+        _db.saleReturns.syncStatus.isNotIn(_rejectedSyncStatuses);
+    if (cleanDay != null) {
+      predicate = predicate & _db.saleReturns.businessDay.equals(cleanDay);
+    }
+    final query = _db.select(_db.saleReturns)
+      ..where((_) => predicate)
+      ..orderBy([(t) => OrderingTerm.desc(t.deviceTime)]);
+    return query.watch().map(
+      (rows) => List<CommittedSaleReturn>.unmodifiable([
+        for (final row in rows) _mapSaleReturnRow(row),
       ]),
     );
   }

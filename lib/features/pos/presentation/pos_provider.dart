@@ -321,3 +321,24 @@ final StreamProvider<List<CommittedSale>> filteredSalesHistoryProvider =
             searchQuery: query,
           );
     });
+
+/// Live stream of active partial sale returns (`kind = 'return'`) matching the
+/// active date range on `SalesHistoryScreen` (`TAS2-34` AC #4).
+final StreamProvider<List<CommittedSaleReturn>> filteredPartialReturnsProvider =
+    StreamProvider.autoDispose<List<CommittedSaleReturn>>((ref) {
+      final branchId = ref.watch(
+        deviceActivationProvider.select((s) => s.identity?.branchId),
+      );
+      if (branchId == null || branchId.isEmpty) {
+        return Stream<List<CommittedSaleReturn>>.value(
+          const <CommittedSaleReturn>[],
+        );
+      }
+      final range = ref.watch(salesHistoryRangeProvider);
+      final businessDay = range == SalesHistoryRange.today
+          ? cairoBusinessDay(ref.watch(clockProvider)().toUtc())
+          : null;
+      return ref
+          .watch(salesServiceProvider)
+          .watchPartialReturns(branchId: branchId, businessDay: businessDay);
+    });
