@@ -640,6 +640,7 @@ void main() {
       expect(sale.discount, 5000);
       expect(sale.total, 10000);
       expect(sale.items.single.offerId, _offerBuy2Get1);
+      expect(sale.items.single.offerRevision, 1);
       expect(sale.items.single.offerName, 'اشتري 2 والتالت ببلاش');
       expect(sale.items.single.offerDiscount, 5000);
       expect(sale.items.single.lineDiscount, 5000);
@@ -937,6 +938,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('offer_pick_product_$_prodMilk')));
       await tester.pumpAndSettle();
+
+      // Owner button rule (`AGENTS.md` Rule #13): picker button stays fixed at
+      // 2 words (`اختر صنفاً`) while chosen product name renders beside it.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('offer_pick_target_button')),
+          matching: find.text('اختر صنفاً'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('offer_selected_target_box')),
+          matching: find.text('لبن جهينة 1 لتر'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.ensureVisible(find.byKey(const Key('offer_save_button')));
       await tester.tap(find.byKey(const Key('offer_save_button')));

@@ -573,6 +573,7 @@ class SalesService {
             priceOverridden: isPriceOverridden,
             lineDiscount: combinedLineDiscount,
             offerId: appliedOffer?.offerId,
+            offerRevision: appliedOffer?.offerRevision,
             offerName: appliedOffer?.offerName,
             offerDiscount: offerDiscount,
             vatRateBp: vatBp,
@@ -791,6 +792,7 @@ class SalesService {
             priceOverridden: item.priceOverridden,
             lineDiscount: effectiveLineDiscount,
             offerId: item.offerId,
+            offerRevision: item.offerRevision,
             offerName: item.offerName,
             offerDiscount: item.offerDiscount,
             vatRateBp: item.vatRateBp,
@@ -2201,6 +2203,7 @@ class _ResolvedSaleLine {
     required this.lineDiscount,
     required this.vatRateBp,
     this.offerId,
+    this.offerRevision,
     this.offerName,
     this.offerDiscount = 0,
     this.scaleLabelPricePiastres,
@@ -2224,6 +2227,7 @@ class _ResolvedSaleLine {
   final bool priceOverridden;
   final int lineDiscount;
   final String? offerId;
+  final int? offerRevision;
   final String? offerName;
   final int offerDiscount;
   final int vatRateBp;

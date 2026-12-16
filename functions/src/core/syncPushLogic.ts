@@ -84,7 +84,11 @@ export type SyncPushFlag =
   | "clock_skew"
   | "device_revoked"
   | "duplicate_number"
-  | "price_below_cost";
+  | "price_below_cost"
+  | "stale_offer_revision"
+  | "offer_revision_missing"
+  | "offer_outside_window"
+  | "offer_inactive_revision";
 
 export type SyncPushItemStatus = "created" | "duplicate" | "conflict" | "failed";
 

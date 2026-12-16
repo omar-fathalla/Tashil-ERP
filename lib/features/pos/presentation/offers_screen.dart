@@ -802,24 +802,61 @@ class _OfferFormSheetState extends ConsumerState<OfferFormSheet> {
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                key: const Key('offer_pick_target_button'),
-                onPressed: _isSaving ? null : () => unawaited(_pickTarget()),
-                icon: Icon(
-                  _targetType == OfferTargetType.product
-                      ? Icons.inventory_2_outlined
-                      : Icons.category_outlined,
-                ),
-                label: Text(
-                  _targetName != null && _targetName!.trim().isNotEmpty
-                      ? _targetName!
-                      : (_targetType == OfferTargetType.product
-                            ? 'اختر صنفاً'
-                            : 'اختر تصنيفاً'),
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                ),
+              Row(
+                spacing: TashilSpacing.sm,
+                children: [
+                  Expanded(
+                    child: Container(
+                      key: const Key('offer_selected_target_box'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TashilSpacing.sm,
+                        vertical: TashilSpacing.sm,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(
+                          TashilRadius.medium,
+                        ),
+                      ),
+                      child: Text(
+                        _targetName != null && _targetName!.trim().isNotEmpty
+                            ? _targetName!.trim()
+                            : (_targetType == OfferTargetType.product
+                                  ? 'لم يتم اختيار صنف'
+                                  : 'لم يتم اختيار تصنيف'),
+                        key: const Key('offer_selected_target_name'),
+                        style: text.bodyMedium?.copyWith(
+                          color:
+                              _targetName != null &&
+                                  _targetName!.trim().isNotEmpty
+                              ? scheme.onSurface
+                              : scheme.onSurfaceVariant,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('offer_pick_target_button'),
+                    onPressed: _isSaving
+                        ? null
+                        : () => unawaited(_pickTarget()),
+                    icon: Icon(
+                      _targetType == OfferTargetType.product
+                          ? Icons.inventory_2_outlined
+                          : Icons.category_outlined,
+                    ),
+                    label: Text(
+                      _targetType == OfferTargetType.product
+                          ? 'اختر صنفاً'
+                          : 'اختر تصنيفاً',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
               Wrap(
                 spacing: TashilSpacing.xs,

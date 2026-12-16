@@ -282,5 +282,6 @@ class AppliedOfferResult {
   final int freeQuantityMilli;
 
   String get offerId => offer.id;
+  int get offerRevision => offer.revision;
   String get offerName => offer.name;
 }

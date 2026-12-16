@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { computeLine } from "../src/core/money";
 import {
   computeOfferDiscount,
+  offerRevisionKey,
   type OfferRecord,
   validateSaleOffers,
 } from "../src/core/offers";
@@ -21,15 +22,17 @@ const BRANCH_B = "01J0000000BRANCH0000000002";
 const CASHIER_ID = "01J0000000MEMBER0000000002";
 const SUPERVISOR_ID = "01J0000000MEMBER0000000003";
 const PROD_MILK = "01J0000000PR0D000000000001";
+const PROD_OTHER = "01J0000000PR0D000000000099";
 const CAT_DAIRY = "01J0000000CAT0000000000001";
 const OFFER_BUY2_GET1 = "01J00000000FFER00000000001";
 const OFFER_CAT_15 = "01J00000000FFER00000000002";
 const NOW_MS = 1797415200000;
 const DAY_MS = 86_400_000;
 
-describe("Scheduled offers engine & server validation (TAS2-38)", () => {
+describe("Scheduled offers engine & revision-based server validation (TAS2-38)", () => {
   const buy2Get1Offer: OfferRecord = {
     id: OFFER_BUY2_GET1,
+    revision: 1,
     name: "اشتري 2 والتالت ببلاش",
     kind: "buy_x_get_y",
     targetType: "product",
@@ -44,6 +47,29 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
     isActive: true,
     deletedAt: null,
   };
+
+  const rev1Doc: Record<string, unknown> = {
+    id: OFFER_BUY2_GET1,
+    revision: 1,
+    name: "اشتري 2 والتالت ببلاش",
+    kind: "buy_x_get_y",
+    targetType: "product",
+    targetId: PROD_MILK,
+    branchId: BRANCH_A,
+    discountBp: 0,
+    discountAmountPiastres: 0,
+    buyQtyMilli: 2000,
+    freeQtyMilli: 1000,
+    startsAt: NOW_MS - DAY_MS,
+    endsAt: NOW_MS + DAY_MS,
+    isActive: true,
+    deletedAt: null,
+  };
+
+  const productsById = new Map<string, Record<string, unknown>>([
+    [PROD_MILK, { categoryId: CAT_DAIRY, sellingPrice: 5000 }],
+    [PROD_OTHER, { categoryId: "01J0000000CAT0000000000099", sellingPrice: 5000 }],
+  ]);
 
   it("computes exact integer discounts for percent, fixed_amount, and buy_x_get_y", () => {
     expect(
@@ -107,29 +133,12 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
     ).toBe(1250);
   });
 
-  it("validates pushed sale offers authoritatively and rejects forged or expired offers", () => {
+  it("verifies active current offer revision cleanly and hard-rejects forged offers", () => {
     const offersById = new Map<string, Record<string, unknown>>([
-      [
-        OFFER_BUY2_GET1,
-        {
-          name: "اشتري 2 والتالت ببلاش",
-          kind: "buy_x_get_y",
-          targetType: "product",
-          targetId: PROD_MILK,
-          branchId: BRANCH_A,
-          discountBp: 0,
-          discountAmountPiastres: 0,
-          buyQtyMilli: 2000,
-          freeQtyMilli: 1000,
-          startsAt: NOW_MS - DAY_MS,
-          endsAt: NOW_MS + DAY_MS,
-          isActive: true,
-          deletedAt: null,
-        },
-      ],
+      [OFFER_BUY2_GET1, rev1Doc],
     ]);
-    const productsById = new Map<string, Record<string, unknown>>([
-      [PROD_MILK, { categoryId: CAT_DAIRY, sellingPrice: 5000 }],
+    const offerRevisionsByKey = new Map<string, Record<string, unknown>>([
+      [offerRevisionKey(OFFER_BUY2_GET1, 1), rev1Doc],
     ]);
 
     const valid = validateSaleOffers({
@@ -142,17 +151,49 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
           lineGross: 15000,
           lineDiscount: 5000,
           offerId: OFFER_BUY2_GET1,
+          offerRevision: 1,
           offerDiscount: 5000,
         },
       ],
       branchId: BRANCH_A,
       deviceTimeMs: NOW_MS,
       offersById,
+      offerRevisionsByKey,
       productsById,
     });
-    expect(valid).toEqual({ ok: true, totalOfferDiscount: 5000 });
+    expect(valid).toEqual({
+      ok: true,
+      totalOfferDiscount: 5000,
+      verification: "verified",
+      flags: [],
+      reviewFlags: [],
+    });
 
-    // Wrong branch -> rejected
+    // Unknown offer ID -> hard rejected
+    expect(
+      validateSaleOffers({
+        items: [
+          {
+            lineNo: 1,
+            productId: PROD_MILK,
+            unitPrice: 5000,
+            quantityMilli: 3000,
+            lineGross: 15000,
+            lineDiscount: 5000,
+            offerId: "01J00000000FFER99999999999",
+            offerRevision: 1,
+            offerDiscount: 5000,
+          },
+        ],
+        branchId: BRANCH_A,
+        deviceTimeMs: NOW_MS,
+        offersById,
+        offerRevisionsByKey,
+        productsById,
+      })
+    ).toEqual({ ok: false, reason: "offer_not_found" });
+
+    // Wrong branch -> hard rejected
     expect(
       validateSaleOffers({
         items: [
@@ -164,39 +205,43 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
             lineGross: 15000,
             lineDiscount: 5000,
             offerId: OFFER_BUY2_GET1,
+            offerRevision: 1,
             offerDiscount: 5000,
           },
         ],
         branchId: BRANCH_B,
         deviceTimeMs: NOW_MS,
         offersById,
+        offerRevisionsByKey,
         productsById,
       })
     ).toEqual({ ok: false, reason: "offer_branch_mismatch" });
 
-    // Expired timestamp -> rejected
+    // Wrong target product -> hard rejected
     expect(
       validateSaleOffers({
         items: [
           {
             lineNo: 1,
-            productId: PROD_MILK,
+            productId: PROD_OTHER,
             unitPrice: 5000,
             quantityMilli: 3000,
             lineGross: 15000,
             lineDiscount: 5000,
             offerId: OFFER_BUY2_GET1,
+            offerRevision: 1,
             offerDiscount: 5000,
           },
         ],
         branchId: BRANCH_A,
-        deviceTimeMs: NOW_MS + 2 * DAY_MS,
+        deviceTimeMs: NOW_MS,
         offersById,
+        offerRevisionsByKey,
         productsById,
       })
-    ).toEqual({ ok: false, reason: "offer_outside_schedule" });
+    ).toEqual({ ok: false, reason: "offer_target_mismatch" });
 
-    // Forged/inflated offerDiscount -> rejected
+    // Forged/inflated offerDiscount -> hard rejected
     expect(
       validateSaleOffers({
         items: [
@@ -208,15 +253,179 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
             lineGross: 15000,
             lineDiscount: 7000,
             offerId: OFFER_BUY2_GET1,
+            offerRevision: 1,
             offerDiscount: 7000,
           },
         ],
         branchId: BRANCH_A,
         deviceTimeMs: NOW_MS,
         offersById,
+        offerRevisionsByKey,
         productsById,
       })
     ).toEqual({ ok: false, reason: "offer_discount_mismatch" });
+  });
+
+  it("accepts offline sales when offer was edited, disabled, shortened, or deleted after rev 1 (stale flag)", () => {
+    const offerRevisionsByKey = new Map<string, Record<string, unknown>>([
+      [offerRevisionKey(OFFER_BUY2_GET1, 1), rev1Doc],
+    ]);
+
+    const offlineSaleLine = {
+      lineNo: 1,
+      productId: PROD_MILK,
+      unitPrice: 5000,
+      quantityMilli: 3000,
+      lineGross: 15000,
+      lineDiscount: 5000,
+      offerId: OFFER_BUY2_GET1,
+      offerRevision: 1,
+      offerDiscount: 5000,
+    };
+
+    // 1) Offer EDITED while device was offline (rev 2 changed terms to 5% off)
+    const editedCurrent = {
+      ...rev1Doc,
+      revision: 2,
+      kind: "percent",
+      discountBp: 500,
+      buyQtyMilli: 0,
+      freeQtyMilli: 0,
+    };
+    const afterEdit = validateSaleOffers({
+      items: [offlineSaleLine],
+      branchId: BRANCH_A,
+      deviceTimeMs: NOW_MS,
+      offersById: new Map([[OFFER_BUY2_GET1, editedCurrent]]),
+      offerRevisionsByKey,
+      productsById,
+    });
+    expect(afterEdit.ok).toBe(true);
+    if (afterEdit.ok) {
+      expect(afterEdit.totalOfferDiscount).toBe(5000);
+      expect(afterEdit.verification).toBe("stale");
+      expect(afterEdit.flags).toContain("stale_offer_revision");
+      expect(afterEdit.reviewFlags).toHaveLength(1);
+    }
+
+    // 2) Offer DISABLED while device was offline (rev 2 sets isActive: false)
+    const disabledCurrent = { ...rev1Doc, revision: 2, isActive: false };
+    const afterDisable = validateSaleOffers({
+      items: [offlineSaleLine],
+      branchId: BRANCH_A,
+      deviceTimeMs: NOW_MS,
+      offersById: new Map([[OFFER_BUY2_GET1, disabledCurrent]]),
+      offerRevisionsByKey,
+      productsById,
+    });
+    expect(afterDisable.ok).toBe(true);
+    if (afterDisable.ok) {
+      expect(afterDisable.verification).toBe("stale");
+      expect(afterDisable.flags).toContain("stale_offer_revision");
+    }
+
+    // 3) Offer endsAt SHORTENED while device was offline (rev 2 ended earlier)
+    const shortenedCurrent = {
+      ...rev1Doc,
+      revision: 2,
+      endsAt: NOW_MS - 1000,
+    };
+    const afterShorten = validateSaleOffers({
+      items: [offlineSaleLine],
+      branchId: BRANCH_A,
+      deviceTimeMs: NOW_MS,
+      offersById: new Map([[OFFER_BUY2_GET1, shortenedCurrent]]),
+      offerRevisionsByKey,
+      productsById,
+    });
+    expect(afterShorten.ok).toBe(true);
+    if (afterShorten.ok) {
+      expect(afterShorten.verification).toBe("stale");
+      expect(afterShorten.flags).toContain("stale_offer_revision");
+    }
+
+    // 4) Offer DELETED (tombstoned) while device was offline (rev 2 sets deletedAt)
+    const deletedCurrent = {
+      ...rev1Doc,
+      revision: 2,
+      isActive: false,
+      deletedAt: NOW_MS + 1000,
+    };
+    const afterDelete = validateSaleOffers({
+      items: [offlineSaleLine],
+      branchId: BRANCH_A,
+      deviceTimeMs: NOW_MS,
+      offersById: new Map([[OFFER_BUY2_GET1, deletedCurrent]]),
+      offerRevisionsByKey,
+      productsById,
+    });
+    expect(afterDelete.ok).toBe(true);
+    if (afterDelete.ok) {
+      expect(afterDelete.verification).toBe("stale");
+      expect(afterDelete.flags).toContain("stale_offer_revision");
+    }
+  });
+
+  it("flags (never blocks) a printed sale when revision doc is missing or deviceTime is outside rev window", () => {
+    // 1) Missing revision doc (parent offer exists at rev 2, revisions/1 missing)
+    const currentRev2 = { ...rev1Doc, revision: 2 };
+    const missingRev = validateSaleOffers({
+      items: [
+        {
+          lineNo: 1,
+          productId: PROD_MILK,
+          unitPrice: 5000,
+          quantityMilli: 3000,
+          lineGross: 15000,
+          lineDiscount: 5000,
+          offerId: OFFER_BUY2_GET1,
+          offerRevision: 1,
+          offerDiscount: 5000,
+        },
+      ],
+      branchId: BRANCH_A,
+      deviceTimeMs: NOW_MS,
+      offersById: new Map([[OFFER_BUY2_GET1, currentRev2]]),
+      offerRevisionsByKey: new Map(),
+      productsById,
+    });
+    expect(missingRev.ok).toBe(true);
+    if (missingRev.ok) {
+      expect(missingRev.totalOfferDiscount).toBe(5000);
+      expect(missingRev.verification).toBe("flagged");
+      expect(missingRev.flags).toContain("offer_revision_missing");
+      expect(missingRev.reviewFlags[0]?.flag).toBe("offer_revision_missing");
+    }
+
+    // 2) Sale deviceTime outside the referenced revision's schedule window
+    const outsideWindow = validateSaleOffers({
+      items: [
+        {
+          lineNo: 1,
+          productId: PROD_MILK,
+          unitPrice: 5000,
+          quantityMilli: 3000,
+          lineGross: 15000,
+          lineDiscount: 5000,
+          offerId: OFFER_BUY2_GET1,
+          offerRevision: 1,
+          offerDiscount: 5000,
+        },
+      ],
+      branchId: BRANCH_A,
+      deviceTimeMs: NOW_MS + 2 * DAY_MS,
+      offersById: new Map([[OFFER_BUY2_GET1, rev1Doc]]),
+      offerRevisionsByKey: new Map([
+        [offerRevisionKey(OFFER_BUY2_GET1, 1), rev1Doc],
+      ]),
+      productsById,
+    });
+    expect(outsideWindow.ok).toBe(true);
+    if (outsideWindow.ok) {
+      expect(outsideWindow.verification).toBe("flagged");
+      expect(outsideWindow.flags).toContain("offer_outside_window");
+      expect(outsideWindow.reviewFlags[0]?.flag).toBe("offer_outside_window");
+    }
   });
 
   it("allows cashier sale with verified auto-offer and still blocks unauthorized manual discount", () => {
@@ -252,6 +461,7 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
           priceOverridden: false,
           lineDiscount: 5000,
           offerId: OFFER_BUY2_GET1,
+          offerRevision: 1,
           offerName: "اشتري 2 والتالت ببلاش",
           offerDiscount: 5000,
           vatRateBp: 1400,
@@ -273,6 +483,7 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
     if (!checked.ok || checked.collection !== "sales") return;
     expect(checked.hasDiscount).toBe(false);
     expect(checked.totalOfferDiscount).toBe(5000);
+    expect(checked.lineOfferChecks[0]?.offerRevision).toBe(1);
 
     const cashierAuth = authorizeSaleActor({
       branchId: BRANCH_A,
@@ -380,8 +591,7 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
       })
     ).toThrow(/company-wide|out-of-scope/);
 
-    // Branch-scoped manager cannot hijack existing company-wide offer by
-    // supplying their own branchId in incomingData
+    // Branch-scoped manager cannot hijack existing company-wide offer
     expect(() =>
       enforceSecondaryMasterGuards({
         collection: "offers",
@@ -414,7 +624,6 @@ describe("Scheduled offers engine & server validation (TAS2-38)", () => {
       })
     ).not.toThrow();
 
-    // Suppress unused constant check
     expect(SUPERVISOR_ID).toBeTruthy();
   });
 });

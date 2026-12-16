@@ -44,6 +44,7 @@ const SaleLineSchema = z.object({
   priceOverridden: z.boolean().default(false),
   lineDiscount: z.number().int().min(0).default(0),
   offerId: ulidSchema.nullable().optional(),
+  offerRevision: z.number().int().positive().nullable().optional(),
   offerName: z.string().trim().max(160).nullable().optional(),
   offerDiscount: z.number().int().min(0).default(0),
   vatRateBp: z.number().int().min(0).max(10000).default(0),
@@ -628,6 +629,7 @@ export function validatePosDocumentPayload(
         lineGross: l.lineGross,
         lineDiscount: l.lineDiscount,
         offerId: l.offerId ?? null,
+        offerRevision: l.offerRevision ?? null,
         offerDiscount: l.offerDiscount,
       })),
     };

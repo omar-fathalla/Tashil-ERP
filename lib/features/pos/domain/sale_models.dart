@@ -211,6 +211,7 @@ class SaleLineSnapshot {
     required this.lineTotal,
     required this.trackStock,
     this.offerId,
+    this.offerRevision,
     this.offerName,
     this.offerDiscount = 0,
     this.barcode,
@@ -244,6 +245,7 @@ class SaleLineSnapshot {
       priceOverridden: (json['priceOverridden'] as bool?) ?? false,
       lineDiscount: (json['lineDiscount'] as num?)?.toInt() ?? 0,
       offerId: json['offerId'] as String?,
+      offerRevision: (json['offerRevision'] as num?)?.toInt(),
       offerName: json['offerName'] as String?,
       offerDiscount: (json['offerDiscount'] as num?)?.toInt() ?? 0,
       vatRateBp: (json['vatRateBp'] as num?)?.toInt() ?? 0,
@@ -294,6 +296,10 @@ class SaleLineSnapshot {
   /// (`TAS2-38`).
   final String? offerId;
 
+  /// Immutable revision integer of [offerId] in effect on the device when this
+  /// sale was committed (`offers/{id}/revisions/{rev}`, `TAS2-38`).
+  final int? offerRevision;
+
   /// Immutable display name snapshot of the applied offer for receipts
   /// (`AGENTS.md` Rule #11, `TAS2-38`).
   final String? offerName;
@@ -333,6 +339,7 @@ class SaleLineSnapshot {
     'priceOverridden': priceOverridden,
     'lineDiscount': lineDiscount,
     if (offerId != null) 'offerId': offerId,
+    if (offerRevision != null) 'offerRevision': offerRevision,
     if (offerName != null) 'offerName': offerName,
     if (offerDiscount > 0) 'offerDiscount': offerDiscount,
     'vatRateBp': vatRateBp,

@@ -6,8 +6,11 @@ export type OfferKind = (typeof OFFER_KINDS)[number];
 export const OFFER_TARGET_TYPES = ["product", "category"] as const;
 export type OfferTargetType = (typeof OFFER_TARGET_TYPES)[number];
 
+export type OfferVerificationStatus = "none" | "verified" | "stale" | "flagged";
+
 export interface OfferRecord {
   readonly id: string;
+  readonly revision: number;
   readonly name: string;
   readonly kind: OfferKind;
   readonly targetType: OfferTargetType;
@@ -31,7 +34,27 @@ export interface SaleLineOfferCheckInput {
   readonly lineGross: number;
   readonly lineDiscount: number;
   readonly offerId: string | null;
+  readonly offerRevision: number | null;
   readonly offerDiscount: number;
+}
+
+export type OfferReviewFlagCode =
+  | "stale_offer_revision"
+  | "offer_revision_missing"
+  | "offer_outside_window"
+  | "offer_inactive_revision";
+
+export interface OfferReviewFlag {
+  readonly lineNo: number;
+  readonly offerId: string;
+  readonly offerRevision: number | null;
+  readonly offerDiscount: number;
+  readonly flag: OfferReviewFlagCode;
+  readonly reason: string;
+}
+
+export function offerRevisionKey(offerId: string, revision: number): string {
+  return `${offerId}@${revision}`;
 }
 
 function asNonNegSafeInt(value: unknown, fallback = 0): number {
@@ -46,7 +69,8 @@ function asNonNegSafeInt(value: unknown, fallback = 0): number {
 }
 
 /**
- * Parses a Firestore `companies/{cid}/offers/{id}` document into a typed
+ * Parses a Firestore `companies/{cid}/offers/{id}` or
+ * `companies/{cid}/offers/{id}/revisions/{rev}` document into a typed
  * [OfferRecord], returning `null` if malformed.
  */
 export function parseOfferRecord(
@@ -81,6 +105,7 @@ export function parseOfferRecord(
 
   return {
     id,
+    revision: asNonNegSafeInt(data.revision, 1),
     name: typeof data.name === "string" ? data.name.trim() : "",
     kind,
     targetType,
@@ -139,20 +164,50 @@ export function computeOfferDiscount(options: {
   return rawDiscount > lineGross ? lineGross : rawDiscount;
 }
 
+export type SaleOffersValidationResult =
+  | {
+      readonly ok: true;
+      readonly totalOfferDiscount: number;
+      readonly verification: OfferVerificationStatus;
+      readonly flags: readonly OfferReviewFlagCode[];
+      readonly reviewFlags: readonly OfferReviewFlag[];
+    }
+  | { readonly ok: false; readonly reason: string };
+
 /**
- * Authoritatively verifies every `offerId` / `offerDiscount` claimed on a
- * pushed `sales` document against Firestore `offers` and `products` (`TAS2-38`)
- * so a compromised device cannot forge automatic offer discounts to bypass
- * `pos.discount` / `maxDiscountBp` enforcement.
+ * Authoritatively verifies every `offerId` / `offerRevision` / `offerDiscount`
+ * claimed on a pushed `sales` document against immutable server-side offer
+ * revisions (`offers/{id}/revisions/{rev}`) and `products` (`TAS2-38`).
+ *
+ * Offline-first contract (`AGENTS.md` Rules #6 & #10):
+ * - A sale committed offline under an older revision that was later edited,
+ *   deactivated, shortened, or deleted is ALWAYS accepted when it matches the
+ *   referenced revision's terms, and tagged with `stale_offer_revision` for
+ *   audit visibility.
+ * - If the offer exists but the referenced revision doc is missing, or the
+ *   sale's `deviceTime` falls outside that revision's schedule window / active
+ *   state, the printed sale is still accepted and flagged (`reviewFlags`) so
+ *   offline till totals never desync permanently.
+ * - Hard rejections remain for forged cases: unknown offer ID, wrong branch,
+ *   wrong product/category target, or a claimed discount that does not match
+ *   the referenced revision's formula.
  */
 export function validateSaleOffers(options: {
   readonly items: readonly SaleLineOfferCheckInput[];
   readonly branchId: string;
   readonly deviceTimeMs: number;
   readonly offersById: ReadonlyMap<string, Record<string, unknown>>;
+  readonly offerRevisionsByKey?: ReadonlyMap<string, Record<string, unknown>>;
   readonly productsById: ReadonlyMap<string, Record<string, unknown>>;
-}): { readonly ok: true; readonly totalOfferDiscount: number } | { readonly ok: false; readonly reason: string } {
+}): SaleOffersValidationResult {
   let totalOfferDiscount = 0;
+  let sawOffer = false;
+  let hasStale = false;
+  let hasFlagged = false;
+  const flagSet = new Set<OfferReviewFlagCode>();
+  const reviewFlags: OfferReviewFlag[] = [];
+  const revisionsMap =
+    options.offerRevisionsByKey ?? new Map<string, Record<string, unknown>>();
 
   for (const line of options.items) {
     if (line.offerId === null) {
@@ -162,6 +217,7 @@ export function validateSaleOffers(options: {
       continue;
     }
 
+    sawOffer = true;
     if (line.offerDiscount <= 0) {
       return { ok: false, reason: "offer_discount_must_be_positive" };
     }
@@ -169,29 +225,60 @@ export function validateSaleOffers(options: {
       return { ok: false, reason: "offer_discount_exceeds_line_discount" };
     }
 
-    const rawOffer = options.offersById.get(line.offerId);
-    const offer = parseOfferRecord(line.offerId, rawOffer);
-    if (!offer) {
+    const currentRaw = options.offersById.get(line.offerId);
+    const revRaw =
+      line.offerRevision !== null
+        ? revisionsMap.get(offerRevisionKey(line.offerId, line.offerRevision))
+        : undefined;
+
+    if (!currentRaw && !revRaw) {
       return { ok: false, reason: "offer_not_found" };
     }
-    if (offer.deletedAt !== null && offer.deletedAt !== undefined) {
-      return { ok: false, reason: "offer_deleted" };
-    }
-    if (!offer.isActive) {
-      return { ok: false, reason: "offer_inactive" };
-    }
-    if (offer.branchId !== null && offer.branchId !== options.branchId) {
-      return { ok: false, reason: "offer_branch_mismatch" };
-    }
-    if (
-      options.deviceTimeMs < offer.startsAt ||
-      options.deviceTimeMs > offer.endsAt
-    ) {
-      return { ok: false, reason: "offer_outside_schedule" };
+
+    const currentOffer = parseOfferRecord(line.offerId, currentRaw);
+
+    let refRaw: Record<string, unknown> | undefined;
+    if (line.offerRevision !== null) {
+      if (revRaw) {
+        refRaw = revRaw;
+      } else if (
+        currentOffer !== null &&
+        currentOffer.revision === line.offerRevision
+      ) {
+        refRaw = currentRaw;
+      } else {
+        // Parent offer exists in this company, but the referenced revision doc
+        // is missing. Never block sync of an already-printed offline sale —
+        // accept and emit an audit review flag.
+        hasFlagged = true;
+        flagSet.add("offer_revision_missing");
+        reviewFlags.push({
+          lineNo: line.lineNo,
+          offerId: line.offerId,
+          offerRevision: line.offerRevision,
+          offerDiscount: line.offerDiscount,
+          flag: "offer_revision_missing",
+          reason: "Referenced offer revision document is missing on server.",
+        });
+        totalOfferDiscount += line.offerDiscount;
+        continue;
+      }
+    } else {
+      refRaw = currentRaw;
     }
 
-    if (offer.targetType === "product") {
-      if (offer.targetId !== line.productId) {
+    const refOffer = parseOfferRecord(line.offerId, refRaw);
+    if (!refOffer) {
+      return { ok: false, reason: "offer_not_found" };
+    }
+
+    // Hard forgery checks against the referenced revision's immutable terms.
+    if (refOffer.branchId !== null && refOffer.branchId !== options.branchId) {
+      return { ok: false, reason: "offer_branch_mismatch" };
+    }
+
+    if (refOffer.targetType === "product") {
+      if (refOffer.targetId !== line.productId) {
         return { ok: false, reason: "offer_target_mismatch" };
       }
     } else {
@@ -200,13 +287,13 @@ export function validateSaleOffers(options: {
         typeof productData?.categoryId === "string"
           ? productData.categoryId.trim()
           : "";
-      if (!productCategoryId || productCategoryId !== offer.targetId) {
+      if (!productCategoryId || productCategoryId !== refOffer.targetId) {
         return { ok: false, reason: "offer_target_mismatch" };
       }
     }
 
     const expectedDiscount = computeOfferDiscount({
-      offer,
+      offer: refOffer,
       unitPrice: line.unitPrice,
       quantityMilli: line.quantityMilli,
       lineGross: line.lineGross,
@@ -215,8 +302,69 @@ export function validateSaleOffers(options: {
       return { ok: false, reason: "offer_discount_mismatch" };
     }
 
+    // Non-blocking schedule / status / staleness audit checks.
+    const refDeleted =
+      refOffer.deletedAt !== null && refOffer.deletedAt !== undefined;
+    if (refDeleted || !refOffer.isActive) {
+      hasFlagged = true;
+      flagSet.add("offer_inactive_revision");
+      reviewFlags.push({
+        lineNo: line.lineNo,
+        offerId: line.offerId,
+        offerRevision: line.offerRevision ?? refOffer.revision,
+        offerDiscount: line.offerDiscount,
+        flag: "offer_inactive_revision",
+        reason: refDeleted
+          ? "Sale referenced a deleted offer revision."
+          : "Sale referenced an inactive offer revision.",
+      });
+    } else if (
+      options.deviceTimeMs < refOffer.startsAt ||
+      options.deviceTimeMs > refOffer.endsAt
+    ) {
+      hasFlagged = true;
+      flagSet.add("offer_outside_window");
+      reviewFlags.push({
+        lineNo: line.lineNo,
+        offerId: line.offerId,
+        offerRevision: line.offerRevision ?? refOffer.revision,
+        offerDiscount: line.offerDiscount,
+        flag: "offer_outside_window",
+        reason:
+          "Sale deviceTime fell outside the referenced offer revision schedule window.",
+      });
+    } else if (
+      currentOffer !== null &&
+      currentOffer.revision > refOffer.revision
+    ) {
+      hasStale = true;
+      flagSet.add("stale_offer_revision");
+      reviewFlags.push({
+        lineNo: line.lineNo,
+        offerId: line.offerId,
+        offerRevision: refOffer.revision,
+        offerDiscount: line.offerDiscount,
+        flag: "stale_offer_revision",
+        reason: `Offer updated to revision ${currentOffer.revision} after offline sale used revision ${refOffer.revision}.`,
+      });
+    }
+
     totalOfferDiscount += line.offerDiscount;
   }
 
-  return { ok: true, totalOfferDiscount };
+  const verification: OfferVerificationStatus = !sawOffer
+    ? "none"
+    : hasFlagged
+      ? "flagged"
+      : hasStale
+        ? "stale"
+        : "verified";
+
+  return {
+    ok: true,
+    totalOfferDiscount,
+    verification,
+    flags: Array.from(flagSet),
+    reviewFlags,
+  };
 }
