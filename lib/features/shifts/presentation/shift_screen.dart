@@ -13,6 +13,7 @@ import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/features/pos/domain/payment_models.dart';
 import 'package:tashil_erp/features/shifts/domain/shift_models.dart';
+import 'package:tashil_erp/features/shifts/presentation/cash_movement_sheet.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
 
 /// Cash-drawer & shifts hub screen (`TAS2-35`, SUNMI V3 360dp RTL + wide):
@@ -189,6 +190,10 @@ class _ActiveShiftCard extends ConsumerWidget {
     final summaryAsync = ref.watch(shiftCashSummaryProvider(shift.id));
     final summary =
         summaryAsync.value ?? ShiftCashSummary(openingCash: shift.openingCash);
+    final movements =
+        ref.watch(cashMovementsForShiftProvider(shift.id)).value ??
+        const <CashMovementView>[];
+    final canCashOut = ref.watch(canCashOutShiftProvider);
 
     return Card(
       key: const Key('active_shift_card'),
@@ -249,6 +254,14 @@ class _ActiveShiftCard extends ConsumerWidget {
                 piastres: -summary.cashRefunds,
                 isNegativeHighlight: true,
               ),
+            if (summary.cashIn > 0)
+              _ShiftMetricRow(label: 'إيداعات الدرج', piastres: summary.cashIn),
+            if (summary.cashOut > 0)
+              _ShiftMetricRow(
+                label: 'مسحوبات الدرج',
+                piastres: -summary.cashOut,
+                isNegativeHighlight: true,
+              ),
             if (summary.cardSales > 0)
               _ShiftMetricRow(
                 label: 'مبيعات بطاقة (خارج الدرج)',
@@ -273,6 +286,63 @@ class _ActiveShiftCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: TashilSpacing.xs),
+            Row(
+              spacing: TashilSpacing.sm,
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    key: const Key('shift_cash_in_button'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(
+                        TashilSizes.posButtonHeight,
+                      ),
+                    ),
+                    onPressed: () => unawaited(
+                      CashMovementSheet.show(
+                        context,
+                        shift: shift,
+                        type: CashMovementType.cashIn,
+                      ),
+                    ),
+                    icon: const Icon(Icons.arrow_downward_outlined),
+                    label: const Text(
+                      'إيداع',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('shift_cash_out_button'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(
+                        TashilSizes.posButtonHeight,
+                      ),
+                    ),
+                    onPressed: () => unawaited(
+                      CashMovementSheet.show(
+                        context,
+                        shift: shift,
+                        type: CashMovementType.cashOut,
+                      ),
+                    ),
+                    icon: Icon(
+                      canCashOut
+                          ? Icons.arrow_upward_outlined
+                          : Icons.lock_outline,
+                    ),
+                    label: const Text(
+                      'سحب',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
             FilledButton.icon(
               key: const Key('close_shift_button'),
               style: FilledButton.styleFrom(
@@ -291,6 +361,42 @@ class _ActiveShiftCard extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (movements.isNotEmpty) ...[
+              const Divider(height: TashilSpacing.sm),
+              Text('حركات الدرج (${movements.length})', style: text.labelLarge),
+              for (final m in movements)
+                Row(
+                  key: Key('cash_movement_row_${m.id}'),
+                  children: [
+                    Icon(
+                      m.type == CashMovementType.cashOut
+                          ? Icons.arrow_upward_outlined
+                          : Icons.arrow_downward_outlined,
+                      size: 16,
+                      color: m.type == CashMovementType.cashOut
+                          ? scheme.error
+                          : scheme.primary,
+                    ),
+                    const SizedBox(width: TashilSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        '${m.type.labelAr} · ${m.reason}',
+                        style: text.bodySmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    MoneyText(
+                      m.type == CashMovementType.cashOut ? -m.amount : m.amount,
+                      style: text.labelLarge?.copyWith(
+                        color: m.type == CashMovementType.cashOut
+                            ? scheme.error
+                            : scheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ],
         ),
       ),
@@ -747,6 +853,17 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
                                       piastres: -summary.cashRefunds,
                                       isNegativeHighlight: true,
                                     ),
+                                  if (summary.cashIn > 0)
+                                    _ShiftMetricRow(
+                                      label: 'إيداعات الدرج',
+                                      piastres: summary.cashIn,
+                                    ),
+                                  if (summary.cashOut > 0)
+                                    _ShiftMetricRow(
+                                      label: 'مسحوبات الدرج',
+                                      piastres: -summary.cashOut,
+                                      isNegativeHighlight: true,
+                                    ),
                                   const Divider(height: TashilSpacing.sm),
                                   Row(
                                     children: [
@@ -990,6 +1107,17 @@ class ShiftClosedSummaryView extends StatelessWidget {
                             _ShiftMetricRow(
                               label: 'مرتجعات نقدية',
                               piastres: -shift.cashRefunds,
+                              isNegativeHighlight: true,
+                            ),
+                          if (shift.cashIn > 0)
+                            _ShiftMetricRow(
+                              label: 'إيداعات الدرج',
+                              piastres: shift.cashIn,
+                            ),
+                          if (shift.cashOut > 0)
+                            _ShiftMetricRow(
+                              label: 'مسحوبات الدرج',
+                              piastres: -shift.cashOut,
                               isNegativeHighlight: true,
                             ),
                           const Divider(height: TashilSpacing.sm),

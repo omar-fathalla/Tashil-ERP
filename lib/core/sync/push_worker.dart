@@ -142,6 +142,19 @@ Map<String, DocumentStatusMirrorCallback> defaultDocumentStatusMirrors() {
             ),
           );
         },
+    'cashMovements':
+        (db, {required docId, required syncStatus, syncedAtMs}) async {
+          await (db.update(
+            db.cashMovements,
+          )..where((t) => t.id.equals(docId))).write(
+            CashMovementsCompanion(
+              syncStatus: Value(syncStatus),
+              syncedAt: syncedAtMs != null
+                  ? Value(syncedAtMs)
+                  : const Value.absent(),
+            ),
+          );
+        },
   };
 }
 

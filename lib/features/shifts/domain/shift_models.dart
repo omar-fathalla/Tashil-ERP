@@ -170,6 +170,56 @@ class ShiftView {
   String get effectiveSyncStatus => closeSyncStatus ?? openSyncStatus;
 }
 
+/// Direction of a manual cash-drawer movement during an open shift
+/// (`cashMovements/{id}`, `tashil-erp.dbml`, `TAS2-44`).
+enum CashMovementType {
+  cashIn('cash_in', 'إيداع'),
+  cashOut('cash_out', 'سحب');
+
+  new(this.code, this.labelAr);
+
+  final String code;
+  final String labelAr;
+
+  static CashMovementType parse(String raw) =>
+      raw == cashOut.code ? cashOut : cashIn;
+}
+
+/// Immutable committed manual cash-drawer deposit (`cash_in`) or withdrawal
+/// (`cash_out`) linked to an open shift (`TAS2-44`).
+@immutable
+class CashMovementView {
+  const new({
+    required this.id,
+    required this.shiftId,
+    required this.branchId,
+    required this.deviceId,
+    required this.type,
+    required this.amount,
+    required this.reason,
+    required this.createdBy,
+    required this.deviceTimeMs,
+    required this.businessDay,
+    required this.syncStatus,
+    this.approvedBy,
+  });
+
+  final String id;
+  final String shiftId;
+  final String branchId;
+  final String deviceId;
+  final CashMovementType type;
+
+  /// Positive amount in integer piastres.
+  final int amount;
+  final String reason;
+  final String createdBy;
+  final String? approvedBy;
+  final int deviceTimeMs;
+  final String businessDay;
+  final String syncStatus;
+}
+
 /// Computes the exact integer piastre sum of banknote denomination counts
 /// (`denominationPiastres -> count`).
 int computeDenominationTotalPiastres(Map<int, int> counts) {

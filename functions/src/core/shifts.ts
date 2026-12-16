@@ -61,12 +61,35 @@ export const ShiftClosePayloadSchema = z.object({
   notes: z.string().max(1000).nullable().optional(),
 });
 
-export type ShiftDocumentCollection = "shifts" | "shiftCloses";
+/**
+ * Canonical `cashMovements/{id}` manual drawer deposit/withdrawal payload
+ * (`TAS2-44`, `tashil-erp.dbml`).
+ */
+export const CashMovementPayloadSchema = z.object({
+  id: ulidSchema.optional(),
+  shiftId: ulidSchema,
+  branchId: ulidSchema,
+  deviceId: ulidSchema.optional(),
+  deviceSeq: nonNegInt.optional(),
+  deviceTime: signedInt.optional(),
+  businessDay: z.string().regex(/^\d{8}$/).optional(),
+  createdBy: ulidSchema,
+  type: z.enum(["cash_in", "cash_out"]),
+  amount: z.number().int().positive().safe(),
+  reason: z.string().trim().min(1).max(500),
+  approvedBy: ulidSchema.nullable().optional(),
+});
+
+export type ShiftDocumentCollection = "shifts" | "shiftCloses" | "cashMovements";
 
 export function isShiftDocumentCollection(
   collection: string
 ): collection is ShiftDocumentCollection {
-  return collection === "shifts" || collection === "shiftCloses";
+  return (
+    collection === "shifts" ||
+    collection === "shiftCloses" ||
+    collection === "cashMovements"
+  );
 }
 
 export type ShiftPayloadValidation =
@@ -82,6 +105,15 @@ export type ShiftPayloadValidation =
       readonly createdBy: string;
       readonly shiftId: string;
       readonly openingCash: number;
+    }
+  | {
+      readonly ok: true;
+      readonly collection: "cashMovements";
+      readonly createdBy: string;
+      readonly approvedBy: string | null;
+      readonly shiftId: string;
+      readonly type: "cash_in" | "cash_out";
+      readonly amount: number;
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -104,6 +136,22 @@ export function validateShiftDocumentPayload(
       collection: "shifts",
       createdBy: parsed.data.createdBy,
       openingCash: parsed.data.openingCash,
+    };
+  }
+
+  if (collection === "cashMovements") {
+    const parsed = CashMovementPayloadSchema.safeParse(payload);
+    if (!parsed.success) {
+      return { ok: false, reason: "invalid_cash_movement_payload" };
+    }
+    return {
+      ok: true,
+      collection: "cashMovements",
+      createdBy: parsed.data.createdBy,
+      approvedBy: parsed.data.approvedBy ?? null,
+      shiftId: parsed.data.shiftId,
+      type: parsed.data.type,
+      amount: parsed.data.amount,
     };
   }
 
@@ -233,6 +281,121 @@ export function validateShiftCloseTarget(options: {
     options.shiftData.openingCash !== options.openingCash
   ) {
     return { ok: false, reason: "shift_opening_cash_mismatch" };
+  }
+  return { ok: true };
+}
+
+function memberHasPermissionInBranch(
+  member: PosActorSnapshot,
+  branchId: string,
+  permission: string
+): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  if (!member.memberExists || !member.memberData) {
+    return { ok: false, reason: "actor_not_found" };
+  }
+  if (
+    member.memberData.status !== "active" ||
+    (member.memberData.deletedAt !== null &&
+      member.memberData.deletedAt !== undefined)
+  ) {
+    return { ok: false, reason: "actor_inactive" };
+  }
+  const branchIds = member.memberData.branchIds;
+  if (Array.isArray(branchIds) && branchIds.length > 0) {
+    const allowed = branchIds.filter((b): b is string => typeof b === "string");
+    if (!allowed.includes(branchId)) {
+      return { ok: false, reason: "actor_branch_forbidden" };
+    }
+  }
+  const roleId = member.memberData.roleId;
+  if (typeof roleId !== "string" || roleId.length === 0) {
+    return { ok: false, reason: "actor_role_missing" };
+  }
+  if (roleId === "owner") return { ok: true };
+  if (
+    !member.roleExists ||
+    !member.roleData ||
+    (member.roleData.deletedAt !== null &&
+      member.roleData.deletedAt !== undefined)
+  ) {
+    return { ok: false, reason: "actor_role_missing" };
+  }
+  const rawPerms = member.roleData.permissions;
+  const perms = Array.isArray(rawPerms)
+    ? rawPerms.filter((p): p is string => typeof p === "string")
+    : [];
+  if (!perms.includes(permission)) {
+    return { ok: false, reason: "permission_denied" };
+  }
+  return { ok: true };
+}
+
+/**
+ * Authorizes a `cashMovements` (`cash_in` or `cash_out`) actor or manager
+ * override approver (`shifts.cash_in` / `shifts.cash_out`, `TAS2-44`).
+ */
+export function authorizeCashMovementActor(options: {
+  readonly actor: PosActorSnapshot;
+  readonly approver: PosActorSnapshot | null;
+  readonly branchId: string;
+  readonly type: "cash_in" | "cash_out";
+}): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  const permission =
+    options.type === "cash_out"
+      ? PERMISSIONS.shiftsCashOut
+      : PERMISSIONS.shiftsCashIn;
+  const deniedCode =
+    options.type === "cash_out"
+      ? "shifts_cash_out_forbidden"
+      : "shifts_cash_in_forbidden";
+
+  // Actor must always be active in branch.
+  const actorCheck = memberHasPermissionInBranch(
+    options.actor,
+    options.branchId,
+    permission
+  );
+  if (actorCheck.ok) return { ok: true };
+  if (actorCheck.reason !== "permission_denied") {
+    return actorCheck;
+  }
+
+  if (options.approver) {
+    const approverCheck = memberHasPermissionInBranch(
+      options.approver,
+      options.branchId,
+      permission
+    );
+    if (approverCheck.ok) return { ok: true };
+  }
+  return { ok: false, reason: deniedCode };
+}
+
+/**
+ * Validates that a `cashMovements` doc targets an existing, still-open shift
+ * on the same `branchId` and `deviceId` (`TAS2-44`).
+ */
+export function validateCashMovementTarget(options: {
+  readonly shiftExists: boolean;
+  readonly shiftData: Record<string, unknown> | undefined;
+  readonly shiftCloseExists: boolean;
+  readonly branchId: string;
+  readonly deviceId: string;
+}): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  if (!options.shiftExists || !options.shiftData) {
+    return { ok: false, reason: "target_shift_not_found" };
+  }
+  if (options.shiftData.branchId !== options.branchId) {
+    return { ok: false, reason: "target_shift_branch_mismatch" };
+  }
+  if (
+    typeof options.shiftData.deviceId === "string" &&
+    options.shiftData.deviceId !== options.deviceId
+  ) {
+    return { ok: false, reason: "target_shift_device_mismatch" };
+  }
+  if (options.shiftCloseExists) {
+    return { ok: false, reason: "target_shift_closed" };
   }
   return { ok: true };
 }

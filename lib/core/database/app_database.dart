@@ -63,6 +63,7 @@ part 'app_database.g.dart';
     SaleReturns,
     Shifts,
     ShiftCloses,
+    CashMovements,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -103,8 +104,9 @@ class AppDatabase extends _$AppDatabase {
   /// Version `6` (`TAS2-43`, Step 10): adds `purchase_returns`.
   /// Version `7` (`TAS2-21`, Step 11): adds `sales` and `sale_returns`.
   /// Version `8` (`TAS2-35`, Step 11): adds `shifts` and `shift_closes`.
+  /// Version `9` (`TAS2-44`, Step 11): adds `cash_movements`.
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -161,6 +163,11 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(shiftCloses);
         await m.createIndex(idxShiftClosesBranchTime);
         await m.createIndex(idxShiftClosesShift);
+      }
+      if (from < 9) {
+        await m.createTable(cashMovements);
+        await m.createIndex(idxCashMovementsShiftTime);
+        await m.createIndex(idxCashMovementsBranchTime);
       }
     },
     beforeOpen: (details) async {

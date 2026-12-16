@@ -44,8 +44,10 @@ import {
   validateScalePriceCatalogLines,
 } from "../core/sales";
 import {
+  authorizeCashMovementActor,
   authorizeShiftActor,
   isShiftDocumentCollection,
+  validateCashMovementTarget,
   validateShiftCloseTarget,
   validateShiftDocumentPayload,
 } from "../core/shifts";
@@ -1123,45 +1125,125 @@ export const syncPush = onCall(
                     : null;
                 const resolvedShiftBranch =
                   item.resolvedBranchId ?? claims.branchId;
-                const shiftAuthz = authorizeShiftActor({
-                  branchId: resolvedShiftBranch,
-                  actor: {
-                    memberExists: actorMemberSnap.exists,
-                    memberData: actorMemberData,
-                    roleExists: actorRoleSnap?.exists ?? false,
-                    roleData: actorRoleSnap?.exists
-                      ? (actorRoleSnap.data() as Record<string, unknown>)
-                      : undefined,
-                  },
-                });
-                if (!shiftAuthz.ok) {
-                  return {
-                    seq: item.seq,
-                    status: "failed" as const,
-                    reason: shiftAuthz.reason,
-                  };
-                }
-                if (checked.collection === "shiftCloses") {
-                  const targetShiftSnap = await tx.get(
-                    db.doc(
-                      `companies/${claims.companyId}/shifts/${checked.shiftId}`
-                    )
-                  );
-                  const targetCheck = validateShiftCloseTarget({
+                const actorSnapshot = {
+                  memberExists: actorMemberSnap.exists,
+                  memberData: actorMemberData,
+                  roleExists: actorRoleSnap?.exists ?? false,
+                  roleData: actorRoleSnap?.exists
+                    ? (actorRoleSnap.data() as Record<string, unknown>)
+                    : undefined,
+                };
+
+                if (checked.collection === "cashMovements") {
+                  let approverSnapshot = null;
+                  if (checked.approvedBy) {
+                    const approverMemberSnap = await tx.get(
+                      db.doc(
+                        `companies/${claims.companyId}/members/${checked.approvedBy}`
+                      )
+                    );
+                    const approverMemberData = approverMemberSnap.exists
+                      ? (approverMemberSnap.data() as Record<string, unknown>)
+                      : undefined;
+                    const approverRoleId =
+                      typeof approverMemberData?.roleId === "string"
+                        ? approverMemberData.roleId
+                        : "";
+                    const approverRoleSnap =
+                      approverMemberSnap.exists &&
+                      approverRoleId &&
+                      approverRoleId !== "owner"
+                        ? await tx.get(
+                            db.doc(
+                              `companies/${claims.companyId}/roles/${approverRoleId}`
+                            )
+                          )
+                        : null;
+                    approverSnapshot = {
+                      memberExists: approverMemberSnap.exists,
+                      memberData: approverMemberData,
+                      roleExists: approverRoleSnap?.exists ?? false,
+                      roleData: approverRoleSnap?.exists
+                        ? (approverRoleSnap.data() as Record<string, unknown>)
+                        : undefined,
+                    };
+                  }
+                  const movementAuthz = authorizeCashMovementActor({
+                    actor: actorSnapshot,
+                    approver: approverSnapshot,
+                    branchId: resolvedShiftBranch,
+                    type: checked.type,
+                  });
+                  if (!movementAuthz.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: movementAuthz.reason,
+                    };
+                  }
+                  const [targetShiftSnap, targetShiftCloseSnap] =
+                    await Promise.all([
+                      tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/shifts/${checked.shiftId}`
+                        )
+                      ),
+                      tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/shiftCloses/${checked.shiftId}`
+                        )
+                      ),
+                    ]);
+                  const movementTarget = validateCashMovementTarget({
                     shiftExists: targetShiftSnap.exists,
                     shiftData: targetShiftSnap.exists
                       ? (targetShiftSnap.data() as Record<string, unknown>)
                       : undefined,
+                    shiftCloseExists: targetShiftCloseSnap.exists,
                     branchId: resolvedShiftBranch,
                     deviceId: claims.deviceId,
-                    openingCash: checked.openingCash,
                   });
-                  if (!targetCheck.ok) {
+                  if (!movementTarget.ok) {
                     return {
                       seq: item.seq,
                       status: "failed" as const,
-                      reason: targetCheck.reason,
+                      reason: movementTarget.reason,
                     };
+                  }
+                } else {
+                  const shiftAuthz = authorizeShiftActor({
+                    branchId: resolvedShiftBranch,
+                    actor: actorSnapshot,
+                  });
+                  if (!shiftAuthz.ok) {
+                    return {
+                      seq: item.seq,
+                      status: "failed" as const,
+                      reason: shiftAuthz.reason,
+                    };
+                  }
+                  if (checked.collection === "shiftCloses") {
+                    const targetShiftSnap = await tx.get(
+                      db.doc(
+                        `companies/${claims.companyId}/shifts/${checked.shiftId}`
+                      )
+                    );
+                    const targetCheck = validateShiftCloseTarget({
+                      shiftExists: targetShiftSnap.exists,
+                      shiftData: targetShiftSnap.exists
+                        ? (targetShiftSnap.data() as Record<string, unknown>)
+                        : undefined,
+                      branchId: resolvedShiftBranch,
+                      deviceId: claims.deviceId,
+                      openingCash: checked.openingCash,
+                    });
+                    if (!targetCheck.ok) {
+                      return {
+                        seq: item.seq,
+                        status: "failed" as const,
+                        reason: targetCheck.reason,
+                      };
+                    }
                   }
                 }
               }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SYSTEM_ROLES } from "../../src/core/permissions";
 import {
+  authorizeCashMovementActor,
   authorizeShiftActor,
   isShiftDocumentCollection,
+  validateCashMovementTarget,
   validateShiftCloseTarget,
   validateShiftDocumentPayload,
 } from "../../src/core/shifts";
@@ -22,6 +24,7 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
   it("recognizes shift collections", () => {
     expect(isShiftDocumentCollection("shifts")).toBe(true);
     expect(isShiftDocumentCollection("shiftCloses")).toBe(true);
+    expect(isShiftDocumentCollection("cashMovements")).toBe(true);
     expect(isShiftDocumentCollection("sales")).toBe(false);
   });
 
@@ -213,5 +216,108 @@ describe("Cash shifts & shiftCloses validation/authz (TAS2-35)", () => {
         openingCash: 10000,
       })
     ).toEqual({ ok: false, reason: "shift_opening_cash_mismatch" });
+  });
+
+  it("validates cashMovements payload, cash_in/cash_out permissions, and open shift target (TAS2-44)", () => {
+    expect(
+      validateShiftDocumentPayload("cashMovements", {
+        shiftId: SHIFT_ID,
+        branchId: BRANCH_ID,
+        deviceId: DEVICE_ID,
+        createdBy: CASHIER_ID,
+        type: "cash_in",
+        amount: 20000,
+        reason: "فكة للدرج",
+      })
+    ).toEqual({
+      ok: true,
+      collection: "cashMovements",
+      createdBy: CASHIER_ID,
+      approvedBy: null,
+      shiftId: SHIFT_ID,
+      type: "cash_in",
+      amount: 20000,
+    });
+
+    expect(
+      validateShiftDocumentPayload("cashMovements", {
+        shiftId: SHIFT_ID,
+        branchId: BRANCH_ID,
+        createdBy: CASHIER_ID,
+        type: "cash_out",
+        amount: 0,
+        reason: "توريد",
+      })
+    ).toEqual({ ok: false, reason: "invalid_cash_movement_payload" });
+
+    const cashierSnap = {
+      memberExists: true,
+      memberData: {
+        id: CASHIER_ID,
+        status: "active",
+        roleId: "cashier",
+        branchIds: [BRANCH_ID],
+      },
+      roleExists: true,
+      roleData: { permissions: [...cashierRole.permissions] },
+    };
+    const ownerSnap = {
+      memberExists: true,
+      memberData: {
+        id: "01J0000000MEMBER0000000001",
+        status: "active",
+        roleId: "owner",
+        branchIds: [BRANCH_ID],
+      },
+      roleExists: true,
+      roleData: {},
+    };
+
+    // Cashier allowed cash_in directly, blocked cash_out without approver, allowed with owner override.
+    expect(
+      authorizeCashMovementActor({
+        actor: cashierSnap,
+        approver: null,
+        branchId: BRANCH_ID,
+        type: "cash_in",
+      })
+    ).toEqual({ ok: true });
+    expect(
+      authorizeCashMovementActor({
+        actor: cashierSnap,
+        approver: null,
+        branchId: BRANCH_ID,
+        type: "cash_out",
+      })
+    ).toEqual({ ok: false, reason: "shifts_cash_out_forbidden" });
+    expect(
+      authorizeCashMovementActor({
+        actor: cashierSnap,
+        approver: ownerSnap,
+        branchId: BRANCH_ID,
+        type: "cash_out",
+      })
+    ).toEqual({ ok: true });
+
+    // Target shift must exist and not be closed.
+    const shiftDoc = { branchId: BRANCH_ID, deviceId: DEVICE_ID };
+    expect(
+      validateCashMovementTarget({
+        shiftExists: true,
+        shiftData: shiftDoc,
+        shiftCloseExists: false,
+        branchId: BRANCH_ID,
+        deviceId: DEVICE_ID,
+      })
+    ).toEqual({ ok: true });
+    expect(
+      validateCashMovementTarget({
+        shiftExists: true,
+        shiftData: shiftDoc,
+        shiftCloseExists: true,
+        branchId: BRANCH_ID,
+        deviceId: DEVICE_ID,
+      })
+    ).toEqual({ ok: false, reason: "target_shift_closed" });
   });
 });
