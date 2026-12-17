@@ -4,6 +4,10 @@ import {
   Timestamp,
 } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import {
+  AUDIT_LOG_DOC_TYPE,
+  validateAuditLogDocumentPayload,
+} from "../core/auditLogs";
 import { getEnabledCompanyModules } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { HASH_VERSION, SERVER_ONLY_FIELDS } from "../core/canonicalJson";
@@ -1715,6 +1719,18 @@ export const syncPush = onCall(
                     };
                   }
                 }
+              } else if (item.collection === "auditLogs") {
+                const checked = validateAuditLogDocumentPayload(
+                  cleanPayload,
+                  item.docType
+                );
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
               }
 
               docToWrite = {
@@ -1755,6 +1771,8 @@ export const syncPush = onCall(
             }
             if (item.docType !== undefined) {
               docToWrite.docType = item.docType;
+            } else if (item.collection === "auditLogs") {
+              docToWrite.docType = AUDIT_LOG_DOC_TYPE;
             }
             if (saleOfferVerification !== "none") {
               docToWrite.offerVerification = saleOfferVerification;
