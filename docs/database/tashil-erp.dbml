@@ -845,30 +845,48 @@ TableGroup eta_module {
 }
 
 Table eta_settings {
-  Note: 'writer: client owner. /companies/{cid}/eta/settings'
+  Note: 'writer: function only (upsertEtaSettings callable by owner / admin.settings / superAdmin). /companies/{cid}/eta/settings'
   company_id varchar [pk, ref: - companies.id]
+  enabled boolean [not null, default: false]
   environment varchar [note: 'preprod | prod']
   taxpayer_rin varchar
   activity_code varchar
+  client_id varchar
   client_secret_ref varchar [note: 'Secret Manager resource name ONLY, never the secret itself']
-  pos_serials json [note: 'registered POS serials for e-receipt']
+  default_item_type varchar [note: 'EGS | GS1']
+  default_tax_type varchar [note: 'e.g. T1']
+  default_tax_subtype varchar [note: 'e.g. V009']
+  default_unit_code varchar [note: 'e.g. EA']
+  submission_deadline_hours int [not null, default: 24, note: 'ETA-configured submission workflow window']
+  offline_warning_hours int [not null, default: 18, note: 'Dashboard warning threshold before ETA deadline']
+  pos_serials json [note: 'map keyed by deviceId: serialNo, osVersion, modelFramework, presharedKeyRef (Secret Manager ref ONLY), lastSubmittedUuid, lastSubmittedSeq']
+  revision int [not null, default: 1]
+  updated_at timestamp [not null]
 }
 
 Table eta_documents {
-  Note: 'writer: function only. Doc id = internal_id'
+  Note: 'writer: function only. Doc id = single-segment sanitised internal_id (invoice_no or return_no)'
   internal_id varchar [pk, note: 'invoice_no or return_no']
   company_id varchar [not null, ref: > companies.id]
+  branch_id varchar [not null, ref: > branches.id]
+  device_id varchar [not null, ref: > devices.id]
+  device_seq bigint [not null]
   sale_id varchar [ref: > sales.id]
   sale_return_id varchar [ref: > sale_returns.id]
   doc_type varchar [not null, note: 'receipt | return_receipt | invoice | credit_note']
-  original_eta_uuid varchar [note: 'UUID of the original document, required for return receipts / credit notes']
+  eta_receipt_type varchar [not null, note: 'exact SDK v1.2 casing: s | r | RWR']
+  date_time_issued_utc varchar [not null, note: 'full YYYY-MM-DDTHH:MM:SSZ as submitted and hashed']
+  previous_uuid varchar [not null, note: 'empty string for first receipt on POS serial']
+  original_eta_uuid varchar [note: 'UUID of the original document, required for r return receipts / credit notes']
   eta_uuid varchar
+  qr_url varchar [note: '{portalBase}/receipts/search/{UUID}/share/{YYYY-MM-DDTHH:MMZ}#Total:{Total},IssuerRIN:{RIN}']
   eta_long_id varchar
   submission_id varchar
   signed_payload_path varchar [note: 'Cloud Storage path of the exact signed JSON that was sent']
-  status varchar [not null, note: 'queued | submitted | valid | invalid | cancelled']
+  status varchar [not null, note: 'queued | submitting | submitted | valid | invalid | cancelled']
   errors json
   attempts int [not null, default: 0]
+  next_retry_at timestamp
   submitted_at timestamp
   updated_at timestamp [not null]
 }

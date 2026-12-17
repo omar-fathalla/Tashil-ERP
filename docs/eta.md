@@ -52,7 +52,7 @@
   - `grant_type=client_credentials`
   - `client_id=<ETA POS client_id>`
   - `client_secret=<ETA POS client_secret>` (loaded from Secret Manager at runtime)
-- **Token caching:** Cache bearer access token in Cloud Function instance memory keyed by `(companyId, deviceId)` with a 5-minute expiry safety buffer.
+- **Token caching:** Cache bearer access token in Cloud Function instance memory keyed by `(companyId, deviceId)` with a 5-minute expiry safety buffer. Force-refresh the cached token whenever a Late Submission Request is granted (see §3.5).
 
 ### 2.3 Secret Management (Zero Credentials in Repo or Firestore)
 Per `AGENTS.md` #12 and `docs/database/tashil-erp.dbml`:
@@ -66,17 +66,19 @@ Per `AGENTS.md` #12 and `docs/database/tashil-erp.dbml`:
 
 ## 3. ETA Receipt v1.2 Technical Specification
 
-### 3.1 Supported Document Types
+### 3.1 Supported Document Types (Exact SDK Casing)
 | Tashil Document | ETA `documentType.receiptType` | `typeVersion` | Required Reference |
 |---|---|---|---|
-| Cash / Card / Wallet / Credit Sale (`sales`) | `S` (Sale Receipt) | `1.2` | `previousUUID` (device chain) |
-| Full Void or Partial Return (`saleReturns`) where original sale has an ETA UUID | `R` (Return Receipt) | `1.2` | `previousUUID` + `referenceUUID` (original sale's `etaUuid`) |
-| Return of a pre-ETA legacy sale (no original `etaUuid`) | `SR` (Return Receipt Without Reference) | `1.2` | `previousUUID` only |
+| Cash / Card / Wallet / Credit Sale (`sales`) | `s` (Receipt v1.2) | `1.2` | `previousUUID` (device chain) |
+| Full Void or Partial Return (`saleReturns`) where original sale has an ETA UUID | `r` (Return Receipt v1.2) | `1.2` | `previousUUID` + `referenceUUID` (original sale's `etaUuid`) |
+| Return of a pre-ETA legacy sale (no original `etaUuid`) | `RWR` (Return Receipt Without Reference v1.2) | `1.2` | `previousUUID` only |
+
+> **Casing rule:** The ETA payload serializer and canonical UUID hasher MUST emit the exact `documentType.receiptType` casing specified in the official ETA SDK v1.2 schemas (`s`, `r`, `RWR`) — never normalize or guess casing.
 
 ### 3.2 Canonical UUID Serialization & Hash Chain
 ETA does **not** use random UUIDv4 values. Every receipt's `header.uuid` is a **64-character lowercase hexadecimal SHA-256 digest** computed from the receipt payload:
 
-1. Construct the Receipt v1.2 JSON object with `header.uuid = ""` (empty string) and `header.previousUUID` set to the immediately preceding receipt's `etaUuid` for the **same `deviceSerialNumber`** (`""` for the very first receipt ever issued by that POS serial).
+1. Construct the Receipt v1.2 JSON object with `header.uuid = ""` (empty string), full UTC `header.dateTimeIssued` including seconds (`YYYY-MM-DDTHH:MM:SSZ`), and `header.previousUUID` set to the immediately preceding receipt's `etaUuid` for the **same `deviceSerialNumber`** (`""` for the very first receipt ever issued by that POS serial).
 2. Serialize the JSON object using **ETA canonical document serialization**:
    - Traverse properties recursively in order.
    - Convert every property name to **culture-invariant UPPERCASE** wrapped in double quotes (`"FIELDNAME"`).
@@ -87,37 +89,49 @@ ETA does **not** use random UUIDv4 values. Every receipt's `header.uuid` is a **
 
 > **Implementation note:** `functions/src/core/etaCanonical.ts` will implement this pure serializer + SHA-256 UUID generator tested against official ETA SDK v1.2 JSON test vectors in `shared/test-vectors/eta.json`.
 
-### 3.3 QR Code Format
-Every customer receipt with an assigned `etaUuid` displays a QR code encoding:
+### 3.3 QR Code Content & Format
+Per the official ETA **Receipt Issuance FAQ** ("Receipt QR Code"), every printed receipt with an assigned `etaUuid` must encode a single-line string containing the public lookup URL **plus** the `#Total:...,IssuerRIN:...` suffix:
+
 ```text
-{portalBase}/receipts/search/{UUID}/share/{dateTimeIssued}
+{portalBase}/receipts/search/{UUID}/share/{dateTimeIssuedQr}#Total:{Total},IssuerRIN:{IssuerRIN}
 ```
+
 - **Production `{portalBase}`:** `https://invoicing.eta.gov.eg`
 - **PreProd `{portalBase}`:** `https://preprod.invoicing.eta.gov.eg`
-- **`{dateTimeIssued}`:** Exact UTC timestamp from `header.dateTimeIssued` formatted as `YYYY-MM-DDTHH:MMZ` (e.g. `2026-12-17T08:15Z`).
+- **`{dateTimeIssuedQr}`:** UTC issuance timestamp truncated to minutes (`YYYY-MM-DDTHH:MMZ`, e.g. `2026-12-17T08:15Z`). Note: `etaDocuments.dateTimeIssuedUtc` still stores the **full** header timestamp with seconds (`YYYY-MM-DDTHH:MM:SSZ`) exactly as sent and hashed; the `HH:MMZ` format is derived solely for the QR path.
+- **`{Total}`:** Receipt `totalAmount` formatted deterministically from integer piastres (`piastresToEtaDecimal(totalPiastres)` — never a binary `double`, matching the submitted JSON `totalAmount`).
+- **`{IssuerRIN}`:** Seller Tax Registration Number (`seller.rin`).
+- **Example:**
+  ```text
+  https://invoicing.eta.gov.eg/receipts/search/68e656b251e67e8358bef8483ab0d51c6619f3e7a1a9f0e75838d41ff368f320/share/2026-12-17T08:15Z#Total:1000.00,IssuerRIN:674859545
+  ```
 
-### 3.4 Submission & Status APIs
+### 3.4 Submission & Status APIs (Single-POS Batch Constraint)
 - **Submit batch (up to 100 receipts per call):** `POST /api/v1/receiptsubmissions`
+  - **Single-POS rule (ETA FAQ Validator Rule #24):** Every submission batch sent by a POS **must contain receipts issued by ONE `deviceSerialNumber` only** (matching the authenticated `posserial` header). Multi-device batching in a single HTTP request is rejected by ETA and is forbidden; the per-device worker in §4.2 batches strictly per `(companyId, deviceId)`.
   - Payload: `{ "receipts": [ ...ReceiptV1_2 ] }`
   - Response `202 Accepted`: `{ submissionId, acceptedDocuments: [{ uuid, receiptNumber, ... }], rejectedDocuments: [{ receiptNumber, error }] }`
 - **Poll submission details:** `GET /api/v1/receiptsubmissions/{submissionId}/details?pageNo=1&pageSize=100`
   - Updates each document status to `valid` (stores `etaLongId` if returned) or `invalid` (stores structured ETA validation `errors`).
 
-### 3.5 Offline Submission Window (24-Hour Rule)
-- **Legal deadline:** ETA requires e-Receipts to be submitted within **24 hours** of `header.dateTimeIssued` when a POS operates offline.
+### 3.5 Offline Submission Window & Late Submission Path
+- **ETA-configured submission window:** ETA validates `header.dateTimeIssued` against an **ETA-configured submission workflow parameter** (currently expected at **24 hours** for offline POS sync, not a hardcoded immutable constant). Tashil stores this parameter in `eta/settings.submissionDeadlineHours` (default `24`) alongside `offlineWarningHours` (default `18`).
+- **Late Submission Request path:** When a terminal stays offline past `submissionDeadlineHours` and ETA rejects the receipt for exceeding the submission window:
+  1. The taxpayer/admin submits a **Late Submission Request** on the ETA portal for the affected POS / period.
+  2. Once ETA grants the late-submission window, the Cloud Function **must force-refresh the POS OAuth bearer token** (`POST /connect/token`, bypassing the in-memory token cache) before retrying the document via `retryEtaDocument`, because the late-submission grant is reflected only on freshly minted tokens.
 - **Tashil ERP safeguards:**
   - Sales are **never blocked** by ETA availability (`commit, then print`).
-  - Admin Dashboard (`/overview`) warns whenever an ETA-enabled active device has not synced for **> 18 hours** (6 hours before the 24-hour ETA deadline), escalating to a critical warning at **> 24 hours**.
-  - Admin ETA queue view highlights any queued/failed `etaDocuments` older than **18 hours**.
+  - Admin Dashboard (`/overview`) warns whenever an ETA-enabled active device has not synced for `> offlineWarningHours` (default 18h), escalating to critical at `>= submissionDeadlineHours` (default 24h).
+  - Admin ETA queue highlights any `queued` / failed `etaDocuments` approaching or past `submissionDeadlineHours`.
 
 ---
 
 ## 4. Tashil ERP Architecture (`TAS2-42` Blueprint)
 
-### 4.1 Firestore Data Model (Aligned with `tashil-erp.dbml` & `firestore.rules`)
-All paths already have read-only Security Rules in [`firestore.rules`](../firestore.rules) (`match /eta/{docId}` and `match /etaDocuments/{id}`):
+### 4.1 Firestore Data Model (Synced with `tashil-erp.dbml` & `firestore.rules`)
+All paths already have read-only Security Rules in [`firestore.rules`](../firestore.rules) (`match /eta/{docId}` and `match /etaDocuments/{id}` with `allow write: if false;` and `inBranch(cid, resource.data.branchId)`), and [`docs/database/tashil-erp.dbml`](database/tashil-erp.dbml) has been updated in this PR to match every field below:
 
-1. **`companies/{cid}/eta/settings`** *(written only via `upsertEtaSettings` callable by `owner` / `admin.settings` / `superAdmin`)*:
+1. **`companies/{cid}/eta/settings`** *(written exclusively via `upsertEtaSettings` callable by `owner` / `admin.settings` / `superAdmin`)*:
    ```json
    {
      "enabled": true,
@@ -130,6 +144,7 @@ All paths already have read-only Security Rules in [`firestore.rules`](../firest
      "defaultTaxType": "T1",
      "defaultTaxSubtype": "V009",
      "defaultUnitCode": "EA",
+     "submissionDeadlineHours": 24,
      "offlineWarningHours": 18,
      "posSerials": {
        "<deviceId>": {
@@ -145,11 +160,12 @@ All paths already have read-only Security Rules in [`firestore.rules`](../firest
      "updatedAt": "<serverTimestamp>"
    }
    ```
-2. **`companies/{cid}/etaDocuments/{internalId}`** *(written only by Cloud Functions; `internalId` = `invoiceNo` or `returnNo`, sanitised single segment)*:
+2. **`companies/{cid}/etaDocuments/{internalId}`** *(written only by Cloud Functions; `internalId` = single-segment sanitised `invoiceNo` or `returnNo`)*:
    - `companyId`, `branchId`, `deviceId`, `deviceSeq`
-   - `saleId` (or `saleReturnId`), `docType` (`receipt` | `return_receipt`), `etaReceiptType` (`S` | `R` | `SR`)
-   - `dateTimeIssuedUtc` (`YYYY-MM-DDTHH:MMZ`), `previousUuid`, `referenceUuid`
-   - `etaUuid` (64-char SHA-256 hex), `qrUrl`, `etaLongId`, `submissionId`
+   - `saleId` (or `saleReturnId`), `docType` (`receipt` | `return_receipt`), `etaReceiptType` (`s` | `r` | `RWR`)
+   - `dateTimeIssuedUtc` (full ISO-8601 UTC with seconds `YYYY-MM-DDTHH:MM:SSZ`, exact value sent and hashed)
+   - `previousUuid`, `originalEtaUuid` (for `r` return receipts)
+   - `etaUuid` (64-char SHA-256 hex), `qrUrl` (full `{portalBase}/receipts/search/{UUID}/share/{YYYY-MM-DDTHH:MMZ}#Total:{Total},IssuerRIN:{RIN}` string), `etaLongId`, `submissionId`
    - `signedPayloadPath` (optional Cloud Storage path archiving exact submitted JSON)
    - `status`: `queued` | `submitting` | `submitted` | `valid` | `invalid` | `cancelled`
    - `errors`: structured array of `{ code, message, target }`
@@ -161,16 +177,16 @@ flowchart LR
   POS["SUNMI V3 POS"] -->|"1. Local commit + print (offline-safe)"| Drift["Drift SQLite"]
   Drift -->|"2. syncPush batch"| Firestore["Firestore sales / saleReturns"]
   Firestore -->|"3. Trigger / enqueue (if eta module active)"| Queue["etaDocuments (status: queued)"]
-  Queue -->|"4. Per-device ordered worker (deviceSeq ASC)"| Worker["Cloud Function ETA Submitter"]
+  Queue -->|"4. Per-device ordered worker (single POS, deviceSeq ASC)"| Worker["Cloud Function ETA Submitter"]
   Worker -->|"5. Build Receipt v1.2 + previousUUID + SHA-256 UUID"| ETA["ETA API /receiptsubmissions"]
   ETA -->|"6. 202 submissionId + status poll"| Queue
   Queue -->|"7. PullWorker syncs etaUuid + qrUrl"| Drift
   Drift -->|"8. Reprint with ETA QR & UUID"| Printer["58mm Thermal Printer"]
 ```
 
-- **Strict per-device ordering:** Because ETA enforces `previousUUID` per `deviceSerialNumber`, the submission worker processes `queued` `etaDocuments` per `(companyId, deviceId)` strictly in ascending `deviceSeq` order, updating `posSerials[deviceId].lastSubmittedUuid` atomically after acceptance.
-- **No floating-point money:** All line amounts (`unitPrice`, `netSale`, `totalSale`, `total`, `taxTotals`) are read from the immutable integer-piastre sale snapshot (`core-schema §1.4`) and formatted via exact integer string division (`piastresToEtaDecimal(int)`) with zero binary float drift.
-- **Retry & backoff:** Transient failures (HTTP `429`, `5xx`, timeout, token expiry) schedule exponential backoff (`1m → 5m → 15m → 30m → 60m`, capped at 24 retries) via scheduled Cloud Function (`processEtaQueue`). Permanent ETA validation rejections (`400` / `Invalid`) stop auto-retry, persist exact ETA error codes, and surface on the Admin Operations / ETA screen with a manual **Retry** callable (`retryEtaDocument`).
+- **Strict per-device ordering & single-POS batches:** Because ETA enforces both `previousUUID` per `deviceSerialNumber` and single-POS submission batches (Rule #24), the submission worker processes `queued` `etaDocuments` per `(companyId, deviceId)` strictly in ascending `deviceSeq` order, sending batches containing **only that single device's receipts** and updating `posSerials[deviceId].lastSubmittedUuid` atomically after acceptance.
+- **No floating-point money:** All line amounts (`unitPrice`, `netSale`, `totalSale`, `total`, `taxTotals`) and the QR `#Total:` value are derived from the immutable integer-piastre sale snapshot (`core-schema §1.4`) and formatted via exact integer string division (`piastresToEtaDecimal(int)`) with zero binary float drift.
+- **Deadline-bounded retry & backoff:** Transient failures (HTTP `429`, `5xx`, timeout, token expiry) schedule exponential backoff (`1m → 5m → 15m → 30m → 60m`) via scheduled Cloud Function (`processEtaQueue`), and **automatically stop retrying + raise an admin alert once `now >= dateTimeIssuedUtc + submissionDeadlineHours`** (avoiding futile retries after the ETA window closes; admin can trigger `retryEtaDocument({ forceTokenRefresh: true })` after a Late Submission Request is approved). Permanent ETA validation rejections (`400` / `Invalid`) stop auto-retry immediately, persist exact ETA error codes, and surface on the Admin `/eta` & `/operations` screens.
 
 ### 4.3 Payment Method Mapping (`Tashil` → `ETA v1.2`)
 | Tashil Tender | ETA `paymentMethod` Code | Notes |
@@ -183,7 +199,7 @@ flowchart LR
 
 ### 4.4 Device Printing & Reprint Behavior
 - **Immediate checkout:** Sale commits locally and prints immediately — **never waits for internet or ETA** (`AGENTS.md` #10).
-- **Online/synced receipt:** Once `etaDocuments` receives `etaUuid` + `qrUrl` and syncs down (or if local UUID computation is enabled — see Decision #1), the 58mm thermal receipt renders the **ETA QR code** (ESC/POS native QR command `GS ( k`) and compact `UUID` footer.
+- **Online/synced receipt:** Once `etaDocuments` receives `etaUuid` + `qrUrl` and syncs down (or if local UUID computation is enabled — see Decision #1), the 58mm thermal receipt renders the **ETA QR code** (ESC/POS native QR command `GS ( k` encoding the full `qrUrl` including `#Total:...,IssuerRIN:...`) and compact `UUID` footer.
 - **Reprint:** Sale History screen displays the ETA status badge (`مُعتمد` / `قيد الإرسال` / `مرفوض`) and lets the cashier reprint the receipt with the official ETA QR code once available.
 
 ---
@@ -204,11 +220,11 @@ Before starting `TAS2-42` implementation, please confirm these 4 items and provi
 ## 6. Updated Implementation Breakdown for `TAS2-42`
 Once the owner confirms §5 and provides PreProd credentials in Secret Manager:
 1. **Cloud Functions (`functions/src/eta/`):**
-   - `etaCanonical.ts`: pure ETA v1.2 payload builder (exact integer-piastre decimal formatter), canonical uppercase serializer, SHA-256 `uuid` generator, QR URL builder, and `shared/test-vectors/eta.json` contract tests.
-   - `etaAuth.ts` & `etaClient.ts`: Secret Manager loader, OAuth 2.0 POS token cache, `submitReceipts`, and `getSubmissionDetails` with injectable transport for deterministic unit/emulator tests + live PreProd integration script.
-   - `etaWorker.ts`: Firestore trigger / enqueue on `sales` & `saleReturns` + scheduled `processEtaQueue` with per-device `previousUUID` ordering and exponential backoff.
-   - Callables: `upsertEtaSettings` (owner/admin, stores Secret Manager refs only) and `retryEtaDocument` (owner/admin/eta.submit).
+   - `etaCanonical.ts`: pure ETA v1.2 payload builder (exact integer-piastre decimal formatter, exact SDK casing `s`/`r`/`RWR`), canonical uppercase serializer, SHA-256 `uuid` generator, full QR string builder (`#Total:...,IssuerRIN:...`), and `shared/test-vectors/eta.json` contract tests.
+   - `etaAuth.ts` & `etaClient.ts`: Secret Manager loader, OAuth 2.0 POS token cache with `forceRefresh` support for Late Submission Requests, single-POS `submitReceipts`, and `getSubmissionDetails` with injectable transport for deterministic unit/emulator tests + live PreProd integration script.
+   - `etaWorker.ts`: Firestore trigger / enqueue on `sales` & `saleReturns` + scheduled `processEtaQueue` with per-device `previousUUID` ordering, single-POS batching, and deadline-bounded exponential backoff.
+   - Callables: `upsertEtaSettings` (owner/admin, stores Secret Manager refs only) and `retryEtaDocument` (owner/admin/eta.submit, supports `forceTokenRefresh`).
 2. **Flutter POS (`lib/features/pos/` & `lib/core/sync/`):**
-   - Pull `etaDocuments` status/UUID/QR into Drift (schema v16 or `eta_receipt_status` projection table) and render ESC/POS QR + UUID on 58mm receipts + Sale History badge & reprint.
+   - Pull `etaDocuments` status/UUID/QR into Drift (`eta_receipt_status` projection table) and render ESC/POS QR + UUID on 58mm receipts + Sale History badge & reprint.
 3. **Angular Admin (`admin/src/app/features/eta/`):**
-   - `/eta` configuration & submission monitor page (settings, queue status, error inspection, manual retry) + Dashboard (`/overview`) 18h/24h offline ETA deadline warning banner.
+   - `/eta` configuration & submission monitor page (settings, queue status, error inspection, manual retry with token refresh option) + Dashboard (`/overview`) `offlineWarningHours` / `submissionDeadlineHours` ETA deadline warning banner.
