@@ -54,19 +54,35 @@ class _StaticSessionNotifier extends MemberSessionNotifier {
 }
 
 class _FakeServerEntriesFetcher implements ServerAccountEntriesFetcher {
-  new(this._entries);
+  new(this._entries, {this.isTruncated = false, this.isBranchScoped = false});
   final List<AccountStatementEntry>? _entries;
+  final bool isTruncated;
+  final bool isBranchScoped;
   int callCount = 0;
+  String? lastFromBusinessDay;
+  String? lastBranchId;
 
   @override
-  Future<List<AccountStatementEntry>?> fetchPartyEntries({
+  Future<ServerAccountEntriesResult?> fetchPartyEntries({
     required String companyId,
     required PartyKind kind,
     required String partyId,
+    required String fromBusinessDay,
     String? branchId,
   }) async {
     callCount++;
-    return _entries;
+    lastFromBusinessDay = fromBusinessDay;
+    lastBranchId = branchId;
+    if (_entries == null) return null;
+    final filtered = _entries
+        .where((e) => e.businessDay.compareTo(fromBusinessDay) >= 0)
+        .toList(growable: false);
+    return ServerAccountEntriesResult(
+      entries: filtered,
+      isTruncated: isTruncated,
+      isBranchScoped:
+          isBranchScoped || (branchId != null && branchId.isNotEmpty),
+    );
   }
 }
 
@@ -436,7 +452,8 @@ void main() {
       expect(res.buckets.total, 60000);
       expect(res.oldestUnpaidDays, 75);
 
-      // Historical balance exceeding local entries rolls remainder into over90.
+      // Historical balance exceeding local entries rolls remainder into over90
+      // when no fallbackBusinessDay is known, and flags unclassifiedPiastres.
       final offlineRes = computePartyAging(
         kind: PartyKind.customer,
         effectiveBalance: 15000,
@@ -446,6 +463,21 @@ void main() {
       expect(offlineRes.buckets.over90, 15000);
       expect(offlineRes.buckets.total, 15000);
       expect(offlineRes.oldestUnpaidDays, 91);
+      expect(offlineRes.unclassifiedPiastres, 15000);
+
+      // When party's created/opening fallbackBusinessDay is recent (5 days
+      // ago), the unclassified remainder ages to 0-30 rather than +90.
+      final recentFallback = computePartyAging(
+        kind: PartyKind.customer,
+        effectiveBalance: 15000,
+        entries: const <AccountStatementEntry>[],
+        asOfBusinessDay: _asOfDay,
+        fallbackBusinessDay: '20261211',
+      );
+      expect(recentFallback.buckets.days0to30, 15000);
+      expect(recentFallback.buckets.over90, 0);
+      expect(recentFallback.oldestUnpaidDays, 5);
+      expect(recentFallback.unclassifiedPiastres, 15000);
 
       // Zero or customer advance produces zero buckets.
       expect(
@@ -642,17 +674,20 @@ void main() {
 
       final service = AccountStatementService(db, serverFetcher: fakeCloud);
 
-      // 1. Customer A statement for Dec 2026
+      // 1. Customer A company-wide statement for Dec 2026 (branchId: null)
       final stmtA = await service.loadPartyStatement(
         kind: PartyKind.customer,
         partyId: _customerAId,
         fromBusinessDay: '20261201',
         toBusinessDay: _asOfDay,
         companyId: _companyId,
-        branchId: _branchId,
       );
       expect(fakeCloud.callCount, 1);
+      expect(fakeCloud.lastFromBusinessDay, '20261201');
+      expect(fakeCloud.lastBranchId, isNull);
       expect(stmtA.includesCloudHistory, isTrue);
+      expect(stmtA.isBranchScoped, isFalse);
+      expect(stmtA.isHistoryIncomplete, isFalse);
       expect(stmtA.openingBalance, 30000);
       expect(stmtA.totalDebit, 20000);
       expect(stmtA.totalCredit, 15000);
@@ -730,6 +765,181 @@ void main() {
       );
       expect(printErr.succeeded, isFalse);
     });
+
+    test(
+      'bounds cloud query to fromBusinessDay with multi-page results, '
+      'flags truncated cloud history, and isolates branch vs company scope',
+      () async {
+        // Seed company-wide cached balance for Customer B = 50000 (500.00 EGP):
+        // - 500 historical pre-period entries totaling 15000 (before Dec 1)
+        // - 20000 sale at Branch 1 on 2026-12-05 (local + synced)
+        // - 15000 sale at Branch 2 on 2026-12-08 (cloud-only, other branch!)
+        // Total company-wide balance = 15000 + 20000 + 15000 = 50000.
+        await db
+            .into(db.partyBalances)
+            .insert(
+              PartyBalancesCompanion.insert(
+                id: 'customer_$_customerBId',
+                partyType: 'customer',
+                partyId: _customerBId,
+                balance: const Value(50000),
+                appliedSeq: const Value(20),
+                revision: const Value(1),
+                updatedAt: _nowMs,
+              ),
+            );
+        await _insertCreditSale(
+          db,
+          id: '01J0000000SA7E000000000020',
+          invoiceNo: 'INV-D1-00020',
+          seq: 20,
+          customerId: _customerBId,
+          businessDay: '20261205',
+          deviceTime: _nowMs - 11 * 86400000,
+          creditAmount: 20000,
+        );
+
+        // Build >500 pre-period entries plus 3 in-period multi-branch entries
+        // so an unbounded 500-doc query would have dropped the recent period.
+        final cloudAll = <AccountStatementEntry>[
+          for (var i = 1; i <= 520; i++)
+            AccountStatementEntry(
+              entryId: 'SALE_OLD_$i',
+              sourceType: StatementSourceType.sale,
+              sourceId: 'OLD_$i',
+              referenceNo: 'OLD-$i',
+              descriptionAr: 'فاتورة قديمة',
+              occurredAtMs: _nowMs - (200 + i) * 86400000,
+              businessDay: '20260601',
+              debit: i == 1 ? 15000 : 0,
+              credit: 0,
+              isFromCloud: true,
+            ),
+          const AccountStatementEntry(
+            entryId: 'SALE_01J0000000SA7E000000000020',
+            sourceType: StatementSourceType.sale,
+            sourceId: '01J0000000SA7E000000000020',
+            referenceNo: 'INV-D1-00020',
+            descriptionAr: 'فاتورة بيع آجل',
+            occurredAtMs: _nowMs - 11 * 86400000,
+            businessDay: '20261205',
+            debit: 20000,
+            credit: 0,
+            isFromCloud: true,
+          ),
+          const AccountStatementEntry(
+            entryId: 'SALE_BRANCH2_001',
+            sourceType: StatementSourceType.sale,
+            sourceId: 'BRANCH2_001',
+            referenceNo: 'INV-B2-001',
+            descriptionAr: 'فاتورة بيع آجل',
+            occurredAtMs: _nowMs - 8 * 86400000,
+            businessDay: '20261208',
+            debit: 15000,
+            credit: 0,
+            isFromCloud: true,
+          ),
+        ];
+
+        // 1. Company-wide statement (branchId: null):
+        // Bounded to fromBusinessDay=20261201 -> gets BOTH Branch 1 + Branch 2
+        // rows and exact opening balance = 50000 - (20000 + 15000) = 15000!
+        final companyFetcher = _FakeServerEntriesFetcher(cloudAll);
+        final companySvc = AccountStatementService(
+          db,
+          serverFetcher: companyFetcher,
+        );
+        final companyStmt = await companySvc.loadPartyStatement(
+          kind: PartyKind.customer,
+          partyId: _customerBId,
+          fromBusinessDay: '20261201',
+          toBusinessDay: _asOfDay,
+          companyId: _companyId,
+        );
+        expect(companyFetcher.lastFromBusinessDay, '20261201');
+        expect(companyFetcher.lastBranchId, isNull);
+        expect(companyStmt.isBranchScoped, isFalse);
+        expect(companyStmt.isHistoryIncomplete, isFalse);
+        expect(companyStmt.openingBalance, 15000);
+        expect(companyStmt.totalDebit, 35000);
+        expect(companyStmt.closingBalance, 50000);
+        expect(companyStmt.rows, hasLength(2));
+        expect(companyStmt.rows[1].entry.entryId, 'SALE_BRANCH2_001');
+
+        // 2. Branch-scoped statement (branchId: _branchId):
+        // Excludes Branch 2 entry AND does NOT fold Branch 2's 15000 into
+        // openingBalance!
+        final branchOnlyCloud = _FakeServerEntriesFetcher(
+          <AccountStatementEntry>[
+            const AccountStatementEntry(
+              entryId: 'SALE_01J0000000SA7E000000000020',
+              sourceType: StatementSourceType.sale,
+              sourceId: '01J0000000SA7E000000000020',
+              referenceNo: 'INV-D1-00020',
+              descriptionAr: 'فاتورة بيع آجل',
+              occurredAtMs: _nowMs - 11 * 86400000,
+              businessDay: '20261205',
+              debit: 20000,
+              credit: 0,
+              isFromCloud: true,
+            ),
+          ],
+          isBranchScoped: true,
+        );
+        final branchSvc = AccountStatementService(
+          db,
+          serverFetcher: branchOnlyCloud,
+        );
+        final branchStmt = await branchSvc.loadPartyStatement(
+          kind: PartyKind.customer,
+          partyId: _customerBId,
+          fromBusinessDay: '20261201',
+          toBusinessDay: _asOfDay,
+          companyId: _companyId,
+          branchId: _branchId,
+        );
+        expect(branchOnlyCloud.lastBranchId, _branchId);
+        expect(branchStmt.isBranchScoped, isTrue);
+        expect(branchStmt.openingBalance, 0);
+        expect(branchStmt.totalDebit, 20000);
+        expect(branchStmt.closingBalance, 20000);
+        expect(branchStmt.currentEffectiveBalance, 50000);
+        expect(branchStmt.rows, hasLength(1));
+
+        // 3. Truncated cloud history sets isHistoryIncomplete and refuses to
+        // fold missing recent entries into openingBalance.
+        final truncatedFetcher = _FakeServerEntriesFetcher(
+          <AccountStatementEntry>[
+            const AccountStatementEntry(
+              entryId: 'SALE_01J0000000SA7E000000000020',
+              sourceType: StatementSourceType.sale,
+              sourceId: '01J0000000SA7E000000000020',
+              referenceNo: 'INV-D1-00020',
+              descriptionAr: 'فاتورة بيع آجل',
+              occurredAtMs: _nowMs - 11 * 86400000,
+              businessDay: '20261205',
+              debit: 20000,
+              credit: 0,
+              isFromCloud: true,
+            ),
+          ],
+          isTruncated: true,
+        );
+        final truncatedStmt =
+            await AccountStatementService(
+              db,
+              serverFetcher: truncatedFetcher,
+            ).loadPartyStatement(
+              kind: PartyKind.customer,
+              partyId: _customerBId,
+              fromBusinessDay: '20261201',
+              toBusinessDay: _asOfDay,
+              companyId: _companyId,
+            );
+        expect(truncatedStmt.isHistoryIncomplete, isTrue);
+        expect(truncatedStmt.openingBalance, 0);
+      },
+    );
   });
 
   group('AccountStatementScreen widget tests (360dp RTL, TAS2-47)', () {
@@ -916,7 +1126,87 @@ void main() {
         expect(printer.printedCount, 1);
         expect(find.byKey(const Key('statement_print_banner')), findsOneWidget);
 
-        // 2. RBAC: Cashier lacking credit permissions sees forbidden message
+        // 2. Branch-restricted manager sees branch-scope banner & incomplete
+        // history warning when cloud reports truncation.
+        const branchManager = Member(
+          id: '01J0000000MGR0000000000001',
+          displayName: 'مدير الفرع',
+          roleId: 'manager',
+          branchIds: <String>[_branchId],
+          status: MemberStatus.active,
+          createdAtMs: _nowMs,
+          updatedAtMs: _nowMs,
+        );
+        const managerRole = Role(
+          id: 'manager',
+          name: 'مدير',
+          isSystem: true,
+          permissions: <String>[AppPermission.creditCollect],
+          maxDiscountBp: 1000,
+          createdAtMs: _nowMs,
+          updatedAtMs: _nowMs,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const Key('stmt_scope_branch_mgr'),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              serverAccountEntriesFetcherProvider.overrideWithValue(
+                _FakeServerEntriesFetcher(
+                  const <AccountStatementEntry>[],
+                  isTruncated: true,
+                  isBranchScoped: true,
+                ),
+              ),
+              enabledModulesProvider.overrideWithValue(AppModule.all),
+              activeMemberRoleProvider.overrideWith((ref) async => managerRole),
+              deviceActivationProvider.overrideWith(
+                () => _StaticActivationNotifier(
+                  DeviceActivationState.fromIdentity(
+                    DeviceIdentity(
+                      companyId: _companyId,
+                      branchId: _branchId,
+                      deviceId: _deviceId,
+                      invoicePrefix: 'D1',
+                      label: 'SUNMI V3',
+                      activatedAtMs: _nowMs,
+                    ),
+                  ),
+                ),
+              ),
+              memberSessionProvider.overrideWith(
+                () => _StaticSessionNotifier(
+                  const MemberSessionState(activeMember: branchManager),
+                ),
+              ),
+              receiptRendererProvider.overrideWithValue(_FakeRenderer()),
+              receiptPrinterProvider.overrideWithValue(_FakePrinter()),
+            ],
+            child: MaterialApp(
+              theme: TashilTheme.light(),
+              home: const Directionality(
+                textDirection: TextDirection.rtl,
+                child: AccountStatementScreen(
+                  initialTab: CreditReportTab.statement,
+                  initialPartyId: _customerAId,
+                  initialPartyName: 'شركة النور للتجارة',
+                  asOfBusinessDayOverride: _asOfDay,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('statement_incomplete_history_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('statement_branch_scope_banner')),
+          findsOneWidget,
+        );
+
+        // 3. RBAC: Cashier lacking credit permissions sees forbidden message
         const cashier = Member(
           id: _cashierId,
           displayName: 'كاشير',

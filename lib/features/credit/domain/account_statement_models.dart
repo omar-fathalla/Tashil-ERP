@@ -142,6 +142,8 @@ class PartyAccountStatement {
     required this.currentEffectiveBalance,
     required this.rows,
     this.includesCloudHistory = false,
+    this.isHistoryIncomplete = false,
+    this.isBranchScoped = false,
   });
 
   final PartyKind partyKind;
@@ -163,12 +165,22 @@ class PartyAccountStatement {
   /// Signed balance at end of `[fromBusinessDay, toBusinessDay]`.
   final int closingBalance;
 
-  /// Current overall effective party balance (including entries after
-  /// [toBusinessDay] if viewing a historical range).
+  /// Current overall effective party balance (company-wide, including entries
+  /// after [toBusinessDay] or in other branches).
   final int currentEffectiveBalance;
 
   final List<AccountStatementRow> rows;
   final bool includesCloudHistory;
+
+  /// `true` when cloud history pagination reached the hard safety cap and
+  /// older/newer entries within the requested window could not all be loaded.
+  final bool isHistoryIncomplete;
+
+  /// `true` when the statement is filtered to a single branch rather than
+  /// company-wide (so [openingBalance]/[closingBalance] reflect only this
+  /// branch's entries and are never reconciled against the company-wide
+  /// [currentEffectiveBalance]).
+  final bool isBranchScoped;
 }
 
 /// Four-bucket integer-piastre debt aging breakdown (`docs/plan/steps/13-credit.md`):
@@ -237,6 +249,7 @@ class PartyAgingItem {
     required this.outstandingDebt,
     required this.buckets,
     required this.oldestUnpaidDays,
+    this.unclassifiedPiastres = 0,
   });
 
   final PartyKind partyKind;
@@ -254,6 +267,10 @@ class PartyAgingItem {
 
   /// Age in calendar days of the oldest unpaid bucket/charge (`>= 0`).
   final int oldestUnpaidDays;
+
+  /// Portion of [outstandingDebt] not backed by itemized local entries (e.g.
+  /// opening/migrated balance or unsynced cloud history from another device).
+  final int unclassifiedPiastres;
 }
 
 /// Complete debt aging & receivables/payables totals report (`TAS2-47`).
@@ -335,11 +352,15 @@ int businessDayDiffDays(String fromYyyyMmDd, String toYyyyMmDd) {
 /// Builds a chronologically sorted [PartyAccountStatement] over
 /// `[fromBusinessDay, toBusinessDay]`.
 ///
-/// Reconciles [currentEffectiveBalance] against [allEntries] so that if
-/// historical cloud balance predates local Drift records (e.g. while offline),
-/// the difference is preserved in [PartyAccountStatement.openingBalance] and
-/// the statement's running balance remains 100% consistent with
-/// `PartyBalanceCalculator`.
+/// - For company-wide statements (`isBranchScoped == false`,
+///   `isHistoryIncomplete == false`): computes
+///   `openingBalance = currentEffectiveBalance - sum(entries >= startDay)` so
+///   cloud queries bounded to `businessDay >= startDay` yield the exact opening
+///   balance and running balances without transferring older history.
+/// - For branch-scoped statements (`isBranchScoped == true`) or incomplete
+///   history (`isHistoryIncomplete == true`): does NOT fold unseen branches or
+///   truncated cloud movements into `openingBalance`; instead computes
+///   `openingBalance` strictly from known entries before `startDay`.
 PartyAccountStatement buildPartyAccountStatement({
   required PartyKind partyKind,
   required String partyId,
@@ -350,6 +371,8 @@ PartyAccountStatement buildPartyAccountStatement({
   required int currentEffectiveBalance,
   required List<AccountStatementEntry> allEntries,
   bool includesCloudHistory = false,
+  bool isHistoryIncomplete = false,
+  bool isBranchScoped = false,
 }) {
   final startDay = fromBusinessDay.compareTo(toBusinessDay) <= 0
       ? fromBusinessDay
@@ -367,17 +390,19 @@ PartyAccountStatement buildPartyAccountStatement({
       return a.entryId.compareTo(b.entryId);
     });
 
-  var allEntriesSum = 0;
   var beforeStartSum = 0;
+  var fromStartOnwardSum = 0;
   for (final e in sorted) {
-    allEntriesSum += e.deltaBalance;
     if (e.businessDay.compareTo(startDay) < 0) {
       beforeStartSum += e.deltaBalance;
+    } else {
+      fromStartOnwardSum += e.deltaBalance;
     }
   }
 
-  final priorHistoryAdjustment = currentEffectiveBalance - allEntriesSum;
-  final openingBalance = priorHistoryAdjustment + beforeStartSum;
+  final openingBalance = (isBranchScoped || isHistoryIncomplete)
+      ? beforeStartSum
+      : currentEffectiveBalance - fromStartOnwardSum;
 
   var running = openingBalance;
   var totalDebit = 0;
@@ -409,6 +434,8 @@ PartyAccountStatement buildPartyAccountStatement({
     currentEffectiveBalance: currentEffectiveBalance,
     rows: List<AccountStatementRow>.unmodifiable(rows),
     includesCloudHistory: includesCloudHistory,
+    isHistoryIncomplete: isHistoryIncomplete,
+    isBranchScoped: isBranchScoped,
   );
 }
 
@@ -423,20 +450,28 @@ PartyAccountStatement buildPartyAccountStatement({
 /// - Supplier payable (`effectiveBalance < 0`): allocates negative-delta
 ///   entries (`credit > debit`, e.g. credit purchases, voided payments) newest
 ///   to oldest.
-/// - Any remaining unallocated historical balance (e.g. offline before cloud
-///   entries are pulled) falls into `over90` so `buckets.total == outstanding`
-///   ALWAYS holds identically.
-({AgingBuckets buckets, int oldestUnpaidDays}) computePartyAging({
+/// - Any remaining unallocated historical balance is aged using
+///   [fallbackBusinessDay] (e.g. the party's created/opening date when known,
+///   or `over90` when unknown) AND reported in `unclassifiedPiastres` so
+///   `buckets.total == outstanding` ALWAYS holds while surfacing unitemized
+///   balances clearly.
+({AgingBuckets buckets, int oldestUnpaidDays, int unclassifiedPiastres})
+computePartyAging({
   required PartyKind kind,
   required int effectiveBalance,
   required List<AccountStatementEntry> entries,
   required String asOfBusinessDay,
+  String? fallbackBusinessDay,
 }) {
   final outstanding = kind == PartyKind.customer
       ? (effectiveBalance > 0 ? effectiveBalance : 0)
       : (effectiveBalance < 0 ? -effectiveBalance : 0);
   if (outstanding <= 0) {
-    return (buckets: AgingBuckets.zero, oldestUnpaidDays: 0);
+    return (
+      buckets: AgingBuckets.zero,
+      oldestUnpaidDays: 0,
+      unclassifiedPiastres: 0,
+    );
   }
 
   // Filter debt-increasing charges and walk newest -> oldest (FIFO equivalent).
@@ -481,9 +516,23 @@ PartyAccountStatement buildPartyAccountStatement({
     remaining -= allocated;
   }
 
+  final unclassified = remaining;
   if (remaining > 0) {
-    bOver90 += remaining;
-    if (oldestDays < 91) oldestDays = 91;
+    final fallbackAge =
+        fallbackBusinessDay != null && fallbackBusinessDay.length == 8
+        ? businessDayDiffDays(fallbackBusinessDay, asOfBusinessDay)
+        : 91;
+    final clampedAge = fallbackAge < 0 ? 0 : fallbackAge;
+    if (clampedAge > oldestDays) oldestDays = clampedAge;
+    if (clampedAge <= 30) {
+      b0to30 += remaining;
+    } else if (clampedAge <= 60) {
+      b31to60 += remaining;
+    } else if (clampedAge <= 90) {
+      b61to90 += remaining;
+    } else {
+      bOver90 += remaining;
+    }
   }
 
   return (
@@ -494,5 +543,6 @@ PartyAccountStatement buildPartyAccountStatement({
       over90: bOver90,
     ),
     oldestUnpaidDays: oldestDays,
+    unclassifiedPiastres: unclassified,
   );
 }

@@ -159,10 +159,19 @@ typedef PartyStatementQuery = ({
 
 /// Loads a [PartyAccountStatement] for [PartyStatementQuery], merging local
 /// Drift documents with optional online cloud `accountEntries` (`TAS2-47`).
+///
+/// Owners and members with all-branch access (`branchIds.isEmpty`) query
+/// company-wide (`branchId = null`) so all branches reconcile identically with
+/// the company-wide balance; branch-restricted members query only their branch
+/// and receive a branch-scoped statement (`isBranchScoped = true`).
 final FutureProviderFamily<PartyAccountStatement, PartyStatementQuery>
 partyAccountStatementProvider = FutureProvider.autoDispose
     .family<PartyAccountStatement, PartyStatementQuery>((ref, query) {
       final identity = ref.watch(deviceActivationProvider).identity;
+      final member = ref.watch(memberSessionProvider).activeMember;
+      final hasCompanyWideScope =
+          member != null &&
+          (member.roleId == SystemRoleId.owner || member.branchIds.isEmpty);
       return ref
           .watch(accountStatementServiceProvider)
           .loadPartyStatement(
@@ -171,6 +180,6 @@ partyAccountStatementProvider = FutureProvider.autoDispose
             fromBusinessDay: query.fromBusinessDay,
             toBusinessDay: query.toBusinessDay,
             companyId: identity?.companyId,
-            branchId: identity?.branchId,
+            branchId: hasCompanyWideScope ? null : identity?.branchId,
           );
     });

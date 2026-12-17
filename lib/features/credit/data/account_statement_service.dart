@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart' as fs;
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, immutable;
+import 'package:tashil_erp/core/auth/role.dart' show cairoBusinessDay;
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/features/credit/data/party_balance_calculator.dart';
 import 'package:tashil_erp/features/credit/domain/account_statement_models.dart';
@@ -8,93 +9,153 @@ import 'package:tashil_erp/features/credit/domain/credit_models.dart';
 import 'package:tashil_erp/features/credit/domain/voucher_models.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 
+/// Paginated cloud result from [ServerAccountEntriesFetcher] (`TAS2-47`).
+@immutable
+class ServerAccountEntriesResult {
+  const new({
+    required this.entries,
+    this.isTruncated = false,
+    this.isBranchScoped = false,
+  });
+
+  final List<AccountStatementEntry> entries;
+
+  /// `true` when pagination stopped at the safety cap while more documents may
+  /// still exist in the requested window.
+  final bool isTruncated;
+
+  /// `true` when the returned entries are filtered to a single branch.
+  final bool isBranchScoped;
+}
+
 /// Optional online fetcher for server-projected `accountEntries` documents so
 /// statements merge multi-device cloud history seamlessly while remaining 100%
 /// functional offline (`TAS2-47`).
 abstract interface class ServerAccountEntriesFetcher {
-  Future<List<AccountStatementEntry>?> fetchPartyEntries({
+  Future<ServerAccountEntriesResult?> fetchPartyEntries({
     required String companyId,
     required PartyKind kind,
     required String partyId,
+    required String fromBusinessDay,
     String? branchId,
   });
 }
 
-/// Firestore implementation reading `companies/{companyId}/accountEntries`.
+/// Firestore implementation reading `companies/{companyId}/accountEntries`
+/// bounded to `businessDay >= fromBusinessDay` and paginated via
+/// `startAfterDocument` until exhausted or [maxPages] is reached.
 ///
 /// Fails gracefully to `null` whenever offline, when `credit` module is
 /// disabled, or when Security Rules deny the read so offline statements always
 /// render cleanly.
 class FirestoreAccountEntriesFetcher implements ServerAccountEntriesFetcher {
-  const new({required this.firestore});
+  const new({required this.firestore, this.pageSize = 500, this.maxPages = 20});
 
   final fs.FirebaseFirestore firestore;
+  final int pageSize;
+  final int maxPages;
 
   @override
-  Future<List<AccountStatementEntry>?> fetchPartyEntries({
+  Future<ServerAccountEntriesResult?> fetchPartyEntries({
     required String companyId,
     required PartyKind kind,
     required String partyId,
+    required String fromBusinessDay,
     String? branchId,
   }) async {
     if (companyId.trim().isEmpty || partyId.trim().isEmpty) return null;
+    final cleanBranchId = branchId?.trim();
+    final scopedToBranch = cleanBranchId != null && cleanBranchId.isNotEmpty;
     try {
-      var query = firestore
+      var baseQuery = firestore
           .collection('companies')
           .doc(companyId)
           .collection('accountEntries')
           .where('partyType', isEqualTo: kind.name)
           .where('partyId', isEqualTo: partyId);
-      if (branchId != null && branchId.trim().isNotEmpty) {
-        query = query.where('branchId', isEqualTo: branchId.trim());
+      if (scopedToBranch) {
+        baseQuery = baseQuery.where('branchId', isEqualTo: cleanBranchId);
       }
-      final snap = await query.orderBy('occurredAt').limit(500).get();
-      final out = <AccountStatementEntry>[];
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        final sourceType = StatementSourceType.fromCode(
-          (data['sourceType'] as String?) ?? '',
-        );
-        final sourceId = (data['sourceId'] as String?) ?? doc.id;
-        final debit = _readNonNegInt(data['debit']);
-        final credit = _readNonNegInt(data['credit']);
-        if (debit == 0 && credit == 0) continue;
-        final occurredAt = data['occurredAt'];
-        final occurredAtMs = occurredAt is fs.Timestamp
-            ? occurredAt.millisecondsSinceEpoch
-            : _readNonNegInt(occurredAt);
-        final businessDay = (data['businessDay'] as String?)?.trim() ?? '';
-        if (businessDay.length != 8) continue;
+      baseQuery = baseQuery
+          .where('businessDay', isGreaterThanOrEqualTo: fromBusinessDay)
+          .orderBy('businessDay')
+          .orderBy('occurredAt');
 
-        final refLabel = sourceId.length > 8
-            ? sourceId.substring(sourceId.length - 8)
-            : sourceId;
-        final desc = _describeCloudEntry(
-          sourceType: sourceType,
-          kind: kind,
-          debit: debit,
-          credit: credit,
-        );
-        out.add(
-          AccountStatementEntry(
-            entryId: doc.id,
-            sourceType: sourceType,
-            sourceId: sourceId,
-            referenceNo: refLabel,
-            descriptionAr: desc,
-            occurredAtMs: occurredAtMs,
-            businessDay: businessDay,
-            debit: debit,
-            credit: credit,
-            isFromCloud: true,
-          ),
-        );
+      final out = <AccountStatementEntry>[];
+      fs.QueryDocumentSnapshot<Map<String, dynamic>>? lastDoc;
+      var isTruncated = false;
+
+      for (var page = 0; page < maxPages; page++) {
+        var pageQuery = baseQuery.limit(pageSize);
+        if (lastDoc != null) {
+          pageQuery = pageQuery.startAfterDocument(lastDoc);
+        }
+        final snap = await pageQuery.get();
+        for (final doc in snap.docs) {
+          final parsed = _parseDoc(doc, kind);
+          if (parsed != null) out.add(parsed);
+        }
+        if (snap.docs.length < pageSize) {
+          isTruncated = false;
+          break;
+        }
+        lastDoc = snap.docs.last;
+        if (page == maxPages - 1) {
+          isTruncated = true;
+        }
       }
-      return out;
+
+      return ServerAccountEntriesResult(
+        entries: List<AccountStatementEntry>.unmodifiable(out),
+        isTruncated: isTruncated,
+        isBranchScoped: scopedToBranch,
+      );
     } on Object catch (e) {
       debugPrint('FirestoreAccountEntriesFetcher.fetchPartyEntries failed: $e');
       return null;
     }
+  }
+
+  static AccountStatementEntry? _parseDoc(
+    fs.QueryDocumentSnapshot<Map<String, dynamic>> doc,
+    PartyKind kind,
+  ) {
+    final data = doc.data();
+    final sourceType = StatementSourceType.fromCode(
+      (data['sourceType'] as String?) ?? '',
+    );
+    final sourceId = (data['sourceId'] as String?) ?? doc.id;
+    final debit = _readNonNegInt(data['debit']);
+    final credit = _readNonNegInt(data['credit']);
+    if (debit == 0 && credit == 0) return null;
+    final occurredAt = data['occurredAt'];
+    final occurredAtMs = occurredAt is fs.Timestamp
+        ? occurredAt.millisecondsSinceEpoch
+        : _readNonNegInt(occurredAt);
+    final businessDay = (data['businessDay'] as String?)?.trim() ?? '';
+    if (businessDay.length != 8) return null;
+
+    final refLabel = sourceId.length > 8
+        ? sourceId.substring(sourceId.length - 8)
+        : sourceId;
+    final desc = _describeCloudEntry(
+      sourceType: sourceType,
+      kind: kind,
+      debit: debit,
+      credit: credit,
+    );
+    return AccountStatementEntry(
+      entryId: doc.id,
+      sourceType: sourceType,
+      sourceId: sourceId,
+      referenceNo: refLabel,
+      descriptionAr: desc,
+      occurredAtMs: occurredAtMs,
+      businessDay: businessDay,
+      debit: debit,
+      credit: credit,
+      isFromCloud: true,
+    );
   }
 
   static int _readNonNegInt(Object? raw) {
@@ -141,6 +202,11 @@ class AccountStatementService {
 
   /// Loads a [PartyAccountStatement] for one customer or supplier over
   /// `[fromBusinessDay, toBusinessDay]`.
+  ///
+  /// Pass [branchId] = `null` for company-wide statements (owner or members
+  /// with all-branch access), or a specific [branchId] for branch-scoped
+  /// statements (consistent local + cloud branch filtering without folding
+  /// other branches into the opening balance).
   Future<PartyAccountStatement> loadPartyStatement({
     required PartyKind kind,
     required String partyId,
@@ -149,15 +215,28 @@ class AccountStatementService {
     String? companyId,
     String? branchId,
   }) async {
+    final startDay = fromBusinessDay.compareTo(toBusinessDay) <= 0
+        ? fromBusinessDay
+        : toBusinessDay;
+    final cleanBranchId = branchId?.trim();
+    var isBranchScoped = cleanBranchId != null && cleanBranchId.isNotEmpty;
+
     final (:partyName, :partyPhone) = await _loadPartyMeta(kind, partyId);
     final effectiveBalance = await PartyBalanceCalculator(_db)
         .getEffectiveBalance(kind, partyId);
 
     final localEntries = kind == PartyKind.customer
-        ? await _loadLocalCustomerEntries(partyId)
-        : await _loadLocalSupplierEntries(partyId);
+        ? await _loadLocalCustomerEntries(
+            partyId,
+            branchId: isBranchScoped ? cleanBranchId : null,
+          )
+        : await _loadLocalSupplierEntries(
+            partyId,
+            branchId: isBranchScoped ? cleanBranchId : null,
+          );
 
     var includesCloud = false;
+    var isHistoryIncomplete = false;
     final mergedById = <String, AccountStatementEntry>{
       for (final e in localEntries) e.entryId: e,
     };
@@ -165,15 +244,20 @@ class AccountStatementService {
     if (serverFetcher != null &&
         companyId != null &&
         companyId.trim().isNotEmpty) {
-      final cloudEntries = await serverFetcher!.fetchPartyEntries(
+      final cloudResult = await serverFetcher!.fetchPartyEntries(
         companyId: companyId.trim(),
         kind: kind,
         partyId: partyId,
-        branchId: branchId,
+        fromBusinessDay: startDay,
+        branchId: isBranchScoped ? cleanBranchId : null,
       );
-      if (cloudEntries != null) {
+      if (cloudResult != null) {
         includesCloud = true;
-        for (final ce in cloudEntries) {
+        isHistoryIncomplete = cloudResult.isTruncated;
+        if (cloudResult.isBranchScoped) {
+          isBranchScoped = true;
+        }
+        for (final ce in cloudResult.entries) {
           // Prefer local entry metadata (printed invoiceNo / voucherNo / note)
           // when already present locally; otherwise hydrate from cloud.
           mergedById.putIfAbsent(ce.entryId, () => ce);
@@ -191,6 +275,8 @@ class AccountStatementService {
       currentEffectiveBalance: effectiveBalance,
       allEntries: mergedById.values.toList(growable: false),
       includesCloudHistory: includesCloud,
+      isHistoryIncomplete: isHistoryIncomplete,
+      isBranchScoped: isBranchScoped,
     );
   }
 
@@ -227,11 +313,17 @@ class AccountStatementService {
       final bal = customerBalances[c.id] ?? 0;
       if (bal <= 0) continue;
       totalReceivable += bal;
+      final fallbackDay = c.createdAt > 0
+          ? cairoBusinessDay(
+              DateTime.fromMillisecondsSinceEpoch(c.createdAt, isUtc: true),
+            )
+          : null;
       final aging = computePartyAging(
         kind: PartyKind.customer,
         effectiveBalance: bal,
         entries: customerEntriesMap[c.id] ?? const <AccountStatementEntry>[],
         asOfBusinessDay: asOfBusinessDay,
+        fallbackBusinessDay: fallbackDay,
       );
       customerBucketTotals = customerBucketTotals + aging.buckets;
       customerItems.add(
@@ -244,6 +336,7 @@ class AccountStatementService {
           outstandingDebt: bal,
           buckets: aging.buckets,
           oldestUnpaidDays: aging.oldestUnpaidDays,
+          unclassifiedPiastres: aging.unclassifiedPiastres,
         ),
       );
     }
@@ -257,11 +350,17 @@ class AccountStatementService {
       if (bal >= 0) continue;
       final payable = -bal;
       totalPayable += payable;
+      final fallbackDay = s.createdAt > 0
+          ? cairoBusinessDay(
+              DateTime.fromMillisecondsSinceEpoch(s.createdAt, isUtc: true),
+            )
+          : null;
       final aging = computePartyAging(
         kind: PartyKind.supplier,
         effectiveBalance: bal,
         entries: supplierEntriesMap[s.id] ?? const <AccountStatementEntry>[],
         asOfBusinessDay: asOfBusinessDay,
+        fallbackBusinessDay: fallbackDay,
       );
       supplierBucketTotals = supplierBucketTotals + aging.buckets;
       supplierItems.add(
@@ -274,6 +373,7 @@ class AccountStatementService {
           outstandingDebt: payable,
           buckets: aging.buckets,
           oldestUnpaidDays: aging.oldestUnpaidDays,
+          unclassifiedPiastres: aging.unclassifiedPiastres,
         ),
       );
     }
@@ -344,16 +444,20 @@ class AccountStatementService {
   }
 
   Future<List<AccountStatementEntry>> _loadLocalCustomerEntries(
-    String customerId,
-  ) async {
+    String customerId, {
+    String? branchId,
+  }) async {
     final entries = <AccountStatementEntry>[];
 
     final saleRows =
-        await (_db.select(_db.sales)..where(
-              (t) =>
+        await (_db.select(_db.sales)..where((t) {
+              final base =
                   t.customerId.equals(customerId) &
-                  t.syncStatus.isNotIn(_excludedSyncStatuses),
-            ))
+                  t.syncStatus.isNotIn(_excludedSyncStatuses);
+              return branchId != null
+                  ? base & t.branchId.equals(branchId)
+                  : base;
+            }))
             .get();
     for (final row in saleRows) {
       final creditPaid = extractCreditAmountFromPaymentsJson(row.paymentsJson);
@@ -362,11 +466,14 @@ class AccountStatementService {
     }
 
     final returnRows =
-        await (_db.select(_db.saleReturns)..where(
-              (t) =>
+        await (_db.select(_db.saleReturns)..where((t) {
+              final base =
                   t.customerId.equals(customerId) &
-                  t.syncStatus.isNotIn(_excludedSyncStatuses),
-            ))
+                  t.syncStatus.isNotIn(_excludedSyncStatuses);
+              return branchId != null
+                  ? base & t.branchId.equals(branchId)
+                  : base;
+            }))
             .get();
     for (final row in returnRows) {
       final creditRefund = extractCreditAmountFromRefundsJson(
@@ -379,12 +486,15 @@ class AccountStatementService {
     }
 
     final voucherRows =
-        await (_db.select(_db.vouchers)..where(
-              (t) =>
+        await (_db.select(_db.vouchers)..where((t) {
+              final base =
                   t.kind.equals('receipt') &
                   t.customerId.equals(customerId) &
-                  t.syncStatus.isNotIn(_excludedSyncStatuses),
-            ))
+                  t.syncStatus.isNotIn(_excludedSyncStatuses);
+              return branchId != null
+                  ? base & t.branchId.equals(branchId)
+                  : base;
+            }))
             .get();
     for (final row in voucherRows) {
       if (row.amount <= 0) continue;
@@ -395,17 +505,21 @@ class AccountStatementService {
   }
 
   Future<List<AccountStatementEntry>> _loadLocalSupplierEntries(
-    String supplierId,
-  ) async {
+    String supplierId, {
+    String? branchId,
+  }) async {
     final entries = <AccountStatementEntry>[];
 
     final purchaseRows =
-        await (_db.select(_db.purchases)..where(
-              (t) =>
+        await (_db.select(_db.purchases)..where((t) {
+              final base =
                   t.supplierId.equals(supplierId) &
                   t.paymentMethod.equals('credit') &
-                  t.syncStatus.isNotIn(_excludedSyncStatuses),
-            ))
+                  t.syncStatus.isNotIn(_excludedSyncStatuses);
+              return branchId != null
+                  ? base & t.branchId.equals(branchId)
+                  : base;
+            }))
             .get();
     for (final row in purchaseRows) {
       if (row.total <= 0) continue;
@@ -413,12 +527,15 @@ class AccountStatementService {
     }
 
     final returnRows =
-        await (_db.select(_db.purchaseReturns)..where(
-              (t) =>
+        await (_db.select(_db.purchaseReturns)..where((t) {
+              final base =
                   t.supplierId.equals(supplierId) &
                   t.paymentMethod.equals('credit') &
-                  t.syncStatus.isNotIn(_excludedSyncStatuses),
-            ))
+                  t.syncStatus.isNotIn(_excludedSyncStatuses);
+              return branchId != null
+                  ? base & t.branchId.equals(branchId)
+                  : base;
+            }))
             .get();
     for (final row in returnRows) {
       if (row.total <= 0) continue;
@@ -434,7 +551,10 @@ class AccountStatementService {
         ])..where(
           _db.purchaseVoids.supplierId.equals(supplierId) &
               _db.purchases.paymentMethod.equals('credit') &
-              _db.purchaseVoids.syncStatus.isNotIn(_excludedSyncStatuses),
+              _db.purchaseVoids.syncStatus.isNotIn(_excludedSyncStatuses) &
+              (branchId != null
+                  ? _db.purchaseVoids.branchId.equals(branchId)
+                  : const Constant<bool>(true)),
         );
     for (final joined in await voidQuery.get()) {
       final row = joined.readTable(_db.purchaseVoids);
@@ -444,12 +564,15 @@ class AccountStatementService {
     }
 
     final voucherRows =
-        await (_db.select(_db.vouchers)..where(
-              (t) =>
+        await (_db.select(_db.vouchers)..where((t) {
+              final base =
                   t.kind.equals('payment') &
                   t.supplierId.equals(supplierId) &
-                  t.syncStatus.isNotIn(_excludedSyncStatuses),
-            ))
+                  t.syncStatus.isNotIn(_excludedSyncStatuses);
+              return branchId != null
+                  ? base & t.branchId.equals(branchId)
+                  : base;
+            }))
             .get();
     for (final row in voucherRows) {
       if (row.amount <= 0) continue;

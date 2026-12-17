@@ -179,6 +179,10 @@
           "order": "ASCENDING"
         },
         {
+          "fieldPath": "businessDay",
+          "order": "ASCENDING"
+        },
+        {
           "fieldPath": "occurredAt",
           "order": "ASCENDING"
         }
@@ -198,6 +202,10 @@
         },
         {
           "fieldPath": "branchId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "businessDay",
           "order": "ASCENDING"
         },
         {

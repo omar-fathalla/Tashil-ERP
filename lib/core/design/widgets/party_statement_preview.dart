@@ -101,7 +101,11 @@ class PartyStatementPreview extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
             const Divider(color: Colors.black, thickness: 1),
-            Text(titleAr, style: titleStyle, textAlign: TextAlign.center),
+            Text(
+              s.isBranchScoped ? '$titleAr (حركات الفرع)' : titleAr,
+              style: titleStyle,
+              textAlign: TextAlign.center,
+            ),
             const Divider(color: Colors.black, thickness: 1),
             _StatementThermalRow(
               label: partyLabelAr,

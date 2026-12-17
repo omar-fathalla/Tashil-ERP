@@ -347,7 +347,20 @@ class _AccountStatementScreenState
 
     return reportAsync.when(
       loading: () => const Center(child: DelayedLoadingIndicator()),
-      error: (err, _) => Center(child: Text('$err')),
+      error: (err, _) {
+        debugPrint('AccountStatementScreen aging load error: $err');
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(TashilSpacing.page),
+            child: Text(
+              'تعذّر تحميل بيانات أعمار الديون. حاول مرة أخرى.',
+              key: const Key('aging_error_message'),
+              style: text.bodyMedium?.copyWith(color: scheme.error),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        );
+      },
       data: (report) {
         final items = _agingKind == PartyKind.customer
             ? report.customerItems
@@ -620,6 +633,19 @@ class _AccountStatementScreenState
                               color: scheme.onSurfaceVariant,
                             ),
                           ),
+                          if (item.unclassifiedPiastres > 0)
+                            Text(
+                              () {
+                                final amt = Bidi.ltr(
+                                  Money.format(item.unclassifiedPiastres),
+                                );
+                                return 'يشمل رصيد غير مصنّف: $amt';
+                              }(),
+                              key: Key('aging_unclassified_${item.partyId}'),
+                              style: text.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
                           Wrap(
                             spacing: TashilSpacing.sm,
                             runSpacing: TashilSpacing.xs,
@@ -853,11 +879,63 @@ class _AccountStatementScreenState
               padding: EdgeInsets.all(TashilSpacing.lg),
               child: Center(child: DelayedLoadingIndicator()),
             ),
-            error: (err, _) => Text('$err'),
+            error: (err, _) {
+              debugPrint('AccountStatementScreen statement load error: $err');
+              return Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(TashilSpacing.md),
+                  child: Text(
+                    'تعذّر تحميل كشف الحساب. حاول مرة أخرى.',
+                    key: const Key('statement_error_message'),
+                    style: text.bodyMedium?.copyWith(color: scheme.error),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
+            },
             data: (statement) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: TashilSpacing.sm,
               children: [
+                if (statement.isHistoryIncomplete)
+                  Container(
+                    key: const Key('statement_incomplete_history_banner'),
+                    padding: const EdgeInsets.all(TashilSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: sem.warningContainer,
+                      borderRadius: BorderRadius.circular(TashilRadius.small),
+                    ),
+                    child: Text(
+                      'سجل الحركات السحابي غير مكتمل لهذه الفترة. '
+                      'اختر فترة أقصر لعرض جميع الحركات بدقة.',
+                      style: text.bodySmall?.copyWith(
+                        color: sem.onWarningContainer,
+                      ),
+                    ),
+                  ),
+                if (statement.isBranchScoped)
+                  Container(
+                    key: const Key('statement_branch_scope_banner'),
+                    padding: const EdgeInsets.all(TashilSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(TashilRadius.small),
+                    ),
+                    child: Text(
+                      () {
+                        final companyBal = formatPartyBalanceSummaryAr(
+                          kind: statement.partyKind,
+                          balancePiastres: statement.currentEffectiveBalance,
+                        );
+                        return 'كشف حركات الفرع فقط · '
+                            'الرصيد الإجمالي بالشركة: $companyBal';
+                      }(),
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 // Summary metrics card
                 Card(
                   key: const Key('statement_summary_card'),
