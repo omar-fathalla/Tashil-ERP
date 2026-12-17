@@ -13,6 +13,7 @@ import 'package:tashil_erp/core/providers.dart'
         outboxWriterProvider,
         productsFtsIndexProvider,
         telemetryServiceProvider;
+import 'package:tashil_erp/core/sync/branch_directory_client.dart';
 import 'package:tashil_erp/core/sync/connectivity_monitor.dart';
 import 'package:tashil_erp/core/sync/firebase_sync_push_transport.dart';
 import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
@@ -45,6 +46,13 @@ final syncPullSourceProvider = Provider<SyncPullSource>(
   (ref) => FirestoreSyncPullSource(),
 );
 
+/// Injectable [CompanyBranchDirectoryClient] (`listCompanyBranches` in
+/// `europe-west1`, `TAS2-41`).
+final companyBranchDirectoryClientProvider =
+    Provider<CompanyBranchDirectoryClient>(
+      (ref) => FirebaseCompanyBranchDirectoryClient(),
+    );
+
 /// Injectable [MasterDataClient] (`upsertMaster` in `europe-west1`).
 final masterDataClientProvider = Provider<MasterDataClient>(
   (ref) => FirebaseMasterDataClient(),
@@ -58,6 +66,7 @@ final pullWorkerProvider = Provider<PullWorker>((ref) {
   return PullWorker(
     ref.watch(appDatabaseProvider),
     source: ref.watch(syncPullSourceProvider),
+    branchDirectoryClient: ref.watch(companyBranchDirectoryClientProvider),
     ftsIndex: ref.watch(productsFtsIndexProvider),
     now: ref.watch(clockProvider),
     onRefreshDeviceClaims:

@@ -73,6 +73,10 @@ enum PullQueryMode {
   /// Members dual-query (`branchIds array-contains bid` + `branchIds == []`)
   /// matching `firestore.rules` lines 324–326.
   membersDualQuery,
+
+  /// Inter-branch transfer dual-query (`fromBranchId == bid` +
+  /// `toBranchId == bid`) matching `firestore.rules` lines 529–547 (`TAS2-41`).
+  transferDualQuery,
 }
 
 /// Metadata descriptor for each collection pulled by `PullWorker`.
@@ -168,6 +172,18 @@ const List<PullCollectionSpec> kPullCollectionSpecs = <PullCollectionSpec>[
     collection: 'stockAlerts',
     requiredModule: AppModule.inventory,
     queryMode: PullQueryMode.branchScopedCollection,
+    isProjection: true,
+  ),
+  PullCollectionSpec(
+    collection: 'stockTransfers',
+    requiredModule: AppModule.inventory,
+    queryMode: PullQueryMode.transferDualQuery,
+    isProjection: true,
+  ),
+  PullCollectionSpec(
+    collection: 'transferReceipts',
+    requiredModule: AppModule.inventory,
+    queryMode: PullQueryMode.transferDualQuery,
     isProjection: true,
   ),
   PullCollectionSpec(

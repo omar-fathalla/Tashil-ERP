@@ -6,6 +6,8 @@ import 'package:tashil_erp/core/auth/device_identity.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/design/widgets/daily_sales_report_preview.dart';
 import 'package:tashil_erp/core/providers.dart';
+import 'package:tashil_erp/features/inventory/domain/stock_transfer_models.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_transfers_provider.dart';
 import 'package:tashil_erp/features/reports/domain/daily_sales_report_models.dart';
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_provider.dart';
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_screen.dart';
@@ -136,6 +138,9 @@ void main() {
                     AppModule.pos,
                     AppModule.reports,
                   }),
+                  activeCompanyBranchesProvider.overrideWith(
+                    (_) => Stream.value(const <BranchOption>[]),
+                  ),
                   deviceActivationProvider.overrideWith(
                     _GoldenActivationNotifier.new,
                   ),

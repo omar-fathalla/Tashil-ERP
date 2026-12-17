@@ -59,6 +59,8 @@ part 'app_database.g.dart';
     StockWaste,
     StockCountDrafts,
     StockAlerts,
+    StockTransfers,
+    TransferReceipts,
     Purchases,
     PurchaseDrafts,
     PurchaseVoids,
@@ -133,8 +135,10 @@ class AppDatabase extends _$AppDatabase {
   /// Version `17` (`TAS2-113`): adds `name_norm` + search indices on
   /// `customers` and `suppliers`, plus `customers_fts` and `suppliers_fts`
   /// FTS5 virtual tables for sub-20ms SQL-prefiltered search on Android Go.
+  /// Version `18` (`TAS2-41`): adds `stock_transfers` and `transfer_receipts`
+  /// immutable document tables for inter-branch stock transfers.
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -240,6 +244,14 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(customersFts);
         await m.createTable(suppliersFts);
         await PartiesFtsIndex(this).ensureUpToDate();
+      }
+      if (from < 18 && to >= 18) {
+        await m.createTable(stockTransfers);
+        await m.createIndex(idxStockTransfersFromBranchTime);
+        await m.createIndex(idxStockTransfersToBranchTime);
+        await m.createTable(transferReceipts);
+        await m.createIndex(idxTransferReceiptsTransfer);
+        await m.createIndex(idxTransferReceiptsToBranchTime);
       }
     },
     beforeOpen: (details) async {

@@ -16,6 +16,37 @@ void main() {
     });
 
     test(
+      'drift_schema_v18.json matches live AppDatabase at version 18',
+      () async {
+        final connection = await verifier.startAt(18);
+        final db = AppDatabase(connection);
+        addTearDown(db.close);
+
+        await verifier.migrateAndValidate(db, 18);
+      },
+    );
+
+    test(
+      'migrates cleanly from v1 to v18 preserving existing data (TAS2-41)',
+      () async {
+        final connection = await verifier.startAt(1);
+        final db = AppDatabase(connection);
+        addTearDown(db.close);
+
+        await verifier.migrateAndValidate(db, 18);
+      },
+    );
+
+    test('migrates cleanly from v17 to v18 adding stock_transfers and '
+        'transfer_receipts tables (TAS2-41)', () async {
+      final connection = await verifier.startAt(17);
+      final db = AppDatabase(connection);
+      addTearDown(db.close);
+
+      await verifier.migrateAndValidate(db, 18);
+    });
+
+    test(
       'drift_schema_v17.json matches live AppDatabase at version 17',
       () async {
         final connection = await verifier.startAt(17);
@@ -208,6 +239,10 @@ void main() {
             'idx_stock_waste_branch_time',
             'idx_stock_count_drafts_branch_updated',
             'idx_stock_alerts_branch_resolved',
+            'idx_stock_transfers_from_branch_time',
+            'idx_stock_transfers_to_branch_time',
+            'idx_transfer_receipts_transfer',
+            'idx_transfer_receipts_to_branch_time',
             'idx_purchases_branch_time',
             'idx_purchases_supplier_time',
             'idx_purchase_drafts_branch_updated',

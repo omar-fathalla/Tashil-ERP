@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/features/inventory/domain/stock_transfer_models.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_transfers_provider.dart';
 import 'package:tashil_erp/features/reports/domain/stock_report_models.dart';
 import 'package:tashil_erp/features/reports/presentation/stock_report_provider.dart';
 import 'package:tashil_erp/features/reports/presentation/stock_report_screen.dart';
@@ -155,6 +157,9 @@ void main() {
                     ),
                   ),
                   canViewStockReportProvider.overrideWithValue(true),
+                  activeCompanyBranchesProvider.overrideWith(
+                    (_) => Stream.value(const <BranchOption>[]),
+                  ),
                   canViewStockCostProvider.overrideWithValue(true),
                   stockReportProvider(queryKey)
                       .overrideWith((_) => Stream.value(sampleReport)),
@@ -174,6 +179,9 @@ void main() {
                     ),
                   ),
                   canViewStockReportProvider.overrideWithValue(true),
+                  activeCompanyBranchesProvider.overrideWith(
+                    (_) => Stream.value(const <BranchOption>[]),
+                  ),
                   canViewStockCostProvider.overrideWithValue(false),
                   stockReportProvider(queryKey)
                       .overrideWith((_) => Stream.value(sampleReport)),

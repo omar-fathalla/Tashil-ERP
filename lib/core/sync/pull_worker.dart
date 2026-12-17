@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
+import 'package:tashil_erp/core/sync/branch_directory_client.dart';
 import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
 import 'package:tashil_erp/core/sync/pull_models.dart';
 
@@ -44,6 +45,7 @@ class PullWorker {
   new(
     this._db, {
     required this.source,
+    this.branchDirectoryClient,
     ProductsFtsIndex? ftsIndex,
     PartiesFtsIndex? partiesFtsIndex,
     DateTime Function()? now,
@@ -52,6 +54,7 @@ class PullWorker {
     this.pageSize = kPullPageSize,
     this.overlapWindowMs = kPullOverlapWindowMs,
     this.fullSnapshotIntervalMs = kFullSnapshotIntervalMs,
+    this.branchDirectoryRefreshIntervalMs = 15 * 60 * 1000,
     this.autoFullSnapshotOnAnomaly = true,
     this.maxPagesPerCollection = 200,
   }) : assert(pageSize >= 1 && pageSize <= 500, 'pageSize must be 1..500'),
@@ -61,6 +64,7 @@ class PullWorker {
 
   final AppDatabase _db;
   final SyncPullSource source;
+  final CompanyBranchDirectoryClient? branchDirectoryClient;
   final ProductsFtsIndex _fts;
   final PartiesFtsIndex _partiesFts;
   final DateTime Function() _now;
@@ -69,6 +73,7 @@ class PullWorker {
   final int pageSize;
   final int overlapWindowMs;
   final int fullSnapshotIntervalMs;
+  final int branchDirectoryRefreshIntervalMs;
   final bool autoFullSnapshotOnAnomaly;
   final int maxPagesPerCollection;
 
@@ -319,6 +324,13 @@ class PullWorker {
         );
       }
       summaries.add(summary);
+      if (spec.collection == 'branches') {
+        // Refresh the sibling branch directory via `listCompanyBranches`
+        // (throttled & fail-soft when offline) so transfer destinations are
+        // available on the device while `/branches/{id}` rules remain strictly
+        // branch-scoped (`TAS2-41`).
+        await refreshCompanyBranchesDirectory(force: forceFullSnapshot);
+      }
       if (!runCollectionFull &&
           !spec.isProjection &&
           summary.succeeded &&
@@ -733,6 +745,11 @@ class PullWorker {
         deviceId: deviceId,
       ),
       'stockAlerts' => _applyStockAlert(doc, fallbackBranchId: branchId),
+      'stockTransfers' => _applyStockTransfer(doc, fallbackBranchId: branchId),
+      'transferReceipts' => _applyTransferReceipt(
+        doc,
+        fallbackBranchId: branchId,
+      ),
       'partyBalances' => _applyPartyBalance(doc, deviceId: deviceId),
       'etaDocuments' => _applyEtaDocument(doc, fallbackBranchId: branchId),
       _ => const _DocApplyOutcome(applied: false),
@@ -1629,6 +1646,314 @@ class PullWorker {
             appliedSeq: Value(effectiveAppliedSeq),
             revision: Value(doc.revision),
             updatedAt: doc.updatedAtMs,
+          ),
+        );
+    return const _DocApplyOutcome(applied: true);
+  }
+
+  /// Fetches the active company's branch & warehouse directory via the
+  /// `listCompanyBranches` callable (`branchDirectoryClient`), throttled by
+  /// [branchDirectoryRefreshIntervalMs] unless [force] is `true`, and merges
+  /// it into local Drift `branches` (`TAS2-41`).
+  ///
+  /// Always fails softly (returns `0`) when offline or when no
+  /// [branchDirectoryClient] is configured so pull cycles and UI screens never
+  /// fail due to transient connectivity loss.
+  Future<int> refreshCompanyBranchesDirectory({bool force = false}) async {
+    final client = branchDirectoryClient;
+    if (client == null) return 0;
+
+    final nowMs = _now().toUtc().millisecondsSinceEpoch;
+    if (!force && branchDirectoryRefreshIntervalMs > 0) {
+      final row =
+          await (_db.select(_db.syncState)
+                ..where(
+                  (t) => t.key.equals(SyncStateKeys.lastBranchDirectoryPullAt),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      final lastMs = row == null ? 0 : (int.tryParse(row.value) ?? 0);
+      if (lastMs > 0 && nowMs - lastMs < branchDirectoryRefreshIntervalMs) {
+        return 0;
+      }
+    }
+
+    try {
+      final docs = await client.fetchCompanyBranches();
+      final applied = await applyCompanyBranchesDirectory(docs);
+      await _upsertSyncState(
+        key: SyncStateKeys.lastBranchDirectoryPullAt,
+        value: '$nowMs',
+        updatedAtMs: nowMs,
+      );
+      return applied;
+    } on Object catch (_) {
+      return 0;
+    }
+  }
+
+  /// Upserts company branch directory rows (e.g. returned from the
+  /// `listCompanyBranches` callable) into local Drift `branches` so devices
+  /// can select sibling branches as transfer destinations (`TAS2-41`).
+  Future<int> applyCompanyBranchesDirectory(List<PullDocument> docs) async {
+    var applied = 0;
+    await _db.transaction(() async {
+      for (final doc in docs) {
+        final existing = await (_db.select(
+          _db.branches,
+        )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+        if (existing != null && doc.revision < existing.revision) continue;
+        await _upsertBranchRow(doc);
+        applied++;
+      }
+    });
+    return applied;
+  }
+
+  Future<_DocApplyOutcome> _applyStockTransfer(
+    PullDocument doc, {
+    required String fallbackBranchId,
+  }) async {
+    final existing = await (_db.select(
+      _db.stockTransfers,
+    )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+    if (existing != null) {
+      if (existing.syncStatus != 'synced') {
+        await (_db.update(
+          _db.stockTransfers,
+        )..where((t) => t.id.equals(doc.id))).write(
+          StockTransfersCompanion(
+            syncStatus: const Value('synced'),
+            syncedAt: Value(doc.updatedAtMs),
+          ),
+        );
+        return const _DocApplyOutcome(applied: true);
+      }
+      return const _DocApplyOutcome(applied: false);
+    }
+
+    final d = doc.data;
+    final fromBranchId = _readString(
+      d['fromBranchId'],
+      fallback: fallbackBranchId,
+    );
+    final toBranchId = _readString(d['toBranchId']);
+    if (fromBranchId.isEmpty || toBranchId.isEmpty) {
+      throw const _InvalidPullDocumentException(
+        'stockTransfers missing fromBranchId or toBranchId',
+      );
+    }
+
+    final rawLines = d['lines'];
+    if (rawLines is! List) {
+      throw const _InvalidPullDocumentException(
+        'stockTransfers missing lines array',
+      );
+    }
+    var computedSentMilli = 0;
+    var computedCostPiastres = 0;
+    for (final raw in rawLines) {
+      if (raw is! Map) continue;
+      final qty = _readStrictInt(raw['quantityMilli'], field: 'quantityMilli');
+      final unitCost = _readStrictInt(
+        raw['unitCost'],
+        field: 'unitCost',
+        fallback: 0,
+      );
+      computedSentMilli += qty;
+      computedCostPiastres += (qty * unitCost) ~/ 1000;
+    }
+
+    final deviceTime =
+        _readOptionalTimestampMs(
+          d['deviceTimeMs'] ?? d['deviceTime'],
+          field: 'deviceTime',
+        ) ??
+        doc.createdAtMs;
+    final deviceSeq = _readStrictInt(
+      d['deviceSeq'],
+      field: 'deviceSeq',
+      fallback: 0,
+    );
+    final lineCount = _readStrictInt(
+      d['lineCount'],
+      field: 'lineCount',
+      fallback: rawLines.length,
+    );
+    final totalSentMilli = _readStrictInt(
+      d['totalSentMilli'],
+      field: 'totalSentMilli',
+      fallback: computedSentMilli,
+    );
+    final totalCostPiastres = _readStrictInt(
+      d['totalCostPiastres'],
+      field: 'totalCostPiastres',
+      fallback: computedCostPiastres,
+    );
+
+    await _db
+        .into(_db.stockTransfers)
+        .insert(
+          StockTransfersCompanion.insert(
+            id: doc.id,
+            branchId: _readString(d['branchId'], fallback: fromBranchId),
+            deviceId: _readString(d['deviceId']),
+            deviceSeq: deviceSeq,
+            deviceTime: deviceTime,
+            businessDay: _readString(d['businessDay']),
+            createdBy: _readString(d['createdBy']),
+            payloadHash: _readString(d['payloadHash']),
+            syncStatus: const Value('synced'),
+            syncedAt: Value(doc.updatedAtMs),
+            transferNo: _readString(d['transferNo'], fallback: doc.id),
+            fromBranchId: fromBranchId,
+            toBranchId: toBranchId,
+            notes: Value(_readNullableString(d['notes'])),
+            linesJson: jsonEncode(rawLines),
+            lineCount: lineCount,
+            totalSentMilli: totalSentMilli,
+            totalCostPiastres: Value(totalCostPiastres),
+          ),
+        );
+    return const _DocApplyOutcome(applied: true);
+  }
+
+  Future<_DocApplyOutcome> _applyTransferReceipt(
+    PullDocument doc, {
+    required String fallbackBranchId,
+  }) async {
+    final existing = await (_db.select(
+      _db.transferReceipts,
+    )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+    if (existing != null) {
+      if (existing.syncStatus != 'synced') {
+        await (_db.update(
+          _db.transferReceipts,
+        )..where((t) => t.id.equals(doc.id))).write(
+          TransferReceiptsCompanion(
+            syncStatus: const Value('synced'),
+            syncedAt: Value(doc.updatedAtMs),
+          ),
+        );
+        return const _DocApplyOutcome(applied: true);
+      }
+      return const _DocApplyOutcome(applied: false);
+    }
+
+    final d = doc.data;
+    final transferId = _readString(d['transferId']);
+    final fromBranchId = _readString(d['fromBranchId']);
+    final toBranchId = _readString(d['toBranchId'], fallback: fallbackBranchId);
+    if (transferId.isEmpty || fromBranchId.isEmpty || toBranchId.isEmpty) {
+      throw const _InvalidPullDocumentException(
+        'transferReceipts missing transferId, fromBranchId, or toBranchId',
+      );
+    }
+
+    final rawLines = d['lines'];
+    if (rawLines is! List) {
+      throw const _InvalidPullDocumentException(
+        'transferReceipts missing lines array',
+      );
+    }
+
+    // Reconcile against any local receipt for the same transferId (e.g., if
+    // two devices in the same branch received the transfer offline and the
+    // server accepted the peer's receipt while rejecting ours as poison).
+    final existingByTransfer =
+        await (_db.select(_db.transferReceipts)
+              ..where((t) => t.transferId.equals(transferId))
+              ..limit(1))
+            .get();
+    if (existingByTransfer.isNotEmpty) {
+      final localRow = existingByTransfer.first;
+      if (localRow.id == doc.id) {
+        return const _DocApplyOutcome(applied: false);
+      }
+      if (localRow.syncStatus == 'synced') {
+        return const _DocApplyOutcome(applied: false);
+      }
+      await (_db.delete(
+        _db.localStockMovements,
+      )..where((m) => m.sourceId.equals(localRow.id))).go();
+      await (_db.delete(
+        _db.transferReceipts,
+      )..where((t) => t.id.equals(localRow.id))).go();
+    }
+    var computedSentMilli = 0;
+    var computedReceivedMilli = 0;
+    var computedDiscrepancyMilli = 0;
+    for (final raw in rawLines) {
+      if (raw is! Map) continue;
+      final sent = _readStrictInt(
+        raw['sentQuantityMilli'],
+        field: 'sentQuantityMilli',
+        fallback: _readStrictInt(raw['quantityMilli'], field: 'quantityMilli'),
+      );
+      final received = _readStrictInt(
+        raw['quantityMilli'],
+        field: 'quantityMilli',
+      );
+      computedSentMilli += sent;
+      computedReceivedMilli += received;
+      computedDiscrepancyMilli += math.max(0, sent - received);
+    }
+
+    final deviceTime =
+        _readOptionalTimestampMs(
+          d['deviceTimeMs'] ?? d['deviceTime'],
+          field: 'deviceTime',
+        ) ??
+        doc.createdAtMs;
+    final deviceSeq = _readStrictInt(
+      d['deviceSeq'],
+      field: 'deviceSeq',
+      fallback: 0,
+    );
+    final lineCount = _readStrictInt(
+      d['lineCount'],
+      field: 'lineCount',
+      fallback: rawLines.length,
+    );
+    final totalSentMilli = _readStrictInt(
+      d['totalSentMilli'],
+      field: 'totalSentMilli',
+      fallback: computedSentMilli,
+    );
+    final totalReceivedMilli = _readStrictInt(
+      d['totalReceivedMilli'],
+      field: 'totalReceivedMilli',
+      fallback: computedReceivedMilli,
+    );
+    final totalDiscrepancyMilli = _readStrictInt(
+      d['totalDiscrepancyMilli'],
+      field: 'totalDiscrepancyMilli',
+      fallback: computedDiscrepancyMilli,
+    );
+
+    await _db
+        .into(_db.transferReceipts)
+        .insert(
+          TransferReceiptsCompanion.insert(
+            id: doc.id,
+            branchId: _readString(d['branchId'], fallback: toBranchId),
+            deviceId: _readString(d['deviceId']),
+            deviceSeq: deviceSeq,
+            deviceTime: deviceTime,
+            businessDay: _readString(d['businessDay']),
+            createdBy: _readString(d['createdBy']),
+            payloadHash: _readString(d['payloadHash']),
+            syncStatus: const Value('synced'),
+            syncedAt: Value(doc.updatedAtMs),
+            transferId: transferId,
+            fromBranchId: fromBranchId,
+            toBranchId: toBranchId,
+            notes: Value(_readNullableString(d['notes'])),
+            linesJson: jsonEncode(rawLines),
+            lineCount: lineCount,
+            totalSentMilli: totalSentMilli,
+            totalReceivedMilli: totalReceivedMilli,
+            totalDiscrepancyMilli: Value(totalDiscrepancyMilli),
           ),
         );
     return const _DocApplyOutcome(applied: true);

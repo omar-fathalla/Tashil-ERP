@@ -138,3 +138,73 @@ class StockAlerts extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+/// Immutable outbound inter-branch stock transfer documents (`stockTransfers`,
+/// `core-schema §5.1`, `tashil-erp.dbml`, `TAS2-41`).
+///
+/// Created on a device in [fromBranchId] (which is also [branchId]) together
+/// with negative `TRANSFER_OUT` movements and one `sync_outbox` row in one
+/// Drift transaction, or pulled onto sibling/destination branch devices via
+/// `PullWorker`.
+@TableIndex(
+  name: 'idx_stock_transfers_from_branch_time',
+  columns: {#fromBranchId, #deviceTime},
+)
+@TableIndex(
+  name: 'idx_stock_transfers_to_branch_time',
+  columns: {#toBranchId, #deviceTime},
+)
+@DataClassName('StockTransferRow')
+class StockTransfers extends Table with DocumentColumns {
+  TextColumn get transferNo => text()();
+  TextColumn get fromBranchId => text()();
+  TextColumn get toBranchId => text()();
+  TextColumn get notes => text().nullable()();
+
+  /// Canonical JSON array of transfer line snapshots:
+  /// `[{lineNo, productId, productName, quantityMilli, unitCost}]`.
+  TextColumn get linesJson => text()();
+  IntColumn get lineCount => integer()();
+  IntColumn get totalSentMilli => integer()();
+  IntColumn get totalCostPiastres => integer().withDefault(const Constant(0))();
+
+  @override
+  String get tableName => 'stock_transfers';
+}
+
+/// Immutable inbound inter-branch transfer receipt documents
+/// (`transferReceipts`, `core-schema §5.1`, `tashil-erp.dbml`, `TAS2-41`).
+///
+/// Created on a device in [toBranchId] (which is also [branchId]) together
+/// with positive `TRANSFER_IN` movements and one `sync_outbox` row in one
+/// Drift transaction, or pulled onto source/sibling branch devices via
+/// `PullWorker`.
+@TableIndex(
+  name: 'idx_transfer_receipts_transfer',
+  columns: {#transferId},
+  unique: true,
+)
+@TableIndex(
+  name: 'idx_transfer_receipts_to_branch_time',
+  columns: {#toBranchId, #deviceTime},
+)
+@DataClassName('TransferReceiptRow')
+class TransferReceipts extends Table with DocumentColumns {
+  TextColumn get transferId => text()();
+  TextColumn get fromBranchId => text()();
+  TextColumn get toBranchId => text()();
+  TextColumn get notes => text().nullable()();
+
+  /// Canonical JSON array of receipt line snapshots:
+  /// `[{lineNo, productId, productName, sentQuantityMilli, quantityMilli,
+  /// discrepancyMilli, unitCost}]`.
+  TextColumn get linesJson => text()();
+  IntColumn get lineCount => integer()();
+  IntColumn get totalSentMilli => integer()();
+  IntColumn get totalReceivedMilli => integer()();
+  IntColumn get totalDiscrepancyMilli =>
+      integer().withDefault(const Constant(0))();
+
+  @override
+  String get tableName => 'transfer_receipts';
+}
