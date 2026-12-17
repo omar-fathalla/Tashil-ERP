@@ -16,6 +16,9 @@ import {
   limit,
   orderBy,
   query,
+  QueryConstraint,
+  QueryDocumentSnapshot,
+  startAfter,
   where,
 } from '@angular/fire/firestore';
 import { Functions, httpsCallable } from '@angular/fire/functions';
@@ -62,6 +65,12 @@ export interface DailySummariesQueryOptions {
   readonly toBusinessDay: string;
   /** Upper limit per Firestore query (defaults to 300). */
   readonly maxDocs?: number;
+}
+
+export interface DailyProductSalesPageResult {
+  readonly items: readonly DailyProductSalesRecord[];
+  /** True when the range exceeded the hard query safety cap and results are partial. */
+  readonly truncated: boolean;
 }
 
 export interface FirebaseGateway {
@@ -111,7 +120,7 @@ export interface FirebaseGateway {
     companyId: string,
     branchScope: readonly string[] | null,
     options: DailySummariesQueryOptions,
-  ): Promise<readonly DailyProductSalesRecord[]>;
+  ): Promise<DailyProductSalesPageResult>;
   listExpenseCategories(companyId: string): Promise<readonly ExpenseCategorySummary[]>;
   listExpenses(
     companyId: string,
@@ -786,7 +795,8 @@ function createAngularFireGateway(): FirebaseGateway {
 
     async listDailyProductSales(companyId, branchScope, options) {
       const colRef = collection(firestore, 'companies', companyId, 'dailyProductSales');
-      const maxDocs = Math.max(1, Math.min(2000, Math.trunc(options.maxDocs ?? 1000)));
+      const hardCap = Math.max(1, Math.min(20_000, Math.trunc(options.maxDocs ?? 10_000)));
+      const pageSize = 500;
       const fromDay =
         options.fromBusinessDay <= options.toBusinessDay
           ? options.fromBusinessDay
@@ -850,36 +860,61 @@ function createAngularFireGateway(): FirebaseGateway {
         };
       };
 
-      if (!branchScope || branchScope.length === 0) {
-        const snapshot = await getDocs(
-          query(
-            colRef,
-            where('businessDay', '>=', fromDay),
-            where('businessDay', '<=', toDay),
+      const byId = new Map<string, DailyProductSalesRecord>();
+      let truncated = false;
+
+      const drainRange = async (baseConstraints: readonly QueryConstraint[]): Promise<void> => {
+        let cursor: QueryDocumentSnapshot | null = null;
+        while (!truncated) {
+          const remaining = hardCap - byId.size;
+          // Fetch 1 extra doc when at cap boundary so we detect truncation accurately.
+          const fetchLimit = Math.min(pageSize, remaining + 1);
+          const constraints: QueryConstraint[] = [
+            ...baseConstraints,
             orderBy('businessDay', 'desc'),
-            limit(maxDocs),
-          ),
-        );
-        return snapshot.docs.map((snap) => mapDoc(snap.id, snap.data()));
+            ...(cursor ? [startAfter(cursor)] : []),
+            limit(fetchLimit),
+          ];
+          const snapshot = await getDocs(query(colRef, ...constraints));
+          if (snapshot.empty) {
+            break;
+          }
+          for (const snap of snapshot.docs) {
+            if (!byId.has(snap.id)) {
+              if (byId.size >= hardCap) {
+                truncated = true;
+                break;
+              }
+              byId.set(snap.id, mapDoc(snap.id, snap.data()));
+            }
+          }
+          if (truncated || snapshot.docs.length < fetchLimit) {
+            break;
+          }
+          cursor = snapshot.docs[snapshot.docs.length - 1] ?? null;
+          if (!cursor) {
+            break;
+          }
+        }
+      };
+
+      if (!branchScope || branchScope.length === 0) {
+        await drainRange([
+          where('businessDay', '>=', fromDay),
+          where('businessDay', '<=', toDay),
+        ]);
+        return { items: Array.from(byId.values()), truncated };
       }
 
-      const byId = new Map<string, DailyProductSalesRecord>();
       for (const chunk of chunkArray(branchScope, 10)) {
-        const snapshot = await getDocs(
-          query(
-            colRef,
-            where('branchId', 'in', chunk),
-            where('businessDay', '>=', fromDay),
-            where('businessDay', '<=', toDay),
-            orderBy('businessDay', 'desc'),
-            limit(maxDocs),
-          ),
-        );
-        for (const snap of snapshot.docs) {
-          byId.set(snap.id, mapDoc(snap.id, snap.data()));
-        }
+        if (truncated) break;
+        await drainRange([
+          where('branchId', 'in', chunk),
+          where('businessDay', '>=', fromDay),
+          where('businessDay', '<=', toDay),
+        ]);
       }
-      return Array.from(byId.values()).slice(0, maxDocs);
+      return { items: Array.from(byId.values()), truncated };
     },
 
     async listExpenseCategories(companyId) {

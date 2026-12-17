@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type {
+  DailyProductSalesPageResult,
   DailySummariesQueryOptions,
   FirebaseGateway,
 } from '../app/core/firebase/firebase-gateway';
@@ -310,7 +311,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     companyId: string,
     branchScope: readonly string[] | null,
     options: DailySummariesQueryOptions,
-  ): Promise<readonly DailyProductSalesRecord[]> {
+  ): Promise<DailyProductSalesPageResult> {
     this.listDailyProductSalesSpy(companyId, branchScope, options);
     const fromDay =
       options.fromBusinessDay <= options.toBusinessDay
@@ -320,17 +321,19 @@ export class FakeFirebaseGateway implements FirebaseGateway {
       options.fromBusinessDay <= options.toBusinessDay
         ? options.toBusinessDay
         : options.fromBusinessDay;
-    const maxDocs = Math.max(1, Math.min(2000, Math.trunc(options.maxDocs ?? 1000)));
+    const hardCap = Math.max(1, Math.min(20_000, Math.trunc(options.maxDocs ?? 10_000)));
     const allowed =
       branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
-    return (this.dailyProductSalesByCompany[companyId] ?? [])
-      .filter((item) => {
-        if (allowed && !allowed.has(item.branchId)) {
-          return false;
-        }
-        return item.businessDay >= fromDay && item.businessDay <= toDay;
-      })
-      .slice(0, maxDocs);
+    const matched = (this.dailyProductSalesByCompany[companyId] ?? []).filter((item) => {
+      if (allowed && !allowed.has(item.branchId)) {
+        return false;
+      }
+      return item.businessDay >= fromDay && item.businessDay <= toDay;
+    });
+    return {
+      items: matched.slice(0, hardCap),
+      truncated: matched.length > hardCap,
+    };
   }
 
   async listExpenseCategories(companyId: string): Promise<readonly ExpenseCategorySummary[]> {

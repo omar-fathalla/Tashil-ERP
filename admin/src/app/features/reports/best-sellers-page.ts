@@ -30,7 +30,7 @@ import { buildDefaultDateWindow } from './daily-reports-page';
 import { UNCATEGORIZED_KEY } from './stock-report-page';
 
 export const BEST_SELLERS_TOP_LIMIT = 20;
-export const DEFAULT_BEST_SELLERS_QUERY_LIMIT = 1500;
+export const DEFAULT_BEST_SELLERS_QUERY_LIMIT = 10_000;
 
 export type BestSellersSortBy = 'quantity' | 'revenue' | 'profit';
 
@@ -108,6 +108,8 @@ export class BestSellersPageComponent {
 
   protected readonly loading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly truncated = signal(false);
+  protected readonly queryLimit = signal(DEFAULT_BEST_SELLERS_QUERY_LIMIT);
 
   protected readonly fromDay = signal(this.defaultWindow.fromDay);
   protected readonly toDay = signal(this.defaultWindow.toDay);
@@ -344,6 +346,7 @@ export class BestSellersPageComponent {
       if (!companyId) {
         untracked(() => {
           this.records.set([]);
+          this.truncated.set(false);
           this.products.set([]);
           this.categories.set([]);
           this.units.set([]);
@@ -451,17 +454,18 @@ export class BestSellersPageComponent {
     this.errorMessage.set(null);
     try {
       const scope = this.tenant.resolvedBranchScope();
-      const [records, products, categories, units] = await Promise.all([
+      const [salesPage, products, categories, units] = await Promise.all([
         this.gateway.listDailyProductSales(companyId, scope, {
           fromBusinessDay,
           toBusinessDay,
-          maxDocs: DEFAULT_BEST_SELLERS_QUERY_LIMIT,
+          maxDocs: this.queryLimit(),
         }),
         this.gateway.listProducts(companyId),
         this.gateway.listCategories(companyId),
         this.gateway.listUnits(companyId),
       ]);
-      this.records.set(records);
+      this.records.set(salesPage.items);
+      this.truncated.set(salesPage.truncated);
       this.products.set(products);
       this.categories.set(categories);
       this.units.set(units);

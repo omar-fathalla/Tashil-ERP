@@ -284,4 +284,63 @@ describe('BestSellersPageComponent', () => {
       expect(label.split(/\s+/).length).toBeLessThanOrEqual(2);
     }
   });
+
+  it('aggregates >1500 paginated records without silent truncation, and shows partial-results banner & disables CSV when hard cap is exceeded', async () => {
+    const { fixture, gateway } = await setup('owner');
+    const win = buildDefaultDateWindow();
+    const todayIso = win.toDay;
+    const todayBiz = todayIso.replaceAll('-', '');
+
+    // Seed 2,000 dailyProductSales records (> old 1,500 limit, < 10,000 cap)
+    const many = Array.from({ length: 2000 }, (_, i) => ({
+      id: `${BRANCH_A}_${todayBiz}_p-${i}`,
+      companyId: 'comp-1',
+      branchId: BRANCH_A,
+      businessDay: todayBiz,
+      day: todayIso,
+      productId: i % 2 === 0 ? 'p-cola' : 'p-chips',
+      productName: i % 2 === 0 ? 'كولا 1 لتر' : 'شيبسي عائلي',
+      soldQuantityMilli: 1000,
+      returnedQuantityMilli: 0,
+      netQuantityMilli: 1000,
+      salesLineCount: 1,
+      returnsLineCount: 0,
+      salesTotal: 100,
+      returnsTotal: 0,
+      netSalesTotal: 100,
+      taxTotal: 0,
+      netRevenueExVat: 100,
+      costTotal: 60,
+      grossProfit: 40,
+      revision: 1,
+    }));
+    gateway.dailyProductSalesByCompany['comp-1'] = many;
+
+    const comp = fixture.componentInstance as unknown as {
+      refresh(): Promise<void>;
+      queryLimit: { set(v: number): void };
+      truncated(): boolean;
+    };
+
+    // Full aggregation of all 2,000 docs (2000 * 100 = 200000 -> 2,000.00 ج.م)
+    await comp.refresh();
+    fixture.detectChanges();
+    const fullText = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(comp.truncated()).toBe(false);
+    expect(fullText).toContain('2,000.00 ج.م');
+    expect(fullText).not.toContain('النتائج جزئية');
+
+    // Now lower hard cap below dataset size -> truncated = true, banner visible, CSV disabled!
+    comp.queryLimit.set(500);
+    await comp.refresh();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(comp.truncated()).toBe(true);
+    expect(el.textContent ?? '').toContain('النتائج جزئية');
+    const csvBtn = Array.from(el.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').includes('تصدير CSV'),
+    );
+    expect(csvBtn).toBeDefined();
+    expect(csvBtn?.disabled).toBe(true);
+  });
 });

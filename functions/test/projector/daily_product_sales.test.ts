@@ -5,8 +5,10 @@ import { UlidFactory } from "../../src/core/ulid";
 import {
   allocateIntegerDelta,
   buildDailyProductSaleId,
+  deriveDailyProductSalesDeltaForDocument,
 } from "../../src/projector/dailyProductSales";
 import { buildDailySummaryId } from "../../src/projector/dailySummary";
+import { PermanentProjectionError } from "../../src/projector/errorClassification";
 import { projectDeviceDocumentCore } from "../../src/projector/projectorEngine";
 
 describe("dailyProductSales projector (TAS2-28)", () => {
@@ -22,6 +24,82 @@ describe("dailyProductSales projector (TAS2-28)", () => {
     const shares = allocateIntegerDelta(-10, [3000, 3000, 3000]);
     expect(shares.reduce((a, b) => a + b, 0)).toBe(-10);
     expect(shares).toEqual([-4, -3, -3]);
+  });
+
+  it("excludes skipped missing-productId lines from discount delta and rejects invalid productId with PermanentProjectionError", () => {
+    const ulid = new UlidFactory();
+    const companyId = ulid.next();
+    const branchId = ulid.next();
+    const deviceId = ulid.next();
+    const prodA = ulid.next();
+    const occurredAtMs = Date.UTC(2026, 11, 16, 10, 0, 0);
+
+    // Sale has valid product (2000, tax 200) + skipped line without productId (1000, tax 100)
+    // doc.total = 3000, doc.tax = 300 -> valid product must stay 2000 / 200 (NOT 3000 / 300!)
+    const delta = deriveDailyProductSalesDeltaForDocument({
+      companyId,
+      collection: "sales",
+      docId: ulid.next(),
+      deviceId,
+      deviceSeq: 1,
+      occurredAtMs,
+      businessDay: "20261216",
+      data: {
+        branchId,
+        total: 3000,
+        tax: 300,
+        items: [
+          {
+            productId: prodA,
+            productName: "كولا",
+            baseQuantityMilli: 1000,
+            unitCost: 1000,
+            lineTotal: 2000,
+            lineTax: 200,
+          },
+          {
+            productId: "",
+            productName: "خدمة توصيل",
+            baseQuantityMilli: 1000,
+            unitCost: 0,
+            lineTotal: 1000,
+            lineTax: 100,
+          },
+        ],
+      },
+    });
+    expect(delta).not.toBeNull();
+    expect(delta!.lines).toHaveLength(1);
+    expect(delta!.lines[0]!.salesTotalDelta).toBe(2000);
+    expect(delta!.lines[0]!.salesTaxTotalDelta).toBe(200);
+
+    // Invalid productId with "/" throws PermanentProjectionError
+    expect(() =>
+      deriveDailyProductSalesDeltaForDocument({
+        companyId,
+        collection: "sales",
+        docId: ulid.next(),
+        deviceId,
+        deviceSeq: 2,
+        occurredAtMs,
+        businessDay: "20261216",
+        data: {
+          branchId,
+          total: 1000,
+          tax: 0,
+          items: [
+            {
+              productId: "bad/path/id",
+              productName: "Invalid",
+              baseQuantityMilli: 1000,
+              unitCost: 0,
+              lineTotal: 1000,
+              lineTax: 0,
+            },
+          ],
+        },
+      })
+    ).toThrow(PermanentProjectionError);
   });
 
   it("projects per-product sales & returns, reconciles identically to dailySummaries, and stays idempotent on replay", async () => {

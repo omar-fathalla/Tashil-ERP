@@ -13,7 +13,7 @@
           mat-filled-button
           type="button"
           class="nowrap-btn"
-          [disabled]="loading() || topProducts().length === 0"
+          [disabled]="loading() || truncated() || topProducts().length === 0"
           (click)="exportCsv()"
         >
           تصدير CSV
@@ -37,6 +37,12 @@
 
   @if (errorMessage(); as error) {
     <div class="feedback-banner feedback-banner--error" role="alert">{{ error }}</div>
+  }
+
+  @if (truncated()) {
+    <div class="feedback-banner feedback-banner--warn" role="alert">
+      النتائج جزئية — تجاوزت الحد الأقصى للسجلات، ضيّق الفترة أو اختر فرعًا محددًا للحصول على إجماليات دقيقة وتصدير CSV.
+    </div>
   }
 
   <div class="kpi-grid">

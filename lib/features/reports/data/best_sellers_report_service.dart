@@ -312,10 +312,21 @@ void _foldDocumentLines({
   if (decoded is! List) return;
 
   final parsed = <_ParsedLine>[];
+  var skippedTotalSum = 0;
+  var skippedTaxSum = 0;
   for (final entry in decoded) {
     if (entry is! Map) continue;
+    final lineTax = _readNonNegInt(entry['lineTax']);
+    final lineTotal = _readNonNegInt(
+      entry['lineTotal'],
+      fallback: _readNonNegInt(entry['lineNet']) + lineTax,
+    );
     final pid = entry['productId'];
-    if (pid is! String || pid.trim().isEmpty) continue;
+    if (pid is! String || pid.trim().isEmpty) {
+      skippedTotalSum += lineTotal;
+      skippedTaxSum += lineTax;
+      continue;
+    }
     final cleanPid = pid.trim();
     final rawName = entry['productName'];
     final name = rawName is String && rawName.trim().isNotEmpty
@@ -324,11 +335,6 @@ void _foldDocumentLines({
     final baseQty = _readNonNegInt(
       entry['baseQuantityMilli'],
       fallback: _readNonNegInt(entry['quantityMilli']),
-    );
-    final lineTax = _readNonNegInt(entry['lineTax']);
-    final lineTotal = _readNonNegInt(
-      entry['lineTotal'],
-      fallback: _readNonNegInt(entry['lineNet']) + lineTax,
     );
     final lineCost = _computeLineCost(entry, baseQty);
     parsed.add(
@@ -354,8 +360,13 @@ void _foldDocumentLines({
     weights.add(l.lineTotal);
   }
 
-  final totalAdj = allocateIntegerDelta(docTotal - rawTotalSum, weights);
-  final taxAdj = allocateIntegerDelta(docTax - rawTaxSum, weights);
+  final effectiveDocTotal = docTotal - skippedTotalSum;
+  final effectiveDocTax = docTax - skippedTaxSum;
+  final totalAdj = allocateIntegerDelta(
+    effectiveDocTotal - rawTotalSum,
+    weights,
+  );
+  final taxAdj = allocateIntegerDelta(effectiveDocTax - rawTaxSum, weights);
 
   for (var i = 0; i < parsed.length; i++) {
     final l = parsed[i];
@@ -378,6 +389,7 @@ void _foldDocumentLines({
     } else {
       acc
         ..returnedQtyMilli += l.baseQtyMilli
+        ..returnsLineCount += 1
         ..returnsTotal += adjTotal
         ..returnsTax += adjTax
         ..returnsCost += l.lineCost;
@@ -430,6 +442,7 @@ class _ProductAcc {
   int soldQtyMilli = 0;
   int returnedQtyMilli = 0;
   int salesLineCount = 0;
+  int returnsLineCount = 0;
   int salesTotal = 0;
   int returnsTotal = 0;
   int salesTax = 0;

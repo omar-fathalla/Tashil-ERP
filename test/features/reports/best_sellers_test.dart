@@ -94,6 +94,82 @@ void main() {
       expect(shares, <int>[-4, -3, -3]);
     });
 
+    test(
+      'does not skew valid product totals when a line lacks productId',
+      () async {
+        await seedCatalog();
+        final prodA = ulid.next();
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: prodA,
+                name: 'كولا 1 لتر',
+                categoryId: const Value<String?>(_catDrinks),
+                baseUnitId: _unitPc,
+                sellingPrice: 2000,
+                costPrice: const Value<int>(1000),
+                revision: 1,
+                createdAt: _asOfMs,
+                updatedAt: _asOfMs,
+              ),
+            );
+        await db
+            .into(db.sales)
+            .insert(
+              SalesCompanion.insert(
+                id: ulid.next(),
+                invoiceNo: 'D1-SKIP-001',
+                branchId: _branchId,
+                deviceId: _deviceId,
+                deviceSeq: 1,
+                deviceTime: _asOfMs,
+                businessDay: '20261216',
+                createdBy: _memberId,
+                customerName: 'عميل نقدي',
+                subTotal: 3000,
+                tax: const Value<int>(300),
+                total: 3000,
+                paidTotal: 3000,
+                itemsJson: jsonEncode(<Map<String, Object?>>[
+                  <String, Object?>{
+                    'productId': prodA,
+                    'productName': 'كولا 1 لتر',
+                    'baseQuantityMilli': 1000,
+                    'unitCost': 1000,
+                    'lineTotal': 2000,
+                    'lineTax': 200,
+                  },
+                  <String, Object?>{
+                    'productId': '',
+                    'productName': 'خدمة توصيل',
+                    'baseQuantityMilli': 1000,
+                    'unitCost': 0,
+                    'lineTotal': 1000,
+                    'lineTax': 100,
+                  },
+                ]),
+                paymentsJson: '[]',
+                lineCount: 2,
+                payloadHash: 'hash_skip_line',
+              ),
+            );
+
+        final service = BestSellersReportService(db);
+        final report = await service.getReport(
+          branchId: _branchId,
+          fromBusinessDay: '20261216',
+          toBusinessDay: '20261216',
+        );
+
+        expect(report.items, hasLength(1));
+        expect(report.items.single.netSalesTotal, 2000);
+        expect(report.items.single.taxTotal, 200);
+        expect(report.items.single.netRevenueExVat, 1800);
+        expect(report.items.single.grossProfit, 800);
+      },
+    );
+
     test('ranks top 20 by qty/revenue/profit, filters category, nets returns', () async {
       await seedCatalog();
 

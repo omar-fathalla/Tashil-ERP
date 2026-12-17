@@ -222,10 +222,26 @@ export function deriveDailyProductSalesDeltaForDocument(
   }
 
   const parsed: ParsedLine[] = [];
+  let skippedTotalSum = 0;
+  let skippedTaxSum = 0;
   for (const line of rawLines) {
     const productId =
       typeof line.productId === "string" ? line.productId.trim() : "";
-    if (!productId) continue;
+    const lineTax = asNonNegInt(line.lineTax, 0);
+    const lineTotal = asNonNegInt(
+      line.lineTotal,
+      asNonNegInt(line.lineNet, 0) + lineTax
+    );
+    if (!productId) {
+      skippedTotalSum += lineTotal;
+      skippedTaxSum += lineTax;
+      continue;
+    }
+    if (!isValidUlid(productId)) {
+      throw new PermanentProjectionError(
+        `Document ${ctx.collection}/${ctx.docId} has invalid productId "${productId}" for dailyProductSales.`
+      );
+    }
     const productName =
       typeof line.productName === "string" && line.productName.trim().length > 0
         ? line.productName.trim()
@@ -233,11 +249,6 @@ export function deriveDailyProductSalesDeltaForDocument(
     const baseQtyMilli = asNonNegInt(
       line.baseQuantityMilli,
       asNonNegInt(line.quantityMilli, 0)
-    );
-    const lineTax = asNonNegInt(line.lineTax, 0);
-    const lineTotal = asNonNegInt(
-      line.lineTotal,
-      asNonNegInt(line.lineNet, 0) + lineTax
     );
     const lineCost = computeLineCost(line);
     parsed.push({
@@ -254,19 +265,21 @@ export function deriveDailyProductSalesDeltaForDocument(
     return null;
   }
 
-  const docTotal = asNonNegInt(
-    ctx.data.total,
-    parsed.reduce((s, l) => s + l.lineTotal, 0)
-  );
-  const docTax = asNonNegInt(
-    ctx.data.tax,
-    parsed.reduce((s, l) => s + l.lineTax, 0)
-  );
   const rawTotalSum = parsed.reduce((s, l) => s + l.lineTotal, 0);
   const rawTaxSum = parsed.reduce((s, l) => s + l.lineTax, 0);
+  const docTotal = asNonNegInt(ctx.data.total, rawTotalSum + skippedTotalSum);
+  const docTax = asNonNegInt(ctx.data.tax, rawTaxSum + skippedTaxSum);
+  const effectiveDocTotal = docTotal - skippedTotalSum;
+  const effectiveDocTax = docTax - skippedTaxSum;
   const weights = parsed.map((l) => l.lineTotal);
-  const totalAdjustments = allocateIntegerDelta(docTotal - rawTotalSum, weights);
-  const taxAdjustments = allocateIntegerDelta(docTax - rawTaxSum, weights);
+  const totalAdjustments = allocateIntegerDelta(
+    effectiveDocTotal - rawTotalSum,
+    weights
+  );
+  const taxAdjustments = allocateIntegerDelta(
+    effectiveDocTax - rawTaxSum,
+    weights
+  );
 
   const businessDay = formatCairoBusinessDay(ctx.occurredAtMs);
   const day = formatBusinessDayIso(businessDay);
