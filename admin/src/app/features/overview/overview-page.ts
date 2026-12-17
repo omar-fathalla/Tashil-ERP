@@ -34,6 +34,8 @@ import {
 } from '../../core/utils/date-sync';
 import { formatMilli, formatPiastres, roundMulDiv } from '../../core/utils/money';
 
+export const OVERVIEW_DAILY_SUMMARIES_LIMIT = 500;
+
 export interface SalesPeriodKpi {
   readonly salesCount: number;
   readonly returnsCount: number;
@@ -44,6 +46,8 @@ export interface SalesPeriodKpi {
 }
 
 export interface LowStockPreviewRow {
+  readonly branchId: string;
+  readonly branchName: string;
   readonly productId: string;
   readonly productName: string;
   readonly sku: string | null;
@@ -100,7 +104,10 @@ export class OverviewPageComponent {
   protected readonly claims = this.authService.currentClaims;
 
   protected readonly loadingDashboard = signal(false);
-  protected readonly dashboardError = signal<string | null>(null);
+  protected readonly salesError = signal<string | null>(null);
+  protected readonly stockError = signal<string | null>(null);
+  protected readonly devicesError = signal<string | null>(null);
+  protected readonly salesTruncated = signal(false);
   protected readonly asOfMs = signal<number>(Date.now());
 
   protected readonly dailySummaries = signal<readonly DailySummaryRecord[]>([]);
@@ -192,6 +199,7 @@ export class OverviewPageComponent {
   protected readonly stockStats = computed(() => {
     const selectedBranch = this.tenant.selectedBranchId();
     const activeTracked = this.products().filter((p) => p.isActive && p.trackStock);
+    const names = this.branchNames();
 
     const branchPriceMap = new Map<string, number>();
     for (const bp of this.branchPrices()) {
@@ -204,7 +212,9 @@ export class OverviewPageComponent {
     const branchIdSet = new Set<string>();
     if (selectedBranch === ALL_BRANCHES_VALUE || !selectedBranch) {
       for (const b of this.tenant.branches()) {
-        branchIdSet.add(b.id);
+        if (b.isActive) {
+          branchIdSet.add(b.id);
+        }
       }
       for (const lv of this.stockLevels()) {
         levelsByKey.set(`${lv.branchId}::${lv.productId}`, lv);
@@ -228,34 +238,37 @@ export class OverviewPageComponent {
     let outOfStockCount = 0;
     const shortageRows: LowStockPreviewRow[] = [];
 
+    // Evaluate stock value and low/out-of-stock status per branch so an empty
+    // branch is never masked by surplus inventory in another branch.
     for (const p of activeTracked) {
-      let quantityMilli = 0;
       const costPrice = Math.max(0, Math.trunc(p.costPrice ?? 0));
       for (const bid of branchIds) {
         const lv = levelsByKey.get(`${bid}::${p.id}`);
         const qty = lv?.quantityMilli ?? 0;
-        quantityMilli += qty;
         if (qty > 0) {
           const branchSellingPrice =
             branchPriceMap.get(`${bid}::${p.id}`) ?? p.sellingPrice;
           totalCostValue += roundMulDiv(qty, costPrice, 1000);
           totalSellingValue += roundMulDiv(qty, branchSellingPrice, 1000);
         }
-      }
-      const isOutOfStock = quantityMilli <= 0;
-      const isLowStock =
-        quantityMilli > 0 && p.minStockMilli > 0 && quantityMilli <= p.minStockMilli;
-      if (isOutOfStock) outOfStockCount++;
-      if (isLowStock) lowStockCount++;
-      if (isOutOfStock || isLowStock) {
-        shortageRows.push({
-          productId: p.id,
-          productName: p.name,
-          sku: p.sku,
-          quantityMilli,
-          minStockMilli: p.minStockMilli,
-          isOutOfStock,
-        });
+
+        const isOutOfStock = qty <= 0;
+        const isLowStock =
+          qty > 0 && p.minStockMilli > 0 && qty <= p.minStockMilli;
+        if (isOutOfStock) outOfStockCount++;
+        if (isLowStock) lowStockCount++;
+        if (isOutOfStock || isLowStock) {
+          shortageRows.push({
+            branchId: bid,
+            branchName: names.get(bid) ?? bid,
+            productId: p.id,
+            productName: p.name,
+            sku: p.sku,
+            quantityMilli: qty,
+            minStockMilli: p.minStockMilli,
+            isOutOfStock,
+          });
+        }
       }
     }
 
@@ -263,7 +276,8 @@ export class OverviewPageComponent {
       (a, b) =>
         Number(b.isOutOfStock) - Number(a.isOutOfStock) ||
         a.quantityMilli - b.quantityMilli ||
-        a.productName.localeCompare(b.productName, 'ar'),
+        a.productName.localeCompare(b.productName, 'ar') ||
+        a.branchName.localeCompare(b.branchName, 'ar'),
     );
 
     const openAlerts = this.stockAlerts().filter((a) => {
@@ -316,8 +330,8 @@ export class OverviewPageComponent {
       );
   });
 
-  protected readonly staleDevicesCount = computed(
-    () => this.deviceHealthRows().filter((row) => row.isStale).length,
+  protected readonly staleDevicesCount = computed(() =>
+    this.devicesError() ? 0 : this.deviceHealthRows().filter((row) => row.isStale).length,
   );
 
   constructor() {
@@ -331,6 +345,10 @@ export class OverviewPageComponent {
           this.stockLevels.set([]);
           this.stockAlerts.set([]);
           this.devices.set([]);
+          this.salesError.set(null);
+          this.stockError.set(null);
+          this.devicesError.set(null);
+          this.salesTruncated.set(false);
         });
         return;
       }
@@ -354,6 +372,13 @@ export class OverviewPageComponent {
     }
   }
 
+  protected retryDashboard(): void {
+    const companyId = this.tenant.selectedCompanyId();
+    if (companyId) {
+      void this.loadDashboard(companyId);
+    }
+  }
+
   private hasModule(mod: string): boolean {
     const c = this.claims();
     if (!c) return false;
@@ -362,78 +387,104 @@ export class OverviewPageComponent {
 
   private async loadDashboard(companyId: string): Promise<void> {
     this.loadingDashboard.set(true);
-    this.dashboardError.set(null);
+    this.salesError.set(null);
+    this.stockError.set(null);
+    this.devicesError.set(null);
+    this.salesTruncated.set(false);
+
     const nowMs = Date.now();
     this.asOfMs.set(nowMs);
 
-    try {
-      const scope = this.tenant.resolvedBranchScope();
-      const today = cairoBusinessDayFromMs(nowMs);
-      const from30Days = shiftBusinessDay(today, -29);
+    const scope = this.tenant.resolvedBranchScope();
+    const today = cairoBusinessDayFromMs(nowMs);
+    const from30Days = shiftBusinessDay(today, -29);
 
-      const loadSummaries =
-        this.canViewSales() && this.hasModule('reports')
-          ? this.gateway
-              .listDailySummaries(companyId, scope, {
-                fromBusinessDay: from30Days,
-                toBusinessDay: today,
-                maxDocs: 500,
-              })
-              .catch(() => [] as readonly DailySummaryRecord[])
-          : Promise.resolve<readonly DailySummaryRecord[]>([]);
+    const loadSalesSection = async (): Promise<void> => {
+      if (!this.canViewSales() || !this.hasModule('reports')) {
+        this.dailySummaries.set([]);
+        return;
+      }
+      try {
+        const summaries = await this.gateway.listDailySummaries(companyId, scope, {
+          fromBusinessDay: from30Days,
+          toBusinessDay: today,
+          maxDocs: OVERVIEW_DAILY_SUMMARIES_LIMIT,
+        });
+        this.dailySummaries.set(summaries);
+        this.salesTruncated.set(summaries.length >= OVERVIEW_DAILY_SUMMARIES_LIMIT);
+      } catch (error) {
+        this.dailySummaries.set([]);
+        this.salesError.set(
+          mapCallableErrorMessage(error, 'تعذر تحميل ملخصات المبيعات.'),
+        );
+      }
+    };
 
-      const loadProducts =
-        this.canViewStock() && this.hasModule('products')
-          ? this.gateway
-              .listProducts(companyId)
-              .catch(() => [] as readonly ProductSummary[])
-          : Promise.resolve<readonly ProductSummary[]>([]);
-
-      const loadBranchPrices =
-        this.canViewStock() && this.hasModule('products')
-          ? this.gateway
-              .listBranchProductPrices(companyId, scope)
-              .catch(() => [] as readonly ProductBranchPriceSummary[])
-          : Promise.resolve<readonly ProductBranchPriceSummary[]>([]);
-
-      const loadStockLevels =
-        this.canViewStock() && this.hasModule('inventory')
-          ? this.gateway
-              .listStockLevels(companyId, scope)
-              .catch(() => [] as readonly StockLevelRecord[])
-          : Promise.resolve<readonly StockLevelRecord[]>([]);
-
-      const loadStockAlerts =
-        this.canViewStock() && this.hasModule('inventory')
-          ? this.gateway
-              .listStockAlerts(companyId, scope)
-              .catch(() => [] as readonly StockAlertSummary[])
-          : Promise.resolve<readonly StockAlertSummary[]>([]);
-
-      const loadDevices = this.gateway
-        .listDevices(companyId, scope)
-        .catch(() => [] as readonly DeviceSummary[]);
-
-      const [summaries, products, branchPrices, stockLevels, stockAlerts, devices] =
-        await Promise.all([
-          loadSummaries,
-          loadProducts,
-          loadBranchPrices,
-          loadStockLevels,
-          loadStockAlerts,
-          loadDevices,
+    const loadStockSection = async (): Promise<void> => {
+      if (!this.canViewStock()) {
+        this.products.set([]);
+        this.branchPrices.set([]);
+        this.stockLevels.set([]);
+        this.stockAlerts.set([]);
+        return;
+      }
+      const canProducts = this.hasModule('products');
+      const canInventory = this.hasModule('inventory');
+      if (!canProducts && !canInventory) {
+        this.products.set([]);
+        this.branchPrices.set([]);
+        this.stockLevels.set([]);
+        this.stockAlerts.set([]);
+        return;
+      }
+      try {
+        const [products, branchPrices, stockLevels, stockAlerts] = await Promise.all([
+          canProducts
+            ? this.gateway.listProducts(companyId)
+            : Promise.resolve<readonly ProductSummary[]>([]),
+          canProducts
+            ? this.gateway.listBranchProductPrices(companyId, scope)
+            : Promise.resolve<readonly ProductBranchPriceSummary[]>([]),
+          canInventory
+            ? this.gateway.listStockLevels(companyId, scope)
+            : Promise.resolve<readonly StockLevelRecord[]>([]),
+          canInventory
+            ? this.gateway.listStockAlerts(companyId, scope)
+            : Promise.resolve<readonly StockAlertSummary[]>([]),
         ]);
+        this.products.set(products);
+        this.branchPrices.set(branchPrices);
+        this.stockLevels.set(stockLevels);
+        this.stockAlerts.set(stockAlerts);
+      } catch (error) {
+        this.products.set([]);
+        this.branchPrices.set([]);
+        this.stockLevels.set([]);
+        this.stockAlerts.set([]);
+        this.stockError.set(
+          mapCallableErrorMessage(error, 'تعذر تحميل بيانات المخزون والنواقص.'),
+        );
+      }
+    };
 
-      this.dailySummaries.set(summaries);
-      this.products.set(products);
-      this.branchPrices.set(branchPrices);
-      this.stockLevels.set(stockLevels);
-      this.stockAlerts.set(stockAlerts);
-      this.devices.set(devices);
-    } catch (error) {
-      this.dashboardError.set(
-        mapCallableErrorMessage(error, 'تعذر تحميل بيانات لوحة التحكم.'),
-      );
+    const loadDevicesSection = async (): Promise<void> => {
+      try {
+        const devices = await this.gateway.listDevices(companyId, scope);
+        this.devices.set(devices);
+      } catch (error) {
+        this.devices.set([]);
+        this.devicesError.set(
+          mapCallableErrorMessage(error, 'تعذر تحميل حالة مزامنة الأجهزة.'),
+        );
+      }
+    };
+
+    try {
+      await Promise.all([
+        loadSalesSection(),
+        loadStockSection(),
+        loadDevicesSection(),
+      ]);
     } finally {
       this.loadingDashboard.set(false);
     }

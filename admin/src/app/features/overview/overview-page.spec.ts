@@ -12,7 +12,10 @@ import {
   DEFAULT_ADMIN_CLAIMS,
   FakeFirebaseGateway,
 } from '../../../testing/fake-firebase-gateway';
-import { OverviewPageComponent } from './overview-page';
+import {
+  OVERVIEW_DAILY_SUMMARIES_LIMIT,
+  OverviewPageComponent,
+} from './overview-page';
 
 const BRANCH_A = '01JBR000000000000000000001';
 const BRANCH_B = '01JBR000000000000000000002';
@@ -316,11 +319,15 @@ describe('OverviewPageComponent (TAS2-51)', () => {
     expect(el.querySelector('[data-testid="kpi-sales-month"]')?.textContent).toContain('800.00');
 
     // Stock valuation: 3 units of prod-1 -> selling 150.00, cost 90.00
+    // Per-branch shortages across BRANCH_A & BRANCH_B:
+    //   BRANCH_A: prod-1 (low), prod-2 (out)
+    //   BRANCH_B: prod-1 (out), prod-2 (out) -> 4 total (1 low + 3 out)
     expect(el.querySelector('[data-testid="kpi-stock-selling"]')?.textContent).toContain('150.00');
     expect(el.querySelector('[data-testid="kpi-stock-cost"]')?.textContent).toContain('90.00');
-    expect(el.querySelector('[data-testid="kpi-stock-shortages"]')?.textContent).toContain('2');
+    expect(el.querySelector('[data-testid="kpi-stock-shortages"]')?.textContent).toContain('4');
     expect(el.querySelector('[data-testid="shortages-table"]')?.textContent).toContain('شاي العروسة');
     expect(el.querySelector('[data-testid="shortages-table"]')?.textContent).toContain('سكر 1 كجم');
+    expect(el.querySelector('[data-testid="shortages-table"]')?.textContent).toContain('فرع المعادي');
 
     // Stale device (> 24h) triggers top warning banner and badge
     expect(el.querySelector('[data-testid="stale-devices-alert"]')?.textContent).toContain('1');
@@ -334,5 +341,315 @@ describe('OverviewPageComponent (TAS2-51)', () => {
     expect(el.querySelector('[data-testid="kpi-sales-today"]')?.textContent).toContain('100.00');
     expect(el.querySelector('[data-testid="kpi-sales-today"]')?.textContent).not.toContain('صافي الربح');
     expect(el.querySelector('[data-testid="kpi-stock-cost"]')).toBeNull();
+  });
+
+  it('shows an error state instead of 0 when listDailySummaries fails (Finding 1)', async () => {
+    const nowMs = Date.now();
+    const gateway = new FakeFirebaseGateway({
+      initialSession: {
+        uid: 'u1',
+        email: 'owner@tashil.eg',
+        displayName: 'عمر',
+        claims: {
+          ...DEFAULT_ADMIN_CLAIMS,
+          mods: ['core', 'sync_admin', 'products', 'inventory', 'pos', 'reports'],
+        },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-1',
+          companyName: 'متجر النيل',
+          roleId: 'owner',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'NILE01',
+          legalName: 'شركة النيل',
+          tradeName: 'متجر النيل',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+      },
+      branchesByCompany: {
+        'comp-1': [
+          {
+            id: BRANCH_A,
+            companyId: 'comp-1',
+            name: 'الفرع الرئيسي',
+            code: 'MAIN',
+            kind: 'store',
+            isActive: true,
+            address: null,
+          },
+        ],
+      },
+      devicesByCompany: {
+        'comp-1': [
+          {
+            id: 'dev-1',
+            companyId: 'comp-1',
+            branchId: BRANCH_A,
+            label: 'كاشير 1',
+            serialNo: null,
+            invoicePrefix: 'A1',
+            status: 'active',
+            revokeReason: null,
+            immediateLockout: false,
+            lastPushAtMs: nowMs - 1000,
+            revision: 1,
+          },
+        ],
+      },
+    });
+    gateway.listDailySummaries = async () => {
+      throw new Error('permission-denied');
+    };
+
+    TestBed.configureTestingModule({
+      imports: [OverviewPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: FIREBASE_GATEWAY, useValue: gateway },
+      ],
+    });
+
+    await TestBed.inject(AuthService).waitUntilReady();
+    TestBed.inject(TenantContextService);
+    TestBed.tick();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const fixture = TestBed.createComponent(OverviewPageComponent);
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="sales-error"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="kpi-sales-today"]')).toBeNull();
+    // Healthy sibling section still renders normally.
+    expect(el.querySelector('[data-testid="device-sync-table"]')?.textContent).toContain('كاشير 1');
+  });
+
+  it('flags an empty branch even when another branch has surplus stock (Finding 2)', async () => {
+    const nowMs = Date.now();
+    const gateway = new FakeFirebaseGateway({
+      initialSession: {
+        uid: 'u1',
+        email: 'owner@tashil.eg',
+        displayName: 'عمر',
+        claims: {
+          ...DEFAULT_ADMIN_CLAIMS,
+          mods: ['core', 'sync_admin', 'products', 'inventory', 'pos', 'reports'],
+        },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-1',
+          companyName: 'متجر النيل',
+          roleId: 'owner',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'NILE01',
+          legalName: 'شركة النيل',
+          tradeName: 'متجر النيل',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+      },
+      branchesByCompany: {
+        'comp-1': [
+          {
+            id: BRANCH_A,
+            companyId: 'comp-1',
+            name: 'الفرع الرئيسي',
+            code: 'MAIN',
+            kind: 'store',
+            isActive: true,
+            address: null,
+          },
+          {
+            id: BRANCH_B,
+            companyId: 'comp-1',
+            name: 'فرع المعادي',
+            code: 'MAAD',
+            kind: 'store',
+            isActive: true,
+            address: null,
+          },
+        ],
+      },
+      productsByCompany: {
+        'comp-1': [
+          {
+            id: 'prod-1',
+            companyId: 'comp-1',
+            name: 'لبن جهينة',
+            nameEn: null,
+            categoryId: null,
+            baseUnitId: 'u1',
+            sku: 'MLK-01',
+            sellingPrice: 4000,
+            costPrice: 3000,
+            vatRateBp: null,
+            etaItemType: null,
+            etaItemCode: null,
+            etaTaxType: null,
+            etaTaxSubtype: null,
+            minStockMilli: 5000,
+            trackStock: true,
+            allowNegativeStock: true,
+            isWeighed: false,
+            isActive: true,
+            units: [],
+            revision: 1,
+          },
+        ],
+      },
+      stockLevelsByCompany: {
+        'comp-1': [
+          {
+            id: `${BRANCH_A}_prod-1`,
+            companyId: 'comp-1',
+            branchId: BRANCH_A,
+            productId: 'prod-1',
+            quantityMilli: 20_000, // 20 units (surplus!) in BRANCH_A
+            lastSaleAtMs: nowMs,
+            oversold: false,
+            revision: 1,
+          },
+          // BRANCH_B has 0 stock
+        ],
+      },
+    });
+
+    TestBed.configureTestingModule({
+      imports: [OverviewPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: FIREBASE_GATEWAY, useValue: gateway },
+      ],
+    });
+
+    await TestBed.inject(AuthService).waitUntilReady();
+    TestBed.inject(TenantContextService);
+    TestBed.tick();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const fixture = TestBed.createComponent(OverviewPageComponent);
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="kpi-stock-shortages"]')?.textContent).toContain('1');
+    const shortagesText = el.querySelector('[data-testid="shortages-table"]')?.textContent ?? '';
+    expect(shortagesText).toContain('لبن جهينة');
+    expect(shortagesText).toContain('فرع المعادي');
+    expect(shortagesText).not.toContain('الفرع الرئيسي');
+  });
+
+  it('shows a truncation notice when 30-day summaries hit the 500-doc query cap (Finding 4)', async () => {
+    const nowMs = Date.now();
+    const today = cairoBusinessDayFromMs(nowMs);
+    const fullCapRows = Array.from({ length: OVERVIEW_DAILY_SUMMARIES_LIMIT }, (_, idx) => ({
+      id: `b${idx}_${today}`,
+      companyId: 'comp-1',
+      branchId: `b${idx}`,
+      businessDay: today,
+      day: today,
+      salesCount: 1,
+      returnsCount: 0,
+      voidsCount: 0,
+      partialReturnsCount: 0,
+      grossTotal: 100,
+      discountsTotal: 0,
+      taxTotal: 0,
+      salesTotal: 100,
+      returnsTotal: 0,
+      voidsTotal: 0,
+      partialReturnsTotal: 0,
+      netSalesTotal: 100,
+      netRevenueExVat: 100,
+      costTotal: 50,
+      grossProfit: 50,
+      expensesTotal: 0,
+      netProfit: 50,
+      byPayment: { cash: 100, card: 0, wallet: 0, credit: 0 },
+      revision: 1,
+    }));
+
+    const gateway = new FakeFirebaseGateway({
+      initialSession: {
+        uid: 'u1',
+        email: 'owner@tashil.eg',
+        displayName: 'عمر',
+        claims: {
+          ...DEFAULT_ADMIN_CLAIMS,
+          mods: ['core', 'sync_admin', 'reports'],
+        },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-1',
+          companyName: 'متجر النيل',
+          roleId: 'owner',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'NILE01',
+          legalName: 'شركة النيل',
+          tradeName: 'متجر النيل',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+      },
+      dailySummariesByCompany: {
+        'comp-1': fullCapRows,
+      },
+    });
+
+    TestBed.configureTestingModule({
+      imports: [OverviewPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: FIREBASE_GATEWAY, useValue: gateway },
+      ],
+    });
+
+    await TestBed.inject(AuthService).waitUntilReady();
+    TestBed.inject(TenantContextService);
+    TestBed.tick();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const fixture = TestBed.createComponent(OverviewPageComponent);
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="sales-truncation-banner"]'),
+    ).not.toBeNull();
   });
 });

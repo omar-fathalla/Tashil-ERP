@@ -7,12 +7,19 @@ import { formatProjectionError } from "../projector/errorClassification";
 import { projectDeviceDocumentCore } from "../projector/projectorEngine";
 import { isProjectedCollection } from "../projector/registry";
 
+const SAFE_DOC_ID_REGEX = /^[A-Za-z0-9_-]+$/;
+
 export const ResolveDeadLetterSchema = z.object({
   companyId: z
     .string()
     .refine(isValidUlid, "companyId must be a valid ULID.")
     .optional(),
-  deadLetterId: z.string().trim().min(1).max(160),
+  deadLetterId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(160)
+    .regex(SAFE_DOC_ID_REGEX, "deadLetterId must be a single valid document ID."),
   resolutionNote: z.string().trim().max(500).optional(),
 });
 
@@ -21,7 +28,12 @@ export const RetryProjectionFailureSchema = z.object({
     .string()
     .refine(isValidUlid, "companyId must be a valid ULID.")
     .optional(),
-  failureId: z.string().trim().min(1).max(200),
+  failureId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(SAFE_DOC_ID_REGEX, "failureId must be a single valid document ID."),
   action: z.enum(["retry", "dismiss"]).default("retry"),
   note: z.string().trim().max(500).optional(),
 });

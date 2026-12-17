@@ -120,6 +120,13 @@ describe("adminOperationsCore in-process logic (Firestore Emulator)", () => {
     await expect(
       resolveDeadLetterCore(db, auth, {
         companyId,
+        deadLetterId: "nested/path/id",
+      })
+    ).rejects.toThrow(/Invalid resolveDeadLetter/);
+
+    await expect(
+      resolveDeadLetterCore(db, auth, {
+        companyId,
         deadLetterId: "does_not_exist",
       })
     ).rejects.toThrow(/not found/);
@@ -162,6 +169,14 @@ describe("adminOperationsCore in-process logic (Firestore Emulator)", () => {
 
     await expect(
       retryProjectionFailureCore(db, auth, { failureId: "" })
+    ).rejects.toThrow(/Invalid retryProjectionFailure/);
+
+    await expect(
+      retryProjectionFailureCore(db, auth, {
+        companyId,
+        failureId: "nested/escape",
+        action: "dismiss",
+      })
     ).rejects.toThrow(/Invalid retryProjectionFailure/);
 
     await expect(
