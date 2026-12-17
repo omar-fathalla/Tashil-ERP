@@ -15,7 +15,7 @@ WITH branches AS (
     JSON_VALUE(data, '$.name') AS branch_name
   FROM `${PROJECT_ID}.${RAW_DATASET}.branches_raw_latest`
   WHERE operation != 'DELETE'
-    AND JSON_VALUE(data, '$.deletedAt') IS NULL
+    AND (JSON_QUERY(data, '$.deletedAt') IS NULL OR JSON_QUERY(data, '$.deletedAt') = 'null')
     AND COALESCE(SAFE_CAST(JSON_VALUE(data, '$.isActive') AS BOOL), TRUE) = TRUE
 ),
 categories AS (
@@ -28,7 +28,7 @@ categories AS (
     JSON_VALUE(data, '$.name') AS category_name
   FROM `${PROJECT_ID}.${RAW_DATASET}.categories_raw_latest`
   WHERE operation != 'DELETE'
-    AND JSON_VALUE(data, '$.deletedAt') IS NULL
+    AND (JSON_QUERY(data, '$.deletedAt') IS NULL OR JSON_QUERY(data, '$.deletedAt') = 'null')
 ),
 products AS (
   SELECT
@@ -51,7 +51,7 @@ products AS (
     ) AS product_created_at
   FROM `${PROJECT_ID}.${RAW_DATASET}.products_raw_latest`
   WHERE operation != 'DELETE'
-    AND JSON_VALUE(data, '$.deletedAt') IS NULL
+    AND (JSON_QUERY(data, '$.deletedAt') IS NULL OR JSON_QUERY(data, '$.deletedAt') = 'null')
     AND COALESCE(SAFE_CAST(JSON_VALUE(data, '$.isActive') AS BOOL), TRUE) = TRUE
     AND COALESCE(SAFE_CAST(JSON_VALUE(data, '$.trackStock') AS BOOL), TRUE) = TRUE
 ),
@@ -66,7 +66,7 @@ branch_prices AS (
     GREATEST(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.sellingPrice') AS INT64), 0), 0) AS override_selling_price_piastres
   FROM `${PROJECT_ID}.${RAW_DATASET}.product_branch_prices_raw_latest`
   WHERE operation != 'DELETE'
-    AND JSON_VALUE(data, '$.deletedAt') IS NULL
+    AND (JSON_QUERY(data, '$.deletedAt') IS NULL OR JSON_QUERY(data, '$.deletedAt') = 'null')
     AND JSON_VALUE(data, '$.productUnitId') IS NULL
 ),
 stock_levels AS (

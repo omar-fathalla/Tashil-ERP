@@ -16,7 +16,7 @@ WITH branches AS (
     JSON_VALUE(data, '$.code') AS branch_code
   FROM `${PROJECT_ID}.${RAW_DATASET}.branches_raw_latest`
   WHERE operation != 'DELETE'
-    AND JSON_VALUE(data, '$.deletedAt') IS NULL
+    AND (JSON_QUERY(data, '$.deletedAt') IS NULL OR JSON_QUERY(data, '$.deletedAt') = 'null')
 ),
 summaries AS (
   SELECT

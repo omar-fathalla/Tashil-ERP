@@ -14,7 +14,7 @@ WITH branches AS (
     JSON_VALUE(data, '$.name') AS branch_name
   FROM `${PROJECT_ID}.${RAW_DATASET}.branches_raw_latest`
   WHERE operation != 'DELETE'
-    AND JSON_VALUE(data, '$.deletedAt') IS NULL
+    AND (JSON_QUERY(data, '$.deletedAt') IS NULL OR JSON_QUERY(data, '$.deletedAt') = 'null')
 ),
 categories AS (
   SELECT
@@ -26,7 +26,7 @@ categories AS (
     JSON_VALUE(data, '$.name') AS category_name
   FROM `${PROJECT_ID}.${RAW_DATASET}.categories_raw_latest`
   WHERE operation != 'DELETE'
-    AND JSON_VALUE(data, '$.deletedAt') IS NULL
+    AND (JSON_QUERY(data, '$.deletedAt') IS NULL OR JSON_QUERY(data, '$.deletedAt') = 'null')
 ),
 products AS (
   SELECT

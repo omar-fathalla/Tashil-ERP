@@ -98,4 +98,8 @@ for view_file in "${VIEW_FILES[@]}"; do
   fi
 done
 
-echo "Completed ${#VIEW_FILES[@]} BigQuery reporting views (${DRY_RUN:+dry-run=${DRY_RUN}})."
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "Completed ${#VIEW_FILES[@]} BigQuery reporting views (dry-run)."
+else
+  echo "Completed ${#VIEW_FILES[@]} BigQuery reporting views."
+fi

@@ -107,6 +107,12 @@ describe("BigQuery export manifest & versioned SQL views (TAS2-80)", () => {
         .join("\n");
       expect(sqlNoComments).not.toMatch(/\b(FLOAT64|DOUBLE)\b/i);
 
+      // Tombstone filtering must never use bare JSON_VALUE(data, '$.deletedAt')
+      // because Firestore Timestamps serialize as JSON objects (`{"_seconds":...}`).
+      expect(sqlNoComments).not.toMatch(
+        /JSON_VALUE\s*\(\s*data\s*,\s*'\$\.deletedAt'\s*\)/i
+      );
+
       // Every referenced raw_latest table must exist in extensions.manifest.json
       const matches = [...sql.matchAll(rawTablePattern)];
       expect(matches.length).toBeGreaterThan(0);
