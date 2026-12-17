@@ -31769,7 +31769,8 @@ class EtaReceiptStatusRow extends DataClass
   /// 64-character lowercase SHA-256 hex UUID computed by ETA worker.
   final String? etaUuid;
 
-  /// Full ETA QR verification string including `#Total:{Total},IssuerRIN:{RIN}`.
+  /// Full ETA QR verification string including
+  /// `#Total:{Total},IssuerRIN:{RIN}`.
   final String? qrUrl;
 
   /// First human-readable error summary when [status] is `invalid`.
