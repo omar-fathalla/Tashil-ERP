@@ -15,26 +15,35 @@ void main() {
     });
 
     test(
-      'drift_schema_v15.json matches live AppDatabase at version 15',
+      'drift_schema_v16.json matches live AppDatabase at version 16',
       () async {
-        final connection = await verifier.startAt(15);
+        final connection = await verifier.startAt(16);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 15);
+        await verifier.migrateAndValidate(db, 16);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v15 preserving existing data (TAS2-27)',
+      'migrates cleanly from v1 to v16 preserving existing data (TAS2-42)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 15);
+        await verifier.migrateAndValidate(db, 16);
       },
     );
+
+    test('migrates cleanly from v15 to v16 adding eta_receipt_status table '
+        '(TAS2-42)', () async {
+      final connection = await verifier.startAt(15);
+      final db = AppDatabase(connection);
+      addTearDown(db.close);
+
+      await verifier.migrateAndValidate(db, 16);
+    });
 
     test(
       'migrates cleanly from v14 to v15 adding stock_snapshot.last_sale_at_ms '
@@ -162,6 +171,7 @@ void main() {
             'idx_expenses_shift_time',
             'idx_expenses_category_time',
             'idx_expenses_branch_day',
+            'idx_eta_receipt_status_branch_updated',
           }),
         );
       },

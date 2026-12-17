@@ -17,13 +17,16 @@ export { ensureCashCustomer } from "./callables/ensureCashCustomer";
 export { health } from "./callables/health";
 export { refreshClaims } from "./callables/refreshClaims";
 export { resolveDeadLetter } from "./callables/resolveDeadLetter";
+export { retryEtaDocument } from "./callables/retryEtaDocument";
 export { retryProjectionFailure } from "./callables/retryProjectionFailure";
 export { revokeDevice } from "./callables/revokeDevice";
 export { setCompanyModules } from "./callables/setCompanyModules";
 export { syncPush } from "./callables/syncPush";
+export { upsertEtaSettings } from "./callables/upsertEtaSettings";
 export { upsertMaster } from "./callables/upsertMaster";
 export { upsertMember } from "./callables/upsertMember";
 export { upsertRole } from "./callables/upsertRole";
+export { processEtaQueue } from "./eta";
 export {
   disableRevokedDevicesAuth,
   projectDeviceDocument,

@@ -104,6 +104,13 @@ export const routes: Routes = [
           ),
         title: 'التدقيق وصحة المزامنة — لوحة إدارة تسهيل',
       },
+      {
+        path: 'eta',
+        canActivate: [permissionGuard(['admin.settings', 'eta.submit'])],
+        loadComponent: () =>
+          import('./features/eta/eta-page').then((m) => m.EtaPageComponent),
+        title: 'الإيصال الإلكتروني (ETA) — لوحة إدارة تسهيل',
+      },
     ],
   },
   { path: '**', redirectTo: 'overview' },

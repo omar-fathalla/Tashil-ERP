@@ -75,6 +75,11 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: 'التدقيق والمزامنة',
     requiredPermissions: ['admin.settings'],
   },
+  {
+    path: '/eta',
+    label: 'الإيصال الإلكتروني',
+    requiredPermissions: ['admin.settings', 'eta.submit'],
+  },
 ];
 
 @Component({

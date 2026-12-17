@@ -1,0 +1,231 @@
+{
+  "description": "Shared cross-language ETA e-Receipt v1.2 canonical serialization, decimal formatting, UUID, and QR test vectors (docs/eta.md §3.1-§3.3, TAS2-42).",
+  "piastresFormat": [
+    { "piastres": 0, "expected": "0.00" },
+    { "piastres": 5, "expected": "0.05" },
+    { "piastres": 1250, "expected": "12.50" },
+    { "piastres": 100000, "expected": "1000.00" },
+    { "piastres": -50, "expected": "-0.50" }
+  ],
+  "milliFormat": [
+    { "milli": 0, "expected": "0" },
+    { "milli": 1000, "expected": "1" },
+    { "milli": 2000, "expected": "2" },
+    { "milli": 1500, "expected": "1.5" },
+    { "milli": 125, "expected": "0.125" }
+  ],
+  "basisPointsFormat": [
+    { "bp": 0, "expected": "0" },
+    { "bp": 1400, "expected": "14" },
+    { "bp": 1450, "expected": "14.5" },
+    { "bp": 1425, "expected": "14.25" }
+  ],
+  "qrDateTime": [
+    { "fullUtc": "2026-12-17T10:15:30Z", "expectedQr": "2026-12-17T10:15Z" },
+    { "fullUtc": "2026-01-01T00:00:59Z", "expectedQr": "2026-01-01T00:00Z" }
+  ],
+  "canonicalSimple": {
+    "input": {
+      "header": {
+        "dateTimeIssued": "2026-12-17T10:15:30Z",
+        "uuid": ""
+      },
+      "itemData": [
+        { "code": "A1" },
+        { "code": "B2" }
+      ]
+    },
+    "expected": "\"HEADER\"\"DATETIMEISSUED\"\"2026-12-17T10:15:30Z\"\"UUID\"\"\"\"ITEMDATA\"\"ITEMDATA\"\"CODE\"\"A1\"\"ITEMDATA\"\"CODE\"\"B2\""
+  },
+  "receipts": [
+    {
+      "name": "cash_sale_s_preprod",
+      "input": {
+        "environment": "preprod",
+        "receiptType": "s",
+        "receiptNumber": "SUNMI01-20261217-0001",
+        "dateTimeIssuedUtc": "2026-12-17T10:15:30Z",
+        "previousUuid": "",
+        "sellerRin": "123456789",
+        "companyTradeName": "Tashil Trading LLC",
+        "branchCode": "0",
+        "branchAddress": {
+          "country": "EG",
+          "governorate": "Cairo",
+          "regionCity": "Nasr City",
+          "street": "Abbas El Akkad St",
+          "buildingNumber": "12"
+        },
+        "deviceSerialNumber": "V3-TEST-0001",
+        "activityCode": "4711",
+        "buyerType": "P",
+        "items": [
+          {
+            "lineNo": 1,
+            "productId": "01J00000000000000000000001",
+            "productName": "Arabica Coffee 250g",
+            "quantityMilli": 2000,
+            "unitPrice": 5000,
+            "lineDiscount": 0,
+            "lineTax": 1400,
+            "lineTotal": 11400,
+            "vatRateBp": 1400,
+            "etaItemType": "EGS",
+            "etaItemCode": "EG-123456789-COFFEE250",
+            "etaTaxType": "T1",
+            "etaTaxSubtype": "V009",
+            "etaUnitCode": "EA"
+          }
+        ],
+        "invoiceDiscountPiastres": 0,
+        "totalPiastres": 11400,
+        "paymentMethod": "C"
+      },
+      "expectedUuid": "2a816392cec9a21462c7ff9863476b5cc1b924a9fa6dffa949f3475c15391a8e",
+      "expectedTotalAmount": "114.00",
+      "expectedQrUrl": "https://preprod.invoicing.eta.gov.eg/receipts/search/2a816392cec9a21462c7ff9863476b5cc1b924a9fa6dffa949f3475c15391a8e/share/2026-12-17T10:15Z#Total:114.00,IssuerRIN:123456789"
+    },
+    {
+      "name": "card_sale_s_chained_preprod",
+      "input": {
+        "environment": "preprod",
+        "receiptType": "s",
+        "receiptNumber": "SUNMI01-20261217-0002",
+        "dateTimeIssuedUtc": "2026-12-17T10:20:05Z",
+        "previousUuid": "2a816392cec9a21462c7ff9863476b5cc1b924a9fa6dffa949f3475c15391a8e",
+        "sellerRin": "123456789",
+        "companyTradeName": "Tashil Trading LLC",
+        "branchCode": "0",
+        "branchAddress": {
+          "country": "EG",
+          "governorate": "Cairo",
+          "regionCity": "Nasr City",
+          "street": "Abbas El Akkad St",
+          "buildingNumber": "12"
+        },
+        "deviceSerialNumber": "V3-TEST-0001",
+        "activityCode": "4711",
+        "buyerType": "P",
+        "items": [
+          {
+            "lineNo": 1,
+            "productId": "01J00000000000000000000002",
+            "productName": "Sugar 1kg",
+            "quantityMilli": 1500,
+            "unitPrice": 4000,
+            "lineDiscount": 500,
+            "lineTax": 770,
+            "lineTotal": 6270,
+            "vatRateBp": 1400,
+            "etaItemType": "GS1",
+            "etaItemCode": "6221234567890",
+            "etaTaxType": "T1",
+            "etaTaxSubtype": "V009",
+            "etaUnitCode": "KGM"
+          }
+        ],
+        "invoiceDiscountPiastres": 0,
+        "totalPiastres": 6270,
+        "paymentMethod": "V"
+      },
+      "expectedUuid": "b9e708e3555bed6a12c1eb0c2ed0f8f95006d473c1156d4f278fd1e1306c6b7a",
+      "expectedTotalAmount": "62.70",
+      "expectedQrUrl": "https://preprod.invoicing.eta.gov.eg/receipts/search/b9e708e3555bed6a12c1eb0c2ed0f8f95006d473c1156d4f278fd1e1306c6b7a/share/2026-12-17T10:20Z#Total:62.70,IssuerRIN:123456789"
+    },
+    {
+      "name": "return_with_ref_r_preprod",
+      "input": {
+        "environment": "preprod",
+        "receiptType": "r",
+        "receiptNumber": "RET-SUNMI01-20261217-0001",
+        "dateTimeIssuedUtc": "2026-12-17T10:25:00Z",
+        "previousUuid": "b9e708e3555bed6a12c1eb0c2ed0f8f95006d473c1156d4f278fd1e1306c6b7a",
+        "referenceUuid": "2a816392cec9a21462c7ff9863476b5cc1b924a9fa6dffa949f3475c15391a8e",
+        "sellerRin": "123456789",
+        "companyTradeName": "Tashil Trading LLC",
+        "branchCode": "0",
+        "branchAddress": {
+          "country": "EG",
+          "governorate": "Cairo",
+          "regionCity": "Nasr City",
+          "street": "Abbas El Akkad St",
+          "buildingNumber": "12"
+        },
+        "deviceSerialNumber": "V3-TEST-0001",
+        "activityCode": "4711",
+        "buyerType": "P",
+        "items": [
+          {
+            "lineNo": 1,
+            "productId": "01J00000000000000000000001",
+            "productName": "Arabica Coffee 250g",
+            "quantityMilli": 1000,
+            "unitPrice": 5000,
+            "lineDiscount": 0,
+            "lineTax": 700,
+            "lineTotal": 5700,
+            "vatRateBp": 1400,
+            "etaItemType": "EGS",
+            "etaItemCode": "EG-123456789-COFFEE250",
+            "etaTaxType": "T1",
+            "etaTaxSubtype": "V009",
+            "etaUnitCode": "EA"
+          }
+        ],
+        "invoiceDiscountPiastres": 0,
+        "totalPiastres": 5700,
+        "paymentMethod": "C"
+      },
+      "expectedUuid": "9fd355dfd6866150b46a173e9ba7812d67ff6d07a662f1ef77c126483850e5dc",
+      "expectedTotalAmount": "57.00",
+      "expectedQrUrl": "https://preprod.invoicing.eta.gov.eg/receipts/search/9fd355dfd6866150b46a173e9ba7812d67ff6d07a662f1ef77c126483850e5dc/share/2026-12-17T10:25Z#Total:57.00,IssuerRIN:123456789"
+    },
+    {
+      "name": "return_without_ref_RWR_prod",
+      "input": {
+        "environment": "prod",
+        "receiptType": "RWR",
+        "receiptNumber": "RET-SUNMI01-20261217-0002",
+        "dateTimeIssuedUtc": "2026-12-17T10:30:45Z",
+        "previousUuid": "9fd355dfd6866150b46a173e9ba7812d67ff6d07a662f1ef77c126483850e5dc",
+        "sellerRin": "123456789",
+        "companyTradeName": "Tashil Trading LLC",
+        "branchCode": "0",
+        "branchAddress": {
+          "country": "EG",
+          "governorate": "Cairo",
+          "regionCity": "Nasr City",
+          "street": "Abbas El Akkad St",
+          "buildingNumber": "12"
+        },
+        "deviceSerialNumber": "V3-TEST-0001",
+        "activityCode": "4711",
+        "buyerType": "P",
+        "items": [
+          {
+            "lineNo": 1,
+            "productId": "01J00000000000000000000001",
+            "productName": "Arabica Coffee 250g",
+            "quantityMilli": 1000,
+            "unitPrice": 5000,
+            "lineDiscount": 0,
+            "lineTax": 700,
+            "lineTotal": 5700,
+            "vatRateBp": 1400,
+            "etaItemType": "EGS",
+            "etaItemCode": "EG-123456789-COFFEE250",
+            "etaTaxType": "T1",
+            "etaTaxSubtype": "V009",
+            "etaUnitCode": "EA"
+          }
+        ],
+        "invoiceDiscountPiastres": 0,
+        "totalPiastres": 5700,
+        "paymentMethod": "O"
+      },
+      "expectedUuid": "67e847e0179246ec24489c1193305a7a34cecb39368710254b3e02b2ee45d707",
+      "expectedTotalAmount": "57.00",
+      "expectedQrUrl": "https://invoicing.eta.gov.eg/receipts/search/67e847e0179246ec24489c1193305a7a34cecb39368710254b3e02b2ee45d707/share/2026-12-17T10:30Z#Total:57.00,IssuerRIN:123456789"
+    }
+  ]
+}

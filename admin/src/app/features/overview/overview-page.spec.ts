@@ -652,4 +652,102 @@ describe('OverviewPageComponent (TAS2-51)', () => {
       fixture.nativeElement.querySelector('[data-testid="sales-truncation-banner"]'),
     ).not.toBeNull();
   });
+
+  it('displays ETA submission deadline alert when an active device exceeds offlineWarningHours (TAS2-42)', async () => {
+    const nowMs = Date.now();
+    const twentyHoursAgo = nowMs - 20 * 60 * 60 * 1000;
+    const gateway = new FakeFirebaseGateway({
+      initialSession: {
+        uid: 'u-1',
+        email: 'owner@tashil.app',
+        displayName: 'عمر',
+        claims: {
+          ...DEFAULT_ADMIN_CLAIMS,
+          mods: ['core', 'sync_admin', 'pos', 'eta'],
+        },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-1',
+          companyName: 'متجر النيل',
+          roleId: 'owner',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'NILE01',
+          legalName: 'شركة النيل',
+          tradeName: 'متجر النيل',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+        },
+      },
+      devicesByCompany: {
+        'comp-1': [
+          {
+            id: 'dev-1',
+            companyId: 'comp-1',
+            branchId: BRANCH_A,
+            label: 'كاشير 1',
+            serialNo: 'SN001',
+            invoicePrefix: 'SUNMI01',
+            status: 'active',
+            revokeReason: null,
+            immediateLockout: false,
+            lastPushAtMs: twentyHoursAgo,
+            revision: 1,
+          },
+        ],
+      },
+      etaSettingsByCompany: {
+        'comp-1': {
+          companyId: 'comp-1',
+          enabled: true,
+          environment: 'preprod',
+          taxpayerRin: '123456789',
+          activityCode: '4711',
+          clientId: 'cid-1',
+          clientSecretRef: 'projects/p/secrets/s/versions/1',
+          defaultItemType: 'EGS',
+          defaultTaxType: 'T1',
+          defaultTaxSubtype: 'V009',
+          defaultUnitCode: 'EA',
+          submissionDeadlineHours: 24,
+          offlineWarningHours: 18,
+          posSerials: {},
+          revision: 1,
+          updatedAtMs: nowMs,
+        },
+      },
+    });
+
+    TestBed.configureTestingModule({
+      imports: [OverviewPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: FIREBASE_GATEWAY, useValue: gateway },
+      ],
+    });
+
+    await TestBed.inject(AuthService).waitUntilReady();
+    TestBed.inject(TenantContextService);
+    TestBed.tick();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const fixture = TestBed.createComponent(OverviewPageComponent);
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    const alert = fixture.nativeElement.querySelector('[data-testid="eta-deadline-alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert.textContent).toContain('18');
+    expect(alert.textContent).toContain('24');
+  });
 });

@@ -1,6 +1,7 @@
 import 'package:tashil_erp/core/auth/role.dart' show formatCairoTimestamp;
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/widgets/receipt_preview.dart';
+import 'package:tashil_erp/core/eta/eta_qr_helper.dart';
 import 'package:tashil_erp/core/printing/receipt_document.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
@@ -22,6 +23,9 @@ ReceiptDocument buildSaleReceiptDocument({
   CompanyProfileView? company,
   String? cashierName,
   bool isCopy = false,
+  String? etaStatus,
+  String? etaUuid,
+  String? etaQrUrl,
 }) {
   final storeName = company?.tradeName.trim().isNotEmpty == true
       ? company!.tradeName.trim()
@@ -90,8 +94,15 @@ ReceiptDocument buildSaleReceiptDocument({
     for (final p in sale.payments) _formatPaymentLine(p),
   ];
 
+  final etaAccepted = isPrintableEtaStatus(etaStatus);
+  final trimmedEtaUuid = etaAccepted ? etaUuid?.trim() : null;
+  final trimmedEtaQrUrl = etaAccepted ? etaQrUrl?.trim() : null;
+  final hasEtaQr = trimmedEtaQrUrl != null && trimmedEtaQrUrl.isNotEmpty;
+
   final footerParts = <String>[
     if (paymentLines.isNotEmpty) 'الدفع: ${paymentLines.join(' + ')}',
+    if (trimmedEtaUuid != null && trimmedEtaUuid.isNotEmpty)
+      'ETA UUID: $trimmedEtaUuid',
     if (company?.receiptFooter != null &&
         company!.receiptFooter!.trim().isNotEmpty)
       company.receiptFooter!.trim()
@@ -118,9 +129,13 @@ ReceiptDocument buildSaleReceiptDocument({
     totalPiastres: sale.total,
     paidPiastres: sale.paidTotal,
     changePiastres: sale.changeDue,
-    qrData:
-        'tashil://inv/${sale.invoiceNo}'
-        '?id=${sale.id}&total=${sale.total}&vat=${sale.tax}',
+    qrData: hasEtaQr
+        ? trimmedEtaQrUrl
+        : 'tashil://inv/${sale.invoiceNo}'
+              '?id=${sale.id}&total=${sale.total}&vat=${sale.tax}',
+    qrCaption: hasEtaQr
+        ? 'الإيصال الإلكتروني (ETA)'
+        : 'امسح للتحقق من الفاتورة',
     footer: footerParts.join('\n'),
   );
 }
@@ -140,6 +155,9 @@ ReceiptDocument buildSaleReturnReceiptDocument({
   CompanyProfileView? company,
   String? cashierName,
   bool isCopy = false,
+  String? etaStatus,
+  String? etaUuid,
+  String? etaQrUrl,
 }) {
   final storeName = company?.tradeName.trim().isNotEmpty == true
       ? company!.tradeName.trim()
@@ -195,9 +213,16 @@ ReceiptDocument buildSaleReturnReceiptDocument({
         '${r.method.labelAr} ${Money.amount(r.amount)}',
   ];
 
+  final etaAccepted = isPrintableEtaStatus(etaStatus);
+  final trimmedEtaUuid = etaAccepted ? etaUuid?.trim() : null;
+  final trimmedEtaQrUrl = etaAccepted ? etaQrUrl?.trim() : null;
+  final hasEtaQr = trimmedEtaQrUrl != null && trimmedEtaQrUrl.isNotEmpty;
+
   final footerParts = <String>[
     if (refundLines.isNotEmpty) 'رد المبلغ: ${refundLines.join(' + ')}',
     'السبب: ${saleReturn.reason}',
+    if (trimmedEtaUuid != null && trimmedEtaUuid.isNotEmpty)
+      'ETA UUID: $trimmedEtaUuid',
     if (saleReturn.restock)
       'تم إرجاع الكميات للمخزون'
     else
@@ -220,10 +245,11 @@ ReceiptDocument buildSaleReturnReceiptDocument({
     totalPiastres: saleReturn.total,
     paidPiastres: saleReturn.total,
     changePiastres: 0,
-    qrData:
-        'tashil://ret/${saleReturn.returnNo}'
-        '?sale=${saleReturn.invoiceNo}&total=${saleReturn.total}',
-    qrCaption: 'إيصال مرتجع مبيعات',
+    qrData: hasEtaQr
+        ? trimmedEtaQrUrl
+        : 'tashil://ret/${saleReturn.returnNo}'
+              '?sale=${saleReturn.invoiceNo}&total=${saleReturn.total}',
+    qrCaption: hasEtaQr ? 'مرتجع إلكتروني (ETA)' : 'إيصال مرتجع مبيعات',
     footer: footerParts.join('\n'),
   );
 }

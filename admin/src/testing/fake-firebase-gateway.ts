@@ -22,6 +22,9 @@ import type {
   DailySummaryRecord,
   DeadLetterSummary,
   DeviceSummary,
+  EtaDocumentSummary,
+  EtaPosSerialConfig,
+  EtaSettingsSummary,
   ExpenseCategorySummary,
   ExpenseRecordSummary,
   MemberSummary,
@@ -32,6 +35,8 @@ import type {
   ProjectionFailureSummary,
   ResolveDeadLetterRequest,
   ResolveDeadLetterResult,
+  RetryEtaDocumentRequest,
+  RetryEtaDocumentResult,
   RetryProjectionFailureRequest,
   RetryProjectionFailureResult,
   RevokeDeviceRequest,
@@ -43,6 +48,8 @@ import type {
   StockLevelRecord,
   SupplierSummary,
   UnitSummary,
+  UpsertEtaSettingsRequest,
+  UpsertEtaSettingsResult,
   UpsertMasterRequest,
   UpsertMasterResult,
   UpsertMemberRequest,
@@ -95,6 +102,8 @@ export interface FakeGatewaySeed {
   auditLogsByCompany?: Readonly<Record<string, readonly AuditLogSummary[]>>;
   deadLettersByCompany?: Readonly<Record<string, readonly DeadLetterSummary[]>>;
   projectionFailuresByCompany?: Readonly<Record<string, readonly ProjectionFailureSummary[]>>;
+  etaSettingsByCompany?: Readonly<Record<string, EtaSettingsSummary | null>>;
+  etaDocumentsByCompany?: Readonly<Record<string, readonly EtaDocumentSummary[]>>;
 }
 
 export class FakeFirebaseGateway implements FirebaseGateway {
@@ -130,6 +139,8 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   auditLogsByCompany: Record<string, readonly AuditLogSummary[]>;
   deadLettersByCompany: Record<string, readonly DeadLetterSummary[]>;
   projectionFailuresByCompany: Record<string, readonly ProjectionFailureSummary[]>;
+  etaSettingsByCompany: Record<string, EtaSettingsSummary | null>;
+  etaDocumentsByCompany: Record<string, readonly EtaDocumentSummary[]>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
@@ -150,6 +161,8 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly setCompanyModulesSpy = vi.fn<FirebaseGateway['setCompanyModules']>();
   readonly resolveDeadLetterSpy = vi.fn<FirebaseGateway['resolveDeadLetter']>();
   readonly retryProjectionFailureSpy = vi.fn<FirebaseGateway['retryProjectionFailure']>();
+  readonly upsertEtaSettingsSpy = vi.fn<FirebaseGateway['upsertEtaSettings']>();
+  readonly retryEtaDocumentSpy = vi.fn<FirebaseGateway['retryEtaDocument']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
     this.currentSession = seed.initialSession ?? null;
@@ -182,6 +195,8 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.auditLogsByCompany = { ...(seed.auditLogsByCompany ?? {}) };
     this.deadLettersByCompany = { ...(seed.deadLettersByCompany ?? {}) };
     this.projectionFailuresByCompany = { ...(seed.projectionFailuresByCompany ?? {}) };
+    this.etaSettingsByCompany = { ...(seed.etaSettingsByCompany ?? {}) };
+    this.etaDocumentsByCompany = { ...(seed.etaDocumentsByCompany ?? {}) };
   }
 
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void {
@@ -660,6 +675,83 @@ export class FakeFirebaseGateway implements FirebaseGateway {
       resolved: true,
       outcome: request.action === 'dismiss' ? 'dismissed' : 'applied',
       errorMessage: null,
+    };
+  }
+
+  async getEtaSettings(companyId: string): Promise<EtaSettingsSummary | null> {
+    return this.etaSettingsByCompany[companyId] ?? null;
+  }
+
+  async listEtaDocuments(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    maxDocs = 200,
+  ): Promise<PagedListResult<EtaDocumentSummary>> {
+    const allowed =
+      branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
+    const all = (this.etaDocumentsByCompany[companyId] ?? []).filter((d) =>
+      allowed ? allowed.has(d.branchId) : true,
+    );
+    return { items: all.slice(0, maxDocs), truncated: all.length > maxDocs };
+  }
+
+  async upsertEtaSettings(
+    request: UpsertEtaSettingsRequest,
+  ): Promise<UpsertEtaSettingsResult> {
+    this.upsertEtaSettingsSpy(request);
+    const cid = request.companyId ?? this.currentSession?.claims.cid ?? 'comp-1';
+    const prev = this.etaSettingsByCompany[cid];
+    const nextRev = (prev?.revision ?? 0) + 1;
+    const mergedSerials: Record<string, EtaPosSerialConfig> = {};
+    for (const [devId, cfg] of Object.entries(request.posSerials)) {
+      const old = prev?.posSerials[devId];
+      mergedSerials[devId] = {
+        ...cfg,
+        lastSubmittedUuid: old?.lastSubmittedUuid ?? '',
+        lastSubmittedSeq: old?.lastSubmittedSeq ?? 0,
+      };
+    }
+    this.etaSettingsByCompany[cid] = {
+      companyId: cid,
+      enabled: request.enabled,
+      environment: request.environment,
+      taxpayerRin: request.taxpayerRin,
+      activityCode: request.activityCode,
+      clientId: request.clientId,
+      clientSecretRef: request.clientSecretRef,
+      defaultItemType: request.defaultItemType,
+      defaultTaxType: request.defaultTaxType,
+      defaultTaxSubtype: request.defaultTaxSubtype,
+      defaultUnitCode: request.defaultUnitCode,
+      submissionDeadlineHours: request.submissionDeadlineHours,
+      offlineWarningHours: request.offlineWarningHours,
+      posSerials: mergedSerials,
+      revision: nextRev,
+      updatedAtMs: Date.now(),
+    };
+    return { companyId: cid, revision: nextRev, enabled: request.enabled };
+  }
+
+  async retryEtaDocument(
+    request: RetryEtaDocumentRequest,
+  ): Promise<RetryEtaDocumentResult> {
+    this.retryEtaDocumentSpy(request);
+    const cid = request.companyId ?? this.currentSession?.claims.cid ?? 'comp-1';
+    const docs = this.etaDocumentsByCompany[cid] ?? [];
+    let etaUuid: string | null = null;
+    let qrUrl: string | null = null;
+    this.etaDocumentsByCompany[cid] = docs.map((d) => {
+      if (d.internalId !== request.internalId) return d;
+      etaUuid = d.etaUuid;
+      qrUrl = d.qrUrl;
+      return { ...d, status: 'queued', errors: [], updatedAtMs: Date.now() };
+    });
+    return {
+      companyId: cid,
+      internalId: request.internalId,
+      status: 'queued',
+      etaUuid,
+      qrUrl,
     };
   }
 }

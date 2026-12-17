@@ -573,6 +573,108 @@ export interface RetryProjectionFailureResult {
   readonly errorMessage: string | null;
 }
 
+export interface EtaPosSerialConfig {
+  readonly serialNo: string;
+  readonly osVersion: string;
+  readonly modelFramework: string;
+  readonly presharedKeyRef: string;
+  readonly lastSubmittedUuid: string;
+  readonly lastSubmittedSeq: number;
+}
+
+export interface EtaSettingsSummary {
+  readonly companyId: string;
+  readonly enabled: boolean;
+  readonly environment: 'preprod' | 'prod';
+  readonly taxpayerRin: string;
+  readonly activityCode: string;
+  readonly clientId: string;
+  readonly clientSecretRef: string;
+  readonly defaultItemType: 'EGS' | 'GS1';
+  readonly defaultTaxType: string;
+  readonly defaultTaxSubtype: string;
+  readonly defaultUnitCode: string;
+  readonly submissionDeadlineHours: number;
+  readonly offlineWarningHours: number;
+  readonly posSerials: Readonly<Record<string, EtaPosSerialConfig>>;
+  readonly revision: number;
+  readonly updatedAtMs: number | null;
+}
+
+export interface EtaDocumentError {
+  readonly code: string;
+  readonly message: string;
+  readonly target: string;
+}
+
+export interface EtaDocumentSummary {
+  readonly id: string;
+  readonly internalId: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly deviceId: string;
+  readonly deviceSeq: number;
+  readonly receiptNumber: string;
+  readonly docType: 'receipt' | 'return_receipt' | string;
+  readonly etaReceiptType: 's' | 'r' | 'RWR' | string;
+  readonly dateTimeIssuedUtc: string;
+  readonly issuedAtMs: number | null;
+  readonly etaUuid: string | null;
+  readonly qrUrl: string | null;
+  readonly submissionId: string | null;
+  readonly status: 'queued' | 'submitting' | 'submitted' | 'valid' | 'invalid' | string;
+  readonly errors: readonly EtaDocumentError[];
+  readonly attempts: number;
+  readonly updatedAtMs: number | null;
+}
+
+export interface UpsertEtaSettingsRequest {
+  readonly companyId?: string;
+  readonly enabled: boolean;
+  readonly environment: 'preprod' | 'prod';
+  readonly taxpayerRin: string;
+  readonly activityCode: string;
+  readonly clientId: string;
+  readonly clientSecretRef: string;
+  readonly defaultItemType: 'EGS' | 'GS1';
+  readonly defaultTaxType: string;
+  readonly defaultTaxSubtype: string;
+  readonly defaultUnitCode: string;
+  readonly submissionDeadlineHours: number;
+  readonly offlineWarningHours: number;
+  readonly posSerials: Readonly<
+    Record<
+      string,
+      {
+        readonly serialNo: string;
+        readonly osVersion: string;
+        readonly modelFramework: string;
+        readonly presharedKeyRef: string;
+      }
+    >
+  >;
+}
+
+export interface UpsertEtaSettingsResult {
+  readonly companyId: string;
+  readonly revision: number;
+  readonly enabled: boolean;
+}
+
+export interface RetryEtaDocumentRequest {
+  readonly companyId?: string;
+  readonly internalId: string;
+  readonly forceTokenRefresh?: boolean;
+}
+
+export interface RetryEtaDocumentResult {
+  readonly companyId: string;
+  readonly internalId: string;
+  readonly status: string;
+  readonly etaUuid: string | null;
+  readonly qrUrl: string | null;
+}
+
 export type MasterCollectionName =
   | 'company'
   | 'branches'

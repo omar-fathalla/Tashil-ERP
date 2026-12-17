@@ -4,6 +4,7 @@ import { logger } from "firebase-functions";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { REGION } from "../core/config";
+import { enqueueEtaDocumentForSale } from "../core/etaWorkerCore";
 import {
   handleDocumentCreatedEvent,
   sweepStuckProjections,
@@ -53,6 +54,24 @@ export const projectDeviceDocument = onDocumentCreated(
       },
       { eventTimeMs }
     );
+
+    if (col === "sales" || col === "saleReturns") {
+      try {
+        await enqueueEtaDocumentForSale(getFirestore(), {
+          companyId: cid,
+          collection: col,
+          docId,
+          data,
+        });
+      } catch (etaErr) {
+        logger.error("Non-blocking ETA enqueue failed", {
+          companyId: cid,
+          collection: col,
+          docId,
+          error: etaErr instanceof Error ? etaErr.message : String(etaErr),
+        });
+      }
+    }
   }
 );
 

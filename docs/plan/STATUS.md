@@ -22,4 +22,4 @@ States: `todo` · `in-progress` · `in-review` · `merged` · `blocked (reason)`
 | 14 | Expenses | TAS2-70 | todo | | |
 | 15 | Reports + BigQuery | TAS2-71, TAS2-80 | todo | | |
 | 16 | Full admin | TAS2-73 | todo | | |
-| 17 | ETA | TAS2-72 | todo | | |
+| 17 | ETA | TAS2-72, TAS2-49, TAS2-42 | in-review | `fathalla80800/tas2-42-eta-ereceipt` | #98 (merged), PR pending |

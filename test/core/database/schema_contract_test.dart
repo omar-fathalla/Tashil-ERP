@@ -72,10 +72,11 @@ void main() {
           'sync_cursors',
           'sync_state',
           'local_settings',
+          'eta_receipt_status',
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 15);
+      expect(db.schemaVersion, 16);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '
@@ -338,6 +339,7 @@ void main() {
         'local_settings',
         'pin_lockouts',
         'stock_snapshot',
+        'eta_receipt_status',
         'products_fts',
       };
 

@@ -146,3 +146,48 @@ class LocalSettings extends Table {
   @override
   Set<Column> get primaryKey => {key};
 }
+
+/// Server-computed ETA e-Receipt status projection cache (`companies/{cid}/etaDocuments/{internalId}`,
+/// `docs/eta.md` §4.2, `TAS2-42`).
+///
+/// Pulled read-only by `PullWorker` when the `eta` module is enabled so POS
+/// receipts and reprints display official ETA QR codes and status badges.
+@TableIndex(
+  name: 'idx_eta_receipt_status_branch_updated',
+  columns: {#branchId, #updatedAt},
+)
+@DataClassName('EtaReceiptStatusRow')
+class EtaReceiptStatus extends Table {
+  /// Sanitised receipt/return internal ID (matches Firestore `etaDocuments/{internalId}`).
+  TextColumn get internalId => text()();
+  TextColumn get branchId => text()();
+  TextColumn get saleId => text().nullable()();
+  TextColumn get saleReturnId => text().nullable()();
+
+  /// `receipt | return_receipt`.
+  TextColumn get docType => text().withDefault(const Constant('receipt'))();
+
+  /// Exact ETA SDK v1.2 casing: `s | r | RWR`.
+  TextColumn get etaReceiptType => text().withDefault(const Constant('s'))();
+
+  /// `queued | submitting | submitted | valid | invalid`.
+  TextColumn get status => text().withDefault(const Constant('queued'))();
+
+  /// 64-character lowercase SHA-256 hex UUID computed by ETA worker.
+  TextColumn get etaUuid => text().nullable()();
+
+  /// Full ETA QR verification string including
+  /// `#Total:{Total},IssuerRIN:{RIN}`.
+  TextColumn get qrUrl => text().nullable()();
+
+  /// First human-readable error summary when [status] is `invalid`.
+  TextColumn get errorSummary => text().nullable()();
+
+  IntColumn get updatedAt => integer()();
+
+  @override
+  String get tableName => 'eta_receipt_status';
+
+  @override
+  Set<Column> get primaryKey => {internalId};
+}

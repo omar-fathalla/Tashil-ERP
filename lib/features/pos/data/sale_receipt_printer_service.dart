@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/core/eta/eta_qr_helper.dart';
 import 'package:tashil_erp/core/printing/receipt_document.dart';
 import 'package:tashil_erp/core/printing/receipt_printer.dart';
 import 'package:tashil_erp/core/printing/receipt_renderer.dart';
@@ -111,12 +112,19 @@ class SaleReceiptPrinterService {
 
     final cashierName =
         await _resolveMemberDisplayName(sale.createdBy) ?? fallbackCashierName;
+    final etaRow = await _resolveEtaStatus(
+      rawNumber: sale.invoiceNo,
+      fallbackDocId: sale.id,
+    );
 
     return buildSaleReceiptDocument(
       sale: sale,
       company: company,
       cashierName: cashierName,
       isCopy: isCopy,
+      etaStatus: etaRow?.status,
+      etaUuid: etaRow?.etaUuid,
+      etaQrUrl: etaRow?.qrUrl,
     );
   }
 
@@ -272,12 +280,19 @@ class SaleReceiptPrinterService {
     final cashierName =
         await _resolveMemberDisplayName(saleReturn.createdBy) ??
         fallbackCashierName;
+    final etaRow = await _resolveEtaStatus(
+      rawNumber: saleReturn.returnNo,
+      fallbackDocId: saleReturn.id,
+    );
 
     return buildSaleReturnReceiptDocument(
       saleReturn: saleReturn,
       company: company,
       cashierName: cashierName,
       isCopy: isCopy,
+      etaStatus: etaRow?.status,
+      etaUuid: etaRow?.etaUuid,
+      etaQrUrl: etaRow?.qrUrl,
     );
   }
 
@@ -359,6 +374,24 @@ class SaleReceiptPrinterService {
         errorMessageAr:
             'تعذّرت طباعة إيصال المرتجع. المرتجع محفوظ ويمكنك الإعادة.',
       );
+    }
+  }
+
+  Future<EtaReceiptStatusRow?> _resolveEtaStatus({
+    required String rawNumber,
+    required String fallbackDocId,
+  }) async {
+    try {
+      final internalId = sanitizeEtaInternalId(rawNumber, fallbackDocId);
+      final row = await (db.select(
+        db.etaReceiptStatus,
+      )..where((t) => t.internalId.equals(internalId))).getSingleOrNull();
+      if (row == null || !isPrintableEtaStatus(row.status)) {
+        return null;
+      }
+      return row;
+    } on Object {
+      return null;
     }
   }
 

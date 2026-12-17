@@ -41,6 +41,10 @@ import {
   DailySummaryRecord,
   DeadLetterSummary,
   DeviceSummary,
+  EtaDocumentError,
+  EtaDocumentSummary,
+  EtaPosSerialConfig,
+  EtaSettingsSummary,
   ExpenseCategorySummary,
   ExpenseRecordSummary,
   MemberSummary,
@@ -53,6 +57,8 @@ import {
   ProjectionFailureSummary,
   ResolveDeadLetterRequest,
   ResolveDeadLetterResult,
+  RetryEtaDocumentRequest,
+  RetryEtaDocumentResult,
   RetryProjectionFailureRequest,
   RetryProjectionFailureResult,
   RevokeDeviceRequest,
@@ -64,6 +70,8 @@ import {
   StockLevelRecord,
   SupplierSummary,
   UnitSummary,
+  UpsertEtaSettingsRequest,
+  UpsertEtaSettingsResult,
   UpsertMasterRequest,
   UpsertMasterResult,
   UpsertMemberRequest,
@@ -176,6 +184,12 @@ export interface FirebaseGateway {
     companyId: string,
     maxDocs?: number,
   ): Promise<PagedListResult<ProjectionFailureSummary>>;
+  getEtaSettings(companyId: string): Promise<EtaSettingsSummary | null>;
+  listEtaDocuments(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    maxDocs?: number,
+  ): Promise<PagedListResult<EtaDocumentSummary>>;
 
   upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult>;
   upsertMember(request: UpsertMemberRequest): Promise<UpsertMemberResult>;
@@ -187,6 +201,8 @@ export interface FirebaseGateway {
   retryProjectionFailure(
     request: RetryProjectionFailureRequest,
   ): Promise<RetryProjectionFailureResult>;
+  upsertEtaSettings(request: UpsertEtaSettingsRequest): Promise<UpsertEtaSettingsResult>;
+  retryEtaDocument(request: RetryEtaDocumentRequest): Promise<RetryEtaDocumentResult>;
 }
 
 async function toSession(user: User, forceRefresh = false): Promise<AdminUserSession> {
@@ -1523,6 +1539,145 @@ function createAngularFireGateway(): FirebaseGateway {
         RetryProjectionFailureRequest,
         RetryProjectionFailureResult
       >(functions, 'retryProjectionFailure');
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async getEtaSettings(companyId) {
+      const ref = doc(firestore, `companies/${companyId}/eta/settings`);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        return null;
+      }
+      const data = snap.data() as Record<string, unknown>;
+      const rawSerials =
+        typeof data['posSerials'] === 'object' &&
+        data['posSerials'] !== null &&
+        !Array.isArray(data['posSerials'])
+          ? (data['posSerials'] as Record<string, unknown>)
+          : {};
+      const posSerials: Record<string, EtaPosSerialConfig> = {};
+      for (const [devId, val] of Object.entries(rawSerials)) {
+        if (typeof val !== 'object' || val === null) continue;
+        const entry = val as Record<string, unknown>;
+        posSerials[devId] = {
+          serialNo: asString(entry['serialNo']),
+          osVersion: asString(entry['osVersion'], 'Android 13'),
+          modelFramework: asString(entry['modelFramework'], '1'),
+          presharedKeyRef: asString(entry['presharedKeyRef']),
+          lastSubmittedUuid: asString(entry['lastSubmittedUuid']),
+          lastSubmittedSeq: Math.trunc(asNumber(entry['lastSubmittedSeq'], 0)),
+        };
+      }
+      return {
+        companyId,
+        enabled: data['enabled'] === true,
+        environment: data['environment'] === 'prod' ? 'prod' : 'preprod',
+        taxpayerRin: asString(data['taxpayerRin']),
+        activityCode: asString(data['activityCode']),
+        clientId: asString(data['clientId']),
+        clientSecretRef: asString(data['clientSecretRef']),
+        defaultItemType: data['defaultItemType'] === 'GS1' ? 'GS1' : 'EGS',
+        defaultTaxType: asString(data['defaultTaxType'], 'T1'),
+        defaultTaxSubtype: asString(data['defaultTaxSubtype'], 'V009'),
+        defaultUnitCode: asString(data['defaultUnitCode'], 'EA'),
+        submissionDeadlineHours: Math.max(
+          1,
+          Math.trunc(asNumber(data['submissionDeadlineHours'], 24)),
+        ),
+        offlineWarningHours: Math.max(
+          1,
+          Math.trunc(asNumber(data['offlineWarningHours'], 18)),
+        ),
+        posSerials,
+        revision: Math.max(1, Math.trunc(asNumber(data['revision'], 1))),
+        updatedAtMs: asTimestampMs(data['updatedAt']),
+      };
+    },
+
+    async listEtaDocuments(companyId, branchScope, maxDocs = 200) {
+      const cap = Math.max(1, Math.min(500, Math.trunc(maxDocs)));
+      const colRef = collection(firestore, `companies/${companyId}/etaDocuments`);
+      const mapDoc = (d: QueryDocumentSnapshot): EtaDocumentSummary => {
+        const data = d.data() as Record<string, unknown>;
+        const rawErrors = Array.isArray(data['errors']) ? data['errors'] : [];
+        const errors: EtaDocumentError[] = rawErrors
+          .filter((e): e is Record<string, unknown> => typeof e === 'object' && e !== null)
+          .map((e) => ({
+            code: asString(e['code'], 'ETA_ERROR'),
+            message: asString(e['message']),
+            target: asString(e['target']),
+          }));
+        return {
+          id: d.id,
+          internalId: asString(data['internalId'], d.id),
+          companyId,
+          branchId: asString(data['branchId']),
+          deviceId: asString(data['deviceId']),
+          deviceSeq: Math.trunc(asNumber(data['deviceSeq'], 0)),
+          receiptNumber: asString(data['receiptNumber'], d.id),
+          docType: asString(data['docType'], 'receipt'),
+          etaReceiptType: asString(data['etaReceiptType'], 's'),
+          dateTimeIssuedUtc: asString(data['dateTimeIssuedUtc']),
+          issuedAtMs: asTimestampMs(data['issuedAtMs']),
+          etaUuid: asNullableString(data['etaUuid']),
+          qrUrl: asNullableString(data['qrUrl']),
+          submissionId: asNullableString(data['submissionId']),
+          status: asString(data['status'], 'queued'),
+          errors,
+          attempts: Math.trunc(asNumber(data['attempts'], 0)),
+          updatedAtMs: asTimestampMs(data['updatedAt']),
+        };
+      };
+
+      if (branchScope && branchScope.length > 0) {
+        const results: EtaDocumentSummary[] = [];
+        let truncated = false;
+        for (const bid of branchScope) {
+          const constraints: QueryConstraint[] = [
+            where('branchId', '==', bid),
+            orderBy('updatedAt', 'desc'),
+            limit(cap + 1),
+          ];
+          const snap = await getDocs(query(colRef, ...constraints));
+          if (snap.docs.length > cap) truncated = true;
+          for (const d of snap.docs.slice(0, cap)) {
+            results.push(mapDoc(d));
+          }
+        }
+        results.sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+        return {
+          items: results.slice(0, cap),
+          truncated: truncated || results.length > cap,
+        };
+      }
+
+      const constraints: QueryConstraint[] = [
+        orderBy('updatedAt', 'desc'),
+        limit(cap + 1),
+      ];
+      const snap = await getDocs(query(colRef, ...constraints));
+      const truncated = snap.docs.length > cap;
+      return {
+        items: snap.docs.slice(0, cap).map(mapDoc),
+        truncated,
+      };
+    },
+
+    async upsertEtaSettings(request) {
+      const callable = httpsCallable<UpsertEtaSettingsRequest, UpsertEtaSettingsResult>(
+        functions,
+        'upsertEtaSettings',
+      );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async retryEtaDocument(request) {
+      const callable = httpsCallable<RetryEtaDocumentRequest, RetryEtaDocumentResult>(
+        functions,
+        'retryEtaDocument',
+      );
       const response = await callable(request);
       return response.data;
     },
