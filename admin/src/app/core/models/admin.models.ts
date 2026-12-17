@@ -253,6 +253,29 @@ export interface DailySummaryRecord {
   readonly revision: number;
 }
 
+export interface DailyProductSalesRecord {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly businessDay: string;
+  readonly day: string;
+  readonly productId: string;
+  readonly productName: string;
+  readonly soldQuantityMilli: number;
+  readonly returnedQuantityMilli: number;
+  readonly netQuantityMilli: number;
+  readonly salesLineCount: number;
+  readonly returnsLineCount: number;
+  readonly salesTotal: number;
+  readonly returnsTotal: number;
+  readonly netSalesTotal: number;
+  readonly taxTotal: number;
+  readonly netRevenueExVat: number;
+  readonly costTotal: number;
+  readonly grossProfit: number;
+  readonly revision: number;
+}
+
 export interface ExpenseCategorySummary {
   readonly id: string;
   readonly companyId: string;

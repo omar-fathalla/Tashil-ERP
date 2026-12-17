@@ -35,6 +35,8 @@ import 'package:tashil_erp/features/printing/presentation/printing_spike_screen.
 import 'package:tashil_erp/features/products/presentation/product_search_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_screen.dart';
 import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/best_sellers_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/best_sellers_screen.dart';
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_provider.dart';
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_screen.dart';
 import 'package:tashil_erp/features/reports/presentation/stock_report_provider.dart';
@@ -91,6 +93,7 @@ class HomeScreen extends ConsumerWidget {
     final canViewCreditStatements = ref.watch(canViewCreditStatementsProvider);
     final canViewExpenses = ref.watch(canViewExpensesProvider);
     final canViewSalesReports = ref.watch(canViewSalesReportsProvider);
+    final canViewBestSellers = ref.watch(canViewBestSellersProvider);
     final canViewStockReport = ref.watch(canViewStockReportProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
@@ -317,6 +320,25 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const DailySalesReportScreen(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: TashilSpacing.md),
+          ],
+          if (canViewBestSellers) ...[
+            Card(
+              child: ListTile(
+                key: const Key('home_best_sellers_tile'),
+                leading: const Icon(Icons.trending_up_outlined),
+                title: const Text('الأكثر مبيعًا'),
+                subtitle: const Text(
+                  'أعلى 20 صنف بالكمية والقيمة والربح حسب التصنيف',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const BestSellersScreen(),
                   ),
                 ),
               ),
