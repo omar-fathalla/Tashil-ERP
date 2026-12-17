@@ -1,0 +1,1123 @@
+{
+  "description": "Shared integer-piastre daily summary report test vectors verified identically by Dart (DailySalesReportService + cairoBusinessDay) and TypeScript (dailySummary projector + formatCairoBusinessDay) for TAS2-104.",
+  "formulas": {
+    "returnsCount": "voidsCount + partialReturnsCount",
+    "returnsTotal": "voidsTotal + partialReturnsTotal",
+    "netSalesTotal": "salesTotal - returnsTotal",
+    "taxTotal": "salesTaxTotal - returnsTaxTotal",
+    "netRevenueExVat": "netSalesTotal - taxTotal",
+    "costTotal": "salesCostTotal - returnsCostTotal (restocked returns only)",
+    "grossProfit": "netRevenueExVat - costTotal",
+    "netProfit": "grossProfit - expensesTotal",
+    "byPayment[m]": "salesByPayment[m] - refundsByPayment[m]",
+    "cashNet": "cashTendered - changeDue"
+  },
+  "cairoBusinessDayVectors": [
+    {
+      "name": "winter_eet_23_59_59_cairo",
+      "utcIso": "2026-12-15T21:59:59.000Z",
+      "epochMs": 1797371999000,
+      "expectedBusinessDay": "20261215"
+    },
+    {
+      "name": "winter_eet_00_00_00_cairo",
+      "utcIso": "2026-12-15T22:00:00.000Z",
+      "epochMs": 1797372000000,
+      "expectedBusinessDay": "20261216"
+    },
+    {
+      "name": "winter_eet_00_00_01_cairo",
+      "utcIso": "2026-12-15T22:00:01.000Z",
+      "epochMs": 1797372001000,
+      "expectedBusinessDay": "20261216"
+    },
+    {
+      "name": "summer_eest_dst_23_59_59_cairo",
+      "utcIso": "2026-07-15T20:59:59.000Z",
+      "epochMs": 1784149199000,
+      "expectedBusinessDay": "20260715"
+    },
+    {
+      "name": "summer_eest_dst_00_00_00_cairo",
+      "utcIso": "2026-07-15T21:00:00.000Z",
+      "epochMs": 1784149200000,
+      "expectedBusinessDay": "20260716"
+    },
+    {
+      "name": "summer_eest_dst_00_00_01_cairo",
+      "utcIso": "2026-07-15T21:00:01.000Z",
+      "epochMs": 1784149201000,
+      "expectedBusinessDay": "20260716"
+    },
+    {
+      "name": "new_year_eve_23_59_59_cairo",
+      "utcIso": "2026-12-31T21:59:59.000Z",
+      "epochMs": 1798754399000,
+      "expectedBusinessDay": "20261231"
+    },
+    {
+      "name": "new_year_day_00_00_00_cairo",
+      "utcIso": "2026-12-31T22:00:00.000Z",
+      "epochMs": 1798754400000,
+      "expectedBusinessDay": "20270101"
+    },
+    {
+      "name": "egypt_dst_spring_forward_before",
+      "utcIso": "2026-04-23T21:59:59.000Z",
+      "epochMs": 1776981599000,
+      "expectedBusinessDay": "20260423"
+    },
+    {
+      "name": "egypt_dst_spring_forward_after",
+      "utcIso": "2026-04-23T22:00:00.000Z",
+      "epochMs": 1776981600000,
+      "expectedBusinessDay": "20260424"
+    },
+    {
+      "name": "egypt_dst_fall_back_still_same_day",
+      "utcIso": "2026-10-29T21:00:00.000Z",
+      "epochMs": 1793307600000,
+      "expectedBusinessDay": "20261029"
+    },
+    {
+      "name": "egypt_dst_fall_back_next_day",
+      "utcIso": "2026-10-29T22:00:00.000Z",
+      "epochMs": 1793311200000,
+      "expectedBusinessDay": "20261030"
+    }
+  ],
+  "cases": [
+    {
+      "name": "multi_tender_split_change_discounts_and_two_cashiers",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261216",
+      "toBusinessDay": "20261216",
+      "sales": [
+        {
+          "id": "01J0000000DSALE00000000001",
+          "deviceTimeMs": 1797415200000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 15000,
+          "discount": 0,
+          "tax": 1842,
+          "total": 15000,
+          "changeDue": 5000,
+          "items": [
+            {
+              "baseQuantityMilli": 1255,
+              "unitCost": 4333
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 20000 }
+          ]
+        },
+        {
+          "id": "01J0000000DSALE00000000002",
+          "deviceTimeMs": 1797418800000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 15000,
+          "discount": 2000,
+          "tax": 1596,
+          "total": 13000,
+          "changeDue": 2000,
+          "items": [
+            {
+              "baseQuantityMilli": 2000,
+              "unitCost": 3250
+            }
+          ],
+          "payments": [
+            { "method": "card", "amount": 5000 },
+            { "method": "cash", "amount": 10000 }
+          ]
+        },
+        {
+          "id": "01J0000000DSALE00000000003",
+          "deviceTimeMs": 1797422400000,
+          "createdBy": "01J0000000CASH1ER000000002",
+          "subTotal": 10000,
+          "discount": 0,
+          "tax": 0,
+          "total": 10000,
+          "changeDue": 0,
+          "items": [
+            {
+              "quantityMilli": 750,
+              "costPrice": 3333
+            }
+          ],
+          "payments": [
+            { "method": "wallet", "amount": 6000 },
+            { "method": "credit", "amount": 4000 }
+          ]
+        }
+      ],
+      "saleReturns": [],
+      "expenses": [],
+      "expectedRange": {
+        "salesCount": 3,
+        "returnsCount": 0,
+        "voidsCount": 0,
+        "partialReturnsCount": 0,
+        "grossTotal": 40000,
+        "discountsTotal": 2000,
+        "salesTaxTotal": 3438,
+        "returnsTaxTotal": 0,
+        "taxTotal": 3438,
+        "salesTotal": 38000,
+        "returnsTotal": 0,
+        "voidsTotal": 0,
+        "partialReturnsTotal": 0,
+        "netSalesTotal": 38000,
+        "netRevenueExVat": 34562,
+        "salesCostTotal": 14438,
+        "returnsCostTotal": 0,
+        "costTotal": 14438,
+        "grossProfit": 20124,
+        "expensesTotal": 0,
+        "netProfit": 20124,
+        "salesByPayment": { "cash": 23000, "card": 5000, "wallet": 6000, "credit": 4000 },
+        "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+        "byPayment": { "cash": 23000, "card": 5000, "wallet": 6000, "credit": 4000 },
+        "byCashier": {
+          "01J0000000CASH1ER000000001": {
+            "salesCount": 2,
+            "salesTotal": 28000,
+            "discountsTotal": 2000,
+            "returnsCount": 0,
+            "returnsTotal": 0,
+            "netSalesTotal": 28000
+          },
+          "01J0000000CASH1ER000000002": {
+            "salesCount": 1,
+            "salesTotal": 10000,
+            "discountsTotal": 0,
+            "returnsCount": 0,
+            "returnsTotal": 0,
+            "netSalesTotal": 10000
+          }
+        }
+      },
+      "expectedByDay": {
+        "20261216": {
+          "salesCount": 3,
+          "returnsCount": 0,
+          "voidsCount": 0,
+          "partialReturnsCount": 0,
+          "grossTotal": 40000,
+          "discountsTotal": 2000,
+          "salesTaxTotal": 3438,
+          "returnsTaxTotal": 0,
+          "taxTotal": 3438,
+          "salesTotal": 38000,
+          "returnsTotal": 0,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 0,
+          "netSalesTotal": 38000,
+          "netRevenueExVat": 34562,
+          "salesCostTotal": 14438,
+          "returnsCostTotal": 0,
+          "costTotal": 14438,
+          "grossProfit": 20124,
+          "expensesTotal": 0,
+          "netProfit": 20124,
+          "salesByPayment": { "cash": 23000, "card": 5000, "wallet": 6000, "credit": 4000 },
+          "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": 23000, "card": 5000, "wallet": 6000, "credit": 4000 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 2,
+              "salesTotal": 28000,
+              "discountsTotal": 2000,
+              "returnsCount": 0,
+              "returnsTotal": 0,
+              "netSalesTotal": 28000
+            },
+            "01J0000000CASH1ER000000002": {
+              "salesCount": 1,
+              "salesTotal": 10000,
+              "discountsTotal": 0,
+              "returnsCount": 0,
+              "returnsTotal": 0,
+              "netSalesTotal": 10000
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "partial_return_restock_vs_void_no_restock_and_expenses",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261217",
+      "toBusinessDay": "20261217",
+      "sales": [
+        {
+          "id": "01J0000000DSALE00000000011",
+          "deviceTimeMs": 1797501600000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 57000,
+          "discount": 0,
+          "tax": 7000,
+          "total": 57000,
+          "changeDue": 0,
+          "items": [
+            {
+              "baseQuantityMilli": 5000,
+              "unitCost": 6000
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 30000 },
+            { "method": "wallet", "amount": 27000 }
+          ]
+        },
+        {
+          "id": "01J0000000DSALE00000000012",
+          "deviceTimeMs": 1797505200000,
+          "createdBy": "01J0000000CASH1ER000000002",
+          "subTotal": 22800,
+          "discount": 0,
+          "tax": 2800,
+          "total": 22800,
+          "changeDue": 0,
+          "items": [
+            {
+              "baseQuantityMilli": 2000,
+              "unitCost": 7000
+            }
+          ],
+          "payments": [
+            { "method": "card", "amount": 22800 }
+          ]
+        }
+      ],
+      "saleReturns": [
+        {
+          "id": "01J0000000DRET000000000011",
+          "saleId": "01J0000000DSALE00000000011",
+          "deviceTimeMs": 1797508800000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "kind": "partial",
+          "restock": true,
+          "subTotal": 11400,
+          "tax": 1400,
+          "total": 11400,
+          "refundMethod": "wallet",
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 6000,
+              "restock": true
+            }
+          ],
+          "refunds": [
+            { "method": "wallet", "amount": 7000 },
+            { "method": "cash", "amount": 4400 }
+          ]
+        },
+        {
+          "id": "01J0000000DRET000000000012",
+          "saleId": "01J0000000DSALE00000000012",
+          "deviceTimeMs": 1797512400000,
+          "createdBy": "01J0000000CASH1ER000000002",
+          "kind": "void",
+          "restock": false,
+          "subTotal": 22800,
+          "tax": 2800,
+          "total": 22800,
+          "refundMethod": "card",
+          "items": [
+            {
+              "baseQuantityMilli": 2000,
+              "unitCost": 7000,
+              "restock": false
+            }
+          ],
+          "refunds": [
+            { "method": "card", "amount": 22800 }
+          ]
+        }
+      ],
+      "expenses": [
+        {
+          "id": "01J0000000DEXP000000000011",
+          "deviceTimeMs": 1797516000000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "كهرباء ومياه",
+          "source": "drawer",
+          "amount": 6000,
+          "voidOfId": null
+        },
+        {
+          "id": "01J0000000DEXP000000000012",
+          "deviceTimeMs": 1797519600000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "كهرباء ومياه",
+          "source": "drawer",
+          "amount": -1500,
+          "voidOfId": "01J0000000DEXP000000000011"
+        }
+      ],
+      "expectedRange": {
+        "salesCount": 2,
+        "returnsCount": 2,
+        "voidsCount": 1,
+        "partialReturnsCount": 1,
+        "grossTotal": 79800,
+        "discountsTotal": 0,
+        "salesTaxTotal": 9800,
+        "returnsTaxTotal": 4200,
+        "taxTotal": 5600,
+        "salesTotal": 79800,
+        "returnsTotal": 34200,
+        "voidsTotal": 22800,
+        "partialReturnsTotal": 11400,
+        "netSalesTotal": 45600,
+        "netRevenueExVat": 40000,
+        "salesCostTotal": 44000,
+        "returnsCostTotal": 6000,
+        "costTotal": 38000,
+        "grossProfit": 2000,
+        "expensesTotal": 4500,
+        "netProfit": -2500,
+        "salesByPayment": { "cash": 30000, "card": 22800, "wallet": 27000, "credit": 0 },
+        "refundsByPayment": { "cash": 4400, "card": 22800, "wallet": 7000, "credit": 0 },
+        "byPayment": { "cash": 25600, "card": 0, "wallet": 20000, "credit": 0 },
+        "byCashier": {
+          "01J0000000CASH1ER000000001": {
+            "salesCount": 1,
+            "salesTotal": 57000,
+            "discountsTotal": 0,
+            "returnsCount": 1,
+            "returnsTotal": 11400,
+            "netSalesTotal": 45600
+          },
+          "01J0000000CASH1ER000000002": {
+            "salesCount": 1,
+            "salesTotal": 22800,
+            "discountsTotal": 0,
+            "returnsCount": 1,
+            "returnsTotal": 22800,
+            "netSalesTotal": 0
+          }
+        }
+      },
+      "expectedByDay": {
+        "20261217": {
+          "salesCount": 2,
+          "returnsCount": 2,
+          "voidsCount": 1,
+          "partialReturnsCount": 1,
+          "grossTotal": 79800,
+          "discountsTotal": 0,
+          "salesTaxTotal": 9800,
+          "returnsTaxTotal": 4200,
+          "taxTotal": 5600,
+          "salesTotal": 79800,
+          "returnsTotal": 34200,
+          "voidsTotal": 22800,
+          "partialReturnsTotal": 11400,
+          "netSalesTotal": 45600,
+          "netRevenueExVat": 40000,
+          "salesCostTotal": 44000,
+          "returnsCostTotal": 6000,
+          "costTotal": 38000,
+          "grossProfit": 2000,
+          "expensesTotal": 4500,
+          "netProfit": -2500,
+          "salesByPayment": { "cash": 30000, "card": 22800, "wallet": 27000, "credit": 0 },
+          "refundsByPayment": { "cash": 4400, "card": 22800, "wallet": 7000, "credit": 0 },
+          "byPayment": { "cash": 25600, "card": 0, "wallet": 20000, "credit": 0 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 1,
+              "salesTotal": 57000,
+              "discountsTotal": 0,
+              "returnsCount": 1,
+              "returnsTotal": 11400,
+              "netSalesTotal": 45600
+            },
+            "01J0000000CASH1ER000000002": {
+              "salesCount": 1,
+              "salesTotal": 22800,
+              "discountsTotal": 0,
+              "returnsCount": 1,
+              "returnsTotal": 22800,
+              "netSalesTotal": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "cairo_midnight_split_two_business_days_with_cross_day_return",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261215",
+      "toBusinessDay": "20261216",
+      "sales": [
+        {
+          "id": "01J0000000DSALE00000000021",
+          "deviceTimeMs": 1797371999000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 11400,
+          "discount": 0,
+          "tax": 1400,
+          "total": 11400,
+          "changeDue": 0,
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 7000
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 11400 }
+          ]
+        },
+        {
+          "id": "01J0000000DSALE00000000022",
+          "deviceTimeMs": 1797372001000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 22800,
+          "discount": 0,
+          "tax": 2800,
+          "total": 22800,
+          "changeDue": 0,
+          "items": [
+            {
+              "baseQuantityMilli": 2000,
+              "unitCost": 7000
+            }
+          ],
+          "payments": [
+            { "method": "card", "amount": 22800 }
+          ]
+        }
+      ],
+      "saleReturns": [
+        {
+          "id": "01J0000000DRET000000000021",
+          "saleId": "01J0000000DSALE00000000021",
+          "deviceTimeMs": 1797408000000,
+          "createdBy": "01J0000000CASH1ER000000002",
+          "kind": "partial",
+          "restock": true,
+          "subTotal": 11400,
+          "tax": 1400,
+          "total": 11400,
+          "refundMethod": "cash",
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 7000,
+              "restock": true
+            }
+          ],
+          "refunds": [
+            { "method": "cash", "amount": 11400 }
+          ]
+        }
+      ],
+      "expenses": [],
+      "expectedRange": {
+        "salesCount": 2,
+        "returnsCount": 1,
+        "voidsCount": 0,
+        "partialReturnsCount": 1,
+        "grossTotal": 34200,
+        "discountsTotal": 0,
+        "salesTaxTotal": 4200,
+        "returnsTaxTotal": 1400,
+        "taxTotal": 2800,
+        "salesTotal": 34200,
+        "returnsTotal": 11400,
+        "voidsTotal": 0,
+        "partialReturnsTotal": 11400,
+        "netSalesTotal": 22800,
+        "netRevenueExVat": 20000,
+        "salesCostTotal": 21000,
+        "returnsCostTotal": 7000,
+        "costTotal": 14000,
+        "grossProfit": 6000,
+        "expensesTotal": 0,
+        "netProfit": 6000,
+        "salesByPayment": { "cash": 11400, "card": 22800, "wallet": 0, "credit": 0 },
+        "refundsByPayment": { "cash": 11400, "card": 0, "wallet": 0, "credit": 0 },
+        "byPayment": { "cash": 0, "card": 22800, "wallet": 0, "credit": 0 },
+        "byCashier": {
+          "01J0000000CASH1ER000000001": {
+            "salesCount": 2,
+            "salesTotal": 34200,
+            "discountsTotal": 0,
+            "returnsCount": 0,
+            "returnsTotal": 0,
+            "netSalesTotal": 34200
+          },
+          "01J0000000CASH1ER000000002": {
+            "salesCount": 0,
+            "salesTotal": 0,
+            "discountsTotal": 0,
+            "returnsCount": 1,
+            "returnsTotal": 11400,
+            "netSalesTotal": -11400
+          }
+        }
+      },
+      "expectedByDay": {
+        "20261215": {
+          "salesCount": 1,
+          "returnsCount": 0,
+          "voidsCount": 0,
+          "partialReturnsCount": 0,
+          "grossTotal": 11400,
+          "discountsTotal": 0,
+          "salesTaxTotal": 1400,
+          "returnsTaxTotal": 0,
+          "taxTotal": 1400,
+          "salesTotal": 11400,
+          "returnsTotal": 0,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 0,
+          "netSalesTotal": 11400,
+          "netRevenueExVat": 10000,
+          "salesCostTotal": 7000,
+          "returnsCostTotal": 0,
+          "costTotal": 7000,
+          "grossProfit": 3000,
+          "expensesTotal": 0,
+          "netProfit": 3000,
+          "salesByPayment": { "cash": 11400, "card": 0, "wallet": 0, "credit": 0 },
+          "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": 11400, "card": 0, "wallet": 0, "credit": 0 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 1,
+              "salesTotal": 11400,
+              "discountsTotal": 0,
+              "returnsCount": 0,
+              "returnsTotal": 0,
+              "netSalesTotal": 11400
+            }
+          }
+        },
+        "20261216": {
+          "salesCount": 1,
+          "returnsCount": 1,
+          "voidsCount": 0,
+          "partialReturnsCount": 1,
+          "grossTotal": 22800,
+          "discountsTotal": 0,
+          "salesTaxTotal": 2800,
+          "returnsTaxTotal": 1400,
+          "taxTotal": 1400,
+          "salesTotal": 22800,
+          "returnsTotal": 11400,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 11400,
+          "netSalesTotal": 11400,
+          "netRevenueExVat": 10000,
+          "salesCostTotal": 14000,
+          "returnsCostTotal": 7000,
+          "costTotal": 7000,
+          "grossProfit": 3000,
+          "expensesTotal": 0,
+          "netProfit": 3000,
+          "salesByPayment": { "cash": 0, "card": 22800, "wallet": 0, "credit": 0 },
+          "refundsByPayment": { "cash": 11400, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": -11400, "card": 22800, "wallet": 0, "credit": 0 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 1,
+              "salesTotal": 22800,
+              "discountsTotal": 0,
+              "returnsCount": 0,
+              "returnsTotal": 0,
+              "netSalesTotal": 22800
+            },
+            "01J0000000CASH1ER000000002": {
+              "salesCount": 0,
+              "salesTotal": 0,
+              "discountsTotal": 0,
+              "returnsCount": 1,
+              "returnsTotal": 11400,
+              "netSalesTotal": -11400
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "summer_eest_dst_midnight_boundary",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20260715",
+      "toBusinessDay": "20260716",
+      "sales": [
+        {
+          "id": "01J0000000DSALE00000000031",
+          "deviceTimeMs": 1784149199000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 5000,
+          "discount": 0,
+          "tax": 0,
+          "total": 5000,
+          "changeDue": 0,
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 3000
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 5000 }
+          ]
+        },
+        {
+          "id": "01J0000000DSALE00000000032",
+          "deviceTimeMs": 1784149201000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 8000,
+          "discount": 0,
+          "tax": 0,
+          "total": 8000,
+          "changeDue": 0,
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 5000
+            }
+          ],
+          "payments": [
+            { "method": "wallet", "amount": 8000 }
+          ]
+        }
+      ],
+      "saleReturns": [],
+      "expenses": [],
+      "expectedRange": {
+        "salesCount": 2,
+        "returnsCount": 0,
+        "voidsCount": 0,
+        "partialReturnsCount": 0,
+        "grossTotal": 13000,
+        "discountsTotal": 0,
+        "salesTaxTotal": 0,
+        "returnsTaxTotal": 0,
+        "taxTotal": 0,
+        "salesTotal": 13000,
+        "returnsTotal": 0,
+        "voidsTotal": 0,
+        "partialReturnsTotal": 0,
+        "netSalesTotal": 13000,
+        "netRevenueExVat": 13000,
+        "salesCostTotal": 8000,
+        "returnsCostTotal": 0,
+        "costTotal": 8000,
+        "grossProfit": 5000,
+        "expensesTotal": 0,
+        "netProfit": 5000,
+        "salesByPayment": { "cash": 5000, "card": 0, "wallet": 8000, "credit": 0 },
+        "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+        "byPayment": { "cash": 5000, "card": 0, "wallet": 8000, "credit": 0 },
+        "byCashier": {
+          "01J0000000CASH1ER000000001": {
+            "salesCount": 2,
+            "salesTotal": 13000,
+            "discountsTotal": 0,
+            "returnsCount": 0,
+            "returnsTotal": 0,
+            "netSalesTotal": 13000
+          }
+        }
+      },
+      "expectedByDay": {
+        "20260715": {
+          "salesCount": 1,
+          "returnsCount": 0,
+          "voidsCount": 0,
+          "partialReturnsCount": 0,
+          "grossTotal": 5000,
+          "discountsTotal": 0,
+          "salesTaxTotal": 0,
+          "returnsTaxTotal": 0,
+          "taxTotal": 0,
+          "salesTotal": 5000,
+          "returnsTotal": 0,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 0,
+          "netSalesTotal": 5000,
+          "netRevenueExVat": 5000,
+          "salesCostTotal": 3000,
+          "returnsCostTotal": 0,
+          "costTotal": 3000,
+          "grossProfit": 2000,
+          "expensesTotal": 0,
+          "netProfit": 2000,
+          "salesByPayment": { "cash": 5000, "card": 0, "wallet": 0, "credit": 0 },
+          "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": 5000, "card": 0, "wallet": 0, "credit": 0 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 1,
+              "salesTotal": 5000,
+              "discountsTotal": 0,
+              "returnsCount": 0,
+              "returnsTotal": 0,
+              "netSalesTotal": 5000
+            }
+          }
+        },
+        "20260716": {
+          "salesCount": 1,
+          "returnsCount": 0,
+          "voidsCount": 0,
+          "partialReturnsCount": 0,
+          "grossTotal": 8000,
+          "discountsTotal": 0,
+          "salesTaxTotal": 0,
+          "returnsTaxTotal": 0,
+          "taxTotal": 0,
+          "salesTotal": 8000,
+          "returnsTotal": 0,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 0,
+          "netSalesTotal": 8000,
+          "netRevenueExVat": 8000,
+          "salesCostTotal": 5000,
+          "returnsCostTotal": 0,
+          "costTotal": 5000,
+          "grossProfit": 3000,
+          "expensesTotal": 0,
+          "netProfit": 3000,
+          "salesByPayment": { "cash": 0, "card": 0, "wallet": 8000, "credit": 0 },
+          "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": 0, "card": 0, "wallet": 8000, "credit": 0 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 1,
+              "salesTotal": 8000,
+              "discountsTotal": 0,
+              "returnsCount": 0,
+              "returnsTotal": 0,
+              "netSalesTotal": 8000
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "half_away_from_zero_cogs_rounding",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261218",
+      "toBusinessDay": "20261218",
+      "sales": [
+        {
+          "id": "01J0000000DSALE00000000041",
+          "deviceTimeMs": 1797588000000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "subTotal": 5000,
+          "discount": 0,
+          "tax": 0,
+          "total": 5000,
+          "changeDue": 0,
+          "items": [
+            {
+              "baseQuantityMilli": 500,
+              "unitCost": 1001
+            },
+            {
+              "baseQuantityMilli": 1500,
+              "unitCost": 333
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 5000 }
+          ]
+        }
+      ],
+      "saleReturns": [
+        {
+          "id": "01J0000000DRET000000000041",
+          "saleId": "01J0000000DSALE00000000041",
+          "deviceTimeMs": 1797591600000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "kind": "partial",
+          "restock": true,
+          "subTotal": 1000,
+          "tax": 0,
+          "total": 1000,
+          "refundMethod": "cash",
+          "items": [
+            {
+              "baseQuantityMilli": 500,
+              "unitCost": 1001,
+              "restock": true
+            }
+          ],
+          "refunds": [
+            { "method": "cash", "amount": 1000 }
+          ]
+        }
+      ],
+      "expenses": [],
+      "expectedRange": {
+        "salesCount": 1,
+        "returnsCount": 1,
+        "voidsCount": 0,
+        "partialReturnsCount": 1,
+        "grossTotal": 5000,
+        "discountsTotal": 0,
+        "salesTaxTotal": 0,
+        "returnsTaxTotal": 0,
+        "taxTotal": 0,
+        "salesTotal": 5000,
+        "returnsTotal": 1000,
+        "voidsTotal": 0,
+        "partialReturnsTotal": 1000,
+        "netSalesTotal": 4000,
+        "netRevenueExVat": 4000,
+        "salesCostTotal": 1001,
+        "returnsCostTotal": 501,
+        "costTotal": 500,
+        "grossProfit": 3500,
+        "expensesTotal": 0,
+        "netProfit": 3500,
+        "salesByPayment": { "cash": 5000, "card": 0, "wallet": 0, "credit": 0 },
+        "refundsByPayment": { "cash": 1000, "card": 0, "wallet": 0, "credit": 0 },
+        "byPayment": { "cash": 4000, "card": 0, "wallet": 0, "credit": 0 },
+        "byCashier": {
+          "01J0000000CASH1ER000000001": {
+            "salesCount": 1,
+            "salesTotal": 5000,
+            "discountsTotal": 0,
+            "returnsCount": 1,
+            "returnsTotal": 1000,
+            "netSalesTotal": 4000
+          }
+        }
+      },
+      "expectedByDay": {
+        "20261218": {
+          "salesCount": 1,
+          "returnsCount": 1,
+          "voidsCount": 0,
+          "partialReturnsCount": 1,
+          "grossTotal": 5000,
+          "discountsTotal": 0,
+          "salesTaxTotal": 0,
+          "returnsTaxTotal": 0,
+          "taxTotal": 0,
+          "salesTotal": 5000,
+          "returnsTotal": 1000,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 1000,
+          "netSalesTotal": 4000,
+          "netRevenueExVat": 4000,
+          "salesCostTotal": 1001,
+          "returnsCostTotal": 501,
+          "costTotal": 500,
+          "grossProfit": 3500,
+          "expensesTotal": 0,
+          "netProfit": 3500,
+          "salesByPayment": { "cash": 5000, "card": 0, "wallet": 0, "credit": 0 },
+          "refundsByPayment": { "cash": 1000, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": 4000, "card": 0, "wallet": 0, "credit": 0 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 1,
+              "salesTotal": 5000,
+              "discountsTotal": 0,
+              "returnsCount": 1,
+              "returnsTotal": 1000,
+              "netSalesTotal": 4000
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "zero_activity_day",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261219",
+      "toBusinessDay": "20261219",
+      "sales": [],
+      "saleReturns": [],
+      "expenses": [],
+      "expectedRange": {
+        "salesCount": 0,
+        "returnsCount": 0,
+        "voidsCount": 0,
+        "partialReturnsCount": 0,
+        "grossTotal": 0,
+        "discountsTotal": 0,
+        "salesTaxTotal": 0,
+        "returnsTaxTotal": 0,
+        "taxTotal": 0,
+        "salesTotal": 0,
+        "returnsTotal": 0,
+        "voidsTotal": 0,
+        "partialReturnsTotal": 0,
+        "netSalesTotal": 0,
+        "netRevenueExVat": 0,
+        "salesCostTotal": 0,
+        "returnsCostTotal": 0,
+        "costTotal": 0,
+        "grossProfit": 0,
+        "expensesTotal": 0,
+        "netProfit": 0,
+        "salesByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+        "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+        "byPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+        "byCashier": {}
+      },
+      "expectedByDay": {
+        "20261219": {
+          "salesCount": 0,
+          "returnsCount": 0,
+          "voidsCount": 0,
+          "partialReturnsCount": 0,
+          "grossTotal": 0,
+          "discountsTotal": 0,
+          "salesTaxTotal": 0,
+          "returnsTaxTotal": 0,
+          "taxTotal": 0,
+          "salesTotal": 0,
+          "returnsTotal": 0,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 0,
+          "netSalesTotal": 0,
+          "netRevenueExVat": 0,
+          "salesCostTotal": 0,
+          "returnsCostTotal": 0,
+          "costTotal": 0,
+          "grossProfit": 0,
+          "expensesTotal": 0,
+          "netProfit": 0,
+          "salesByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "refundsByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "byCashier": {}
+        }
+      }
+    },
+    {
+      "name": "return_only_loss_day",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261220",
+      "toBusinessDay": "20261220",
+      "sales": [],
+      "saleReturns": [
+        {
+          "id": "01J0000000DRET000000000051",
+          "saleId": "01J0000000DSALE00000000001",
+          "deviceTimeMs": 1797760800000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "kind": "partial",
+          "restock": true,
+          "subTotal": 11400,
+          "tax": 1400,
+          "total": 11400,
+          "refundMethod": "cash",
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 6000,
+              "restock": true
+            }
+          ],
+          "refunds": [
+            { "method": "cash", "amount": 11400 }
+          ]
+        }
+      ],
+      "expenses": [
+        {
+          "id": "01J0000000DEXP000000000051",
+          "deviceTimeMs": 1797764400000,
+          "createdBy": "01J0000000CASH1ER000000001",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "نقل وشحن",
+          "source": "drawer",
+          "amount": 2500,
+          "voidOfId": null
+        }
+      ],
+      "expectedRange": {
+        "salesCount": 0,
+        "returnsCount": 1,
+        "voidsCount": 0,
+        "partialReturnsCount": 1,
+        "grossTotal": 0,
+        "discountsTotal": 0,
+        "salesTaxTotal": 0,
+        "returnsTaxTotal": 1400,
+        "taxTotal": -1400,
+        "salesTotal": 0,
+        "returnsTotal": 11400,
+        "voidsTotal": 0,
+        "partialReturnsTotal": 11400,
+        "netSalesTotal": -11400,
+        "netRevenueExVat": -10000,
+        "salesCostTotal": 0,
+        "returnsCostTotal": 6000,
+        "costTotal": -6000,
+        "grossProfit": -4000,
+        "expensesTotal": 2500,
+        "netProfit": -6500,
+        "salesByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+        "refundsByPayment": { "cash": 11400, "card": 0, "wallet": 0, "credit": 0 },
+        "byPayment": { "cash": -11400, "card": 0, "wallet": 0, "credit": 0 },
+        "byCashier": {
+          "01J0000000CASH1ER000000001": {
+            "salesCount": 0,
+            "salesTotal": 0,
+            "discountsTotal": 0,
+            "returnsCount": 1,
+            "returnsTotal": 11400,
+            "netSalesTotal": -11400
+          }
+        }
+      },
+      "expectedByDay": {
+        "20261220": {
+          "salesCount": 0,
+          "returnsCount": 1,
+          "voidsCount": 0,
+          "partialReturnsCount": 1,
+          "grossTotal": 0,
+          "discountsTotal": 0,
+          "salesTaxTotal": 0,
+          "returnsTaxTotal": 1400,
+          "taxTotal": -1400,
+          "salesTotal": 0,
+          "returnsTotal": 11400,
+          "voidsTotal": 0,
+          "partialReturnsTotal": 11400,
+          "netSalesTotal": -11400,
+          "netRevenueExVat": -10000,
+          "salesCostTotal": 0,
+          "returnsCostTotal": 6000,
+          "costTotal": -6000,
+          "grossProfit": -4000,
+          "expensesTotal": 2500,
+          "netProfit": -6500,
+          "salesByPayment": { "cash": 0, "card": 0, "wallet": 0, "credit": 0 },
+          "refundsByPayment": { "cash": 11400, "card": 0, "wallet": 0, "credit": 0 },
+          "byPayment": { "cash": -11400, "card": 0, "wallet": 0, "credit": 0 },
+          "byCashier": {
+            "01J0000000CASH1ER000000001": {
+              "salesCount": 0,
+              "salesTotal": 0,
+              "discountsTotal": 0,
+              "returnsCount": 1,
+              "returnsTotal": 11400,
+              "netSalesTotal": -11400
+            }
+          }
+        }
+      }
+    }
+  ]
+}
