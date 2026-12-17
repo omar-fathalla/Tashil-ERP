@@ -5,9 +5,14 @@ import 'package:tashil_erp/core/database/tables/mixins.dart';
 ///
 /// Balance is stored separately in [PartyBalances] (projection cache).
 @TableIndex(name: 'idx_customers_phone', columns: {#phone})
+@TableIndex(name: 'idx_customers_name_norm', columns: {#nameNorm})
 @DataClassName('CustomerRow')
 class Customers extends Table with ReferenceColumns {
   TextColumn get name => text()();
+
+  /// Normalized Arabic/Latin name (`normalizeArabicForFts(name)`) for fast
+  /// SQL prefiltering on Android Go (`TAS2-113`).
+  TextColumn get nameNorm => text().withDefault(const Constant(''))();
 
   /// Normalized `01xxxxxxxxx` phone string for fast search.
   TextColumn get phone => text()();
@@ -24,9 +29,15 @@ class Customers extends Table with ReferenceColumns {
 }
 
 /// Suppliers directory (`suppliers/{id}`, `core-schema §4.2`).
+@TableIndex(name: 'idx_suppliers_phone', columns: {#phone})
+@TableIndex(name: 'idx_suppliers_name_norm', columns: {#nameNorm})
 @DataClassName('SupplierRow')
 class Suppliers extends Table with ReferenceColumns {
   TextColumn get name => text()();
+
+  /// Normalized Arabic/Latin name (`normalizeArabicForFts(name)`) for fast
+  /// SQL prefiltering on Android Go (`TAS2-113`).
+  TextColumn get nameNorm => text().withDefault(const Constant(''))();
   TextColumn get phone => text()();
   TextColumn get taxId => text().nullable()();
   TextColumn get addressJson => text().nullable()();

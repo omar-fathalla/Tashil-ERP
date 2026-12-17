@@ -45,6 +45,7 @@ class PullWorker {
     this._db, {
     required this.source,
     ProductsFtsIndex? ftsIndex,
+    PartiesFtsIndex? partiesFtsIndex,
     DateTime Function()? now,
     this.onInvalidDocument,
     this.onRefreshDeviceClaims,
@@ -55,11 +56,13 @@ class PullWorker {
     this.maxPagesPerCollection = 200,
   }) : assert(pageSize >= 1 && pageSize <= 500, 'pageSize must be 1..500'),
        _fts = ftsIndex ?? ProductsFtsIndex(_db),
+       _partiesFts = partiesFtsIndex ?? PartiesFtsIndex(_db),
        _now = now ?? DateTime.now;
 
   final AppDatabase _db;
   final SyncPullSource source;
   final ProductsFtsIndex _fts;
+  final PartiesFtsIndex _partiesFts;
   final DateTime Function() _now;
   final PullInvalidDocumentCallback? onInvalidDocument;
   final PullRefreshClaimsCallback? onRefreshDeviceClaims;
@@ -1171,6 +1174,8 @@ class PullWorker {
       );
     }
     final d = doc.data;
+    final name = _readString(d['name']);
+    final phone = _readString(d['phone']);
     final creditLimit = _readStrictInt(
       d['creditLimit'],
       field: 'creditLimit',
@@ -1181,8 +1186,9 @@ class PullWorker {
         .insertOnConflictUpdate(
           CustomersCompanion.insert(
             id: doc.id,
-            name: _readString(d['name']),
-            phone: _readString(d['phone']),
+            name: name,
+            nameNorm: Value(normalizeArabicForFts(name)),
+            phone: phone,
             buyerType: Value(_readString(d['buyerType'], fallback: 'P')),
             taxId: Value(_readNullableString(d['taxId'])),
             nationalId: Value(_readNullableString(d['nationalId'])),
@@ -1195,6 +1201,15 @@ class PullWorker {
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
+    if (doc.deletedAtMs != null) {
+      await _partiesFts.removeCustomer(doc.id);
+    } else {
+      await _partiesFts.upsertCustomer(
+        customerId: doc.id,
+        name: name,
+        phone: phone,
+      );
+    }
     return const _DocApplyOutcome(applied: true);
   }
 
@@ -1212,13 +1227,16 @@ class PullWorker {
       );
     }
     final d = doc.data;
+    final name = _readString(d['name']);
+    final phone = _readString(d['phone']);
     await _db
         .into(_db.suppliers)
         .insertOnConflictUpdate(
           SuppliersCompanion.insert(
             id: doc.id,
-            name: _readString(d['name']),
-            phone: _readString(d['phone']),
+            name: name,
+            nameNorm: Value(normalizeArabicForFts(name)),
+            phone: phone,
             taxId: Value(_readNullableString(d['taxId'])),
             addressJson: Value(_encodeNullableJson(d['address'])),
             isActive: Value(_readBool(d['isActive'], fallback: true)),
@@ -1228,6 +1246,15 @@ class PullWorker {
             deletedAt: Value(doc.deletedAtMs),
           ),
         );
+    if (doc.deletedAtMs != null) {
+      await _partiesFts.removeSupplier(doc.id);
+    } else {
+      await _partiesFts.upsertSupplier(
+        supplierId: doc.id,
+        name: name,
+        phone: phone,
+      );
+    }
     return const _DocApplyOutcome(applied: true);
   }
 

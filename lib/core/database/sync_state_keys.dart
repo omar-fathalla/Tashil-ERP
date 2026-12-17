@@ -27,6 +27,10 @@ abstract final class SyncStateKeys {
   /// (`TAS2-12`).
   static const String productsFtsVersion = 'products_fts_version';
 
+  /// Tracks the normalization version currently indexed in `customers_fts` and
+  /// `suppliers_fts` (`TAS2-113`).
+  static const String partiesFtsVersion = 'parties_fts_version';
+
   /// Device-local JSON array of pinned quick-pick favorite product ULIDs for
   /// the POS grid (`TAS2-22`). Never synced to Firestore.
   static const String posFavoriteProductIds = 'pos_favorite_product_ids';

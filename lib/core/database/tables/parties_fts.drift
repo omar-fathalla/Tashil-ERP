@@ -1,0 +1,13 @@
+-- Local FTS5 indices over normalized Arabic/Latin customer & supplier search
+-- fields (`TAS2-113`).
+CREATE VIRTUAL TABLE customers_fts USING fts5(
+  customer_id UNINDEXED,
+  name_norm,
+  phone
+);
+
+CREATE VIRTUAL TABLE suppliers_fts USING fts5(
+  supplier_id UNINDEXED,
+  name_norm,
+  phone
+);

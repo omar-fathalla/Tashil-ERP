@@ -74,9 +74,11 @@ void main() {
           'local_settings',
           'eta_receipt_status',
           'products_fts',
+          'customers_fts',
+          'suppliers_fts',
         }),
       );
-      expect(db.schemaVersion, 16);
+      expect(db.schemaVersion, 17);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '
@@ -105,7 +107,9 @@ void main() {
           .customSelect(
             "SELECT name, sql FROM sqlite_master WHERE type = 'table' "
             "AND name NOT LIKE 'sqlite_%' "
-            "AND name NOT LIKE 'products_fts_%'",
+            "AND name NOT LIKE 'products_fts_%' "
+            "AND name NOT LIKE 'customers_fts_%' "
+            "AND name NOT LIKE 'suppliers_fts_%'",
           )
           .get();
       expect(ddlRows, isNotEmpty);
@@ -341,6 +345,8 @@ void main() {
         'stock_snapshot',
         'eta_receipt_status',
         'products_fts',
+        'customers_fts',
+        'suppliers_fts',
       };
 
       for (final table in db.allTables) {
