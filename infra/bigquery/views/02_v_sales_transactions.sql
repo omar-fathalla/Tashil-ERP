@@ -28,7 +28,12 @@ WITH sales_docs AS (
     COALESCE(SAFE_CAST(JSON_VALUE(data, '$.discount') AS INT64), 0) AS discount_piastres,
     COALESCE(SAFE_CAST(JSON_VALUE(data, '$.tax') AS INT64), 0) AS signed_tax_piastres,
     COALESCE(SAFE_CAST(JSON_VALUE(data, '$.total') AS INT64), 0) AS signed_total_piastres,
-    SAFE_CAST(JSON_VALUE(data, '$.deviceTime') AS INT64) AS device_time_ms,
+    COALESCE(
+      SAFE_CAST(JSON_VALUE(data, '$.deviceTimeMs') AS INT64),
+      SAFE_CAST(JSON_VALUE(data, '$.deviceTime') AS INT64),
+      SAFE_CAST(JSON_VALUE(data, '$.deviceTime._seconds') AS INT64) * 1000
+        + DIV(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.deviceTime._nanoseconds') AS INT64), 0), 1000000)
+    ) AS device_time_ms,
     timestamp AS synced_at
   FROM `${PROJECT_ID}.${RAW_DATASET}.sales_raw_latest`
   WHERE operation != 'DELETE'
@@ -55,7 +60,12 @@ return_docs AS (
     0 AS discount_piastres,
     -COALESCE(SAFE_CAST(JSON_VALUE(data, '$.tax') AS INT64), 0) AS signed_tax_piastres,
     -COALESCE(SAFE_CAST(JSON_VALUE(data, '$.total') AS INT64), 0) AS signed_total_piastres,
-    SAFE_CAST(JSON_VALUE(data, '$.deviceTime') AS INT64) AS device_time_ms,
+    COALESCE(
+      SAFE_CAST(JSON_VALUE(data, '$.deviceTimeMs') AS INT64),
+      SAFE_CAST(JSON_VALUE(data, '$.deviceTime') AS INT64),
+      SAFE_CAST(JSON_VALUE(data, '$.deviceTime._seconds') AS INT64) * 1000
+        + DIV(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.deviceTime._nanoseconds') AS INT64), 0), 1000000)
+    ) AS device_time_ms,
     timestamp AS synced_at
   FROM `${PROJECT_ID}.${RAW_DATASET}.sale_returns_raw_latest`
   WHERE operation != 'DELETE'
