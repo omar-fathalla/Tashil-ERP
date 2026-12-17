@@ -3,6 +3,552 @@
 part of 'app_database.dart';
 
 // ignore_for_file: type=lint
+class CustomersFts extends Table
+    with
+        TableInfo<CustomersFts, CustomersFt>,
+        VirtualTableInfo<CustomersFts, CustomersFt> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  CustomersFts(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _customerIdMeta = const VerificationMeta(
+    'customerId',
+  );
+  late final GeneratedColumn<String> customerId = GeneratedColumn<String>(
+    'customer_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _nameNormMeta = const VerificationMeta(
+    'nameNorm',
+  );
+  late final GeneratedColumn<String> nameNorm = GeneratedColumn<String>(
+    'name_norm',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _phoneMeta = const VerificationMeta('phone');
+  late final GeneratedColumn<String> phone = GeneratedColumn<String>(
+    'phone',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [customerId, nameNorm, phone];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'customers_fts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CustomersFt> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('customer_id')) {
+      context.handle(
+        _customerIdMeta,
+        customerId.isAcceptableOrUnknown(data['customer_id']!, _customerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_customerIdMeta);
+    }
+    if (data.containsKey('name_norm')) {
+      context.handle(
+        _nameNormMeta,
+        nameNorm.isAcceptableOrUnknown(data['name_norm']!, _nameNormMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameNormMeta);
+    }
+    if (data.containsKey('phone')) {
+      context.handle(
+        _phoneMeta,
+        phone.isAcceptableOrUnknown(data['phone']!, _phoneMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_phoneMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => const {};
+  @override
+  CustomersFt map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CustomersFt(
+      customerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}customer_id'],
+      )!,
+      nameNorm: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name_norm'],
+      )!,
+      phone: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phone'],
+      )!,
+    );
+  }
+
+  @override
+  CustomersFts createAlias(String alias) {
+    return CustomersFts(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+  @override
+  String get moduleAndArgs => 'fts5(customer_id UNINDEXED, name_norm, phone)';
+}
+
+class CustomersFt extends DataClass implements Insertable<CustomersFt> {
+  final String customerId;
+  final String nameNorm;
+  final String phone;
+  const CustomersFt({
+    required this.customerId,
+    required this.nameNorm,
+    required this.phone,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['customer_id'] = Variable<String>(customerId);
+    map['name_norm'] = Variable<String>(nameNorm);
+    map['phone'] = Variable<String>(phone);
+    return map;
+  }
+
+  CustomersFtsCompanion toCompanion(bool nullToAbsent) {
+    return CustomersFtsCompanion(
+      customerId: Value(customerId),
+      nameNorm: Value(nameNorm),
+      phone: Value(phone),
+    );
+  }
+
+  factory CustomersFt.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CustomersFt(
+      customerId: serializer.fromJson<String>(json['customer_id']),
+      nameNorm: serializer.fromJson<String>(json['name_norm']),
+      phone: serializer.fromJson<String>(json['phone']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'customer_id': serializer.toJson<String>(customerId),
+      'name_norm': serializer.toJson<String>(nameNorm),
+      'phone': serializer.toJson<String>(phone),
+    };
+  }
+
+  CustomersFt copyWith({String? customerId, String? nameNorm, String? phone}) =>
+      CustomersFt(
+        customerId: customerId ?? this.customerId,
+        nameNorm: nameNorm ?? this.nameNorm,
+        phone: phone ?? this.phone,
+      );
+  CustomersFt copyWithCompanion(CustomersFtsCompanion data) {
+    return CustomersFt(
+      customerId: data.customerId.present
+          ? data.customerId.value
+          : this.customerId,
+      nameNorm: data.nameNorm.present ? data.nameNorm.value : this.nameNorm,
+      phone: data.phone.present ? data.phone.value : this.phone,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CustomersFt(')
+          ..write('customerId: $customerId, ')
+          ..write('nameNorm: $nameNorm, ')
+          ..write('phone: $phone')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(customerId, nameNorm, phone);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CustomersFt &&
+          other.customerId == this.customerId &&
+          other.nameNorm == this.nameNorm &&
+          other.phone == this.phone);
+}
+
+class CustomersFtsCompanion extends UpdateCompanion<CustomersFt> {
+  final Value<String> customerId;
+  final Value<String> nameNorm;
+  final Value<String> phone;
+  final Value<int> rowid;
+  const CustomersFtsCompanion({
+    this.customerId = const Value.absent(),
+    this.nameNorm = const Value.absent(),
+    this.phone = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CustomersFtsCompanion.insert({
+    required String customerId,
+    required String nameNorm,
+    required String phone,
+    this.rowid = const Value.absent(),
+  }) : customerId = Value(customerId),
+       nameNorm = Value(nameNorm),
+       phone = Value(phone);
+  static Insertable<CustomersFt> custom({
+    Expression<String>? customerId,
+    Expression<String>? nameNorm,
+    Expression<String>? phone,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (customerId != null) 'customer_id': customerId,
+      if (nameNorm != null) 'name_norm': nameNorm,
+      if (phone != null) 'phone': phone,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CustomersFtsCompanion copyWith({
+    Value<String>? customerId,
+    Value<String>? nameNorm,
+    Value<String>? phone,
+    Value<int>? rowid,
+  }) {
+    return CustomersFtsCompanion(
+      customerId: customerId ?? this.customerId,
+      nameNorm: nameNorm ?? this.nameNorm,
+      phone: phone ?? this.phone,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (customerId.present) {
+      map['customer_id'] = Variable<String>(customerId.value);
+    }
+    if (nameNorm.present) {
+      map['name_norm'] = Variable<String>(nameNorm.value);
+    }
+    if (phone.present) {
+      map['phone'] = Variable<String>(phone.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CustomersFtsCompanion(')
+          ..write('customerId: $customerId, ')
+          ..write('nameNorm: $nameNorm, ')
+          ..write('phone: $phone, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class SuppliersFts extends Table
+    with
+        TableInfo<SuppliersFts, SuppliersFt>,
+        VirtualTableInfo<SuppliersFts, SuppliersFt> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SuppliersFts(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _supplierIdMeta = const VerificationMeta(
+    'supplierId',
+  );
+  late final GeneratedColumn<String> supplierId = GeneratedColumn<String>(
+    'supplier_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _nameNormMeta = const VerificationMeta(
+    'nameNorm',
+  );
+  late final GeneratedColumn<String> nameNorm = GeneratedColumn<String>(
+    'name_norm',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _phoneMeta = const VerificationMeta('phone');
+  late final GeneratedColumn<String> phone = GeneratedColumn<String>(
+    'phone',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [supplierId, nameNorm, phone];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'suppliers_fts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SuppliersFt> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('supplier_id')) {
+      context.handle(
+        _supplierIdMeta,
+        supplierId.isAcceptableOrUnknown(data['supplier_id']!, _supplierIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_supplierIdMeta);
+    }
+    if (data.containsKey('name_norm')) {
+      context.handle(
+        _nameNormMeta,
+        nameNorm.isAcceptableOrUnknown(data['name_norm']!, _nameNormMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameNormMeta);
+    }
+    if (data.containsKey('phone')) {
+      context.handle(
+        _phoneMeta,
+        phone.isAcceptableOrUnknown(data['phone']!, _phoneMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_phoneMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => const {};
+  @override
+  SuppliersFt map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SuppliersFt(
+      supplierId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}supplier_id'],
+      )!,
+      nameNorm: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name_norm'],
+      )!,
+      phone: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phone'],
+      )!,
+    );
+  }
+
+  @override
+  SuppliersFts createAlias(String alias) {
+    return SuppliersFts(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+  @override
+  String get moduleAndArgs => 'fts5(supplier_id UNINDEXED, name_norm, phone)';
+}
+
+class SuppliersFt extends DataClass implements Insertable<SuppliersFt> {
+  final String supplierId;
+  final String nameNorm;
+  final String phone;
+  const SuppliersFt({
+    required this.supplierId,
+    required this.nameNorm,
+    required this.phone,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['supplier_id'] = Variable<String>(supplierId);
+    map['name_norm'] = Variable<String>(nameNorm);
+    map['phone'] = Variable<String>(phone);
+    return map;
+  }
+
+  SuppliersFtsCompanion toCompanion(bool nullToAbsent) {
+    return SuppliersFtsCompanion(
+      supplierId: Value(supplierId),
+      nameNorm: Value(nameNorm),
+      phone: Value(phone),
+    );
+  }
+
+  factory SuppliersFt.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SuppliersFt(
+      supplierId: serializer.fromJson<String>(json['supplier_id']),
+      nameNorm: serializer.fromJson<String>(json['name_norm']),
+      phone: serializer.fromJson<String>(json['phone']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'supplier_id': serializer.toJson<String>(supplierId),
+      'name_norm': serializer.toJson<String>(nameNorm),
+      'phone': serializer.toJson<String>(phone),
+    };
+  }
+
+  SuppliersFt copyWith({String? supplierId, String? nameNorm, String? phone}) =>
+      SuppliersFt(
+        supplierId: supplierId ?? this.supplierId,
+        nameNorm: nameNorm ?? this.nameNorm,
+        phone: phone ?? this.phone,
+      );
+  SuppliersFt copyWithCompanion(SuppliersFtsCompanion data) {
+    return SuppliersFt(
+      supplierId: data.supplierId.present
+          ? data.supplierId.value
+          : this.supplierId,
+      nameNorm: data.nameNorm.present ? data.nameNorm.value : this.nameNorm,
+      phone: data.phone.present ? data.phone.value : this.phone,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SuppliersFt(')
+          ..write('supplierId: $supplierId, ')
+          ..write('nameNorm: $nameNorm, ')
+          ..write('phone: $phone')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(supplierId, nameNorm, phone);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SuppliersFt &&
+          other.supplierId == this.supplierId &&
+          other.nameNorm == this.nameNorm &&
+          other.phone == this.phone);
+}
+
+class SuppliersFtsCompanion extends UpdateCompanion<SuppliersFt> {
+  final Value<String> supplierId;
+  final Value<String> nameNorm;
+  final Value<String> phone;
+  final Value<int> rowid;
+  const SuppliersFtsCompanion({
+    this.supplierId = const Value.absent(),
+    this.nameNorm = const Value.absent(),
+    this.phone = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SuppliersFtsCompanion.insert({
+    required String supplierId,
+    required String nameNorm,
+    required String phone,
+    this.rowid = const Value.absent(),
+  }) : supplierId = Value(supplierId),
+       nameNorm = Value(nameNorm),
+       phone = Value(phone);
+  static Insertable<SuppliersFt> custom({
+    Expression<String>? supplierId,
+    Expression<String>? nameNorm,
+    Expression<String>? phone,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (supplierId != null) 'supplier_id': supplierId,
+      if (nameNorm != null) 'name_norm': nameNorm,
+      if (phone != null) 'phone': phone,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SuppliersFtsCompanion copyWith({
+    Value<String>? supplierId,
+    Value<String>? nameNorm,
+    Value<String>? phone,
+    Value<int>? rowid,
+  }) {
+    return SuppliersFtsCompanion(
+      supplierId: supplierId ?? this.supplierId,
+      nameNorm: nameNorm ?? this.nameNorm,
+      phone: phone ?? this.phone,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (supplierId.present) {
+      map['supplier_id'] = Variable<String>(supplierId.value);
+    }
+    if (nameNorm.present) {
+      map['name_norm'] = Variable<String>(nameNorm.value);
+    }
+    if (phone.present) {
+      map['phone'] = Variable<String>(phone.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SuppliersFtsCompanion(')
+          ..write('supplierId: $supplierId, ')
+          ..write('nameNorm: $nameNorm, ')
+          ..write('phone: $phone, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class ProductsFts extends Table
     with
         TableInfo<ProductsFts, ProductsFt>,
@@ -8882,6 +9428,18 @@ class $CustomersTable extends Customers
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _nameNormMeta = const VerificationMeta(
+    'nameNorm',
+  );
+  @override
+  late final GeneratedColumn<String> nameNorm = GeneratedColumn<String>(
+    'name_norm',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _phoneMeta = const VerificationMeta('phone');
   @override
   late final GeneratedColumn<String> phone = GeneratedColumn<String>(
@@ -8969,6 +9527,7 @@ class $CustomersTable extends Customers
     updatedAt,
     deletedAt,
     name,
+    nameNorm,
     phone,
     buyerType,
     taxId,
@@ -9031,6 +9590,12 @@ class $CustomersTable extends Customers
       );
     } else if (isInserting) {
       context.missing(_nameMeta);
+    }
+    if (data.containsKey('name_norm')) {
+      context.handle(
+        _nameNormMeta,
+        nameNorm.isAcceptableOrUnknown(data['name_norm']!, _nameNormMeta),
+      );
     }
     if (data.containsKey('phone')) {
       context.handle(
@@ -9115,6 +9680,10 @@ class $CustomersTable extends Customers
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       )!,
+      nameNorm: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name_norm'],
+      )!,
       phone: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}phone'],
@@ -9169,6 +9738,10 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
   final int? deletedAt;
   final String name;
 
+  /// Normalized Arabic/Latin name (`normalizeArabicForFts(name)`) for fast
+  /// SQL prefiltering on Android Go (`TAS2-113`).
+  final String nameNorm;
+
   /// Normalized `01xxxxxxxxx` phone string for fast search.
   final String phone;
 
@@ -9188,6 +9761,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     required this.updatedAt,
     this.deletedAt,
     required this.name,
+    required this.nameNorm,
     required this.phone,
     required this.buyerType,
     this.taxId,
@@ -9207,6 +9781,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
       map['deleted_at'] = Variable<int>(deletedAt);
     }
     map['name'] = Variable<String>(name);
+    map['name_norm'] = Variable<String>(nameNorm);
     map['phone'] = Variable<String>(phone);
     map['buyer_type'] = Variable<String>(buyerType);
     if (!nullToAbsent || taxId != null) {
@@ -9233,6 +9808,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
           ? const Value.absent()
           : Value(deletedAt),
       name: Value(name),
+      nameNorm: Value(nameNorm),
       phone: Value(phone),
       buyerType: Value(buyerType),
       taxId: taxId == null && nullToAbsent
@@ -9261,6 +9837,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
       name: serializer.fromJson<String>(json['name']),
+      nameNorm: serializer.fromJson<String>(json['nameNorm']),
       phone: serializer.fromJson<String>(json['phone']),
       buyerType: serializer.fromJson<String>(json['buyerType']),
       taxId: serializer.fromJson<String?>(json['taxId']),
@@ -9280,6 +9857,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deletedAt': serializer.toJson<int?>(deletedAt),
       'name': serializer.toJson<String>(name),
+      'nameNorm': serializer.toJson<String>(nameNorm),
       'phone': serializer.toJson<String>(phone),
       'buyerType': serializer.toJson<String>(buyerType),
       'taxId': serializer.toJson<String?>(taxId),
@@ -9297,6 +9875,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     int? updatedAt,
     Value<int?> deletedAt = const Value.absent(),
     String? name,
+    String? nameNorm,
     String? phone,
     String? buyerType,
     Value<String?> taxId = const Value.absent(),
@@ -9311,6 +9890,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     name: name ?? this.name,
+    nameNorm: nameNorm ?? this.nameNorm,
     phone: phone ?? this.phone,
     buyerType: buyerType ?? this.buyerType,
     taxId: taxId.present ? taxId.value : this.taxId,
@@ -9327,6 +9907,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       name: data.name.present ? data.name.value : this.name,
+      nameNorm: data.nameNorm.present ? data.nameNorm.value : this.nameNorm,
       phone: data.phone.present ? data.phone.value : this.phone,
       buyerType: data.buyerType.present ? data.buyerType.value : this.buyerType,
       taxId: data.taxId.present ? data.taxId.value : this.taxId,
@@ -9352,6 +9933,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('name: $name, ')
+          ..write('nameNorm: $nameNorm, ')
           ..write('phone: $phone, ')
           ..write('buyerType: $buyerType, ')
           ..write('taxId: $taxId, ')
@@ -9371,6 +9953,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     updatedAt,
     deletedAt,
     name,
+    nameNorm,
     phone,
     buyerType,
     taxId,
@@ -9389,6 +9972,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
           other.name == this.name &&
+          other.nameNorm == this.nameNorm &&
           other.phone == this.phone &&
           other.buyerType == this.buyerType &&
           other.taxId == this.taxId &&
@@ -9405,6 +9989,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
   final Value<int> updatedAt;
   final Value<int?> deletedAt;
   final Value<String> name;
+  final Value<String> nameNorm;
   final Value<String> phone;
   final Value<String> buyerType;
   final Value<String?> taxId;
@@ -9420,6 +10005,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.name = const Value.absent(),
+    this.nameNorm = const Value.absent(),
     this.phone = const Value.absent(),
     this.buyerType = const Value.absent(),
     this.taxId = const Value.absent(),
@@ -9436,6 +10022,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     required int updatedAt,
     this.deletedAt = const Value.absent(),
     required String name,
+    this.nameNorm = const Value.absent(),
     required String phone,
     this.buyerType = const Value.absent(),
     this.taxId = const Value.absent(),
@@ -9457,6 +10044,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     Expression<int>? updatedAt,
     Expression<int>? deletedAt,
     Expression<String>? name,
+    Expression<String>? nameNorm,
     Expression<String>? phone,
     Expression<String>? buyerType,
     Expression<String>? taxId,
@@ -9473,6 +10061,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (name != null) 'name': name,
+      if (nameNorm != null) 'name_norm': nameNorm,
       if (phone != null) 'phone': phone,
       if (buyerType != null) 'buyer_type': buyerType,
       if (taxId != null) 'tax_id': taxId,
@@ -9491,6 +10080,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     Value<int>? updatedAt,
     Value<int?>? deletedAt,
     Value<String>? name,
+    Value<String>? nameNorm,
     Value<String>? phone,
     Value<String>? buyerType,
     Value<String?>? taxId,
@@ -9507,6 +10097,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       name: name ?? this.name,
+      nameNorm: nameNorm ?? this.nameNorm,
       phone: phone ?? this.phone,
       buyerType: buyerType ?? this.buyerType,
       taxId: taxId ?? this.taxId,
@@ -9538,6 +10129,9 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     }
     if (name.present) {
       map['name'] = Variable<String>(name.value);
+    }
+    if (nameNorm.present) {
+      map['name_norm'] = Variable<String>(nameNorm.value);
     }
     if (phone.present) {
       map['phone'] = Variable<String>(phone.value);
@@ -9575,6 +10169,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('name: $name, ')
+          ..write('nameNorm: $nameNorm, ')
           ..write('phone: $phone, ')
           ..write('buyerType: $buyerType, ')
           ..write('taxId: $taxId, ')
@@ -9656,6 +10251,18 @@ class $SuppliersTable extends Suppliers
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _nameNormMeta = const VerificationMeta(
+    'nameNorm',
+  );
+  @override
+  late final GeneratedColumn<String> nameNorm = GeneratedColumn<String>(
+    'name_norm',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _phoneMeta = const VerificationMeta('phone');
   @override
   late final GeneratedColumn<String> phone = GeneratedColumn<String>(
@@ -9708,6 +10315,7 @@ class $SuppliersTable extends Suppliers
     updatedAt,
     deletedAt,
     name,
+    nameNorm,
     phone,
     taxId,
     addressJson,
@@ -9767,6 +10375,12 @@ class $SuppliersTable extends Suppliers
       );
     } else if (isInserting) {
       context.missing(_nameMeta);
+    }
+    if (data.containsKey('name_norm')) {
+      context.handle(
+        _nameNormMeta,
+        nameNorm.isAcceptableOrUnknown(data['name_norm']!, _nameNormMeta),
+      );
     }
     if (data.containsKey('phone')) {
       context.handle(
@@ -9830,6 +10444,10 @@ class $SuppliersTable extends Suppliers
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       )!,
+      nameNorm: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name_norm'],
+      )!,
       phone: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}phone'],
@@ -9871,6 +10489,10 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
   /// Tombstone timestamp (epoch ms UTC); null when active.
   final int? deletedAt;
   final String name;
+
+  /// Normalized Arabic/Latin name (`normalizeArabicForFts(name)`) for fast
+  /// SQL prefiltering on Android Go (`TAS2-113`).
+  final String nameNorm;
   final String phone;
   final String? taxId;
   final String? addressJson;
@@ -9882,6 +10504,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
     required this.updatedAt,
     this.deletedAt,
     required this.name,
+    required this.nameNorm,
     required this.phone,
     this.taxId,
     this.addressJson,
@@ -9898,6 +10521,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
       map['deleted_at'] = Variable<int>(deletedAt);
     }
     map['name'] = Variable<String>(name);
+    map['name_norm'] = Variable<String>(nameNorm);
     map['phone'] = Variable<String>(phone);
     if (!nullToAbsent || taxId != null) {
       map['tax_id'] = Variable<String>(taxId);
@@ -9919,6 +10543,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
           ? const Value.absent()
           : Value(deletedAt),
       name: Value(name),
+      nameNorm: Value(nameNorm),
       phone: Value(phone),
       taxId: taxId == null && nullToAbsent
           ? const Value.absent()
@@ -9942,6 +10567,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
       name: serializer.fromJson<String>(json['name']),
+      nameNorm: serializer.fromJson<String>(json['nameNorm']),
       phone: serializer.fromJson<String>(json['phone']),
       taxId: serializer.fromJson<String?>(json['taxId']),
       addressJson: serializer.fromJson<String?>(json['addressJson']),
@@ -9958,6 +10584,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deletedAt': serializer.toJson<int?>(deletedAt),
       'name': serializer.toJson<String>(name),
+      'nameNorm': serializer.toJson<String>(nameNorm),
       'phone': serializer.toJson<String>(phone),
       'taxId': serializer.toJson<String?>(taxId),
       'addressJson': serializer.toJson<String?>(addressJson),
@@ -9972,6 +10599,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
     int? updatedAt,
     Value<int?> deletedAt = const Value.absent(),
     String? name,
+    String? nameNorm,
     String? phone,
     Value<String?> taxId = const Value.absent(),
     Value<String?> addressJson = const Value.absent(),
@@ -9983,6 +10611,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     name: name ?? this.name,
+    nameNorm: nameNorm ?? this.nameNorm,
     phone: phone ?? this.phone,
     taxId: taxId.present ? taxId.value : this.taxId,
     addressJson: addressJson.present ? addressJson.value : this.addressJson,
@@ -9996,6 +10625,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       name: data.name.present ? data.name.value : this.name,
+      nameNorm: data.nameNorm.present ? data.nameNorm.value : this.nameNorm,
       phone: data.phone.present ? data.phone.value : this.phone,
       taxId: data.taxId.present ? data.taxId.value : this.taxId,
       addressJson: data.addressJson.present
@@ -10014,6 +10644,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('name: $name, ')
+          ..write('nameNorm: $nameNorm, ')
           ..write('phone: $phone, ')
           ..write('taxId: $taxId, ')
           ..write('addressJson: $addressJson, ')
@@ -10030,6 +10661,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
     updatedAt,
     deletedAt,
     name,
+    nameNorm,
     phone,
     taxId,
     addressJson,
@@ -10045,6 +10677,7 @@ class SupplierRow extends DataClass implements Insertable<SupplierRow> {
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
           other.name == this.name &&
+          other.nameNorm == this.nameNorm &&
           other.phone == this.phone &&
           other.taxId == this.taxId &&
           other.addressJson == this.addressJson &&
@@ -10058,6 +10691,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
   final Value<int> updatedAt;
   final Value<int?> deletedAt;
   final Value<String> name;
+  final Value<String> nameNorm;
   final Value<String> phone;
   final Value<String?> taxId;
   final Value<String?> addressJson;
@@ -10070,6 +10704,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.name = const Value.absent(),
+    this.nameNorm = const Value.absent(),
     this.phone = const Value.absent(),
     this.taxId = const Value.absent(),
     this.addressJson = const Value.absent(),
@@ -10083,6 +10718,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
     required int updatedAt,
     this.deletedAt = const Value.absent(),
     required String name,
+    this.nameNorm = const Value.absent(),
     required String phone,
     this.taxId = const Value.absent(),
     this.addressJson = const Value.absent(),
@@ -10101,6 +10737,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
     Expression<int>? updatedAt,
     Expression<int>? deletedAt,
     Expression<String>? name,
+    Expression<String>? nameNorm,
     Expression<String>? phone,
     Expression<String>? taxId,
     Expression<String>? addressJson,
@@ -10114,6 +10751,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (name != null) 'name': name,
+      if (nameNorm != null) 'name_norm': nameNorm,
       if (phone != null) 'phone': phone,
       if (taxId != null) 'tax_id': taxId,
       if (addressJson != null) 'address_json': addressJson,
@@ -10129,6 +10767,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
     Value<int>? updatedAt,
     Value<int?>? deletedAt,
     Value<String>? name,
+    Value<String>? nameNorm,
     Value<String>? phone,
     Value<String?>? taxId,
     Value<String?>? addressJson,
@@ -10142,6 +10781,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       name: name ?? this.name,
+      nameNorm: nameNorm ?? this.nameNorm,
       phone: phone ?? this.phone,
       taxId: taxId ?? this.taxId,
       addressJson: addressJson ?? this.addressJson,
@@ -10171,6 +10811,9 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
     if (name.present) {
       map['name'] = Variable<String>(name.value);
     }
+    if (nameNorm.present) {
+      map['name_norm'] = Variable<String>(nameNorm.value);
+    }
     if (phone.present) {
       map['phone'] = Variable<String>(phone.value);
     }
@@ -10198,6 +10841,7 @@ class SuppliersCompanion extends UpdateCompanion<SupplierRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('name: $name, ')
+          ..write('nameNorm: $nameNorm, ')
           ..write('phone: $phone, ')
           ..write('taxId: $taxId, ')
           ..write('addressJson: $addressJson, ')
@@ -32145,6 +32789,8 @@ class EtaReceiptStatusCompanion extends UpdateCompanion<EtaReceiptStatusRow> {
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
+  late final CustomersFts customersFts = CustomersFts(this);
+  late final SuppliersFts suppliersFts = SuppliersFts(this);
   late final ProductsFts productsFts = ProductsFts(this);
   late final $CompanyTable company = $CompanyTable(this);
   late final $BranchesTable branches = $BranchesTable(this);
@@ -32223,6 +32869,18 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final Index idxCustomersPhone = Index(
     'idx_customers_phone',
     'CREATE INDEX idx_customers_phone ON customers (phone)',
+  );
+  late final Index idxCustomersNameNorm = Index(
+    'idx_customers_name_norm',
+    'CREATE INDEX idx_customers_name_norm ON customers (name_norm)',
+  );
+  late final Index idxSuppliersPhone = Index(
+    'idx_suppliers_phone',
+    'CREATE INDEX idx_suppliers_phone ON suppliers (phone)',
+  );
+  late final Index idxSuppliersNameNorm = Index(
+    'idx_suppliers_name_norm',
+    'CREATE INDEX idx_suppliers_name_norm ON suppliers (name_norm)',
   );
   late final Index idxLocalMovementsProductSeq = Index(
     'idx_local_movements_product_seq',
@@ -32381,6 +33039,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => [
+    customersFts,
+    suppliersFts,
     productsFts,
     company,
     branches,
@@ -32428,6 +33088,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxProductBarcodesProduct,
     idxBranchPricesLookup,
     idxCustomersPhone,
+    idxCustomersNameNorm,
+    idxSuppliersPhone,
+    idxSuppliersNameNorm,
     idxLocalMovementsProductSeq,
     idxOpeningBalancesBranchTime,
     idxStockCountsBranchTime,
@@ -32469,6 +33132,342 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   ];
 }
 
+typedef $CustomersFtsCreateCompanionBuilder = CustomersFtsCompanion Function({
+  required String customerId,
+  required String nameNorm,
+  required String phone,
+  Value<int> rowid,
+});
+typedef $CustomersFtsUpdateCompanionBuilder = CustomersFtsCompanion Function({
+  Value<String> customerId,
+  Value<String> nameNorm,
+  Value<String> phone,
+  Value<int> rowid,
+});
+
+class $CustomersFtsFilterComposer
+    extends Composer<_$AppDatabase, CustomersFts> {
+  $CustomersFtsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $CustomersFtsOrderingComposer
+    extends Composer<_$AppDatabase, CustomersFts> {
+  $CustomersFtsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $CustomersFtsAnnotationComposer
+    extends Composer<_$AppDatabase, CustomersFts> {
+  $CustomersFtsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get customerId => $composableBuilder(
+    column: $table.customerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get nameNorm =>
+      $composableBuilder(column: $table.nameNorm, builder: (column) => column);
+
+  GeneratedColumn<String> get phone =>
+      $composableBuilder(column: $table.phone, builder: (column) => column);
+}
+
+class $CustomersFtsTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          CustomersFts,
+          CustomersFt,
+          $CustomersFtsFilterComposer,
+          $CustomersFtsOrderingComposer,
+          $CustomersFtsAnnotationComposer,
+          $CustomersFtsCreateCompanionBuilder,
+          $CustomersFtsUpdateCompanionBuilder,
+          (
+            CustomersFt,
+            BaseReferences<_$AppDatabase, CustomersFts, CustomersFt>,
+          ),
+          CustomersFt,
+          PrefetchHooks Function()
+        > {
+  $CustomersFtsTableManager(_$AppDatabase db, CustomersFts table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $CustomersFtsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $CustomersFtsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $CustomersFtsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> customerId = const Value.absent(),
+                Value<String> nameNorm = const Value.absent(),
+                Value<String> phone = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CustomersFtsCompanion(
+                customerId: customerId,
+                nameNorm: nameNorm,
+                phone: phone,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String customerId,
+                required String nameNorm,
+                required String phone,
+                Value<int> rowid = const Value.absent(),
+              }) => CustomersFtsCompanion.insert(
+                customerId: customerId,
+                nameNorm: nameNorm,
+                phone: phone,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<CustomersFts, CustomersFt>(table),
+                  BaseReferences<_$AppDatabase, CustomersFts, CustomersFt>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $CustomersFtsProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      CustomersFts,
+      CustomersFt,
+      $CustomersFtsFilterComposer,
+      $CustomersFtsOrderingComposer,
+      $CustomersFtsAnnotationComposer,
+      $CustomersFtsCreateCompanionBuilder,
+      $CustomersFtsUpdateCompanionBuilder,
+      (CustomersFt, BaseReferences<_$AppDatabase, CustomersFts, CustomersFt>),
+      CustomersFt,
+      PrefetchHooks Function()
+    >;
+typedef $SuppliersFtsCreateCompanionBuilder = SuppliersFtsCompanion Function({
+  required String supplierId,
+  required String nameNorm,
+  required String phone,
+  Value<int> rowid,
+});
+typedef $SuppliersFtsUpdateCompanionBuilder = SuppliersFtsCompanion Function({
+  Value<String> supplierId,
+  Value<String> nameNorm,
+  Value<String> phone,
+  Value<int> rowid,
+});
+
+class $SuppliersFtsFilterComposer
+    extends Composer<_$AppDatabase, SuppliersFts> {
+  $SuppliersFtsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $SuppliersFtsOrderingComposer
+    extends Composer<_$AppDatabase, SuppliersFts> {
+  $SuppliersFtsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $SuppliersFtsAnnotationComposer
+    extends Composer<_$AppDatabase, SuppliersFts> {
+  $SuppliersFtsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get supplierId => $composableBuilder(
+    column: $table.supplierId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get nameNorm =>
+      $composableBuilder(column: $table.nameNorm, builder: (column) => column);
+
+  GeneratedColumn<String> get phone =>
+      $composableBuilder(column: $table.phone, builder: (column) => column);
+}
+
+class $SuppliersFtsTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          SuppliersFts,
+          SuppliersFt,
+          $SuppliersFtsFilterComposer,
+          $SuppliersFtsOrderingComposer,
+          $SuppliersFtsAnnotationComposer,
+          $SuppliersFtsCreateCompanionBuilder,
+          $SuppliersFtsUpdateCompanionBuilder,
+          (
+            SuppliersFt,
+            BaseReferences<_$AppDatabase, SuppliersFts, SuppliersFt>,
+          ),
+          SuppliersFt,
+          PrefetchHooks Function()
+        > {
+  $SuppliersFtsTableManager(_$AppDatabase db, SuppliersFts table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SuppliersFtsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SuppliersFtsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SuppliersFtsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> supplierId = const Value.absent(),
+                Value<String> nameNorm = const Value.absent(),
+                Value<String> phone = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SuppliersFtsCompanion(
+                supplierId: supplierId,
+                nameNorm: nameNorm,
+                phone: phone,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String supplierId,
+                required String nameNorm,
+                required String phone,
+                Value<int> rowid = const Value.absent(),
+              }) => SuppliersFtsCompanion.insert(
+                supplierId: supplierId,
+                nameNorm: nameNorm,
+                phone: phone,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<SuppliersFts, SuppliersFt>(table),
+                  BaseReferences<_$AppDatabase, SuppliersFts, SuppliersFt>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $SuppliersFtsProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      SuppliersFts,
+      SuppliersFt,
+      $SuppliersFtsFilterComposer,
+      $SuppliersFtsOrderingComposer,
+      $SuppliersFtsAnnotationComposer,
+      $SuppliersFtsCreateCompanionBuilder,
+      $SuppliersFtsUpdateCompanionBuilder,
+      (SuppliersFt, BaseReferences<_$AppDatabase, SuppliersFts, SuppliersFt>),
+      SuppliersFt,
+      PrefetchHooks Function()
+    >;
 typedef $ProductsFtsCreateCompanionBuilder = ProductsFtsCompanion Function({
   required String productId,
   required String name,
@@ -36732,6 +37731,7 @@ typedef $$CustomersTableCreateCompanionBuilder = CustomersCompanion Function({
   required int updatedAt,
   Value<int?> deletedAt,
   required String name,
+  Value<String> nameNorm,
   required String phone,
   Value<String> buyerType,
   Value<String?> taxId,
@@ -36748,6 +37748,7 @@ typedef $$CustomersTableUpdateCompanionBuilder = CustomersCompanion Function({
   Value<int> updatedAt,
   Value<int?> deletedAt,
   Value<String> name,
+  Value<String> nameNorm,
   Value<String> phone,
   Value<String> buyerType,
   Value<String?> taxId,
@@ -36794,6 +37795,11 @@ class $$CustomersTableFilterComposer
 
   ColumnFilters<String> get name => $composableBuilder(
     column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -36872,6 +37878,11 @@ class $$CustomersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get phone => $composableBuilder(
     column: $table.phone,
     builder: (column) => ColumnOrderings(column),
@@ -36934,6 +37945,9 @@ class $$CustomersTableAnnotationComposer
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get nameNorm =>
+      $composableBuilder(column: $table.nameNorm, builder: (column) => column);
 
   GeneratedColumn<String> get phone =>
       $composableBuilder(column: $table.phone, builder: (column) => column);
@@ -37000,6 +38014,7 @@ class $$CustomersTableTableManager
                 Value<int> updatedAt = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<String> name = const Value.absent(),
+                Value<String> nameNorm = const Value.absent(),
                 Value<String> phone = const Value.absent(),
                 Value<String> buyerType = const Value.absent(),
                 Value<String?> taxId = const Value.absent(),
@@ -37015,6 +38030,7 @@ class $$CustomersTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 name: name,
+                nameNorm: nameNorm,
                 phone: phone,
                 buyerType: buyerType,
                 taxId: taxId,
@@ -37032,6 +38048,7 @@ class $$CustomersTableTableManager
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
                 required String name,
+                Value<String> nameNorm = const Value.absent(),
                 required String phone,
                 Value<String> buyerType = const Value.absent(),
                 Value<String?> taxId = const Value.absent(),
@@ -37047,6 +38064,7 @@ class $$CustomersTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 name: name,
+                nameNorm: nameNorm,
                 phone: phone,
                 buyerType: buyerType,
                 taxId: taxId,
@@ -37097,6 +38115,7 @@ typedef $$SuppliersTableCreateCompanionBuilder = SuppliersCompanion Function({
   required int updatedAt,
   Value<int?> deletedAt,
   required String name,
+  Value<String> nameNorm,
   required String phone,
   Value<String?> taxId,
   Value<String?> addressJson,
@@ -37110,6 +38129,7 @@ typedef $$SuppliersTableUpdateCompanionBuilder = SuppliersCompanion Function({
   Value<int> updatedAt,
   Value<int?> deletedAt,
   Value<String> name,
+  Value<String> nameNorm,
   Value<String> phone,
   Value<String?> taxId,
   Value<String?> addressJson,
@@ -37153,6 +38173,11 @@ class $$SuppliersTableFilterComposer
 
   ColumnFilters<String> get name => $composableBuilder(
     column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -37216,6 +38241,11 @@ class $$SuppliersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get nameNorm => $composableBuilder(
+    column: $table.nameNorm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get phone => $composableBuilder(
     column: $table.phone,
     builder: (column) => ColumnOrderings(column),
@@ -37263,6 +38293,9 @@ class $$SuppliersTableAnnotationComposer
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get nameNorm =>
+      $composableBuilder(column: $table.nameNorm, builder: (column) => column);
 
   GeneratedColumn<String> get phone =>
       $composableBuilder(column: $table.phone, builder: (column) => column);
@@ -37316,6 +38349,7 @@ class $$SuppliersTableTableManager
                 Value<int> updatedAt = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<String> name = const Value.absent(),
+                Value<String> nameNorm = const Value.absent(),
                 Value<String> phone = const Value.absent(),
                 Value<String?> taxId = const Value.absent(),
                 Value<String?> addressJson = const Value.absent(),
@@ -37328,6 +38362,7 @@ class $$SuppliersTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 name: name,
+                nameNorm: nameNorm,
                 phone: phone,
                 taxId: taxId,
                 addressJson: addressJson,
@@ -37342,6 +38377,7 @@ class $$SuppliersTableTableManager
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
                 required String name,
+                Value<String> nameNorm = const Value.absent(),
                 required String phone,
                 Value<String?> taxId = const Value.absent(),
                 Value<String?> addressJson = const Value.absent(),
@@ -37354,6 +38390,7 @@ class $$SuppliersTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 name: name,
+                nameNorm: nameNorm,
                 phone: phone,
                 taxId: taxId,
                 addressJson: addressJson,
@@ -47651,6 +48688,10 @@ typedef $$EtaReceiptStatusTableProcessedTableManager =
 class $AppDatabaseManager {
   final _$AppDatabase _db;
   $AppDatabaseManager(this._db);
+  $CustomersFtsTableManager get customersFts =>
+      $CustomersFtsTableManager(_db, _db.customersFts);
+  $SuppliersFtsTableManager get suppliersFts =>
+      $SuppliersFtsTableManager(_db, _db.suppliersFts);
   $ProductsFtsTableManager get productsFts =>
       $ProductsFtsTableManager(_db, _db.productsFts);
   $$CompanyTableTableManager get company =>

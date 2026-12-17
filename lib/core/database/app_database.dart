@@ -78,7 +78,7 @@ part 'app_database.g.dart';
     LocalSettings,
     EtaReceiptStatus,
   ],
-  include: {'tables/products_fts.drift'},
+  include: {'tables/products_fts.drift', 'tables/parties_fts.drift'},
 )
 class AppDatabase extends _$AppDatabase {
   new(super.e);
@@ -130,8 +130,11 @@ class AppDatabase extends _$AppDatabase {
   /// Version `16` (`TAS2-42`, Step 17): adds `eta_receipt_status` projection
   /// table mirroring `companies/{cid}/etaDocuments` for ETA QR printing and
   /// invoice status badges.
+  /// Version `17` (`TAS2-113`): adds `name_norm` + search indices on
+  /// `customers` and `suppliers`, plus `customers_fts` and `suppliers_fts`
+  /// FTS5 virtual tables for sub-20ms SQL-prefiltered search on Android Go.
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -228,11 +231,24 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(etaReceiptStatus);
         await m.createIndex(idxEtaReceiptStatusBranchUpdated);
       }
+      if (from < 17 && to >= 17) {
+        await m.addColumn(customers, customers.nameNorm);
+        await m.createIndex(idxCustomersNameNorm);
+        await m.addColumn(suppliers, suppliers.nameNorm);
+        await m.createIndex(idxSuppliersPhone);
+        await m.createIndex(idxSuppliersNameNorm);
+        await m.createTable(customersFts);
+        await m.createTable(suppliersFts);
+        await PartiesFtsIndex(this).ensureUpToDate();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       if (!details.wasCreated) {
         await ProductsFtsIndex(this).ensureUpToDate();
+        if (details.versionNow >= 17) {
+          await PartiesFtsIndex(this).ensureUpToDate();
+        }
       }
     },
   );

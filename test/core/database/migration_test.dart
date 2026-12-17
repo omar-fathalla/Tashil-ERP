@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
+import 'package:tashil_erp/features/parties/data/parties_repository.dart';
 
 import 'generated_migrations/schema.dart';
 
@@ -15,26 +16,79 @@ void main() {
     });
 
     test(
-      'drift_schema_v16.json matches live AppDatabase at version 16',
+      'drift_schema_v17.json matches live AppDatabase at version 17',
       () async {
-        final connection = await verifier.startAt(16);
+        final connection = await verifier.startAt(17);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 16);
+        await verifier.migrateAndValidate(db, 17);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v16 preserving existing data (TAS2-42)',
+      'migrates cleanly from v1 to v17 preserving existing data (TAS2-113)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 16);
+        await verifier.migrateAndValidate(db, 17);
       },
     );
+
+    test('migrates cleanly from v16 to v17 backfilling name_norm and FTS5 '
+        'for existing customers & suppliers (TAS2-113)', () async {
+      final schema = await verifier.schemaAt(16);
+      final rawDb = schema.newConnection();
+      final db = AppDatabase(rawDb);
+      schema.rawDatabase.execute('''
+          INSERT INTO customers (
+            id, name, phone, buyer_type, credit_limit, is_active,
+            revision, created_at, updated_at
+          ) VALUES (
+            '01J0000000CVST0MER00000001',
+            'أحمد مُصْطَفَى للشركة',
+            '01009991122',
+            'B',
+            100000,
+            1,
+            2,
+            1700000000000,
+            1700000000000
+          )
+        ''');
+      schema.rawDatabase.execute('''
+          INSERT INTO suppliers (
+            id, name, phone, is_active, revision, created_at, updated_at
+          ) VALUES (
+            '01J0000000SVPPL1ER00000001',
+            'مؤسسة النيل للأغذية',
+            '01114445566',
+            1,
+            3,
+            1700000000000,
+            1700000000000
+          )
+        ''');
+      addTearDown(db.close);
+
+      await verifier.migrateAndValidate(db, 17);
+
+      final custRow = await db.select(db.customers).getSingle();
+      expect(custRow.nameNorm, 'احمد مصطفي للشركه');
+      final suppRow = await db.select(db.suppliers).getSingle();
+      expect(suppRow.nameNorm, 'موسسه النيل للاغذيه');
+
+      final repo = PartiesRepository(db);
+      final matchedCust = await repo.searchCustomers(query: 'احمد للشركه');
+      expect(matchedCust, hasLength(1));
+      expect(matchedCust.single.id, '01J0000000CVST0MER00000001');
+
+      final matchedSupp = await repo.searchSuppliers(query: 'موسسه النيل');
+      expect(matchedSupp, hasLength(1));
+      expect(matchedSupp.single.id, '01J0000000SVPPL1ER00000001');
+    });
 
     test('migrates cleanly from v15 to v16 adding eta_receipt_status table '
         '(TAS2-42)', () async {
@@ -143,6 +197,9 @@ void main() {
             'idx_product_barcodes_product',
             'idx_branch_prices_lookup',
             'idx_customers_phone',
+            'idx_customers_name_norm',
+            'idx_suppliers_phone',
+            'idx_suppliers_name_norm',
             'idx_local_movements_product_seq',
             'idx_outbox_status_seq',
             'idx_sensitive_audit_occurred',

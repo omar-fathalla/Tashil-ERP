@@ -29,6 +29,7 @@ class PartiesRepository {
     this.masterClient,
     OutboxWriter? outboxWriter,
     UlidFactory? ulidFactory,
+    PartiesFtsIndex? partiesFtsIndex,
     DateTime Function()? now,
   }) : _outbox = outboxWriter ?? OutboxWriter(_db, now: now),
        _ulid =
@@ -38,12 +39,14 @@ class PartiesRepository {
                  ? null
                  : () => now().toUtc().millisecondsSinceEpoch,
            ),
+       _partiesFts = partiesFtsIndex ?? PartiesFtsIndex(_db),
        _now = now ?? DateTime.now;
 
   final AppDatabase _db;
   final MasterDataClient? masterClient;
   final OutboxWriter _outbox;
   final UlidFactory _ulid;
+  final PartiesFtsIndex _partiesFts;
   final DateTime Function() _now;
 
   /// Reactive search over Drift `customers` joined with cached
@@ -75,47 +78,31 @@ class PartiesRepository {
 
   /// One-shot normalized search over Drift `customers` + `party_balances`.
   ///
-  /// Bounded to [limit] rows (default `200`, Cash Customer always pinned first)
-  /// to keep UI rendering fast on Android Go (SUNMI V3).
+  /// Prefilters in SQLite using `customers_fts` (FTS5) + indexed `name_norm` /
+  /// `phone` predicates with `LIMIT` (default `200`, Cash Customer always
+  /// pinned first) so keystroke search stays fast on Android Go (`TAS2-113`).
   Future<List<CustomerView>> searchCustomers({
     String query = '',
     bool includeInactive = false,
     int limit = 200,
   }) async {
-    final rows = await (_db.select(
-      _db.customers,
-    )..where((c) => c.deletedAt.isNull())).get();
-    final balances = await _readBalanceMap('customer');
+    await _partiesFts.syncMissingCustomerIndexRows();
 
     final trimmed = query.trim();
-    final normNameQuery = normalizeArabicForFts(trimmed);
-    final phoneDigitsQuery = extractSearchPhoneDigits(trimmed);
+    final rows = await _queryCustomersSql(
+      trimmedQuery: trimmed,
+      includeInactive: includeInactive,
+      limit: limit,
+    );
+    if (rows.isEmpty) return const <CustomerView>[];
 
-    final matched = <CustomerView>[];
-    for (final row in rows) {
-      if (!includeInactive && !row.isActive) continue;
-      if (trimmed.isNotEmpty &&
-          !_matchesPartyQuery(
-            name: row.name,
-            phone: row.phone,
-            normNameQuery: normNameQuery,
-            phoneDigitsQuery: phoneDigitsQuery,
-          )) {
-        continue;
-      }
-      matched.add(_mapCustomer(row, balances[row.id] ?? 0));
-    }
-
-    matched.sort((a, b) {
-      if (a.isCashCustomer != b.isCashCustomer) {
-        return a.isCashCustomer ? -1 : 1;
-      }
-      return a.name.compareTo(b.name);
-    });
-    if (limit > 0 && matched.length > limit) {
-      return matched.sublist(0, limit);
-    }
-    return matched;
+    final balances = await _readBalanceMap(
+      'customer',
+      partyIds: rows.map((r) => r.id).toSet(),
+    );
+    return List<CustomerView>.unmodifiable(
+      rows.map((row) => _mapCustomer(row, balances[row.id] ?? 0)),
+    );
   }
 
   /// Loads a single customer by [id], returning `null` if missing or deleted.
@@ -156,42 +143,31 @@ class PartiesRepository {
 
   /// One-shot normalized search over Drift `suppliers` + `party_balances`.
   ///
-  /// Bounded to [limit] rows (default `200`) to keep UI rendering fast on
-  /// Android Go (SUNMI V3).
+  /// Prefilters in SQLite using `suppliers_fts` (FTS5) + indexed `name_norm` /
+  /// `phone` predicates with `LIMIT` (default `200`) so keystroke search stays
+  /// fast on Android Go (`TAS2-113`).
   Future<List<SupplierView>> searchSuppliers({
     String query = '',
     bool includeInactive = false,
     int limit = 200,
   }) async {
-    final rows = await (_db.select(
-      _db.suppliers,
-    )..where((s) => s.deletedAt.isNull())).get();
-    final balances = await _readBalanceMap('supplier');
+    await _partiesFts.syncMissingSupplierIndexRows();
 
     final trimmed = query.trim();
-    final normNameQuery = normalizeArabicForFts(trimmed);
-    final phoneDigitsQuery = extractSearchPhoneDigits(trimmed);
+    final rows = await _querySuppliersSql(
+      trimmedQuery: trimmed,
+      includeInactive: includeInactive,
+      limit: limit,
+    );
+    if (rows.isEmpty) return const <SupplierView>[];
 
-    final matched = <SupplierView>[];
-    for (final row in rows) {
-      if (!includeInactive && !row.isActive) continue;
-      if (trimmed.isNotEmpty &&
-          !_matchesPartyQuery(
-            name: row.name,
-            phone: row.phone,
-            normNameQuery: normNameQuery,
-            phoneDigitsQuery: phoneDigitsQuery,
-          )) {
-        continue;
-      }
-      matched.add(_mapSupplier(row, balances[row.id] ?? 0));
-    }
-
-    matched.sort((a, b) => a.name.compareTo(b.name));
-    if (limit > 0 && matched.length > limit) {
-      return matched.sublist(0, limit);
-    }
-    return matched;
+    final balances = await _readBalanceMap(
+      'supplier',
+      partyIds: rows.map((r) => r.id).toSet(),
+    );
+    return List<SupplierView>.unmodifiable(
+      rows.map((row) => _mapSupplier(row, balances[row.id] ?? 0)),
+    );
   }
 
   /// Loads a single supplier by [id], returning `null` if missing or deleted.
@@ -259,25 +235,34 @@ class PartiesRepository {
         },
       );
 
-      await _db
-          .into(_db.customers)
-          .insertOnConflictUpdate(
-            CustomersCompanion.insert(
-              id: customerId,
-              name: cleanName,
-              phone: normPhone,
-              buyerType: Value(buyerType.code),
-              taxId: Value(normTaxId),
-              nationalId: Value(normNationalId),
-              addressJson: Value(cleanAddress?.encodeJson()),
-              creditLimit: Value(creditLimit),
-              isActive: const Value(true),
-              revision: ack.revision,
-              createdAt: nowMs,
-              updatedAt: nowMs,
-              deletedAt: const Value(null),
-            ),
-          );
+      final normName = normalizeArabicForFts(cleanName);
+      await _db.transaction(() async {
+        await _db
+            .into(_db.customers)
+            .insertOnConflictUpdate(
+              CustomersCompanion.insert(
+                id: customerId,
+                name: cleanName,
+                nameNorm: Value(normName),
+                phone: normPhone,
+                buyerType: Value(buyerType.code),
+                taxId: Value(normTaxId),
+                nationalId: Value(normNationalId),
+                addressJson: Value(cleanAddress?.encodeJson()),
+                creditLimit: Value(creditLimit),
+                isActive: const Value(true),
+                revision: ack.revision,
+                createdAt: nowMs,
+                updatedAt: nowMs,
+                deletedAt: const Value(null),
+              ),
+            );
+        await _partiesFts.upsertCustomer(
+          customerId: customerId,
+          name: cleanName,
+          phone: normPhone,
+        );
+      });
 
       return SavedCustomerResult(
         customerId: customerId,
@@ -287,6 +272,7 @@ class PartiesRepository {
     }
 
     // Offline `customer_create` path (`core-schema §4.1`, `Step 08 Task 3`).
+    final normName = normalizeArabicForFts(cleanName);
     late OutboxWriteResult outboxResult;
     await _db.transaction(() async {
       await _db
@@ -295,6 +281,7 @@ class PartiesRepository {
             CustomersCompanion.insert(
               id: customerId,
               name: cleanName,
+              nameNorm: Value(normName),
               phone: normPhone,
               buyerType: Value(buyerType.code),
               taxId: Value(normTaxId),
@@ -308,6 +295,11 @@ class PartiesRepository {
               deletedAt: const Value(null),
             ),
           );
+      await _partiesFts.upsertCustomer(
+        customerId: customerId,
+        name: cleanName,
+        phone: normPhone,
+      );
 
       outboxResult = await _outbox.writeInTransaction(
         docType: 'customer_create',
@@ -408,25 +400,34 @@ class PartiesRepository {
       _db.customers,
     )..where((c) => c.id.equals(customerId))).getSingleOrNull();
 
-    await _db
-        .into(_db.customers)
-        .insertOnConflictUpdate(
-          CustomersCompanion.insert(
-            id: customerId,
-            name: cleanName,
-            phone: normPhone,
-            buyerType: Value(buyerType.code),
-            taxId: Value(normTaxId),
-            nationalId: Value(normNationalId),
-            addressJson: Value(cleanAddress?.encodeJson()),
-            creditLimit: Value(creditLimit),
-            isActive: Value(isActive),
-            revision: ack.revision,
-            createdAt: existing?.createdAt ?? nowMs,
-            updatedAt: nowMs,
-            deletedAt: const Value(null),
-          ),
-        );
+    final normName = normalizeArabicForFts(cleanName);
+    await _db.transaction(() async {
+      await _db
+          .into(_db.customers)
+          .insertOnConflictUpdate(
+            CustomersCompanion.insert(
+              id: customerId,
+              name: cleanName,
+              nameNorm: Value(normName),
+              phone: normPhone,
+              buyerType: Value(buyerType.code),
+              taxId: Value(normTaxId),
+              nationalId: Value(normNationalId),
+              addressJson: Value(cleanAddress?.encodeJson()),
+              creditLimit: Value(creditLimit),
+              isActive: Value(isActive),
+              revision: ack.revision,
+              createdAt: existing?.createdAt ?? nowMs,
+              updatedAt: nowMs,
+              deletedAt: const Value(null),
+            ),
+          );
+      await _partiesFts.upsertCustomer(
+        customerId: customerId,
+        name: cleanName,
+        phone: normPhone,
+      );
+    });
 
     return SavedCustomerResult(
       customerId: customerId,
@@ -482,48 +483,215 @@ class PartiesRepository {
           )..where((s) => s.id.equals(id))).getSingleOrNull()
         : null;
 
-    await _db
-        .into(_db.suppliers)
-        .insertOnConflictUpdate(
-          SuppliersCompanion.insert(
-            id: id,
-            name: cleanName,
-            phone: normPhone,
-            taxId: Value(normTaxId),
-            addressJson: Value(cleanAddress?.encodeJson()),
-            isActive: Value(isActive),
-            revision: ack.revision,
-            createdAt: existing?.createdAt ?? nowMs,
-            updatedAt: nowMs,
-            deletedAt: const Value(null),
-          ),
-        );
+    final normName = normalizeArabicForFts(cleanName);
+    await _db.transaction(() async {
+      await _db
+          .into(_db.suppliers)
+          .insertOnConflictUpdate(
+            SuppliersCompanion.insert(
+              id: id,
+              name: cleanName,
+              nameNorm: Value(normName),
+              phone: normPhone,
+              taxId: Value(normTaxId),
+              addressJson: Value(cleanAddress?.encodeJson()),
+              isActive: Value(isActive),
+              revision: ack.revision,
+              createdAt: existing?.createdAt ?? nowMs,
+              updatedAt: nowMs,
+              deletedAt: const Value(null),
+            ),
+          );
+      await _partiesFts.upsertSupplier(
+        supplierId: id,
+        name: cleanName,
+        phone: normPhone,
+      );
+    });
 
     return SavedSupplierResult(supplierId: id, revision: ack.revision);
   }
 
-  Future<Map<String, int>> _readBalanceMap(String partyType) {
+  Future<List<CustomerRow>> _queryCustomersSql({
+    required String trimmedQuery,
+    required bool includeInactive,
+    required int limit,
+  }) async {
+    final activeClause = includeInactive ? '' : 'AND c.is_active = 1';
+    final limitClause = limit > 0 ? 'LIMIT ?' : '';
+
+    if (trimmedQuery.isEmpty) {
+      final variables = <Variable<Object>>[
+        const Variable<String>(kCashCustomerId),
+        if (limit > 0) Variable<int>(limit),
+      ];
+      final rawRows = await _db
+          .customSelect(
+            'SELECT c.* FROM customers c '
+            'WHERE c.deleted_at IS NULL $activeClause '
+            'ORDER BY CASE WHEN c.id = ? THEN 0 ELSE 1 END, c.name ASC '
+            '$limitClause',
+            variables: variables,
+            readsFrom: {_db.customers},
+          )
+          .get();
+      return rawRows
+          .map((r) => _db.customers.map(r.data))
+          .toList(growable: false);
+    }
+
+    final normNameQuery = normalizeArabicForFts(trimmedQuery);
+    final ftsMatchExpr = buildFtsMatchQuery(trimmedQuery);
+    final phoneDigitsQuery = extractSearchPhoneDigits(trimmedQuery);
+
+    final candidateQueries = <String>[];
+    final variables = <Variable<Object>>[];
+
+    if (ftsMatchExpr.isNotEmpty) {
+      candidateQueries.add(
+        'SELECT customer_id AS id FROM customers_fts '
+        'WHERE customers_fts MATCH ?',
+      );
+      variables.add(Variable<String>(ftsMatchExpr));
+    }
+    if (phoneDigitsQuery.isNotEmpty) {
+      final phoneFtsExpr = '"$phoneDigitsQuery"*';
+      if (phoneFtsExpr != ftsMatchExpr) {
+        candidateQueries.add(
+          'SELECT customer_id AS id FROM customers_fts '
+          'WHERE phone MATCH ?',
+        );
+        variables.add(Variable<String>(phoneFtsExpr));
+      }
+      candidateQueries.add(
+        r"SELECT id FROM customers WHERE phone LIKE ? ESCAPE '\'",
+      );
+      variables.add(Variable<String>('%${_escapeSqlLike(phoneDigitsQuery)}%'));
+    }
+    if (normNameQuery.isNotEmpty) {
+      candidateQueries.add(
+        r"SELECT id FROM customers WHERE name_norm LIKE ? ESCAPE '\'",
+      );
+      variables.add(Variable<String>('%${_escapeSqlLike(normNameQuery)}%'));
+    }
+
+    if (candidateQueries.isEmpty) return const <CustomerRow>[];
+
+    variables.add(const Variable<String>(kCashCustomerId));
+    if (limit > 0) variables.add(Variable<int>(limit));
+
+    final rawRows = await _db
+        .customSelect(
+          'SELECT c.* FROM customers c '
+          'WHERE c.deleted_at IS NULL $activeClause '
+          'AND c.id IN (${candidateQueries.join(' UNION ')}) '
+          'ORDER BY CASE WHEN c.id = ? THEN 0 ELSE 1 END, c.name ASC '
+          '$limitClause',
+          variables: variables,
+          readsFrom: {_db.customers, _db.customersFts},
+        )
+        .get();
+    return rawRows
+        .map((r) => _db.customers.map(r.data))
+        .toList(growable: false);
+  }
+
+  Future<List<SupplierRow>> _querySuppliersSql({
+    required String trimmedQuery,
+    required bool includeInactive,
+    required int limit,
+  }) async {
+    final activeClause = includeInactive ? '' : 'AND s.is_active = 1';
+    final limitClause = limit > 0 ? 'LIMIT ?' : '';
+
+    if (trimmedQuery.isEmpty) {
+      final variables = <Variable<Object>>[if (limit > 0) Variable<int>(limit)];
+      final rawRows = await _db
+          .customSelect(
+            'SELECT s.* FROM suppliers s '
+            'WHERE s.deleted_at IS NULL $activeClause '
+            'ORDER BY s.name ASC '
+            '$limitClause',
+            variables: variables,
+            readsFrom: {_db.suppliers},
+          )
+          .get();
+      return rawRows
+          .map((r) => _db.suppliers.map(r.data))
+          .toList(growable: false);
+    }
+
+    final normNameQuery = normalizeArabicForFts(trimmedQuery);
+    final ftsMatchExpr = buildFtsMatchQuery(trimmedQuery);
+    final phoneDigitsQuery = extractSearchPhoneDigits(trimmedQuery);
+
+    final candidateQueries = <String>[];
+    final variables = <Variable<Object>>[];
+
+    if (ftsMatchExpr.isNotEmpty) {
+      candidateQueries.add(
+        'SELECT supplier_id AS id FROM suppliers_fts '
+        'WHERE suppliers_fts MATCH ?',
+      );
+      variables.add(Variable<String>(ftsMatchExpr));
+    }
+    if (phoneDigitsQuery.isNotEmpty) {
+      final phoneFtsExpr = '"$phoneDigitsQuery"*';
+      if (phoneFtsExpr != ftsMatchExpr) {
+        candidateQueries.add(
+          'SELECT supplier_id AS id FROM suppliers_fts '
+          'WHERE phone MATCH ?',
+        );
+        variables.add(Variable<String>(phoneFtsExpr));
+      }
+      candidateQueries.add(
+        r"SELECT id FROM suppliers WHERE phone LIKE ? ESCAPE '\'",
+      );
+      variables.add(Variable<String>('%${_escapeSqlLike(phoneDigitsQuery)}%'));
+    }
+    if (normNameQuery.isNotEmpty) {
+      candidateQueries.add(
+        r"SELECT id FROM suppliers WHERE name_norm LIKE ? ESCAPE '\'",
+      );
+      variables.add(Variable<String>('%${_escapeSqlLike(normNameQuery)}%'));
+    }
+
+    if (candidateQueries.isEmpty) return const <SupplierRow>[];
+
+    if (limit > 0) variables.add(Variable<int>(limit));
+
+    final rawRows = await _db
+        .customSelect(
+          'SELECT s.* FROM suppliers s '
+          'WHERE s.deleted_at IS NULL $activeClause '
+          'AND s.id IN (${candidateQueries.join(' UNION ')}) '
+          'ORDER BY s.name ASC '
+          '$limitClause',
+          variables: variables,
+          readsFrom: {_db.suppliers, _db.suppliersFts},
+        )
+        .get();
+    return rawRows
+        .map((r) => _db.suppliers.map(r.data))
+        .toList(growable: false);
+  }
+
+  Future<Map<String, int>> _readBalanceMap(
+    String partyType, {
+    Set<String>? partyIds,
+  }) {
     final kind = partyType == 'supplier'
         ? PartyKind.supplier
         : PartyKind.customer;
-    return PartyBalanceCalculator(_db).getEffectiveBalanceMap(kind);
+    return PartyBalanceCalculator(_db)
+        .getEffectiveBalanceMap(kind, partyIds: partyIds);
   }
 
-  static bool _matchesPartyQuery({
-    required String name,
-    required String phone,
-    required String normNameQuery,
-    required String phoneDigitsQuery,
-  }) {
-    if (normNameQuery.isNotEmpty) {
-      final normName = normalizeArabicForFts(name);
-      if (normName.contains(normNameQuery)) return true;
-    }
-    if (phoneDigitsQuery.isNotEmpty) {
-      final normPhone = normalizeEgyptianPhone(phone);
-      if (normPhone.contains(phoneDigitsQuery)) return true;
-    }
-    return false;
+  static String _escapeSqlLike(String raw) {
+    return raw
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
   }
 
   static CustomerView _mapCustomer(CustomerRow row, int balancePiastres) {

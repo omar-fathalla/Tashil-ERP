@@ -8,6 +8,10 @@ import 'package:tashil_erp/core/database/sync_state_keys.dart';
 /// re-index once via [ProductsFtsIndex.ensureUpToDate].
 const String productsFtsNormalizationVersion = 'v2';
 
+/// Current `customers_fts` / `suppliers_fts` normalization schema version
+/// (`TAS2-113`).
+const String partiesFtsNormalizationVersion = 'v1';
+
 /// Arabic diacritics (tashkeel), Quranic annotations, dagger alef, and
 /// tatweel/kashida stripped during FTS normalization (`Step 04`).
 final RegExp _arabicDiacriticsAndTatweel = RegExp(
@@ -196,5 +200,324 @@ class ProductsFtsIndex {
     return List<String>.unmodifiable(
       rows.map((r) => r.read<String>('product_id')),
     );
+  }
+}
+
+/// Manages local FTS5 virtual tables (`customers_fts`, `suppliers_fts`) and
+/// normalized `name_norm` columns on `customers` / `suppliers` (`TAS2-113`).
+class PartiesFtsIndex {
+  const new(this._db);
+
+  final AppDatabase _db;
+
+  /// Normalizes a party phone string to digits-only Egyptian form for FTS5
+  /// indexing without depending on UI/feature packages.
+  static String normalizePhoneForIndex(String raw) {
+    final ascii = normalizeArabicForFts(raw);
+    if (ascii.isEmpty) return '';
+    final stripped = ascii.replaceAll(RegExp(r'[\s\-().+]'), '');
+    if (stripped.isEmpty) return '';
+    if (!RegExp(r'^\d+$').hasMatch(stripped)) return stripped;
+    if (stripped.startsWith('00201') && stripped.length == 14) {
+      return '0${stripped.substring(4)}';
+    }
+    if (stripped.startsWith('002001') && stripped.length == 15) {
+      return stripped.substring(4);
+    }
+    if (stripped.startsWith('201') && stripped.length == 12) {
+      return '0${stripped.substring(2)}';
+    }
+    if (stripped.startsWith('2001') && stripped.length == 13) {
+      return stripped.substring(2);
+    }
+    if (RegExp(r'^1[0125]\d{8}$').hasMatch(stripped)) {
+      return '0$stripped';
+    }
+    if (stripped.startsWith('0020') &&
+        stripped.length >= 12 &&
+        stripped.length <= 13) {
+      return '0${stripped.substring(4)}';
+    }
+    if (stripped.startsWith('20') &&
+        !stripped.startsWith('201') &&
+        stripped.length >= 10 &&
+        stripped.length <= 11) {
+      return '0${stripped.substring(2)}';
+    }
+    return stripped;
+  }
+
+  /// Indexes or replaces one customer entry in `customers_fts`.
+  Future<void> upsertCustomer({
+    required String customerId,
+    required String name,
+    required String phone,
+  }) async {
+    await _db.transaction(() async {
+      await _db.customStatement(
+        'DELETE FROM customers_fts WHERE customer_id = ?',
+        [customerId],
+      );
+      await _db.customInsert(
+        'INSERT INTO customers_fts (customer_id, name_norm, phone) '
+        'VALUES (?, ?, ?)',
+        variables: [
+          Variable<String>(customerId),
+          Variable<String>(normalizeArabicForFts(name)),
+          Variable<String>(normalizePhoneForIndex(phone)),
+        ],
+      );
+    });
+  }
+
+  /// Removes a customer from `customers_fts` (e.g. on tombstone).
+  Future<void> removeCustomer(String customerId) async {
+    await _db.customStatement(
+      'DELETE FROM customers_fts WHERE customer_id = ?',
+      [customerId],
+    );
+  }
+
+  /// Indexes or replaces one supplier entry in `suppliers_fts`.
+  Future<void> upsertSupplier({
+    required String supplierId,
+    required String name,
+    required String phone,
+  }) async {
+    await _db.transaction(() async {
+      await _db.customStatement(
+        'DELETE FROM suppliers_fts WHERE supplier_id = ?',
+        [supplierId],
+      );
+      await _db.customInsert(
+        'INSERT INTO suppliers_fts (supplier_id, name_norm, phone) '
+        'VALUES (?, ?, ?)',
+        variables: [
+          Variable<String>(supplierId),
+          Variable<String>(normalizeArabicForFts(name)),
+          Variable<String>(normalizePhoneForIndex(phone)),
+        ],
+      );
+    });
+  }
+
+  /// Removes a supplier from `suppliers_fts` (e.g. on tombstone).
+  Future<void> removeSupplier(String supplierId) async {
+    await _db.customStatement(
+      'DELETE FROM suppliers_fts WHERE supplier_id = ?',
+      [supplierId],
+    );
+  }
+
+  /// Backfills `customers.name_norm` and rebuilds `customers_fts` from all
+  /// non-deleted `customers` rows.
+  Future<int> rebuildCustomers() {
+    return _db.transaction(() async {
+      await _db.customStatement('DELETE FROM customers_fts');
+      final rows = await _db
+          .customSelect(
+            'SELECT id, name, phone, name_norm '
+            'FROM customers WHERE deleted_at IS NULL',
+          )
+          .get();
+      for (final row in rows) {
+        final id = row.read<String>('id');
+        final name = row.read<String>('name');
+        final phone = row.read<String>('phone');
+        final normName = normalizeArabicForFts(name);
+        if (row.read<String>('name_norm') != normName) {
+          await _db.customUpdate(
+            'UPDATE customers SET name_norm = ? WHERE id = ?',
+            variables: [Variable<String>(normName), Variable<String>(id)],
+            updates: {_db.customers},
+          );
+        }
+        await _db.customInsert(
+          'INSERT INTO customers_fts (customer_id, name_norm, phone) '
+          'VALUES (?, ?, ?)',
+          variables: [
+            Variable<String>(id),
+            Variable<String>(normName),
+            Variable<String>(normalizePhoneForIndex(phone)),
+          ],
+        );
+      }
+      return rows.length;
+    });
+  }
+
+  /// Backfills `suppliers.name_norm` and rebuilds `suppliers_fts` from all
+  /// non-deleted `suppliers` rows.
+  Future<int> rebuildSuppliers() {
+    return _db.transaction(() async {
+      await _db.customStatement('DELETE FROM suppliers_fts');
+      final rows = await _db
+          .customSelect(
+            'SELECT id, name, phone, name_norm '
+            'FROM suppliers WHERE deleted_at IS NULL',
+          )
+          .get();
+      for (final row in rows) {
+        final id = row.read<String>('id');
+        final name = row.read<String>('name');
+        final phone = row.read<String>('phone');
+        final normName = normalizeArabicForFts(name);
+        if (row.read<String>('name_norm') != normName) {
+          await _db.customUpdate(
+            'UPDATE suppliers SET name_norm = ? WHERE id = ?',
+            variables: [Variable<String>(normName), Variable<String>(id)],
+            updates: {_db.suppliers},
+          );
+        }
+        await _db.customInsert(
+          'INSERT INTO suppliers_fts (supplier_id, name_norm, phone) '
+          'VALUES (?, ?, ?)',
+          variables: [
+            Variable<String>(id),
+            Variable<String>(normName),
+            Variable<String>(normalizePhoneForIndex(phone)),
+          ],
+        );
+      }
+      return rows.length;
+    });
+  }
+
+  /// Backfills `name_norm` and rebuilds both `customers_fts` and
+  /// `suppliers_fts` atomically.
+  Future<int> rebuildAll() {
+    return _db.transaction(() async {
+      final c = await rebuildCustomers();
+      final s = await rebuildSuppliers();
+      return c + s;
+    });
+  }
+
+  /// Ensures `customers_fts` and `suppliers_fts` match
+  /// [partiesFtsNormalizationVersion], rebuilding once on upgrade.
+  Future<bool> ensureUpToDate({DateTime Function()? now}) async {
+    final current =
+        await (_db.select(_db.syncState)
+              ..where((t) => t.key.equals(SyncStateKeys.partiesFtsVersion)))
+            .getSingleOrNull();
+    if (current?.value == partiesFtsNormalizationVersion) {
+      return false;
+    }
+
+    final clock = now ?? DateTime.now;
+    await _db.transaction(() async {
+      await rebuildAll();
+      await _db
+          .into(_db.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion.insert(
+              key: SyncStateKeys.partiesFtsVersion,
+              value: partiesFtsNormalizationVersion,
+              updatedAt: clock().toUtc().millisecondsSinceEpoch,
+            ),
+          );
+    });
+    return true;
+  }
+
+  /// Lazily backfills any `customers` rows whose `name_norm` is still blank
+  /// (e.g. direct raw inserts in tests or fixtures).
+  ///
+  /// Uses `idx_customers_name_norm` so it returns in <0.1ms when all rows are
+  /// already indexed.
+  Future<int> syncMissingCustomerIndexRows() async {
+    var totalUpdated = 0;
+    while (true) {
+      final missing = await _db
+          .customSelect(
+            'SELECT id, name, phone FROM customers '
+            "WHERE deleted_at IS NULL AND name_norm = '' AND trim(name) != '' "
+            'LIMIT 500',
+          )
+          .get();
+      if (missing.isEmpty) break;
+
+      var updatedInBatch = 0;
+      await _db.transaction(() async {
+        for (final row in missing) {
+          final id = row.read<String>('id');
+          final name = row.read<String>('name');
+          final phone = row.read<String>('phone');
+          final normName = normalizeArabicForFts(name);
+          if (normName.isEmpty) continue;
+          updatedInBatch++;
+          await _db.customUpdate(
+            'UPDATE customers SET name_norm = ? WHERE id = ?',
+            variables: [Variable<String>(normName), Variable<String>(id)],
+          );
+          await _db.customStatement(
+            'DELETE FROM customers_fts WHERE customer_id = ?',
+            [id],
+          );
+          await _db.customInsert(
+            'INSERT INTO customers_fts (customer_id, name_norm, phone) '
+            'VALUES (?, ?, ?)',
+            variables: [
+              Variable<String>(id),
+              Variable<String>(normName),
+              Variable<String>(normalizePhoneForIndex(phone)),
+            ],
+          );
+        }
+      });
+      totalUpdated += updatedInBatch;
+      if (updatedInBatch == 0) break;
+    }
+    return totalUpdated;
+  }
+
+  /// Lazily backfills any `suppliers` rows whose `name_norm` is still blank.
+  ///
+  /// Uses `idx_suppliers_name_norm` so it returns in <0.1ms when all rows are
+  /// already indexed.
+  Future<int> syncMissingSupplierIndexRows() async {
+    var totalUpdated = 0;
+    while (true) {
+      final missing = await _db
+          .customSelect(
+            'SELECT id, name, phone FROM suppliers '
+            "WHERE deleted_at IS NULL AND name_norm = '' AND trim(name) != '' "
+            'LIMIT 500',
+          )
+          .get();
+      if (missing.isEmpty) break;
+
+      var updatedInBatch = 0;
+      await _db.transaction(() async {
+        for (final row in missing) {
+          final id = row.read<String>('id');
+          final name = row.read<String>('name');
+          final phone = row.read<String>('phone');
+          final normName = normalizeArabicForFts(name);
+          if (normName.isEmpty) continue;
+          updatedInBatch++;
+          await _db.customUpdate(
+            'UPDATE suppliers SET name_norm = ? WHERE id = ?',
+            variables: [Variable<String>(normName), Variable<String>(id)],
+          );
+          await _db.customStatement(
+            'DELETE FROM suppliers_fts WHERE supplier_id = ?',
+            [id],
+          );
+          await _db.customInsert(
+            'INSERT INTO suppliers_fts (supplier_id, name_norm, phone) '
+            'VALUES (?, ?, ?)',
+            variables: [
+              Variable<String>(id),
+              Variable<String>(normName),
+              Variable<String>(normalizePhoneForIndex(phone)),
+            ],
+          );
+        }
+      });
+      totalUpdated += updatedInBatch;
+      if (updatedInBatch == 0) break;
+    }
+    return totalUpdated;
   }
 }

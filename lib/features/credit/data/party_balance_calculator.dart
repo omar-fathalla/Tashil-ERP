@@ -66,10 +66,27 @@ class PartyBalanceCalculator {
     return baseBalance + delta;
   }
 
-  /// Returns a map `partyId -> effectiveBalancePiastres` for all customers or
+  /// Returns a map `partyId -> effectiveBalancePiastres` for customers or
   /// suppliers that have either a cached `party_balances` row or unprojected
   /// local credit documents.
-  Future<Map<String, int>> getEffectiveBalanceMap(PartyKind kind) async {
+  ///
+  /// When [partyIds] is provided, queries are strictly scoped to those IDs
+  /// (chunked to stay well under SQLite's bind-parameter limit), avoiding
+  /// full-table balance scans during keystroke search (`TAS2-113`).
+  Future<Map<String, int>> getEffectiveBalanceMap(
+    PartyKind kind, {
+    Set<String>? partyIds,
+  }) async {
+    if (partyIds != null) {
+      final scoped = kind == PartyKind.customer
+          ? partyIds
+                .where((id) => id != kCashCustomerId)
+                .toList(growable: false)
+          : partyIds.toList(growable: false);
+      if (scoped.isEmpty) return const <String, int>{};
+      return await _getEffectiveBalanceMapForIds(kind, scoped);
+    }
+
     final cachedRows = await (_db.select(
       _db.partyBalances,
     )..where((t) => t.partyType.equals(kind.name))).get();
@@ -226,6 +243,175 @@ class PartyBalanceCalculator {
           (balances[sid] ?? 0) + (isVoid ? -row.amount : row.amount);
     }
 
+    return balances;
+  }
+
+  Future<Map<String, int>> _getEffectiveBalanceMapForIds(
+    PartyKind kind,
+    List<String> partyIds,
+  ) async {
+    const chunkSize = 400;
+    final balances = <String, int>{};
+    final appliedSeqByParty = <String, int>{};
+
+    for (var start = 0; start < partyIds.length; start += chunkSize) {
+      final end = (start + chunkSize).clamp(0, partyIds.length);
+      final chunk = partyIds.sublist(start, end);
+
+      final cachedRows =
+          await (_db.select(_db.partyBalances)..where(
+                (t) => t.partyType.equals(kind.name) & t.partyId.isIn(chunk),
+              ))
+              .get();
+      for (final row in cachedRows) {
+        balances[row.partyId] = row.balance;
+        appliedSeqByParty[row.partyId] = row.appliedSeq;
+      }
+
+      if (kind == PartyKind.customer) {
+        final saleRows =
+            await (_db.select(_db.sales)..where(
+                  (t) =>
+                      t.customerId.isIn(chunk) &
+                      t.syncStatus.isNotIn(_excludedSyncStatuses),
+                ))
+                .get();
+        for (final row in saleRows) {
+          final cid = row.customerId;
+          if (cid == null || cid.isEmpty || cid == kCashCustomerId) continue;
+          final cutoff = appliedSeqByParty[cid] ?? 0;
+          if (row.deviceSeq <= cutoff) continue;
+          final creditPaid = extractCreditAmountFromPaymentsJson(
+            row.paymentsJson,
+          );
+          if (creditPaid > 0) {
+            balances[cid] = (balances[cid] ?? 0) + creditPaid;
+          }
+        }
+
+        final returnRows =
+            await (_db.select(_db.saleReturns)..where(
+                  (t) =>
+                      t.customerId.isIn(chunk) &
+                      t.syncStatus.isNotIn(_excludedSyncStatuses),
+                ))
+                .get();
+        for (final row in returnRows) {
+          final cid = row.customerId;
+          if (cid == null || cid.isEmpty || cid == kCashCustomerId) continue;
+          final cutoff = appliedSeqByParty[cid] ?? 0;
+          if (row.deviceSeq <= cutoff) continue;
+          final creditRefund = extractCreditAmountFromRefundsJson(
+            row.refundsJson,
+            refundMethod: row.refundMethod,
+            total: row.total,
+          );
+          if (creditRefund > 0) {
+            balances[cid] = (balances[cid] ?? 0) - creditRefund;
+          }
+        }
+
+        final voucherRows =
+            await (_db.select(_db.vouchers)..where(
+                  (t) =>
+                      t.kind.equals('receipt') &
+                      t.customerId.isIn(chunk) &
+                      t.syncStatus.isNotIn(_excludedSyncStatuses),
+                ))
+                .get();
+        for (final row in voucherRows) {
+          final cid = row.customerId;
+          if (cid == null || cid.isEmpty || cid == kCashCustomerId) continue;
+          final cutoff = appliedSeqByParty[cid] ?? 0;
+          if (row.deviceSeq <= cutoff || row.amount <= 0) continue;
+          final isVoid =
+              row.voidOfId != null && row.voidOfId!.trim().isNotEmpty;
+          balances[cid] =
+              (balances[cid] ?? 0) + (isVoid ? row.amount : -row.amount);
+        }
+        continue;
+      }
+
+      final purchaseRows =
+          await (_db.select(_db.purchases)..where(
+                (t) =>
+                    t.supplierId.isIn(chunk) &
+                    t.paymentMethod.equals('credit') &
+                    t.syncStatus.isNotIn(_excludedSyncStatuses),
+              ))
+              .get();
+      for (final row in purchaseRows) {
+        final sid = row.supplierId;
+        if (sid == null || sid.isEmpty) continue;
+        final cutoff = appliedSeqByParty[sid] ?? 0;
+        if (row.deviceSeq <= cutoff) continue;
+        if (row.total > 0) {
+          balances[sid] = (balances[sid] ?? 0) - row.total;
+        }
+      }
+
+      final returnRows =
+          await (_db.select(_db.purchaseReturns)..where(
+                (t) =>
+                    t.supplierId.isIn(chunk) &
+                    t.paymentMethod.equals('credit') &
+                    t.syncStatus.isNotIn(_excludedSyncStatuses),
+              ))
+              .get();
+      for (final row in returnRows) {
+        final sid = row.supplierId;
+        if (sid == null || sid.isEmpty) continue;
+        final cutoff = appliedSeqByParty[sid] ?? 0;
+        if (row.deviceSeq <= cutoff) continue;
+        if (row.total > 0) {
+          balances[sid] = (balances[sid] ?? 0) + row.total;
+        }
+      }
+
+      final voidQuery =
+          _db.select(_db.purchaseVoids).join([
+            innerJoin(
+              _db.purchases,
+              _db.purchases.id.equalsExp(_db.purchaseVoids.purchaseId),
+            ),
+          ])..where(
+            _db.purchaseVoids.supplierId.isIn(chunk) &
+                _db.purchases.paymentMethod.equals('credit') &
+                _db.purchaseVoids.syncStatus.isNotIn(_excludedSyncStatuses),
+          );
+      for (final joined in await voidQuery.get()) {
+        final row = joined.readTable(_db.purchaseVoids);
+        final sid = row.supplierId;
+        if (sid == null || sid.isEmpty) continue;
+        final cutoff = appliedSeqByParty[sid] ?? 0;
+        if (row.deviceSeq <= cutoff) continue;
+        if (row.total > 0) {
+          balances[sid] = (balances[sid] ?? 0) + row.total;
+        }
+      }
+
+      final voucherRows =
+          await (_db.select(_db.vouchers)..where(
+                (t) =>
+                    t.kind.equals('payment') &
+                    t.supplierId.isIn(chunk) &
+                    t.syncStatus.isNotIn(_excludedSyncStatuses),
+              ))
+              .get();
+      for (final row in voucherRows) {
+        final sid = row.supplierId;
+        if (sid == null || sid.isEmpty) continue;
+        final cutoff = appliedSeqByParty[sid] ?? 0;
+        if (row.deviceSeq <= cutoff || row.amount <= 0) continue;
+        final isVoid = row.voidOfId != null && row.voidOfId!.trim().isNotEmpty;
+        balances[sid] =
+            (balances[sid] ?? 0) + (isVoid ? -row.amount : row.amount);
+      }
+    }
+
+    if (kind == PartyKind.customer) {
+      balances.remove(kCashCustomerId);
+    }
     return balances;
   }
 
