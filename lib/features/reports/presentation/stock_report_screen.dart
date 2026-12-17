@@ -6,6 +6,7 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/features/reports/domain/stock_report_models.dart';
 import 'package:tashil_erp/features/reports/presentation/stock_report_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/widgets/report_branch_filter_bar.dart';
 
 /// Offline-first Stock Valuation, Shortages & Stagnant Stock report screen
 /// optimized for SUNMI V3 (`360×780` dp portrait, RTL, `TAS2-27`).
@@ -22,6 +23,7 @@ class StockReportScreen extends ConsumerStatefulWidget {
 class _StockReportScreenState extends ConsumerState<StockReportScreen> {
   StockReportFilter _filter = StockReportFilter.all;
   String? _selectedCategoryId;
+  String? _selectedBranchId;
 
   static String _formatItemQty(StockReportItem item) =>
       '${_formatQtyMilli(item.quantityMilli, item.unitDecimals)} '
@@ -76,7 +78,8 @@ class _StockReportScreenState extends ConsumerState<StockReportScreen> {
       );
     }
 
-    final branchId = ref.watch(activeStockReportBranchIdProvider);
+    final defaultBranchId = ref.watch(activeStockReportBranchIdProvider);
+    final branchId = _selectedBranchId ?? defaultBranchId;
     final reportAsync = ref.watch(
       stockReportProvider((branchId: branchId, asOfMs: widget.asOfMsOverride)),
     );
@@ -104,6 +107,11 @@ class _StockReportScreenState extends ConsumerState<StockReportScreen> {
             key: const Key('stock_report_list'),
             padding: const EdgeInsets.all(TashilSpacing.page),
             children: [
+              ReportBranchFilterBar(
+                selectedBranchId: branchId,
+                onBranchSelected: (bid) =>
+                    setState(() => _selectedBranchId = bid),
+              ),
               _ValuationHeroCard(report: report, showCost: canViewCost),
               const SizedBox(height: TashilSpacing.sm),
               Card(

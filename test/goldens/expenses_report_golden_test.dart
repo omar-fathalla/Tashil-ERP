@@ -12,6 +12,8 @@ import 'package:tashil_erp/features/expenses/domain/expenses_report_models.dart'
 import 'package:tashil_erp/features/expenses/presentation/expense_categories_screen.dart';
 import 'package:tashil_erp/features/expenses/presentation/expenses_provider.dart';
 import 'package:tashil_erp/features/expenses/presentation/expenses_report_screen.dart';
+import 'package:tashil_erp/features/inventory/domain/stock_transfer_models.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_transfers_provider.dart';
 
 import 'harness.dart';
 
@@ -183,6 +185,9 @@ void main() {
                     ),
                   ),
                   canViewExpensesProvider.overrideWithValue(true),
+                  activeCompanyBranchesProvider.overrideWith(
+                    (_) => Stream.value(const <BranchOption>[]),
+                  ),
                   allExpenseCategoriesProvider.overrideWith(
                     (_) => Stream.value(categories),
                   ),
@@ -202,6 +207,9 @@ void main() {
                 overrides: [
                   enabledModulesProvider.overrideWithValue(AppModule.all),
                   canViewExpensesProvider.overrideWithValue(true),
+                  activeCompanyBranchesProvider.overrideWith(
+                    (_) => Stream.value(const <BranchOption>[]),
+                  ),
                   canCreateExpensesProvider.overrideWithValue(true),
                   allExpenseCategoriesProvider.overrideWith(
                     (_) => Stream.value(categories),

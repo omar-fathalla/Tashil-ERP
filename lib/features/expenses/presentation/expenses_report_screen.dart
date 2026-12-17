@@ -12,6 +12,7 @@ import 'package:tashil_erp/features/expenses/domain/expense_models.dart';
 import 'package:tashil_erp/features/expenses/domain/expenses_report_models.dart';
 import 'package:tashil_erp/features/expenses/presentation/expenses_provider.dart';
 import 'package:tashil_erp/features/reports/domain/daily_sales_report_models.dart';
+import 'package:tashil_erp/features/reports/presentation/widgets/report_branch_filter_bar.dart';
 
 enum _ExpenseRangePreset { today, yesterday, last7Days, custom }
 
@@ -33,6 +34,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen> {
   late String _fromBusinessDay;
   late String _toBusinessDay;
   String? _selectedCategoryId;
+  String? _selectedBranchId;
 
   @override
   void initState() {
@@ -126,9 +128,10 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen> {
       );
     }
 
-    final branchId = ref.watch(
+    final defaultBranchId = ref.watch(
       deviceActivationProvider.select((s) => s.identity?.branchId ?? ''),
     );
+    final branchId = _selectedBranchId ?? defaultBranchId;
     final categories =
         ref.watch(allExpenseCategoriesProvider).value ??
         const <ExpenseCategoryView>[];
@@ -151,6 +154,10 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen> {
         key: const Key('expenses_report_list'),
         padding: const EdgeInsets.all(TashilSpacing.page),
         children: [
+          ReportBranchFilterBar(
+            selectedBranchId: branchId,
+            onBranchSelected: (bid) => setState(() => _selectedBranchId = bid),
+          ),
           Card(
             margin: EdgeInsets.zero,
             child: Padding(

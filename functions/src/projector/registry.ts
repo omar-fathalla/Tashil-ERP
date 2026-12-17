@@ -270,6 +270,7 @@ function mapLineMovements(
     qtyField?: "quantityMilli" | "diffMilli";
     requireRestockTrue?: boolean;
     updatesWeightedCost?: boolean;
+    allowZeroQty?: boolean;
   }
 ): DerivedStockMovement[] {
   const lines = extractLinesArray(ctx.data);
@@ -345,6 +346,9 @@ function mapLineMovements(
       }
       signedQty = baseQty;
     } else {
+      if (baseQty === 0 && options.allowZeroQty) {
+        continue; // Zero-received transfer line recorded as full shortage without a movement.
+      }
       if (baseQty <= 0) {
         throw new PermanentProjectionError(
           `Line ${lineNo} quantityMilli must be > 0 (got ${baseQty}).`
@@ -471,6 +475,7 @@ function createDefaultRegistry(): Map<string, CollectionProjectorMapper> {
       sourceType: "TRANSFER_IN",
       branchField: "toBranchId",
       sign: 1,
+      allowZeroQty: true,
     })
   );
   map.set("stockCounts", (ctx) =>

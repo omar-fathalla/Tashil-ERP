@@ -55,6 +55,8 @@ void main() {
           'stock_waste',
           'stock_count_drafts',
           'stock_alerts',
+          'stock_transfers',
+          'transfer_receipts',
           'purchases',
           'purchase_drafts',
           'purchase_voids',
@@ -78,7 +80,7 @@ void main() {
           'suppliers_fts',
         }),
       );
-      expect(db.schemaVersion, 17);
+      expect(db.schemaVersion, 18);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '
@@ -192,6 +194,8 @@ void main() {
         db.openingBalances,
         db.stockCounts,
         db.stockWaste,
+        db.stockTransfers,
+        db.transferReceipts,
         db.sales,
         db.saleReturns,
         db.vouchers,

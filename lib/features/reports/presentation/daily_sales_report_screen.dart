@@ -13,6 +13,7 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/providers.dart';
 import 'package:tashil_erp/features/reports/domain/daily_sales_report_models.dart';
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/widgets/report_branch_filter_bar.dart';
 
 enum _RangePreset { today, yesterday, last7Days, custom }
 
@@ -42,6 +43,7 @@ class _DailySalesReportScreenState
   _RangePreset _preset = _RangePreset.today;
   late String _fromBusinessDay;
   late String _toBusinessDay;
+  String? _selectedBranchId;
   bool _printing = false;
 
   DateTime _todayCairoDate() {
@@ -203,8 +205,9 @@ class _DailySalesReportScreenState
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final activation = ref.watch(deviceActivationProvider);
-    final branchId =
+    final defaultBranchId =
         widget.branchIdOverride ?? activation.identity?.branchId ?? '';
+    final branchId = _selectedBranchId ?? defaultBranchId;
     final canViewSales = ref.watch(canViewSalesReportsProvider);
     final canViewProfit = ref.watch(canViewProfitReportsProvider);
 
@@ -250,6 +253,11 @@ class _DailySalesReportScreenState
               key: const Key('daily_sales_report_list'),
               padding: const EdgeInsets.all(TashilSpacing.page),
               children: [
+                ReportBranchFilterBar(
+                  selectedBranchId: branchId,
+                  onBranchSelected: (bid) =>
+                      setState(() => _selectedBranchId = bid),
+                ),
                 // 1) Date range controls (1-2 word single-line labels)
                 Card(
                   child: Padding(

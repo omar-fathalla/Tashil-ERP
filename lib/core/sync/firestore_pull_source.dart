@@ -59,6 +59,16 @@ class FirestoreSyncPullSource implements SyncPullSource {
       );
     }
 
+    if (spec.queryMode == PullQueryMode.transferDualQuery) {
+      return await _fetchTransferDualQuery(
+        colRef: colRef,
+        branchId: branchId,
+        windowTs: windowTs,
+        pageAfterCursor: pageAfterCursor,
+        pageSize: pageSize,
+      );
+    }
+
     Query<Map<String, dynamic>> query = colRef;
     if (spec.queryMode == PullQueryMode.branchScopedCollection) {
       query = query.where('branchId', isEqualTo: branchId);
@@ -138,6 +148,58 @@ class FirestoreSyncPullSource implements SyncPullSource {
     return mergeMembersDualPages(
       branchDocs: branchDocs,
       allBranchesDocs: allBranchesDocs,
+      pageSize: pageSize,
+      pageAfterCursor: pageAfterCursor,
+    );
+  }
+
+  /// Executes the two bounded, ordered list queries required by
+  /// `firestore.rules` lines 529–547 so devices read transfers where their
+  /// branch is either `fromBranchId` or `toBranchId`, then merges both
+  /// `pageSize + 1` slices cleanly by `(updatedAtMs, id)` (`TAS2-41`).
+  Future<PullPage> _fetchTransferDualQuery({
+    required CollectionReference<Map<String, dynamic>> colRef,
+    required String branchId,
+    required Timestamp windowTs,
+    required PullCursor? pageAfterCursor,
+    required int pageSize,
+  }) async {
+    var fromQuery = colRef
+        .where('fromBranchId', isEqualTo: branchId)
+        .where('updatedAt', isGreaterThanOrEqualTo: windowTs)
+        .orderBy('updatedAt')
+        .orderBy(FieldPath.documentId);
+
+    var toQuery = colRef
+        .where('toBranchId', isEqualTo: branchId)
+        .where('updatedAt', isGreaterThanOrEqualTo: windowTs)
+        .orderBy('updatedAt')
+        .orderBy(FieldPath.documentId);
+
+    if (pageAfterCursor != null && !pageAfterCursor.isInitial) {
+      final cursorValues = <Object>[
+        Timestamp.fromMillisecondsSinceEpoch(pageAfterCursor.updatedAtMs),
+        pageAfterCursor.docId,
+      ];
+      fromQuery = fromQuery.startAfter(cursorValues);
+      toQuery = toQuery.startAfter(cursorValues);
+    }
+
+    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
+      fromQuery.limit(pageSize + 1).get(),
+      toQuery.limit(pageSize + 1).get(),
+    ]);
+
+    final fromDocs = results[0].docs
+        .map((doc) => parseDocumentMap(doc.id, doc.data()))
+        .toList(growable: false);
+    final toDocs = results[1].docs
+        .map((doc) => parseDocumentMap(doc.id, doc.data()))
+        .toList(growable: false);
+
+    return mergeMembersDualPages(
+      branchDocs: fromDocs,
+      allBranchesDocs: toDocs,
       pageSize: pageSize,
       pageAfterCursor: pageAfterCursor,
     );

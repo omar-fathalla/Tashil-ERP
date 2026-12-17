@@ -9,6 +9,7 @@ import 'package:tashil_erp/features/reports/domain/best_sellers_models.dart';
 import 'package:tashil_erp/features/reports/domain/stock_report_models.dart'
     show kUncategorizedKey;
 import 'package:tashil_erp/features/reports/presentation/best_sellers_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/widgets/report_branch_filter_bar.dart';
 
 enum _RangePreset {
   today(1, 'اليوم'),
@@ -37,6 +38,7 @@ class _BestSellersScreenState extends ConsumerState<BestSellersScreen> {
   _RangePreset _preset = _RangePreset.month;
   BestSellersSortBy _sortBy = BestSellersSortBy.quantity;
   String? _selectedCategoryId;
+  String? _selectedBranchId;
 
   ({String fromDay, String toDay}) _computeRange() {
     final nowUtc = (widget.asOfDateOverride ?? DateTime.now()).toUtc();
@@ -102,7 +104,8 @@ class _BestSellersScreenState extends ConsumerState<BestSellersScreen> {
     final effectiveSort = !canViewProfit && _sortBy == BestSellersSortBy.profit
         ? BestSellersSortBy.revenue
         : _sortBy;
-    final branchId = ref.watch(activeBestSellersBranchIdProvider);
+    final defaultBranchId = ref.watch(activeBestSellersBranchIdProvider);
+    final branchId = _selectedBranchId ?? defaultBranchId;
     final range = _computeRange();
     final reportAsync = ref.watch(
       bestSellersReportProvider((
@@ -135,6 +138,11 @@ class _BestSellersScreenState extends ConsumerState<BestSellersScreen> {
             key: const Key('best_sellers_list'),
             padding: const EdgeInsets.all(TashilSpacing.page),
             children: [
+              ReportBranchFilterBar(
+                selectedBranchId: branchId,
+                onBranchSelected: (bid) =>
+                    setState(() => _selectedBranchId = bid),
+              ),
               _SummaryHeroCard(report: report, showProfit: canViewProfit),
               const SizedBox(height: TashilSpacing.sm),
               Card(

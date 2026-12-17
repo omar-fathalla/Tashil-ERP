@@ -12,6 +12,12 @@ import { getEnabledCompanyModules } from "../core/claims";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
 import { HASH_VERSION, SERVER_ONLY_FIELDS } from "../core/canonicalJson";
 import {
+  authorizeStockTransferActor,
+  validateStockTransferPayload,
+  validateTransferReceiptAgainstSource,
+  validateTransferReceiptPayload,
+} from "../core/stockTransfers";
+import {
   authorizeInventoryDocumentActor,
   isInventoryDocumentCollection,
   validateInventoryDocumentPayload,
@@ -295,6 +301,10 @@ export const syncPush = onCall(
               data: Record<string, unknown>;
             } | null = null;
             let expenseVoidLockToWrite: {
+              ref: FirebaseFirestore.DocumentReference;
+              data: Record<string, unknown>;
+            } | null = null;
+            let transferReceiptLockToWrite: {
               ref: FirebaseFirestore.DocumentReference;
               data: Record<string, unknown>;
             } | null = null;
@@ -1731,6 +1741,184 @@ export const syncPush = onCall(
                     reason: checked.reason,
                   };
                 }
+              } else if (item.collection === "stockTransfers") {
+                const checked = validateStockTransferPayload(cleanPayload, {
+                  deviceBranchId: claims.branchId,
+                });
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
+
+                const [actorMemberSnap, toBranchSnap] = await Promise.all([
+                  tx.get(
+                    db.doc(
+                      `companies/${claims.companyId}/members/${checked.createdBy}`
+                    )
+                  ),
+                  tx.get(
+                    db.doc(
+                      `companies/${claims.companyId}/branches/${checked.toBranchId}`
+                    )
+                  ),
+                ]);
+                const actorMemberData = actorMemberSnap.exists
+                  ? (actorMemberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const actorRoleId =
+                  typeof actorMemberData?.roleId === "string"
+                    ? actorMemberData.roleId.trim()
+                    : "";
+                const actorRoleSnap =
+                  actorMemberSnap.exists &&
+                  actorRoleId &&
+                  actorRoleId !== "owner"
+                    ? await tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${actorRoleId}`
+                        )
+                      )
+                    : null;
+                const transferAuthz = authorizeStockTransferActor({
+                  actor: {
+                    memberExists: actorMemberSnap.exists,
+                    memberData: actorMemberData,
+                    roleExists: actorRoleSnap?.exists ?? false,
+                    roleData: actorRoleSnap?.exists
+                      ? (actorRoleSnap.data() as Record<string, unknown>)
+                      : undefined,
+                  },
+                  branchId: checked.fromBranchId,
+                  enabledModules: enabledModulesList,
+                });
+                if (!transferAuthz.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: transferAuthz.reason,
+                  };
+                }
+
+                const toBranchData = toBranchSnap.exists
+                  ? (toBranchSnap.data() as Record<string, unknown>)
+                  : undefined;
+                if (
+                  !toBranchSnap.exists ||
+                  !toBranchData ||
+                  toBranchData.isActive === false ||
+                  (toBranchData.deletedAt !== null &&
+                    toBranchData.deletedAt !== undefined)
+                ) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: "destination_branch_not_found",
+                  };
+                }
+              } else if (item.collection === "transferReceipts") {
+                const checked = validateTransferReceiptPayload(cleanPayload, {
+                  deviceBranchId: claims.branchId,
+                });
+                if (!checked.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: checked.reason,
+                  };
+                }
+
+                const receiptLockRef = db.doc(
+                  `companies/${claims.companyId}/transferReceiptLocks/${checked.transferId}`
+                );
+                const [actorMemberSnap, sourceTransferSnap, receiptLockSnap] =
+                  await Promise.all([
+                    tx.get(
+                      db.doc(
+                        `companies/${claims.companyId}/members/${checked.createdBy}`
+                      )
+                    ),
+                    tx.get(
+                      db.doc(
+                        `companies/${claims.companyId}/stockTransfers/${checked.transferId}`
+                      )
+                    ),
+                    tx.get(receiptLockRef),
+                  ]);
+                const actorMemberData = actorMemberSnap.exists
+                  ? (actorMemberSnap.data() as Record<string, unknown>)
+                  : undefined;
+                const actorRoleId =
+                  typeof actorMemberData?.roleId === "string"
+                    ? actorMemberData.roleId.trim()
+                    : "";
+                const actorRoleSnap =
+                  actorMemberSnap.exists &&
+                  actorRoleId &&
+                  actorRoleId !== "owner"
+                    ? await tx.get(
+                        db.doc(
+                          `companies/${claims.companyId}/roles/${actorRoleId}`
+                        )
+                      )
+                    : null;
+                const receiptAuthz = authorizeStockTransferActor({
+                  actor: {
+                    memberExists: actorMemberSnap.exists,
+                    memberData: actorMemberData,
+                    roleExists: actorRoleSnap?.exists ?? false,
+                    roleData: actorRoleSnap?.exists
+                      ? (actorRoleSnap.data() as Record<string, unknown>)
+                      : undefined,
+                  },
+                  branchId: checked.toBranchId,
+                  enabledModules: enabledModulesList,
+                });
+                if (!receiptAuthz.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: receiptAuthz.reason,
+                  };
+                }
+
+                const sourceCheck = validateTransferReceiptAgainstSource({
+                  receiptDocId: item.docId,
+                  fromBranchId: checked.fromBranchId,
+                  toBranchId: checked.toBranchId,
+                  lines: checked.lines,
+                  transferExists: sourceTransferSnap.exists,
+                  transferData: sourceTransferSnap.exists
+                    ? (sourceTransferSnap.data() as Record<string, unknown>)
+                    : undefined,
+                  receiptLockExists: receiptLockSnap.exists,
+                  receiptLockData: receiptLockSnap.exists
+                    ? (receiptLockSnap.data() as Record<string, unknown>)
+                    : undefined,
+                });
+                if (!sourceCheck.ok) {
+                  return {
+                    seq: item.seq,
+                    status: "failed" as const,
+                    reason: sourceCheck.reason,
+                  };
+                }
+                if (!receiptLockSnap.exists) {
+                  transferReceiptLockToWrite = {
+                    ref: receiptLockRef,
+                    data: {
+                      transferId: checked.transferId,
+                      receiptId: item.docId,
+                      companyId: claims.companyId,
+                      fromBranchId: checked.fromBranchId,
+                      toBranchId: checked.toBranchId,
+                      createdBy: checked.createdBy,
+                      createdAt: nowTs,
+                    },
+                  };
+                }
               }
 
               docToWrite = {
@@ -1745,6 +1933,10 @@ export const syncPush = onCall(
                 prevHash: item.prevHash,
                 hashVersion: HASH_VERSION,
                 serverReceivedAt: nowTs,
+                ...(item.collection === "stockTransfers" ||
+                item.collection === "transferReceipts"
+                  ? { updatedAt: nowTs }
+                  : {}),
                 flags,
               };
             }
@@ -1844,6 +2036,13 @@ export const syncPush = onCall(
               tx.create(
                 expenseVoidLockToWrite.ref,
                 expenseVoidLockToWrite.data
+              );
+            }
+
+            if (transferReceiptLockToWrite) {
+              tx.create(
+                transferReceiptLockToWrite.ref,
+                transferReceiptLockToWrite.data
               );
             }
 

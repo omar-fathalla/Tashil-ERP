@@ -12,6 +12,7 @@ import 'package:tashil_erp/features/inventory/presentation/product_movements_scr
 import 'package:tashil_erp/features/inventory/presentation/stock_alerts_provider.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_ledger_provider.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_transfers_screen.dart';
 
 /// Branch stock balance directory screen (`09-inventory.md Task 4`, `TAS2-16`).
 ///
@@ -97,6 +98,16 @@ class _StockBalanceScreenState extends ConsumerState<StockBalanceScreen> {
       appBar: AppBar(
         title: const Text('أرصدة المخزون وحركاته'),
         actions: [
+          IconButton(
+            key: const Key('stock_balance_transfers_button'),
+            tooltip: 'التحويل بين الفروع',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => StockTransfersScreen(branchId: branchId),
+              ),
+            ),
+            icon: const Icon(Icons.swap_horiz),
+          ),
           IconButton(
             key: const Key('stock_balance_operations_button'),
             tooltip: 'الجرد والتسويات والتالف',

@@ -15,6 +15,7 @@ export { activateDevice } from "./callables/activateDevice";
 export { createCompany } from "./callables/createCompany";
 export { ensureCashCustomer } from "./callables/ensureCashCustomer";
 export { health } from "./callables/health";
+export { listCompanyBranches } from "./callables/listCompanyBranches";
 export { refreshClaims } from "./callables/refreshClaims";
 export { resolveDeadLetter } from "./callables/resolveDeadLetter";
 export { retryEtaDocument } from "./callables/retryEtaDocument";

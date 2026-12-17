@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/device_identity.dart';
+import 'package:tashil_erp/features/inventory/domain/stock_transfer_models.dart';
+import 'package:tashil_erp/features/inventory/presentation/stock_transfers_provider.dart';
 import 'package:tashil_erp/features/reports/domain/best_sellers_models.dart';
 import 'package:tashil_erp/features/reports/presentation/best_sellers_provider.dart';
 import 'package:tashil_erp/features/reports/presentation/best_sellers_screen.dart';
@@ -149,6 +151,9 @@ void main() {
                     ),
                   ),
                   canViewBestSellersProvider.overrideWithValue(true),
+                  activeCompanyBranchesProvider.overrideWith(
+                    (_) => Stream.value(const <BranchOption>[]),
+                  ),
                   canViewBestSellersProfitProvider.overrideWithValue(true),
                   bestSellersReportProvider(queryKey)
                       .overrideWith((_) => Stream.value(sampleReport)),
@@ -168,6 +173,9 @@ void main() {
                     ),
                   ),
                   canViewBestSellersProvider.overrideWithValue(true),
+                  activeCompanyBranchesProvider.overrideWith(
+                    (_) => Stream.value(const <BranchOption>[]),
+                  ),
                   canViewBestSellersProfitProvider.overrideWithValue(false),
                   bestSellersReportProvider(queryKey)
                       .overrideWith((_) => Stream.value(sampleReport)),
