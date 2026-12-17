@@ -35,6 +35,9 @@ void main() {
       final appTmp = await getTemporaryDirectory();
       final tempDir = appTmp.createTempSync('tashil_crash_e2e_');
       final dbFile = File(p.join(tempDir.path, 'tashil_crash_recovery.sqlite'));
+      final recoveredFile = File(
+        p.join(tempDir.path, 'tashil_crash_recovered.sqlite'),
+      );
       addTearDown(() {
         if (tempDir.existsSync()) {
           tempDir.deleteSync(recursive: true);
@@ -45,62 +48,92 @@ void main() {
       DateTime clock() =>
           DateTime.fromMillisecondsSinceEpoch(currentMs, isUtc: true);
 
+      final printer = FakeReceiptPrinter();
+      final renderer = RecordingReceiptRenderer();
+
       late String committedSaleId;
       late String committedInvoiceNo;
       late String expectedOutboxHash;
       late ({Member owner, Member cashier, List<Role> roles}) seeded;
 
-      // Phase 1: Commit sale on disk, then abruptly terminate before print.
-      {
-        final dbBeforeCrash = AppDatabase(NativeDatabase(dbFile));
-        seeded = await seedPosE2eDatabase(dbBeforeCrash);
-        final shiftService = ShiftService(
-          dbBeforeCrash,
-          now: clock,
-          enabledModules: () => AppModule.all,
-        );
-        final salesService = SalesService(
-          dbBeforeCrash,
-          now: clock,
-          enabledModules: () => AppModule.all,
-        );
+      // Phase 1: Commit sale on disk with WAL active and autocheckpoint
+      // disabled so committed frames remain in the `-wal` sidecar. Leave this
+      // handle UNCLOSED at the moment of the crash (no graceful close / no
+      // checkpoint) to simulate `adb shell am force-stop` / battery pull right
+      // after SQLite commit and BEFORE printing runs.
+      final dbBeforeCrash = AppDatabase(
+        NativeDatabase(
+          dbFile,
+          setup: (rawDb) {
+            rawDb
+              ..execute('PRAGMA journal_mode = WAL;')
+              ..execute('PRAGMA wal_autocheckpoint = 0;');
+          },
+        ),
+      );
+      addTearDown(dbBeforeCrash.close);
 
-        final shift = await shiftService.openShift(
-          branchId: kE2eBranchId,
-          deviceId: kE2eDeviceId,
-          createdBy: seeded.owner.id,
-          openingCash: 50000,
-        );
+      seeded = await seedPosE2eDatabase(dbBeforeCrash);
+      final shiftService = ShiftService(
+        dbBeforeCrash,
+        now: clock,
+        enabledModules: () => AppModule.all,
+      );
+      final salesService = SalesService(
+        dbBeforeCrash,
+        now: clock,
+        enabledModules: () => AppModule.all,
+      );
 
-        currentMs += 1500;
-        final sale = await salesService.commitSale(
-          branchId: kE2eBranchId,
-          deviceId: kE2eDeviceId,
-          createdBy: seeded.owner.id,
-          shiftId: shift.id,
-          lines: const <SaleLineInput>[
-            SaleLineInput(productId: kE2eProductMilkId, quantityMilli: 3000),
-          ],
-          payments: const <SalePaymentInput>[
-            SalePaymentInput(method: SalePaymentMethod.cash, amount: 15000),
-          ],
-          pricesIncludeVat: true,
-        );
-        committedSaleId = sale.id;
-        committedInvoiceNo = sale.invoiceNo;
+      final shift = await shiftService.openShift(
+        branchId: kE2eBranchId,
+        deviceId: kE2eDeviceId,
+        createdBy: seeded.owner.id,
+        openingCash: 50000,
+      );
 
-        final outboxBeforeCrash = await (dbBeforeCrash.select(
-          dbBeforeCrash.syncOutbox,
-        )..where((t) => t.docId.equals(committedSaleId))).getSingle();
-        expectedOutboxHash = outboxBeforeCrash.payloadHash;
+      currentMs += 1500;
+      final sale = await salesService.commitSale(
+        branchId: kE2eBranchId,
+        deviceId: kE2eDeviceId,
+        createdBy: seeded.owner.id,
+        shiftId: shift.id,
+        lines: const <SaleLineInput>[
+          SaleLineInput(productId: kE2eProductMilkId, quantityMilli: 3000),
+        ],
+        payments: const <SalePaymentInput>[
+          SalePaymentInput(method: SalePaymentMethod.cash, amount: 15000),
+        ],
+        pricesIncludeVat: true,
+      );
+      committedSaleId = sale.id;
+      committedInvoiceNo = sale.invoiceNo;
 
-        // Simulate abrupt `adb shell am force-stop` / battery pull right after
-        // SQLite commit and BEFORE printing runs.
-        await dbBeforeCrash.close();
+      final outboxBeforeCrash = await (dbBeforeCrash.select(
+        dbBeforeCrash.syncOutbox,
+      )..where((t) => t.docId.equals(committedSaleId))).getSingle();
+      expectedOutboxHash = outboxBeforeCrash.payloadHash;
+
+      // Pre-crash print never ran before power loss.
+      expect(printer.printedBitmaps, isEmpty);
+      expect(renderer.renderedDocuments, isEmpty);
+
+      // Verify WAL sidecar holds uncheckpointed frames, then snapshot the live
+      // unclosed DB + sidecars to `recoveredFile` without calling `.close()`.
+      final walFile = File('${dbFile.path}-wal');
+      expect(walFile.existsSync(), isTrue);
+      expect(walFile.lengthSync(), greaterThan(0));
+
+      dbFile.copySync(recoveredFile.path);
+      for (final suffix in const <String>['-wal', '-shm', '-journal']) {
+        final sidecar = File('${dbFile.path}$suffix');
+        if (sidecar.existsSync()) {
+          sidecar.copySync('${recoveredFile.path}$suffix');
+        }
       }
 
-      // Phase 2: Cold restart against the exact same on-disk SQLite file.
-      final dbAfterRestart = AppDatabase(NativeDatabase(dbFile));
+      // Phase 2: Cold restart against the uncheckpointed crash snapshot.
+      final dbAfterRestart = AppDatabase(NativeDatabase(recoveredFile));
       addTearDown(dbAfterRestart.close);
 
       final integrityRow = await dbAfterRestart
@@ -141,9 +174,9 @@ void main() {
       expect(outboxAfter[1].prevHash, outboxAfter[0].payloadHash);
       expect(outboxAfter[1].payloadHash, expectedOutboxHash);
 
-      // Verify SalesHistoryScreen renders the recovered invoice on cold boot.
-      final printer = FakeReceiptPrinter();
-      final renderer = RecordingReceiptRenderer();
+      // Verify SalesHistoryScreen renders the recovered invoice on cold boot
+      // and no receipt was printed prior to the operator reprint.
+      expect(printer.printedBitmaps, isEmpty);
       await $.pumpWidgetAndSettle(
         buildPosE2eApp(
           db: dbAfterRestart,

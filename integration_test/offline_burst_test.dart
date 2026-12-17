@@ -113,13 +113,17 @@ void main() {
       }
 
       // 2) Reconnect online -> advance past backoff and drain all 101 rows in
-      //    strict order across chunked batches (50 + 50 + 1).
+      //    strict order across chunked batches (20 x 5 + 1 = 101).
       transport.online = true;
       currentMs += 60 * 60 * 1000; // clear any transient backoff window
       final drainSummary = await pushWorker.drain();
       expect(drainSummary.authBlocked, isFalse);
       expect(drainSummary.retriedCount, 0);
-      expect(drainSummary.batchesSent, greaterThanOrEqualTo(3));
+      expect(drainSummary.batchesSent, 6);
+      expect(
+        transport.receivedBatches.map((b) => b.items.length).toList(),
+        <int>[20, 20, 20, 20, 20, 1],
+      );
 
       expect(transport.chainViolations, isEmpty);
       expect(transport.receivedItems, hasLength(burstCount + 1));

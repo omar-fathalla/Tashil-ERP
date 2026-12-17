@@ -4,25 +4,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patrol/patrol.dart';
 import 'package:tashil_erp/core/auth/member.dart';
-import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
 import 'package:tashil_erp/core/printing/fake_receipt_printer.dart';
-import 'package:tashil_erp/features/pos/data/sale_receipt_printer_service.dart';
-import 'package:tashil_erp/features/pos/data/sales_service.dart';
-import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_screen.dart';
-import 'package:tashil_erp/features/settings/data/local_settings_repository.dart';
-import 'package:tashil_erp/features/shifts/data/shift_service.dart';
-import 'package:tashil_erp/features/shifts/data/shift_z_report_printer_service.dart';
+import 'package:tashil_erp/features/pos/presentation/sales_history_screen.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_screen.dart';
 
 import 'helpers/pos_e2e_harness.dart';
 
 /// Phase 3 Patrol E2E happy path (`TAS2-103`):
-/// open shift -> scan barcode twice on PosScreen -> tap Pay -> exact cash ->
-/// commit & auto-print 58mm receipt -> partial refund with restock & slip print
-/// -> close shift (zero variance) -> print 58mm Z-Report -> verify ShiftScreen.
+/// Drives every step through the real SUNMI V3 UI screens:
+/// 1) Scan barcode twice on `PosScreen` -> tap Pay -> open shift (1,000 EGP
+///    float) via `open_shift_sheet`.
+/// 2) Exact cash checkout on `PosPaymentScreen` -> commit & auto-print 58mm
+///    thermal receipt.
+/// 3) Partial refund (1 unit = 50 EGP, restock on) from `SalesHistoryScreen` ->
+///    `SaleReturnScreen` -> auto-print 58mm return slip.
+/// 4) Close shift on `ShiftScreen` -> `CloseShiftScreen` (1,050 EGP counted
+///    cash, zero variance) -> auto-print 58mm Z-Report -> verify closed shift
+///    card + DB/stock/outbox invariants.
 void main() {
   patrolTest(
     'POS happy path: scan, sell, print, partial refund, close shift & Z report',
@@ -37,41 +38,9 @@ void main() {
       final seeded = await seedPosE2eDatabase(db);
       final printer = FakeReceiptPrinter();
       final renderer = RecordingReceiptRenderer();
-      final settingsRepo = DriftLocalSettingsRepository(db);
-      final shiftService = ShiftService(
-        db,
-        now: clock,
-        enabledModules: () => AppModule.all,
-      );
-      final salesService = SalesService(
-        db,
-        now: clock,
-        enabledModules: () => AppModule.all,
-      );
-      final receiptPrinterService = SaleReceiptPrinterService(
-        db: db,
-        salesService: salesService,
-        settingsRepository: settingsRepo,
-        renderer: renderer,
-        printer: printer,
-      );
-      final zReportPrinterService = ShiftZReportPrinterService(
-        shiftService: shiftService,
-        settingsRepository: settingsRepo,
-        renderer: renderer,
-        printer: printer,
-      );
 
-      // 1) Open shift with 1,000.00 EGP (100000 piastres) opening float.
-      final shift = await shiftService.openShift(
-        branchId: kE2eBranchId,
-        deviceId: kE2eDeviceId,
-        createdBy: seeded.owner.id,
-        openingCash: 100000,
-      );
-      expect(shift.isOpen, isTrue);
-
-      // 2) Mount PosScreen and scan barcode twice (2 x 50.00 = 100.00 EGP).
+      // 1) Mount PosScreen with NO shift open and scan barcode twice
+      //    (2 x 50.00 = 100.00 EGP = 10000 piastres).
       await $.pumpWidgetAndSettle(
         buildPosE2eApp(
           db: db,
@@ -99,12 +68,37 @@ void main() {
       }
       expect(find.byKey(const Key('pos_checkout_bar')), findsOneWidget);
 
-      // 3) Drive real UI checkout: Pay -> Exact Cash -> Commit & Print.
+      // 2) Tap Pay -> PosScreen prompts open_shift_sheet because no shift is
+      //    open -> pick 1,000 EGP preset (100000p) -> confirm open shift.
+      //    Pump bounded frames while the modal sheet is open because PosScreen
+      //    underneath keeps its pay-button progress indicator spinning while
+      //    awaiting the sheet result.
       currentMs += 1000;
       await $.tester.tap(find.byKey(const Key('pos_pay_button')));
-      await $.pumpAndSettle();
-      expect(find.byKey(const Key('pos_payment_screen')), findsOneWidget);
+      await $.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const Key('open_shift_sheet')), findsOneWidget);
 
+      final preset1000 = find.byKey(const Key('open_shift_preset_100000'));
+      await $.tester.ensureVisible(preset1000);
+      await $.pump(const Duration(milliseconds: 200));
+      await $.tester.tap(preset1000);
+      await $.pump(const Duration(milliseconds: 200));
+
+      final openConfirmBtn = find.byKey(const Key('open_shift_confirm_button'));
+      await $.tester.ensureVisible(openConfirmBtn);
+      await $.pump(const Duration(milliseconds: 200));
+      await $.tester.tap(openConfirmBtn);
+      await $.pumpAndSettle();
+
+      final shiftsAfterOpen = await db.select(db.shifts).get();
+      expect(shiftsAfterOpen, hasLength(1));
+      final openedShiftId = shiftsAfterOpen.single.id;
+      expect(shiftsAfterOpen.single.openingCash, 100000);
+
+      // 3) PosPaymentScreen opens automatically -> Exact Cash -> Commit &
+      //    Print.
+      expect(find.byKey(const Key('pos_payment_screen')), findsOneWidget);
+      currentMs += 1000;
       await $.tester.tap(find.byKey(const Key('pos_quick_exact_button')));
       await $.pumpAndSettle();
       await $.tester.tap(find.byKey(const Key('pos_commit_and_print_button')));
@@ -137,27 +131,68 @@ void main() {
         498000,
       );
 
-      // 4) Partial refund: return 1 unit (50.00 EGP = 5000p) with restock and
-      //    print the 58mm thermal return receipt.
+      // 4) Partial refund via UI: mount SalesHistoryScreen -> open invoice
+      //    details -> tap Return -> select qty 1 (50.00 EGP = 5000p, restock
+      //    enabled by default) -> enter reason -> confirm & auto-print return.
       currentMs += 2000;
-      final partialReturn = await salesService.createPartialReturn(
-        branchId: kE2eBranchId,
-        deviceId: kE2eDeviceId,
-        createdBy: seeded.owner.id,
-        shiftId: shift.id,
-        saleId: committedSaleRow.id,
-        lines: const <SaleReturnLineInput>[
-          SaleReturnLineInput(saleLineNo: 1, quantityMilli: 1000),
-        ],
-        reason: 'استبدال عبوة',
+      await $.pumpWidgetAndSettle(
+        buildPosE2eApp(
+          db: db,
+          activeMember: seeded.owner,
+          allMembers: <Member>[seeded.owner, seeded.cashier],
+          roles: seeded.roles,
+          printer: printer,
+          renderer: renderer,
+          clock: clock,
+          home: const SalesHistoryScreen(),
+        ),
       );
-      expect(partialReturn.total, 5000);
+      expect($(SalesHistoryScreen), findsOneWidget);
 
-      final returnPrint = await receiptPrinterService.printSaleReturn(
-        partialReturn,
+      final saleCard = find.byKey(
+        Key('sale_history_card_${committedSaleRow.id}'),
       );
-      expect(returnPrint.isPrinted, isTrue);
+      await $.tester.ensureVisible(saleCard);
+      await $.tester.tap(saleCard);
+      await $.pumpAndSettle();
+      expect(find.byKey(const Key('sale_details_panel')), findsOneWidget);
+
+      final returnBtn = find.byKey(const Key('sale_detail_return_button'));
+      await $.tester.ensureVisible(returnBtn);
+      await $.tester.tap(returnBtn);
+      await $.pumpAndSettle();
+      expect(find.byKey(const Key('sale_return_screen')), findsOneWidget);
+
+      final incLine1 = find.byKey(const Key('sale_return_inc_1'));
+      await $.tester.ensureVisible(incLine1);
+      await $.tester.tap(incLine1);
+      await $.pumpAndSettle();
+
+      final reasonField = find.byKey(const Key('sale_return_reason_field'));
+      await $.tester.ensureVisible(reasonField);
+      await $.tester.enterText(reasonField, 'استبدال عبوة');
+      await $.pumpAndSettle();
+
+      final confirmReturnBtn = find.byKey(
+        const Key('sale_return_confirm_button'),
+      );
+      await $.tester.ensureVisible(confirmReturnBtn);
+      await $.tester.tap(confirmReturnBtn);
+      await $.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('sale_return_completed_screen')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('sale_return_print_printed')),
+        findsOneWidget,
+      );
       expect(printer.printedBitmaps, hasLength(2));
+
+      final returnRows = await db.select(db.saleReturns).get();
+      expect(returnRows, hasLength(1));
+      expect(returnRows.single.total, 5000);
 
       // Verify stock restored by +1000 milli (498.000 -> 499.000) and original
       // sale remains immutable.
@@ -170,25 +205,11 @@ void main() {
       );
       expect(await db.select(db.sales).get(), hasLength(1));
 
-      // 5) Close shift: expected drawer cash = 100000 + 10000 - 5000 = 105000p
-      //    (zero variance), then print 58mm Z-Report and verify ShiftScreen UI.
+      // 5) Close shift via UI: mount ShiftScreen -> tap Close Shift -> enter
+      //    1050 EGP counted cash (100000 + 10000 - 5000 = 105000p, zero
+      //    variance) -> confirm close -> auto-print 58mm Z-Report -> Done ->
+      //    verify closed shift card on ShiftScreen.
       currentMs += 5000;
-      final closedShift = await shiftService.closeShift(
-        shiftId: shift.id,
-        branchId: kE2eBranchId,
-        deviceId: kE2eDeviceId,
-        createdBy: seeded.owner.id,
-        countedCash: 105000,
-      );
-      expect(closedShift.isClosed, isTrue);
-      expect(closedShift.expectedCash, 105000);
-      expect(closedShift.difference, 0);
-
-      final zPrint = await zReportPrinterService.printZReport(closedShift);
-      expect(zPrint.isPrinted, isTrue);
-      expect(zPrint.report?.expectedCash, 105000);
-      expect(printer.printedBitmaps, hasLength(3));
-
       await $.pumpWidgetAndSettle(
         buildPosE2eApp(
           db: db,
@@ -202,6 +223,58 @@ void main() {
         ),
       );
       expect($(ShiftScreen), findsOneWidget);
+      expect(find.byKey(const Key('active_shift_card')), findsOneWidget);
+
+      final closeShiftBtn = find.byKey(const Key('close_shift_button'));
+      await $.tester.ensureVisible(closeShiftBtn);
+      await $.tester.tap(closeShiftBtn);
+      await $.pumpAndSettle();
+      expect(find.byKey(const Key('close_shift_screen')), findsOneWidget);
+
+      final keypad = find.byKey(const Key('close_shift_keypad'));
+      for (final digit in const <String>['1', '0', '5', '0']) {
+        final keyFinder = find.descendant(
+          of: keypad,
+          matching: find.text(digit),
+        );
+        await $.tester.ensureVisible(keyFinder);
+        await $.tester.tap(keyFinder);
+        await $.pumpAndSettle();
+      }
+
+      final closeConfirmBtn = find.byKey(
+        const Key('close_shift_confirm_button'),
+      );
+      await $.tester.ensureVisible(closeConfirmBtn);
+      await $.tester.tap(closeConfirmBtn);
+      await $.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('close_shift_completed_screen')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('close_shift_printed_banner')),
+        findsOneWidget,
+      );
+      expect(printer.printedBitmaps, hasLength(3));
+      expect(renderer.renderedWidgets, hasLength(1)); // 58mm Z-Report slip
+
+      final shiftCloses = await db.select(db.shiftCloses).get();
+      expect(shiftCloses, hasLength(1));
+      expect(shiftCloses.single.expectedCash, 105000);
+      expect(shiftCloses.single.countedCash, 105000);
+      expect(shiftCloses.single.difference, 0);
+
+      final closeDoneBtn = find.byKey(const Key('close_shift_done_button'));
+      await $.tester.ensureVisible(closeDoneBtn);
+      await $.tester.tap(closeDoneBtn);
+      await $.pumpAndSettle();
+
+      expect(
+        find.byKey(Key('closed_shift_card_$openedShiftId')),
+        findsOneWidget,
+      );
 
       // Outbox contains 4 immutable docs in strict monotonic seq order:
       // 1: shift open, 2: sale, 3: sale_return, 4: shift_close.
