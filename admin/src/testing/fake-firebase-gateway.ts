@@ -14,6 +14,8 @@ import type {
   CompanySummary,
   DailySummaryRecord,
   DeviceSummary,
+  ExpenseCategorySummary,
+  ExpenseRecordSummary,
   MemberSummary,
   ProductBarcodeSummary,
   ProductBranchPriceSummary,
@@ -59,6 +61,8 @@ export interface FakeGatewaySeed {
   branchPricesByCompany?: Readonly<Record<string, readonly ProductBranchPriceSummary[]>>;
   devicesByCompany?: Readonly<Record<string, readonly DeviceSummary[]>>;
   dailySummariesByCompany?: Readonly<Record<string, readonly DailySummaryRecord[]>>;
+  expenseCategoriesByCompany?: Readonly<Record<string, readonly ExpenseCategorySummary[]>>;
+  expensesByCompany?: Readonly<Record<string, readonly ExpenseRecordSummary[]>>;
 }
 
 export class FakeFirebaseGateway implements FirebaseGateway {
@@ -80,6 +84,8 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   branchPricesByCompany: Record<string, readonly ProductBranchPriceSummary[]>;
   devicesByCompany: Record<string, readonly DeviceSummary[]>;
   dailySummariesByCompany: Record<string, readonly DailySummaryRecord[]>;
+  expenseCategoriesByCompany: Record<string, readonly ExpenseCategorySummary[]>;
+  expensesByCompany: Record<string, readonly ExpenseRecordSummary[]>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
@@ -94,6 +100,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly activateDeviceSpy = vi.fn<FirebaseGateway['activateDevice']>();
   readonly revokeDeviceSpy = vi.fn<FirebaseGateway['revokeDevice']>();
   readonly listDailySummariesSpy = vi.fn<FirebaseGateway['listDailySummaries']>();
+  readonly listExpensesSpy = vi.fn<FirebaseGateway['listExpenses']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
     this.currentSession = seed.initialSession ?? null;
@@ -112,6 +119,8 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.branchPricesByCompany = { ...(seed.branchPricesByCompany ?? {}) };
     this.devicesByCompany = { ...(seed.devicesByCompany ?? {}) };
     this.dailySummariesByCompany = { ...(seed.dailySummariesByCompany ?? {}) };
+    this.expenseCategoriesByCompany = { ...(seed.expenseCategoriesByCompany ?? {}) };
+    this.expensesByCompany = { ...(seed.expensesByCompany ?? {}) };
   }
 
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void {
@@ -270,6 +279,43 @@ export class FakeFirebaseGateway implements FirebaseGateway {
         (a, b) =>
           b.businessDay.localeCompare(a.businessDay) ||
           a.branchId.localeCompare(b.branchId),
+      )
+      .slice(0, maxDocs);
+  }
+
+  async listExpenseCategories(companyId: string): Promise<readonly ExpenseCategorySummary[]> {
+    return this.expenseCategoriesByCompany[companyId] ?? [];
+  }
+
+  async listExpenses(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
+  ): Promise<readonly ExpenseRecordSummary[]> {
+    this.listExpensesSpy(companyId, branchScope, options);
+    const fromDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.fromBusinessDay
+        : options.toBusinessDay;
+    const toDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.toBusinessDay
+        : options.fromBusinessDay;
+    const maxDocs = Math.max(1, Math.min(500, Math.trunc(options.maxDocs ?? 300)));
+    const allowed =
+      branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
+    return (this.expensesByCompany[companyId] ?? [])
+      .filter((item) => {
+        if (allowed && !allowed.has(item.branchId)) {
+          return false;
+        }
+        return item.businessDay >= fromDay && item.businessDay <= toDay;
+      })
+      .sort(
+        (a, b) =>
+          b.businessDay.localeCompare(a.businessDay) ||
+          b.deviceTime - a.deviceTime ||
+          b.id.localeCompare(a.id),
       )
       .slice(0, maxDocs);
   }

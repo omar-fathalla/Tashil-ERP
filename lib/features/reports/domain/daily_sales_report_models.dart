@@ -84,6 +84,7 @@ class DailySalesReportData {
     required this.salesByPayment,
     required this.refundsByPayment,
     required this.byCashier,
+    this.expensesTotal = 0,
     this.pendingSyncCount = 0,
   });
 
@@ -134,16 +135,25 @@ class DailySalesReportData {
   final DailySalesPaymentBreakdown salesByPayment;
   final DailySalesPaymentBreakdown refundsByPayment;
   final List<DailySalesCashierBreakdown> byCashier;
+
+  /// Net expenses (regular minus voids) for the same branch and business day
+  /// range in integer piastres (`TAS2-48`).
+  final int expensesTotal;
   final int pendingSyncCount;
 
   bool get isSingleDay => fromBusinessDay == toBusinessDay;
-  bool get isEmpty => salesCount == 0 && returnsCount == 0;
+  bool get isEmpty =>
+      salesCount == 0 && returnsCount == 0 && expensesTotal == 0;
 
   int get taxTotal => salesTaxTotal - returnsTaxTotal;
   int get netSalesTotal => salesTotal - returnsTotal;
   int get netRevenueExVat => netSalesTotal - taxTotal;
   int get costTotal => salesCostTotal - returnsCostTotal;
   int get grossProfit => netRevenueExVat - costTotal;
+
+  /// Net profit (`صافي الربح = إجمالي الربح − المصروفات`) in integer piastres
+  /// (`TAS2-48`, `docs/plan/steps/14-expenses.md`).
+  int get netProfit => grossProfit - expensesTotal;
 
   DailySalesPaymentBreakdown get byPayment => DailySalesPaymentBreakdown(
     cash: salesByPayment.cash - refundsByPayment.cash,
@@ -184,6 +194,7 @@ class ServerDailySummarySnapshot {
     this.netSalesTotal = 0,
     this.costTotal = 0,
     this.grossProfit = 0,
+    this.expensesTotal = 0,
     this.byPayment = const DailySalesPaymentBreakdown(),
   });
 
@@ -200,6 +211,7 @@ class ServerDailySummarySnapshot {
       netSalesTotal = 0,
       costTotal = 0,
       grossProfit = 0,
+      expensesTotal = 0,
       byPayment = const DailySalesPaymentBreakdown();
 
   const new empty()
@@ -215,6 +227,7 @@ class ServerDailySummarySnapshot {
       netSalesTotal = 0,
       costTotal = 0,
       grossProfit = 0,
+      expensesTotal = 0,
       byPayment = const DailySalesPaymentBreakdown();
 
   final ServerDailySummaryStatus status;
@@ -229,7 +242,10 @@ class ServerDailySummarySnapshot {
   final int netSalesTotal;
   final int costTotal;
   final int grossProfit;
+  final int expensesTotal;
   final DailySalesPaymentBreakdown byPayment;
+
+  int get netProfit => grossProfit - expensesTotal;
 
   bool get isVisible => status != ServerDailySummaryStatus.unavailable;
 
@@ -238,7 +254,8 @@ class ServerDailySummarySnapshot {
       returnsCount == local.returnsCount &&
       salesTotal == local.salesTotal &&
       returnsTotal == local.returnsTotal &&
-      netSalesTotal == local.netSalesTotal;
+      netSalesTotal == local.netSalesTotal &&
+      expensesTotal == local.expensesTotal;
 }
 
 /// Complete data bundle rendered to the 58mm thermal daily sales report slip.

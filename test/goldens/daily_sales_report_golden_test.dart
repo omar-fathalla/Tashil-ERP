@@ -42,6 +42,7 @@ const _sampleReport = DailySalesReportData(
     credit: 10000,
   ),
   refundsByPayment: DailySalesPaymentBreakdown(cash: 5700, card: 5700),
+  expensesTotal: 8500,
   byCashier: <DailySalesCashierBreakdown>[
     DailySalesCashierBreakdown(
       memberId: '01J0000000MEMBER0000000001',
@@ -77,6 +78,7 @@ const _sampleServer = ServerDailySummarySnapshot(
   netSalesTotal: 138600,
   costTotal: 86000,
   grossProfit: 35579,
+  expensesTotal: 8500,
   byPayment: DailySalesPaymentBreakdown(
     cash: 79300,
     card: 34300,

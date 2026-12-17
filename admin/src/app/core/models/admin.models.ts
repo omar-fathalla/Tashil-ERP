@@ -235,8 +235,35 @@ export interface DailySummaryRecord {
   readonly costTotal: number;
   readonly grossProfit: number;
   readonly expensesTotal: number;
+  readonly netProfit: number;
   readonly byPayment: DailyPaymentBreakdown;
   readonly revision: number;
+}
+
+export interface ExpenseCategorySummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly name: string;
+  readonly isActive: boolean;
+  readonly revision: number;
+}
+
+export interface ExpenseRecordSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly expenseNo: string;
+  readonly businessDay: string;
+  readonly day: string;
+  readonly categoryId: string;
+  readonly categoryName: string;
+  readonly source: 'drawer' | 'safe' | string;
+  readonly shiftId: string | null;
+  readonly amount: number;
+  readonly note: string | null;
+  readonly voidOfId: string | null;
+  readonly cashierName: string;
+  readonly deviceTime: number;
 }
 
 export type MasterCollectionName =
@@ -246,7 +273,8 @@ export type MasterCollectionName =
   | 'units'
   | 'products'
   | 'productBarcodes'
-  | 'productBranchPrices';
+  | 'productBranchPrices'
+  | 'expenseCategories';
 
 export interface UpsertMasterRequest {
   readonly collection: MasterCollectionName;

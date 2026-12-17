@@ -48,6 +48,14 @@
         <span class="kpi-label">الربح التقريبي</span>
         <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().grossProfit) }}</strong>
       </mat-card>
+      <mat-card appearance="outlined" class="kpi-card">
+        <span class="kpi-label">إجمالي المصروفات</span>
+        <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().expensesTotal) }}</strong>
+      </mat-card>
+      <mat-card appearance="outlined" class="kpi-card">
+        <span class="kpi-label">صافي الربح</span>
+        <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().netProfit) }}</strong>
+      </mat-card>
     }
   </div>
 
@@ -152,6 +160,20 @@
             <th mat-header-cell *matHeaderCellDef>الربح التقريبي</th>
             <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
               {{ formatMoney(row.grossProfit) }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="expensesTotal">
+            <th mat-header-cell *matHeaderCellDef>المصروفات</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">
+              {{ formatMoney(row.expensesTotal) }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="netProfit">
+            <th mat-header-cell *matHeaderCellDef>صافي الربح</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.grossProfit - row.expensesTotal) }}
             </td>
           </ng-container>
 

@@ -7,7 +7,11 @@ import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/money/money_math.dart';
 import 'package:tashil_erp/features/reports/domain/daily_sales_report_models.dart';
 
-const List<String> _rejectedSyncStatuses = <String>['failed', 'conflict'];
+const List<String> _rejectedSyncStatuses = <String>[
+  'failed',
+  'conflict',
+  'poison',
+];
 
 /// Abstraction for fetching server-projected `dailySummaries` documents when
 /// online so unit and widget tests can inject deterministic fakes without
@@ -72,6 +76,7 @@ class FirestoreDailySummaryFetcher implements ServerDailySummaryFetcher {
       var netSalesTotal = 0;
       var costTotal = 0;
       var grossProfit = 0;
+      var expensesTotal = 0;
       var cash = 0;
       var card = 0;
       var wallet = 0;
@@ -96,6 +101,7 @@ class FirestoreDailySummaryFetcher implements ServerDailySummaryFetcher {
         );
         costTotal += _readInt(data['costTotal']);
         grossProfit += _readInt(data['grossProfit']);
+        expensesTotal += _readInt(data['expensesTotal']);
         final byPayment = data['byPayment'];
         if (byPayment is Map) {
           cash += _readInt(byPayment['cash']);
@@ -122,6 +128,7 @@ class FirestoreDailySummaryFetcher implements ServerDailySummaryFetcher {
         netSalesTotal: netSalesTotal,
         costTotal: costTotal,
         grossProfit: grossProfit,
+        expensesTotal: expensesTotal,
         byPayment: DailySalesPaymentBreakdown(
           cash: cash,
           card: card,
@@ -182,6 +189,16 @@ class DailySalesReportService {
 
     final returnRows =
         await (_db.select(_db.saleReturns)..where(
+              (t) =>
+                  t.branchId.equals(branchId) &
+                  t.businessDay.isBiggerOrEqualValue(normalizedFrom) &
+                  t.businessDay.isSmallerOrEqualValue(normalizedTo) &
+                  t.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ))
+            .get();
+
+    final expenseRows =
+        await (_db.select(_db.expenses)..where(
               (t) =>
                   t.branchId.equals(branchId) &
                   t.businessDay.isBiggerOrEqualValue(normalizedFrom) &
@@ -318,6 +335,12 @@ class DailySalesReportService {
             return a.memberName.compareTo(b.memberName);
           });
 
+    var expensesTotal = 0;
+    for (final e in expenseRows) {
+      if (e.syncStatus == 'pending') pendingSyncCount++;
+      expensesTotal += e.amount;
+    }
+
     return DailySalesReportData(
       branchId: branchId,
       fromBusinessDay: normalizedFrom,
@@ -349,6 +372,7 @@ class DailySalesReportService {
         credit: creditRefunds,
       ),
       byCashier: byCashier,
+      expensesTotal: expensesTotal,
       pendingSyncCount: pendingSyncCount,
     );
   }
@@ -375,8 +399,14 @@ class DailySalesReportService {
           'UNION ALL '
           'SELECT id FROM sale_returns WHERE branch_id = ? '
           'AND business_day >= ? AND business_day <= ? '
+          'UNION ALL '
+          'SELECT id FROM expenses WHERE branch_id = ? '
+          'AND business_day >= ? AND business_day <= ? '
           ')',
           variables: <Variable<Object>>[
+            Variable.withString(branchId),
+            Variable.withString(normalizedFrom),
+            Variable.withString(normalizedTo),
             Variable.withString(branchId),
             Variable.withString(normalizedFrom),
             Variable.withString(normalizedTo),
@@ -387,6 +417,7 @@ class DailySalesReportService {
           readsFrom: <TableInfo<Table, Object?>>{
             _db.sales,
             _db.saleReturns,
+            _db.expenses,
             _db.members,
           },
         )

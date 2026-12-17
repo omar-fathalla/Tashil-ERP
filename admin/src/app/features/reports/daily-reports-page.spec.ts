@@ -112,7 +112,8 @@ describe('DailyReportsPageComponent', () => {
             netRevenueExVat: 19000,
             costTotal: 12000,
             grossProfit: 7000,
-            expensesTotal: 0,
+            expensesTotal: 2500,
+            netProfit: 4500,
             byPayment: { cash: 11400, card: 6000, wallet: 4260, credit: 0 },
             revision: 1,
           },
@@ -137,7 +138,8 @@ describe('DailyReportsPageComponent', () => {
             netRevenueExVat: 15000,
             costTotal: 9000,
             grossProfit: 6000,
-            expensesTotal: 0,
+            expensesTotal: 1000,
+            netProfit: 5000,
             byPayment: { cash: 15000, card: 0, wallet: 0, credit: 0 },
             revision: 1,
           },
@@ -164,6 +166,7 @@ describe('DailyReportsPageComponent', () => {
             costTotal: 50000,
             grossProfit: 49900,
             expensesTotal: 0,
+            netProfit: 49900,
             byPayment: { cash: 99900, card: 0, wallet: 0, credit: 0 },
             revision: 1,
           },
@@ -206,9 +209,14 @@ describe('DailyReportsPageComponent', () => {
     expect(text).not.toContain('2024-01-01');
     // Combined net sales: 21660 + 15000 = 36660 -> 366.60 ج.م
     expect(text).toContain('366.60 ج.م');
-    // Owner sees gross profit column (7000 + 6000 = 130.00 ج.م)
+    // Owner sees gross profit (7000 + 6000 = 130.00 ج.م), expenses (35.00 ج.م),
+    // and net profit (130.00 - 35.00 = 95.00 ج.م)
     expect(text).toContain('الربح التقريبي');
     expect(text).toContain('130.00 ج.م');
+    expect(text).toContain('إجمالي المصروفات');
+    expect(text).toContain('35.00 ج.م');
+    expect(text).toContain('صافي الربح');
+    expect(text).toContain('95.00 ج.م');
 
     // Change date filters -> triggers fresh bounded server query for 2024-01-01!
     const comp = fixture.componentInstance as unknown as {
@@ -244,6 +252,7 @@ describe('DailyReportsPageComponent', () => {
 
     expect(text).toContain('الفرع الرئيسي');
     expect(text).not.toContain('الربح التقريبي');
+    expect(text).not.toContain('صافي الربح');
 
     const buttons = Array.from(el.querySelectorAll('button'));
     expect(buttons.length).toBeGreaterThanOrEqual(2);

@@ -1,0 +1,291 @@
+<section class="expenses-page" dir="rtl">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">المصروفات</h1>
+      <p class="page-subtitle">
+        إدارة أنواع المصروفات وتقرير المصروفات حسب النوع والفترة (أرقام بالجنيه والقرش).
+      </p>
+    </div>
+
+    <button
+      mat-stroked-button
+      type="button"
+      class="nowrap-btn"
+      [disabled]="loading()"
+      (click)="refresh()"
+    >
+      تحديث
+    </button>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل المصروفات" />
+  }
+
+  @if (errorMessage(); as error) {
+    <div class="feedback-banner feedback-banner--error" role="alert">{{ error }}</div>
+  }
+
+  @if (successMessage(); as msg) {
+    <div class="feedback-banner feedback-banner--success" role="status">{{ msg }}</div>
+  }
+
+  <mat-card appearance="outlined" class="panel-card">
+    <h2 class="section-title">أنواع المصروفات</h2>
+
+    @if (canManageCategories()) {
+      <div class="add-category-row">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow-field">
+          <mat-label>اسم نوع جديد</mat-label>
+          <input
+            matInput
+            type="text"
+            maxlength="120"
+            [ngModel]="newCategoryName()"
+            (ngModelChange)="newCategoryName.set($event)"
+            (keydown.enter)="createCategory()"
+          />
+        </mat-form-field>
+
+        <button
+          mat-flat-button
+          type="button"
+          class="nowrap-btn"
+          [disabled]="saving() || !newCategoryName().trim()"
+          (click)="createCategory()"
+        >
+          إضافة نوع
+        </button>
+      </div>
+    }
+
+    @if (categories().length === 0 && !loading()) {
+      <p class="empty-note">لا توجد أنواع مصروفات مسجّلة بعد.</p>
+    } @else {
+      <div class="categories-list">
+        @for (cat of categories(); track cat.id) {
+          <div class="category-row">
+            @if (editingCategoryId() === cat.id) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow-field">
+                <mat-label>تعديل الاسم</mat-label>
+                <input
+                  matInput
+                  type="text"
+                  maxlength="120"
+                  [ngModel]="editingCategoryName()"
+                  (ngModelChange)="editingCategoryName.set($event)"
+                  (keydown.enter)="saveEditCategory(cat)"
+                />
+              </mat-form-field>
+              <button
+                mat-flat-button
+                type="button"
+                class="nowrap-btn"
+                [disabled]="saving() || !editingCategoryName().trim()"
+                (click)="saveEditCategory(cat)"
+              >
+                حفظ
+              </button>
+              <button
+                mat-button
+                type="button"
+                class="nowrap-btn"
+                [disabled]="saving()"
+                (click)="cancelEditCategory()"
+              >
+                إلغاء
+              </button>
+            } @else {
+              <div class="category-info">
+                <strong [class.inactive-label]="!cat.isActive">{{ cat.name }}</strong>
+                <span class="secondary-note">{{ cat.isActive ? 'مفعّل' : 'معطّل' }}</span>
+              </div>
+
+              @if (canManageCategories()) {
+                <div class="category-actions">
+                  <button
+                    mat-button
+                    type="button"
+                    class="nowrap-btn"
+                    [disabled]="saving()"
+                    (click)="startEditCategory(cat)"
+                  >
+                    تعديل
+                  </button>
+                  <mat-slide-toggle
+                    [checked]="cat.isActive"
+                    [disabled]="saving()"
+                    (change)="toggleCategoryActive(cat, $event.checked)"
+                  >
+                    {{ cat.isActive ? 'مفعّل' : 'معطّل' }}
+                  </mat-slide-toggle>
+                </div>
+              }
+            }
+          </div>
+        }
+      </div>
+    }
+  </mat-card>
+
+  <div class="kpi-grid">
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">إجمالي المصروفات</span>
+      <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().totalExpenses) }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">من درج الكاش</span>
+      <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().drawerExpenses) }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">من الخزنة</span>
+      <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().safeExpenses) }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">عدد القيود</span>
+      <strong class="kpi-value" dir="ltr">
+        {{ totals().activeCount }}
+        <span class="secondary-note">(ملغي: {{ totals().voidsCount }})</span>
+      </strong>
+    </mat-card>
+  </div>
+
+  <mat-card appearance="outlined" class="panel-card">
+    <h2 class="section-title">تقرير المصروفات</h2>
+
+    <div class="filter-row">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>من تاريخ</mat-label>
+        <input
+          matInput
+          type="date"
+          dir="ltr"
+          [ngModel]="fromDay()"
+          (ngModelChange)="fromDay.set($event)"
+        />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>إلى تاريخ</mat-label>
+        <input
+          matInput
+          type="date"
+          dir="ltr"
+          [ngModel]="toDay()"
+          (ngModelChange)="toDay.set($event)"
+        />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>نوع المصروف</mat-label>
+        <mat-select
+          [value]="selectedCategoryId()"
+          (selectionChange)="selectedCategoryId.set($event.value)"
+        >
+          <mat-option [value]="allCategoriesValue">كل الأنواع</mat-option>
+          @for (cat of categories(); track cat.id) {
+            <mat-option [value]="cat.id">{{ cat.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <button
+        mat-button
+        type="button"
+        class="nowrap-btn"
+        [disabled]="isDefaultWindow()"
+        (click)="resetWindow()"
+      >
+        افتراضي
+      </button>
+    </div>
+
+    @if (byCategory().length === 0 && !loading()) {
+      <p class="empty-note">لا توجد مصروفات مطابقة للفترة أو النوع المحدد.</p>
+    } @else {
+      <h3 class="subsection-title">التفصيل حسب النوع</h3>
+      <div class="table-wrap">
+        <table mat-table [dataSource]="byCategory()" class="reports-table">
+          <ng-container matColumnDef="categoryName">
+            <th mat-header-cell *matHeaderCellDef>النوع</th>
+            <td mat-cell *matCellDef="let row">{{ row.categoryName }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="activeCount">
+            <th mat-header-cell *matHeaderCellDef>القيود</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">
+              {{ row.activeCount }} (ملغي: {{ row.voidsCount }})
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="drawerAmount">
+            <th mat-header-cell *matHeaderCellDef>درج الكاش</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ formatMoney(row.drawerAmount) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="safeAmount">
+            <th mat-header-cell *matHeaderCellDef>الخزنة</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ formatMoney(row.safeAmount) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="netAmount">
+            <th mat-header-cell *matHeaderCellDef>الإجمالي</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.netAmount) }}
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="categoryBreakdownColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: categoryBreakdownColumns"></tr>
+        </table>
+      </div>
+
+      <h3 class="subsection-title">سجل المصروفات</h3>
+      <div class="table-wrap">
+        <table mat-table [dataSource]="filteredExpenses()" class="reports-table">
+          <ng-container matColumnDef="day">
+            <th mat-header-cell *matHeaderCellDef>اليوم</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ row.day }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="branch">
+            <th mat-header-cell *matHeaderCellDef>الفرع</th>
+            <td mat-cell *matCellDef="let row">{{ branchName(row.branchId) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="categoryName">
+            <th mat-header-cell *matHeaderCellDef>النوع</th>
+            <td mat-cell *matCellDef="let row">
+              {{ row.voidOfId ? 'إلغاء: ' + row.categoryName : row.categoryName }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="source">
+            <th mat-header-cell *matHeaderCellDef>المصدر</th>
+            <td mat-cell *matCellDef="let row">{{ sourceLabel(row.source) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="cashierName">
+            <th mat-header-cell *matHeaderCellDef>المسجّل</th>
+            <td mat-cell *matCellDef="let row">{{ row.cashierName }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="note">
+            <th mat-header-cell *matHeaderCellDef>ملاحظات</th>
+            <td mat-cell *matCellDef="let row">{{ row.note ?? '—' }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="amount">
+            <th mat-header-cell *matHeaderCellDef>المبلغ</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.amount) }}
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="expenseColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: expenseColumns"></tr>
+        </table>
+      </div>
+    }
+  </mat-card>
+</section>
