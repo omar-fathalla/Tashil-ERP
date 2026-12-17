@@ -11,6 +11,7 @@ import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/credit/domain/credit_models.dart';
 import 'package:tashil_erp/features/credit/domain/voucher_models.dart';
+import 'package:tashil_erp/features/credit/presentation/account_statement_screen.dart';
 import 'package:tashil_erp/features/credit/presentation/credit_provider.dart';
 import 'package:tashil_erp/features/credit/presentation/vouchers_screen.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
@@ -89,6 +90,7 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
     required bool isOnline,
   }) async {
     final canCollect = ref.read(canCollectCreditProvider);
+    final canViewStatements = ref.read(canViewCreditStatementsProvider);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -210,6 +212,31 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                     ),
                   ),
                 ],
+                if (canViewStatements && !customer.isCashCustomer) ...[
+                  const SizedBox(height: TashilSpacing.sm),
+                  OutlinedButton.icon(
+                    key: const Key('party_details_statement_button'),
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AccountStatementScreen(
+                            initialTab: CreditReportTab.statement,
+                            initialPartyId: customer.id,
+                            initialPartyName: customer.name,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.request_quote_outlined),
+                    label: const Text(
+                      'كشف حساب',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
                 if (canEdit && !customer.isPendingSync) ...[
                   const SizedBox(height: TashilSpacing.md),
                   FilledButton.tonalIcon(
@@ -248,6 +275,7 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
     required bool isOnline,
   }) async {
     final canCollect = ref.read(canCollectCreditProvider);
+    final canViewStatements = ref.read(canViewCreditStatementsProvider);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -337,6 +365,32 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                     icon: const Icon(Icons.payments_outlined),
                     label: const Text(
                       'سداد',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                if (canViewStatements) ...[
+                  const SizedBox(height: TashilSpacing.sm),
+                  OutlinedButton.icon(
+                    key: const Key('supplier_details_statement_button'),
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AccountStatementScreen(
+                            initialTab: CreditReportTab.statement,
+                            initialPartyKind: PartyKind.supplier,
+                            initialPartyId: supplier.id,
+                            initialPartyName: supplier.name,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.request_quote_outlined),
+                    label: const Text(
+                      'كشف حساب',
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
