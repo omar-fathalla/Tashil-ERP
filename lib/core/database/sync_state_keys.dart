@@ -13,6 +13,15 @@ abstract final class SyncStateKeys {
   static const String clockSkew = 'clock_skew';
   static const String memberSession = 'member_session';
 
+  /// Last observed company `permissionsVersion` (`core-schema §2.7`,
+  /// `TAS2-73` AC #1) used to detect server-side module/permission bumps and
+  /// refresh device ID token claims within a single pull.
+  static const String permissionsVersion = 'permissions_version';
+
+  /// JSON array of enabled company module IDs extracted from the device's
+  /// refreshed Firebase Auth custom claims (`mods`).
+  static const String enabledModules = 'enabled_modules';
+
   /// Tracks the normalization version currently indexed in `products_fts`
   /// so existing installs re-index once after normalization updates
   /// (`TAS2-12`).

@@ -110,3 +110,36 @@
 .row-actions {
   white-space: nowrap;
 }
+
+.nowrap-btn {
+  white-space: nowrap;
+}
+
+.modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--tashil-space-3);
+}
+
+.module-item {
+  padding: var(--tashil-space-3);
+  border-radius: var(--tashil-radius-sm);
+  border: 1px solid var(--mat-sys-outline-variant);
+  background-color: var(--mat-sys-surface-container-low);
+}
+
+.module-label {
+  font-weight: 600;
+}
+
+.module-desc {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.module-deps {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+}

@@ -171,4 +171,77 @@ describe('CompaniesPageComponent', () => {
       delete: true,
     });
   });
+
+  it('allows super admins to enable modules with automatic dependencies via setCompanyModules', async () => {
+    const gateway = new FakeFirebaseGateway({
+      initialSession: {
+        uid: 'sa-1',
+        email: 'sa@tashil.eg',
+        displayName: 'سوبر أدمن',
+        claims: { ...DEFAULT_ADMIN_CLAIMS, sa: true },
+      },
+      memberships: [
+        {
+          companyId: 'comp-1',
+          memberId: 'mem-1',
+          companyName: 'متجر النيل',
+          roleId: 'owner',
+          status: 'active',
+        },
+      ],
+      companies: {
+        'comp-1': {
+          id: 'comp-1',
+          code: 'NILE01',
+          legalName: 'شركة النيل ش.م.م',
+          tradeName: 'متجر النيل',
+          status: 'active',
+          pricesIncludeVat: true,
+          defaultVatRateBp: 1400,
+          maxOfflineHours: 24,
+          permissionsVersion: 1,
+          revision: 3,
+        },
+      },
+      modulesByCompany: {
+        'comp-1': [
+          { id: 'core', companyId: 'comp-1', enabled: true, revision: 1, updatedAtMs: null },
+          { id: 'sync_admin', companyId: 'comp-1', enabled: true, revision: 1, updatedAtMs: null },
+        ],
+      },
+    });
+
+    TestBed.configureTestingModule({
+      imports: [CompaniesPageComponent],
+      providers: [{ provide: FIREBASE_GATEWAY, useValue: gateway }],
+    });
+
+    await TestBed.inject(AuthService).waitUntilReady();
+    TestBed.inject(TenantContextService);
+    TestBed.tick();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const fixture = TestBed.createComponent(CompaniesPageComponent);
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="super-admin-modules-card"]'),
+    ).not.toBeNull();
+
+    const comp = fixture.componentInstance as unknown as {
+      toggleModule: (id: string, checked: boolean) => void;
+      saveModules: () => Promise<void>;
+    };
+
+    // Enabling `credit` should automatically include its dependency `parties`.
+    comp.toggleModule('credit', true);
+    await comp.saveModules();
+
+    expect(gateway.setCompanyModulesSpy).toHaveBeenCalledWith({
+      companyId: 'comp-1',
+      modules: ['core', 'credit', 'parties', 'sync_admin'],
+    });
+  });
 });

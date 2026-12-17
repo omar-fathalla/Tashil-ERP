@@ -125,6 +125,7 @@
               <th>الفرع</th>
               <th>بادئة الفواتير</th>
               <th>الرقم التسلسلي</th>
+              <th>آخر مزامنة</th>
               <th>الحالة</th>
               <th>إجراء</th>
             </tr>
@@ -136,6 +137,15 @@
                 <td>{{ branchName(device.branchId) }}</td>
                 <td dir="ltr">{{ device.invoicePrefix }}</td>
                 <td dir="ltr">{{ device.serialNo || '—' }}</td>
+                <td>
+                  <div dir="ltr">{{ formatLastSync(device) }}</div>
+                  <div class="secondary-note">{{ formatSyncAge(device) }}</div>
+                  @if (isStale(device)) {
+                    <span class="tashil-status-badge tashil-status-badge--warning">
+                      متأخر +24 ساعة
+                    </span>
+                  }
+                </td>
                 <td>
                   <span
                     class="tashil-status-badge"

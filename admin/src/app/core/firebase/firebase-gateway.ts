@@ -23,31 +23,46 @@ import {
 } from '@angular/fire/firestore';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import {
+  AccountEntrySummary,
   ActivateDeviceRequest,
   ActivateDeviceResult,
   AddressData,
   AdminClaims,
   AdminUserSession,
+  AuditLogSummary,
   BranchSummary,
   CategorySummary,
   CompanyMembership,
+  CompanyModuleRecord,
   CompanySummary,
+  CustomerSummary,
   DailyPaymentBreakdown,
   DailyProductSalesRecord,
   DailySummaryRecord,
+  DeadLetterSummary,
   DeviceSummary,
   ExpenseCategorySummary,
   ExpenseRecordSummary,
   MemberSummary,
   parseAdminClaims,
+  PartyBalanceSummary,
   ProductBarcodeSummary,
   ProductBranchPriceSummary,
   ProductSummary,
   ProductUnitOption,
+  ProjectionFailureSummary,
+  ResolveDeadLetterRequest,
+  ResolveDeadLetterResult,
+  RetryProjectionFailureRequest,
+  RetryProjectionFailureResult,
   RevokeDeviceRequest,
   RevokeDeviceResult,
   RoleSummary,
+  SetCompanyModulesRequest,
+  SetCompanyModulesResult,
+  StockAlertSummary,
   StockLevelRecord,
+  SupplierSummary,
   UnitSummary,
   UpsertMasterRequest,
   UpsertMasterResult,
@@ -56,6 +71,7 @@ import {
   UpsertRoleRequest,
   UpsertRoleResult,
   UserProfileDoc,
+  VoucherSummary,
 } from '../models/admin.models';
 
 export interface DailySummariesQueryOptions {
@@ -73,6 +89,11 @@ export interface DailyProductSalesPageResult {
   readonly truncated: boolean;
 }
 
+export interface PagedListResult<T> {
+  readonly items: readonly T[];
+  readonly truncated: boolean;
+}
+
 export interface FirebaseGateway {
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void;
   signInWithEmail(email: string, password: string): Promise<AdminUserSession>;
@@ -80,7 +101,9 @@ export interface FirebaseGateway {
   refreshSessionClaims(forceRefresh: boolean): Promise<AdminClaims | null>;
   getUserProfile(uid: string): Promise<UserProfileDoc | null>;
   listUserMemberships(uid: string): Promise<readonly CompanyMembership[]>;
+  listAllCompanies(): Promise<readonly CompanySummary[]>;
   getCompany(companyId: string): Promise<CompanySummary | null>;
+  listCompanyModules(companyId: string): Promise<readonly CompanyModuleRecord[]>;
   getRole(companyId: string, roleId: string): Promise<RoleSummary | null>;
   getMemberBranchIds(companyId: string, memberId: string): Promise<readonly string[] | null>;
   listAccessibleBranches(
@@ -111,6 +134,10 @@ export interface FirebaseGateway {
     companyId: string,
     branchScope: readonly string[] | null,
   ): Promise<readonly StockLevelRecord[]>;
+  listStockAlerts(
+    companyId: string,
+    branchScope: readonly string[] | null,
+  ): Promise<readonly StockAlertSummary[]>;
   listDailySummaries(
     companyId: string,
     branchScope: readonly string[] | null,
@@ -127,12 +154,39 @@ export interface FirebaseGateway {
     branchScope: readonly string[] | null,
     options: DailySummariesQueryOptions,
   ): Promise<readonly ExpenseRecordSummary[]>;
+  listCustomers(companyId: string): Promise<readonly CustomerSummary[]>;
+  listSuppliers(companyId: string): Promise<readonly SupplierSummary[]>;
+  listPartyBalances(companyId: string): Promise<readonly PartyBalanceSummary[]>;
+  listVouchers(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
+  ): Promise<PagedListResult<VoucherSummary>>;
+  listAccountEntries(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    maxDocs?: number,
+  ): Promise<PagedListResult<AccountEntrySummary>>;
+  listAuditLogs(companyId: string, maxDocs?: number): Promise<PagedListResult<AuditLogSummary>>;
+  listDeadLetters(
+    companyId: string,
+    maxDocs?: number,
+  ): Promise<PagedListResult<DeadLetterSummary>>;
+  listProjectionFailures(
+    companyId: string,
+    maxDocs?: number,
+  ): Promise<PagedListResult<ProjectionFailureSummary>>;
 
   upsertMaster(request: UpsertMasterRequest): Promise<UpsertMasterResult>;
   upsertMember(request: UpsertMemberRequest): Promise<UpsertMemberResult>;
   upsertRole(request: UpsertRoleRequest): Promise<UpsertRoleResult>;
   activateDevice(request: ActivateDeviceRequest): Promise<ActivateDeviceResult>;
   revokeDevice(request: RevokeDeviceRequest): Promise<RevokeDeviceResult>;
+  setCompanyModules(request: SetCompanyModulesRequest): Promise<SetCompanyModulesResult>;
+  resolveDeadLetter(request: ResolveDeadLetterRequest): Promise<ResolveDeadLetterResult>;
+  retryProjectionFailure(
+    request: RetryProjectionFailureRequest,
+  ): Promise<RetryProjectionFailureResult>;
 }
 
 async function toSession(user: User, forceRefresh = false): Promise<AdminUserSession> {
@@ -392,6 +446,11 @@ function mapDeviceDoc(
     status: asString(data['status'], 'active'),
     revokeReason: asNullableString(data['revokeReason']),
     immediateLockout: data['immediateLockout'] === true,
+    lastPushAtMs: asTimestampMs(data['lastPushAt']),
+    lastAckedSeq: Math.trunc(asNumber(data['lastAckedSeq'], 0)),
+    outboxPendingCount: Math.trunc(asNumber(data['outboxPendingCount'], 0)),
+    clockSkew: data['clockSkew'] === true,
+    updatedAtMs: asTimestampMs(data['updatedAt']),
     revision: asNumber(data['revision'], 1),
   };
 }
@@ -466,12 +525,33 @@ function createAngularFireGateway(): FirebaseGateway {
       });
     },
 
+    async listAllCompanies() {
+      const snapshot = await getDocs(query(collection(firestore, 'companies'), limit(200)));
+      return snapshot.docs
+        .map((snap) => mapCompanyDoc(snap.id, snap.data()))
+        .sort((a, b) => a.tradeName.localeCompare(b.tradeName, 'ar'));
+    },
+
     async getCompany(companyId) {
       const snap = await getDoc(doc(firestore, 'companies', companyId));
       if (!snap.exists()) {
         return null;
       }
       return mapCompanyDoc(snap.id, snap.data());
+    },
+
+    async listCompanyModules(companyId) {
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'modules'));
+      return snapshot.docs.map((snap) => {
+        const data = snap.data();
+        return {
+          id: asString(data['id'], snap.id),
+          companyId,
+          enabled: data['enabled'] === true,
+          revision: Math.trunc(asNumber(data['revision'], 1)),
+          updatedAtMs: asTimestampMs(data['updatedAt']),
+        };
+      });
     },
 
     async getRole(companyId, roleId) {
@@ -670,6 +750,40 @@ function createAngularFireGateway(): FirebaseGateway {
         const snapshot = await getDocs(query(colRef, where('branchId', 'in', chunk)));
         for (const snap of snapshot.docs) {
           byId.set(snap.id, mapStockDoc(snap.id, snap.data()));
+        }
+      }
+      return Array.from(byId.values());
+    },
+
+    async listStockAlerts(companyId, branchScope) {
+      const colRef = collection(firestore, 'companies', companyId, 'stockAlerts');
+      const mapAlertDoc = (
+        id: string,
+        data: Record<string, unknown>,
+      ): StockAlertSummary => ({
+        id,
+        companyId,
+        branchId: asString(data['branchId']),
+        productId: asString(data['productId']),
+        kind: asString(data['kind'], 'negative_stock'),
+        quantityMilli: Math.trunc(asNumber(data['quantityMilli'], 0)),
+        status: asString(data['status'], 'open'),
+        triggeredAtMs: asTimestampMs(data['triggeredAt'] ?? data['updatedAt']),
+        resolvedAtMs: asTimestampMs(data['resolvedAt']),
+      });
+
+      if (!branchScope || branchScope.length === 0) {
+        const snapshot = await getDocs(query(colRef, limit(500)));
+        return snapshot.docs.map((snap) => mapAlertDoc(snap.id, snap.data()));
+      }
+
+      const byId = new Map<string, StockAlertSummary>();
+      for (const chunk of chunkArray(branchScope, 10)) {
+        const snapshot = await getDocs(
+          query(colRef, where('branchId', 'in', chunk), limit(500)),
+        );
+        for (const snap of snapshot.docs) {
+          byId.set(snap.id, mapAlertDoc(snap.id, snap.data()));
         }
       }
       return Array.from(byId.values());
@@ -1018,6 +1132,329 @@ function createAngularFireGateway(): FirebaseGateway {
       return sortExpenses(Array.from(byId.values())).slice(0, maxDocs);
     },
 
+    async listCustomers(companyId) {
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'customers'));
+      return snapshot.docs
+        .filter((snap) => snap.data()['deletedAt'] == null)
+        .map((snap) => {
+          const data = snap.data();
+          return {
+            id: snap.id,
+            companyId,
+            name: asString(data['name'], snap.id),
+            phone: asNullableString(data['phone']),
+            creditLimit: Math.trunc(asNumber(data['creditLimit'], 0)),
+            isActive: data['isActive'] !== false,
+            isDefaultCash: data['isDefaultCash'] === true,
+            revision: Math.trunc(asNumber(data['revision'], 1)),
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    },
+
+    async listSuppliers(companyId) {
+      const snapshot = await getDocs(collection(firestore, 'companies', companyId, 'suppliers'));
+      return snapshot.docs
+        .filter((snap) => snap.data()['deletedAt'] == null)
+        .map((snap) => {
+          const data = snap.data();
+          return {
+            id: snap.id,
+            companyId,
+            name: asString(data['name'], snap.id),
+            phone: asNullableString(data['phone']),
+            isActive: data['isActive'] !== false,
+            revision: Math.trunc(asNumber(data['revision'], 1)),
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    },
+
+    async listPartyBalances(companyId) {
+      const snapshot = await getDocs(
+        collection(firestore, 'companies', companyId, 'partyBalances'),
+      );
+      return snapshot.docs.map((snap) => {
+        const data = snap.data();
+        const rawType = asString(data['partyType'], 'customer');
+        return {
+          id: snap.id,
+          companyId,
+          partyType: rawType === 'supplier' ? 'supplier' : 'customer',
+          partyId: asString(
+            data['partyId'],
+            asString(data['customerId'], asString(data['supplierId'])),
+          ),
+          balance: Math.trunc(asNumber(data['balance'], 0)),
+          revision: Math.trunc(asNumber(data['revision'], 1)),
+          updatedAtMs: asTimestampMs(data['updatedAt']),
+        };
+      });
+    },
+
+    async listVouchers(companyId, branchScope, options) {
+      const colRef = collection(firestore, 'companies', companyId, 'vouchers');
+      const hardCap = Math.max(1, Math.min(5000, Math.trunc(options.maxDocs ?? 2000)));
+      const pageSize = 500;
+      const fromDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.fromBusinessDay
+          : options.toBusinessDay;
+      const toDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.toBusinessDay
+          : options.fromBusinessDay;
+
+      const mapVoucher = (id: string, data: Record<string, unknown>): VoucherSummary => {
+        const businessDay = asString(data['businessDay']);
+        const fallbackDay =
+          businessDay.length === 8
+            ? `${businessDay.slice(0, 4)}-${businessDay.slice(4, 6)}-${businessDay.slice(6, 8)}`
+            : businessDay;
+        const voucherType = asString(data['kind'], asString(data['voucherType'], 'receipt'));
+        const customerId = asNullableString(data['customerId']);
+        const supplierId = asNullableString(data['supplierId']);
+        const partyType =
+          asNullableString(data['partyType']) ??
+          (voucherType === 'payment' || supplierId ? 'supplier' : 'customer');
+        const partyId =
+          asNullableString(data['partyId']) ??
+          (partyType === 'supplier' ? (supplierId ?? '') : (customerId ?? ''));
+        return {
+          id,
+          companyId,
+          branchId: asNullableString(data['branchId']),
+          voucherNo: asString(data['voucherNo'], id),
+          voucherType,
+          partyType,
+          partyId,
+          partyName: asString(
+            data['partyName'],
+            asString(data['customerName'], asString(data['supplierName'], partyId)),
+          ),
+          method: asString(data['method'], 'cash'),
+          amount: Math.trunc(asNumber(data['amount'], 0)),
+          businessDay,
+          day: fallbackDay,
+          note: asNullableString(data['note']),
+          voidOfId: asNullableString(data['voidOfId']),
+          deviceTime: Math.trunc(asNumber(data['deviceTime'], 0)),
+        };
+      };
+
+      const byId = new Map<string, VoucherSummary>();
+      let truncated = false;
+
+      const drainRange = async (baseConstraints: readonly QueryConstraint[]): Promise<void> => {
+        let cursor: QueryDocumentSnapshot | null = null;
+        while (!truncated) {
+          const remaining = hardCap - byId.size;
+          const fetchLimit = Math.min(pageSize, remaining + 1);
+          const constraints: QueryConstraint[] = [
+            ...baseConstraints,
+            orderBy('businessDay', 'desc'),
+            ...(cursor ? [startAfter(cursor)] : []),
+            limit(fetchLimit),
+          ];
+          const snapshot = await getDocs(query(colRef, ...constraints));
+          if (snapshot.empty) break;
+          for (const snap of snapshot.docs) {
+            if (!byId.has(snap.id)) {
+              if (byId.size >= hardCap) {
+                truncated = true;
+                break;
+              }
+              byId.set(snap.id, mapVoucher(snap.id, snap.data()));
+            }
+          }
+          if (truncated || snapshot.docs.length < fetchLimit) break;
+          cursor = snapshot.docs[snapshot.docs.length - 1] ?? null;
+          if (!cursor) break;
+        }
+      };
+
+      if (!branchScope || branchScope.length === 0) {
+        await drainRange([
+          where('businessDay', '>=', fromDay),
+          where('businessDay', '<=', toDay),
+        ]);
+      } else {
+        for (const chunk of chunkArray(branchScope, 10)) {
+          if (truncated) break;
+          await drainRange([
+            where('branchId', 'in', chunk),
+            where('businessDay', '>=', fromDay),
+            where('businessDay', '<=', toDay),
+          ]);
+        }
+      }
+
+      const sorted = Array.from(byId.values()).sort(
+        (a, b) =>
+          b.businessDay.localeCompare(a.businessDay) ||
+          b.deviceTime - a.deviceTime ||
+          b.id.localeCompare(a.id),
+      );
+      return { items: sorted, truncated };
+    },
+
+    async listAccountEntries(companyId, branchScope, maxDocs = 5000) {
+      const colRef = collection(firestore, 'companies', companyId, 'accountEntries');
+      const hardCap = Math.max(1, Math.min(10_000, Math.trunc(maxDocs)));
+      const pageSize = 500;
+
+      const mapEntry = (id: string, data: Record<string, unknown>): AccountEntrySummary => {
+        const rawType = asString(data['partyType'], 'customer');
+        return {
+          id,
+          companyId,
+          branchId: asNullableString(data['branchId']),
+          partyType: rawType === 'supplier' ? 'supplier' : 'customer',
+          partyId: asString(data['partyId']),
+          debit: Math.trunc(asNumber(data['debit'], 0)),
+          credit: Math.trunc(asNumber(data['credit'], 0)),
+          sourceType: asString(data['sourceType']),
+          sourceId: asString(data['sourceId']),
+          businessDay: asString(data['businessDay']),
+          occurredAtMs: asTimestampMs(data['occurredAt']) ?? 0,
+        };
+      };
+
+      const byId = new Map<string, AccountEntrySummary>();
+      let truncated = false;
+
+      const drainRange = async (baseConstraints: readonly QueryConstraint[]): Promise<void> => {
+        let cursor: QueryDocumentSnapshot | null = null;
+        while (!truncated) {
+          const remaining = hardCap - byId.size;
+          const fetchLimit = Math.min(pageSize, remaining + 1);
+          const constraints: QueryConstraint[] = [
+            ...baseConstraints,
+            orderBy('occurredAt', 'desc'),
+            ...(cursor ? [startAfter(cursor)] : []),
+            limit(fetchLimit),
+          ];
+          const snapshot = await getDocs(query(colRef, ...constraints));
+          if (snapshot.empty) break;
+          for (const snap of snapshot.docs) {
+            if (!byId.has(snap.id)) {
+              if (byId.size >= hardCap) {
+                truncated = true;
+                break;
+              }
+              byId.set(snap.id, mapEntry(snap.id, snap.data()));
+            }
+          }
+          if (truncated || snapshot.docs.length < fetchLimit) break;
+          cursor = snapshot.docs[snapshot.docs.length - 1] ?? null;
+          if (!cursor) break;
+        }
+      };
+
+      if (!branchScope || branchScope.length === 0) {
+        await drainRange([]);
+      } else {
+        for (const chunk of chunkArray(branchScope, 10)) {
+          if (truncated) break;
+          await drainRange([where('branchId', 'in', chunk)]);
+        }
+      }
+
+      return { items: Array.from(byId.values()), truncated };
+    },
+
+    async listAuditLogs(companyId, maxDocs = 200) {
+      const hardCap = Math.max(1, Math.min(1000, Math.trunc(maxDocs)));
+      const colRef = collection(firestore, 'companies', companyId, 'auditLogs');
+      const snapshot = await getDocs(
+        query(colRef, orderBy('createdAt', 'desc'), limit(hardCap + 1)),
+      );
+      const truncated = snapshot.docs.length > hardCap;
+      const items: AuditLogSummary[] = snapshot.docs.slice(0, hardCap).map((snap) => {
+        const data = snap.data();
+        const rawDetails = data['details'];
+        const details =
+          typeof rawDetails === 'object' && rawDetails !== null && !Array.isArray(rawDetails)
+            ? (rawDetails as Readonly<Record<string, unknown>>)
+            : null;
+        return {
+          id: snap.id,
+          companyId,
+          branchId: asNullableString(data['branchId']),
+          action: asString(data['action']),
+          targetType: asString(data['targetType']),
+          targetId: asString(data['targetId']),
+          actorMemberId: asString(data['actorMemberId']),
+          details,
+          createdAtMs: asTimestampMs(data['createdAt']),
+        };
+      });
+      return { items, truncated };
+    },
+
+    async listDeadLetters(companyId, maxDocs = 200) {
+      const hardCap = Math.max(1, Math.min(1000, Math.trunc(maxDocs)));
+      const colRef = collection(firestore, 'companies', companyId, 'syncDeadLetters');
+      const snapshot = await getDocs(
+        query(colRef, orderBy('createdAt', 'desc'), limit(hardCap + 1)),
+      );
+      const truncated = snapshot.docs.length > hardCap;
+      const items: DeadLetterSummary[] = snapshot.docs.slice(0, hardCap).map((snap) => {
+        const data = snap.data();
+        return {
+          id: snap.id,
+          companyId,
+          branchId: asNullableString(data['branchId']),
+          deviceId: asString(data['deviceId']),
+          seq: Math.trunc(asNumber(data['seq'], 0)),
+          collection: asString(data['collection']),
+          docId: asString(data['docId']),
+          reason: asString(data['reason'], 'unknown'),
+          status: data['status'] === 'resolved' ? 'resolved' : 'open',
+          resolutionNote: asNullableString(data['resolutionNote']),
+          resolvedBy: asNullableString(data['resolvedBy']),
+          deviceTimeMs: asTimestampMs(data['deviceTimeMs'] ?? data['deviceTime']),
+          createdAtMs: asTimestampMs(data['createdAt']),
+          resolvedAtMs: asTimestampMs(data['resolvedAt']),
+        };
+      });
+      return { items, truncated };
+    },
+
+    async listProjectionFailures(companyId, maxDocs = 200) {
+      const hardCap = Math.max(1, Math.min(1000, Math.trunc(maxDocs)));
+      const colRef = collection(firestore, 'companies', companyId, 'projectionFailures');
+      const snapshot = await getDocs(
+        query(colRef, orderBy('lastFailedAt', 'desc'), limit(hardCap + 1)),
+      );
+      const truncated = snapshot.docs.length > hardCap;
+      const items: ProjectionFailureSummary[] = snapshot.docs.slice(0, hardCap).map((snap) => {
+        const data = snap.data();
+        return {
+          id: snap.id,
+          companyId,
+          branchId: asNullableString(data['branchId']),
+          collection: asString(data['collection']),
+          docId: asString(data['docId']),
+          deviceId: asNullableString(data['deviceId']),
+          deviceSeq:
+            typeof data['deviceSeq'] === 'number' && Number.isFinite(data['deviceSeq'])
+              ? Math.trunc(data['deviceSeq'])
+              : null,
+          errorKind: asString(data['errorKind'], 'unknown'),
+          errorMessage: asString(data['errorMessage']),
+          status: data['status'] === 'resolved' ? 'resolved' : 'failed',
+          attempts: Math.trunc(asNumber(data['attempts'], 1)),
+          manualRetries: Math.trunc(asNumber(data['manualRetries'], 0)),
+          resolutionNote: asNullableString(data['resolutionNote']),
+          firstFailedAtMs: asTimestampMs(data['firstFailedAt']),
+          lastFailedAtMs: asTimestampMs(data['lastFailedAt']),
+          resolvedAtMs: asTimestampMs(data['resolvedAt']),
+        };
+      });
+      return { items, truncated };
+    },
+
     async upsertMaster(request) {
       const callable = httpsCallable<UpsertMasterRequest, UpsertMasterResult>(
         functions,
@@ -1059,6 +1496,33 @@ function createAngularFireGateway(): FirebaseGateway {
         functions,
         'revokeDevice',
       );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async setCompanyModules(request) {
+      const callable = httpsCallable<SetCompanyModulesRequest, SetCompanyModulesResult>(
+        functions,
+        'setCompanyModules',
+      );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async resolveDeadLetter(request) {
+      const callable = httpsCallable<ResolveDeadLetterRequest, ResolveDeadLetterResult>(
+        functions,
+        'resolveDeadLetter',
+      );
+      const response = await callable(request);
+      return response.data;
+    },
+
+    async retryProjectionFailure(request) {
+      const callable = httpsCallable<
+        RetryProjectionFailureRequest,
+        RetryProjectionFailureResult
+      >(functions, 'retryProjectionFailure');
       const response = await callable(request);
       return response.data;
     },

@@ -86,6 +86,24 @@ export const routes: Routes = [
           ),
         title: 'المصروفات — لوحة إدارة تسهيل',
       },
+      {
+        path: 'credit',
+        canActivate: [permissionGuard(['parties.view', 'credit.collect', 'credit.sell_on_credit'])],
+        loadComponent: () =>
+          import('./features/credit/credit-page').then(
+            (m) => m.CreditPageComponent,
+          ),
+        title: 'الآجل وأعمار الديون — لوحة إدارة تسهيل',
+      },
+      {
+        path: 'operations',
+        canActivate: [permissionGuard(['admin.settings'])],
+        loadComponent: () =>
+          import('./features/operations/operations-page').then(
+            (m) => m.OperationsPageComponent,
+          ),
+        title: 'التدقيق وصحة المزامنة — لوحة إدارة تسهيل',
+      },
     ],
   },
   { path: '**', redirectTo: 'overview' },

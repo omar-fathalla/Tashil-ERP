@@ -238,6 +238,16 @@ typedef PullInvalidDocumentCallback = void Function(
   String reason,
 );
 
+/// Callback invoked by `PullWorker` when a pull hits a stale `pv`
+/// (`permission-denied`) or observes a newer company `permissionsVersion`
+/// (`TAS2-73` AC #1). Implementations force-refresh the Firebase Auth ID token
+/// and return the updated enabled module IDs (`mods`), or `null` if
+/// unavailable.
+typedef PullRefreshClaimsCallback = Future<Set<String>?> Function({
+  int? expectedPermissionsVersion,
+  bool permissionDenied,
+});
+
 /// Per-collection outcome produced by `PullWorker`.
 class PullCollectionSummary {
   const new({
@@ -276,12 +286,16 @@ class PullRunSummary {
     this.fullSnapshotRun = false,
     this.fullSnapshotCollections = const <String>{},
     this.fullSnapshotReconciledAnomaly = false,
+    this.claimsRefreshed = false,
+    this.refreshedEnabledModules,
   });
 
   final List<PullCollectionSummary> collections;
   final bool fullSnapshotRun;
   final Set<String> fullSnapshotCollections;
   final bool fullSnapshotReconciledAnomaly;
+  final bool claimsRefreshed;
+  final Set<String>? refreshedEnabledModules;
 
   int get totalFetched => collections.fold(0, (sum, c) => sum + c.fetchedCount);
   int get totalApplied => collections.fold(0, (sum, c) => sum + c.appliedCount);

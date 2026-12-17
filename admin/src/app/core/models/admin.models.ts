@@ -155,6 +155,11 @@ export interface DeviceSummary {
   readonly status: 'active' | 'revoked' | 'failed' | string;
   readonly revokeReason: string | null;
   readonly immediateLockout: boolean;
+  readonly lastPushAtMs?: number | null;
+  readonly lastAckedSeq?: number;
+  readonly outboxPendingCount?: number;
+  readonly clockSkew?: boolean;
+  readonly updatedAtMs?: number | null;
   readonly revision: number;
 }
 
@@ -300,6 +305,272 @@ export interface ExpenseRecordSummary {
   readonly voidOfId: string | null;
   readonly cashierName: string;
   readonly deviceTime: number;
+}
+
+export interface CompanyModuleRecord {
+  readonly id: string;
+  readonly companyId: string;
+  readonly enabled: boolean;
+  readonly revision: number;
+  readonly updatedAtMs: number | null;
+}
+
+export interface ModuleDefinition {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly alwaysEnabled: boolean;
+  readonly dependencies: readonly string[];
+}
+
+export const MODULE_CATALOG: readonly ModuleDefinition[] = [
+  {
+    id: 'core',
+    label: 'النواة الأساسية',
+    description: 'الشركة والفروع والأدوار والمستخدمين',
+    alwaysEnabled: true,
+    dependencies: [],
+  },
+  {
+    id: 'sync_admin',
+    label: 'المزامنة والإدارة',
+    description: 'إدارة الأجهزة وسجلات المزامنة',
+    alwaysEnabled: true,
+    dependencies: [],
+  },
+  {
+    id: 'products',
+    label: 'المنتجات والأسعار',
+    description: 'الأصناف والباركود وأسعار الفروع',
+    alwaysEnabled: false,
+    dependencies: [],
+  },
+  {
+    id: 'inventory',
+    label: 'المخزون',
+    description: 'الأرصدة والتسويات والتحويلات والجرد',
+    alwaysEnabled: false,
+    dependencies: ['products'],
+  },
+  {
+    id: 'cash_shifts',
+    label: 'الورديات والخزنة',
+    description: 'فتح وإغلاق الوردية وحركات النقدية',
+    alwaysEnabled: false,
+    dependencies: [],
+  },
+  {
+    id: 'pos',
+    label: 'نقطة البيع (POS)',
+    description: 'فواتير البيع والمرتجعات والعروض',
+    alwaysEnabled: false,
+    dependencies: ['products', 'inventory', 'cash_shifts'],
+  },
+  {
+    id: 'parties',
+    label: 'العملاء والموردون',
+    description: 'دليل العملاء والموردين وأرصدتهم',
+    alwaysEnabled: false,
+    dependencies: [],
+  },
+  {
+    id: 'receiving',
+    label: 'المشتريات والاستلام',
+    description: 'فواتير الشراء ومرتجعات الموردين',
+    alwaysEnabled: false,
+    dependencies: ['products', 'inventory', 'parties'],
+  },
+  {
+    id: 'credit',
+    label: 'الآجل والتحصيل',
+    description: 'سندات القبض والصرف وكشوف الحساب',
+    alwaysEnabled: false,
+    dependencies: ['parties'],
+  },
+  {
+    id: 'expenses',
+    label: 'المصروفات',
+    description: 'تصنيفات وتسجيل المصروفات اليومية',
+    alwaysEnabled: false,
+    dependencies: [],
+  },
+  {
+    id: 'reports',
+    label: 'التقارير والتحليلات',
+    description: 'ملخصات المبيعات والأرباح والأكثر مبيعًا',
+    alwaysEnabled: false,
+    dependencies: [],
+  },
+  {
+    id: 'eta',
+    label: 'الإيصال الإلكتروني (ETA)',
+    description: 'الربط مع منظومة الضرائب المصرية',
+    alwaysEnabled: false,
+    dependencies: ['pos'],
+  },
+];
+
+export interface SetCompanyModulesRequest {
+  readonly companyId: string;
+  readonly modules: readonly string[];
+}
+
+export interface SetCompanyModulesResult {
+  readonly companyId: string;
+  readonly modules: readonly string[];
+  readonly permissionsVersion: number;
+  readonly refreshedUsers: number;
+}
+
+export interface StockAlertSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly productId: string;
+  readonly kind: string;
+  readonly quantityMilli: number;
+  readonly status: 'open' | 'resolved' | string;
+  readonly triggeredAtMs: number | null;
+  readonly resolvedAtMs: number | null;
+}
+
+export interface CustomerSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly name: string;
+  readonly phone: string | null;
+  readonly creditLimit: number;
+  readonly isActive: boolean;
+  readonly isDefaultCash: boolean;
+  readonly revision: number;
+}
+
+export interface SupplierSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly name: string;
+  readonly phone: string | null;
+  readonly isActive: boolean;
+  readonly revision: number;
+}
+
+export interface PartyBalanceSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly partyType: 'customer' | 'supplier';
+  readonly partyId: string;
+  readonly balance: number;
+  readonly revision: number;
+  readonly updatedAtMs: number | null;
+}
+
+export interface VoucherSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string | null;
+  readonly voucherNo: string;
+  readonly voucherType: 'receipt' | 'payment' | string;
+  readonly partyType: 'customer' | 'supplier' | string;
+  readonly partyId: string;
+  readonly partyName: string;
+  readonly method: string;
+  readonly amount: number;
+  readonly businessDay: string;
+  readonly day: string;
+  readonly note: string | null;
+  readonly voidOfId: string | null;
+  readonly deviceTime: number;
+}
+
+export interface AccountEntrySummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string | null;
+  readonly partyType: 'customer' | 'supplier';
+  readonly partyId: string;
+  readonly debit: number;
+  readonly credit: number;
+  readonly sourceType: string;
+  readonly sourceId: string;
+  readonly businessDay: string;
+  readonly occurredAtMs: number;
+}
+
+export interface AuditLogSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string | null;
+  readonly action: string;
+  readonly targetType: string;
+  readonly targetId: string;
+  readonly actorMemberId: string;
+  readonly details: Readonly<Record<string, unknown>> | null;
+  readonly createdAtMs: number | null;
+}
+
+export interface DeadLetterSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string | null;
+  readonly deviceId: string;
+  readonly seq: number;
+  readonly collection: string;
+  readonly docId: string;
+  readonly reason: string;
+  readonly status: 'open' | 'resolved';
+  readonly resolutionNote: string | null;
+  readonly resolvedBy: string | null;
+  readonly deviceTimeMs: number | null;
+  readonly createdAtMs: number | null;
+  readonly resolvedAtMs: number | null;
+}
+
+export interface ProjectionFailureSummary {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string | null;
+  readonly collection: string;
+  readonly docId: string;
+  readonly deviceId: string | null;
+  readonly deviceSeq: number | null;
+  readonly errorKind: string;
+  readonly errorMessage: string;
+  readonly status: 'failed' | 'resolved';
+  readonly attempts: number;
+  readonly manualRetries: number;
+  readonly resolutionNote: string | null;
+  readonly firstFailedAtMs: number | null;
+  readonly lastFailedAtMs: number | null;
+  readonly resolvedAtMs: number | null;
+}
+
+export interface ResolveDeadLetterRequest {
+  readonly companyId?: string;
+  readonly deadLetterId: string;
+  readonly resolutionNote?: string;
+}
+
+export interface ResolveDeadLetterResult {
+  readonly companyId: string;
+  readonly deadLetterId: string;
+  readonly status: 'resolved';
+  readonly alreadyResolved: boolean;
+}
+
+export interface RetryProjectionFailureRequest {
+  readonly companyId?: string;
+  readonly failureId: string;
+  readonly action: 'retry' | 'dismiss';
+  readonly note?: string;
+}
+
+export interface RetryProjectionFailureResult {
+  readonly companyId: string;
+  readonly failureId: string;
+  readonly status: 'resolved' | 'failed';
+  readonly resolved: boolean;
+  readonly outcome: string;
+  readonly errorMessage: string | null;
 }
 
 export type MasterCollectionName =

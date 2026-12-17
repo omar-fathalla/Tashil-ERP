@@ -3,29 +3,45 @@ import type {
   DailyProductSalesPageResult,
   DailySummariesQueryOptions,
   FirebaseGateway,
+  PagedListResult,
 } from '../app/core/firebase/firebase-gateway';
 import type {
+  AccountEntrySummary,
   ActivateDeviceRequest,
   ActivateDeviceResult,
   AdminClaims,
   AdminUserSession,
+  AuditLogSummary,
   BranchSummary,
   CategorySummary,
   CompanyMembership,
+  CompanyModuleRecord,
   CompanySummary,
+  CustomerSummary,
   DailyProductSalesRecord,
   DailySummaryRecord,
+  DeadLetterSummary,
   DeviceSummary,
   ExpenseCategorySummary,
   ExpenseRecordSummary,
   MemberSummary,
+  PartyBalanceSummary,
   ProductBarcodeSummary,
   ProductBranchPriceSummary,
   ProductSummary,
+  ProjectionFailureSummary,
+  ResolveDeadLetterRequest,
+  ResolveDeadLetterResult,
+  RetryProjectionFailureRequest,
+  RetryProjectionFailureResult,
   RevokeDeviceRequest,
   RevokeDeviceResult,
   RoleSummary,
+  SetCompanyModulesRequest,
+  SetCompanyModulesResult,
+  StockAlertSummary,
   StockLevelRecord,
+  SupplierSummary,
   UnitSummary,
   UpsertMasterRequest,
   UpsertMasterResult,
@@ -34,6 +50,7 @@ import type {
   UpsertRoleRequest,
   UpsertRoleResult,
   UserProfileDoc,
+  VoucherSummary,
 } from '../app/core/models/admin.models';
 
 export const DEFAULT_ADMIN_CLAIMS: AdminClaims = {
@@ -68,6 +85,16 @@ export interface FakeGatewaySeed {
   dailyProductSalesByCompany?: Readonly<Record<string, readonly DailyProductSalesRecord[]>>;
   expenseCategoriesByCompany?: Readonly<Record<string, readonly ExpenseCategorySummary[]>>;
   expensesByCompany?: Readonly<Record<string, readonly ExpenseRecordSummary[]>>;
+  modulesByCompany?: Readonly<Record<string, readonly CompanyModuleRecord[]>>;
+  stockAlertsByCompany?: Readonly<Record<string, readonly StockAlertSummary[]>>;
+  customersByCompany?: Readonly<Record<string, readonly CustomerSummary[]>>;
+  suppliersByCompany?: Readonly<Record<string, readonly SupplierSummary[]>>;
+  partyBalancesByCompany?: Readonly<Record<string, readonly PartyBalanceSummary[]>>;
+  vouchersByCompany?: Readonly<Record<string, readonly VoucherSummary[]>>;
+  accountEntriesByCompany?: Readonly<Record<string, readonly AccountEntrySummary[]>>;
+  auditLogsByCompany?: Readonly<Record<string, readonly AuditLogSummary[]>>;
+  deadLettersByCompany?: Readonly<Record<string, readonly DeadLetterSummary[]>>;
+  projectionFailuresByCompany?: Readonly<Record<string, readonly ProjectionFailureSummary[]>>;
 }
 
 export class FakeFirebaseGateway implements FirebaseGateway {
@@ -93,6 +120,16 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   dailyProductSalesByCompany: Record<string, readonly DailyProductSalesRecord[]>;
   expenseCategoriesByCompany: Record<string, readonly ExpenseCategorySummary[]>;
   expensesByCompany: Record<string, readonly ExpenseRecordSummary[]>;
+  modulesByCompany: Record<string, readonly CompanyModuleRecord[]>;
+  stockAlertsByCompany: Record<string, readonly StockAlertSummary[]>;
+  customersByCompany: Record<string, readonly CustomerSummary[]>;
+  suppliersByCompany: Record<string, readonly SupplierSummary[]>;
+  partyBalancesByCompany: Record<string, readonly PartyBalanceSummary[]>;
+  vouchersByCompany: Record<string, readonly VoucherSummary[]>;
+  accountEntriesByCompany: Record<string, readonly AccountEntrySummary[]>;
+  auditLogsByCompany: Record<string, readonly AuditLogSummary[]>;
+  deadLettersByCompany: Record<string, readonly DeadLetterSummary[]>;
+  projectionFailuresByCompany: Record<string, readonly ProjectionFailureSummary[]>;
 
   readonly signInWithEmailSpy = vi.fn<FirebaseGateway['signInWithEmail']>();
   readonly signOutSpy = vi.fn<FirebaseGateway['signOut']>();
@@ -110,6 +147,9 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly listDailyProductSalesSpy = vi.fn<FirebaseGateway['listDailyProductSales']>();
   readonly listStockLevelsSpy = vi.fn<FirebaseGateway['listStockLevels']>();
   readonly listExpensesSpy = vi.fn<FirebaseGateway['listExpenses']>();
+  readonly setCompanyModulesSpy = vi.fn<FirebaseGateway['setCompanyModules']>();
+  readonly resolveDeadLetterSpy = vi.fn<FirebaseGateway['resolveDeadLetter']>();
+  readonly retryProjectionFailureSpy = vi.fn<FirebaseGateway['retryProjectionFailure']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
     this.currentSession = seed.initialSession ?? null;
@@ -132,6 +172,16 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.dailyProductSalesByCompany = { ...(seed.dailyProductSalesByCompany ?? {}) };
     this.expenseCategoriesByCompany = { ...(seed.expenseCategoriesByCompany ?? {}) };
     this.expensesByCompany = { ...(seed.expensesByCompany ?? {}) };
+    this.modulesByCompany = { ...(seed.modulesByCompany ?? {}) };
+    this.stockAlertsByCompany = { ...(seed.stockAlertsByCompany ?? {}) };
+    this.customersByCompany = { ...(seed.customersByCompany ?? {}) };
+    this.suppliersByCompany = { ...(seed.suppliersByCompany ?? {}) };
+    this.partyBalancesByCompany = { ...(seed.partyBalancesByCompany ?? {}) };
+    this.vouchersByCompany = { ...(seed.vouchersByCompany ?? {}) };
+    this.accountEntriesByCompany = { ...(seed.accountEntriesByCompany ?? {}) };
+    this.auditLogsByCompany = { ...(seed.auditLogsByCompany ?? {}) };
+    this.deadLettersByCompany = { ...(seed.deadLettersByCompany ?? {}) };
+    this.projectionFailuresByCompany = { ...(seed.projectionFailuresByCompany ?? {}) };
   }
 
   observeSession(onSession: (session: AdminUserSession | null) => void): () => void {
@@ -179,8 +229,16 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     return this.memberships;
   }
 
+  async listAllCompanies(): Promise<readonly CompanySummary[]> {
+    return Object.values(this.companies);
+  }
+
   async getCompany(companyId: string): Promise<CompanySummary | null> {
     return this.companies[companyId] ?? null;
+  }
+
+  async listCompanyModules(companyId: string): Promise<readonly CompanyModuleRecord[]> {
+    return this.modulesByCompany[companyId] ?? [];
   }
 
   async getRole(companyId: string, roleId: string): Promise<RoleSummary | null> {
@@ -268,6 +326,18 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   ): Promise<readonly StockLevelRecord[]> {
     this.listStockLevelsSpy(companyId, branchScope);
     const all = this.stockLevelsByCompany[companyId] ?? [];
+    if (!branchScope || branchScope.length === 0) {
+      return all;
+    }
+    const allowed = new Set(branchScope);
+    return all.filter((row) => allowed.has(row.branchId));
+  }
+
+  async listStockAlerts(
+    companyId: string,
+    branchScope: readonly string[] | null,
+  ): Promise<readonly StockAlertSummary[]> {
+    const all = this.stockAlertsByCompany[companyId] ?? [];
     if (!branchScope || branchScope.length === 0) {
       return all;
     }
@@ -427,6 +497,169 @@ export class FakeFirebaseGateway implements FirebaseGateway {
       companyId: this.currentSession?.claims.cid ?? 'comp-1',
       status: 'revoked',
       immediateLockout: request.immediateLockout,
+    };
+  }
+
+  async listCustomers(companyId: string): Promise<readonly CustomerSummary[]> {
+    return this.customersByCompany[companyId] ?? [];
+  }
+
+  async listSuppliers(companyId: string): Promise<readonly SupplierSummary[]> {
+    return this.suppliersByCompany[companyId] ?? [];
+  }
+
+  async listPartyBalances(companyId: string): Promise<readonly PartyBalanceSummary[]> {
+    return this.partyBalancesByCompany[companyId] ?? [];
+  }
+
+  async listVouchers(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
+  ): Promise<PagedListResult<VoucherSummary>> {
+    const fromDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.fromBusinessDay
+        : options.toBusinessDay;
+    const toDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.toBusinessDay
+        : options.fromBusinessDay;
+    const cap = Math.max(1, Math.min(5000, Math.trunc(options.maxDocs ?? 2000)));
+    const allowed =
+      branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
+    const matched = (this.vouchersByCompany[companyId] ?? []).filter((v) => {
+      if (allowed && v.branchId && !allowed.has(v.branchId)) {
+        return false;
+      }
+      return v.businessDay >= fromDay && v.businessDay <= toDay;
+    });
+    return { items: matched.slice(0, cap), truncated: matched.length > cap };
+  }
+
+  async listAccountEntries(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    maxDocs = 5000,
+  ): Promise<PagedListResult<AccountEntrySummary>> {
+    const cap = Math.max(1, Math.min(10_000, Math.trunc(maxDocs)));
+    const allowed =
+      branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
+    const matched = (this.accountEntriesByCompany[companyId] ?? []).filter((e) => {
+      if (allowed && e.branchId && !allowed.has(e.branchId)) {
+        return false;
+      }
+      return true;
+    });
+    return { items: matched.slice(0, cap), truncated: matched.length > cap };
+  }
+
+  async listAuditLogs(
+    companyId: string,
+    maxDocs = 200,
+  ): Promise<PagedListResult<AuditLogSummary>> {
+    const all = this.auditLogsByCompany[companyId] ?? [];
+    return { items: all.slice(0, maxDocs), truncated: all.length > maxDocs };
+  }
+
+  async listDeadLetters(
+    companyId: string,
+    maxDocs = 200,
+  ): Promise<PagedListResult<DeadLetterSummary>> {
+    const all = this.deadLettersByCompany[companyId] ?? [];
+    return { items: all.slice(0, maxDocs), truncated: all.length > maxDocs };
+  }
+
+  async listProjectionFailures(
+    companyId: string,
+    maxDocs = 200,
+  ): Promise<PagedListResult<ProjectionFailureSummary>> {
+    const all = this.projectionFailuresByCompany[companyId] ?? [];
+    return { items: all.slice(0, maxDocs), truncated: all.length > maxDocs };
+  }
+
+  async setCompanyModules(
+    request: SetCompanyModulesRequest,
+  ): Promise<SetCompanyModulesResult> {
+    this.setCompanyModulesSpy(request);
+    const enabled = new Set(request.modules);
+    const current = this.modulesByCompany[request.companyId] ?? [];
+    const existingIds = new Set(current.map((m) => m.id));
+    const nextList: CompanyModuleRecord[] = current.map((m) => ({
+      ...m,
+      enabled: enabled.has(m.id),
+      revision: m.revision + 1,
+    }));
+    for (const modId of request.modules) {
+      if (!existingIds.has(modId)) {
+        nextList.push({
+          id: modId,
+          companyId: request.companyId,
+          enabled: true,
+          revision: 1,
+          updatedAtMs: Date.now(),
+        });
+      }
+    }
+    this.modulesByCompany[request.companyId] = nextList;
+    return {
+      companyId: request.companyId,
+      modules: [...request.modules].sort(),
+      permissionsVersion: (this.companies[request.companyId]?.permissionsVersion ?? 1) + 1,
+      refreshedUsers: 2,
+    };
+  }
+
+  async resolveDeadLetter(
+    request: ResolveDeadLetterRequest,
+  ): Promise<ResolveDeadLetterResult> {
+    this.resolveDeadLetterSpy(request);
+    const cid = request.companyId ?? this.currentSession?.claims.cid ?? 'comp-1';
+    const current = this.deadLettersByCompany[cid] ?? [];
+    let alreadyResolved = false;
+    this.deadLettersByCompany[cid] = current.map((item) => {
+      if (item.id !== request.deadLetterId) return item;
+      alreadyResolved = item.status === 'resolved';
+      return {
+        ...item,
+        status: 'resolved',
+        resolutionNote: request.resolutionNote ?? item.resolutionNote,
+        resolvedAtMs: Date.now(),
+      };
+    });
+    return {
+      companyId: cid,
+      deadLetterId: request.deadLetterId,
+      status: 'resolved',
+      alreadyResolved,
+    };
+  }
+
+  async retryProjectionFailure(
+    request: RetryProjectionFailureRequest,
+  ): Promise<RetryProjectionFailureResult> {
+    this.retryProjectionFailureSpy(request);
+    const cid = request.companyId ?? this.currentSession?.claims.cid ?? 'comp-1';
+    const current = this.projectionFailuresByCompany[cid] ?? [];
+    this.projectionFailuresByCompany[cid] = current.map((item) => {
+      if (item.id !== request.failureId) return item;
+      return {
+        ...item,
+        status: 'resolved',
+        manualRetries: item.manualRetries + (request.action === 'retry' ? 1 : 0),
+        resolutionNote:
+          request.note ??
+          (request.action === 'dismiss' ? 'dismissed_by_admin' : 'retried_by_admin'),
+        resolvedAtMs: Date.now(),
+      };
+    });
+    return {
+      companyId: cid,
+      failureId: request.failureId,
+      status: 'resolved',
+      resolved: true,
+      outcome: request.action === 'dismiss' ? 'dismissed' : 'applied',
+      errorMessage: null,
     };
   }
 }

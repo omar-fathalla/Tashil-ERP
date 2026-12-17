@@ -134,7 +134,8 @@ export class TenantContextService {
     }
 
     const existsInMemberships = this._memberships().some((m) => m.companyId === companyId);
-    if (!existsInMemberships) {
+    const currentClaims = this.authService.currentClaims();
+    if (!existsInMemberships && !currentClaims?.sa) {
       this._errorMessage.set('الشركة المختارة غير مرتبطة بحسابك الحالي.');
       return;
     }
@@ -144,7 +145,9 @@ export class TenantContextService {
     this._errorMessage.set(null);
 
     try {
-      const claims = await this.authService.refreshClaims(companyId);
+      const claims = currentClaims?.sa
+        ? currentClaims
+        : await this.authService.refreshClaims(companyId);
       if (loadToken !== this.activeLoadToken) {
         return;
       }
@@ -173,9 +176,12 @@ export class TenantContextService {
     this._errorMessage.set(null);
 
     try {
-      const [profile, rawMemberships] = await Promise.all([
+      const [profile, rawMemberships, allCompanies] = await Promise.all([
         this.gateway.getUserProfile(uid),
         this.gateway.listUserMemberships(uid),
+        initialClaims.sa
+          ? this.gateway.listAllCompanies().catch(() => [])
+          : Promise.resolve([]),
       ]);
 
       if (loadToken !== this.activeLoadToken) {
@@ -184,6 +190,20 @@ export class TenantContextService {
 
       this._profile.set(profile);
       const activeMemberships = rawMemberships.filter((m) => m.status === 'active');
+      if (initialClaims.sa && allCompanies.length > 0) {
+        const seen = new Set(activeMemberships.map((m) => m.companyId));
+        for (const co of allCompanies) {
+          if (!seen.has(co.id)) {
+            activeMemberships.push({
+              companyId: co.id,
+              memberId: `sa_${uid}`,
+              companyName: co.tradeName || co.legalName || co.id,
+              roleId: 'owner',
+              status: 'active',
+            });
+          }
+        }
+      }
       this._memberships.set(activeMemberships);
 
       if (activeMemberships.length === 0) {
@@ -201,8 +221,11 @@ export class TenantContextService {
         initialClaims,
         profile,
       );
+      const hasRealMembership = rawMemberships.some(
+        (m) => m.companyId === targetCompanyId && m.status === 'active',
+      );
       const effectiveClaims =
-        initialClaims.cid === targetCompanyId
+        initialClaims.cid === targetCompanyId || (initialClaims.sa && !hasRealMembership)
           ? initialClaims
           : await this.authService.refreshClaims(targetCompanyId);
 

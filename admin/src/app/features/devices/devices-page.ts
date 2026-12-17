@@ -19,6 +19,11 @@ import { FIREBASE_GATEWAY } from '../../core/firebase/firebase-gateway';
 import { ActivateDeviceResult, DeviceSummary } from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
+import {
+  formatCairoDateTime,
+  formatSyncAgeLabel,
+  isDeviceSyncStale,
+} from '../../core/utils/date-sync';
 
 const ACTIVATION_CODE_PATTERN = /^([A-Za-z0-9_-]{16,128})?$/;
 
@@ -51,6 +56,7 @@ export class DevicesPageComponent {
   protected readonly lastActivated = signal<ActivateDeviceResult | null>(null);
   protected readonly statusMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly asOfMs = signal<number>(Date.now());
 
   protected readonly storeBranches = computed(() =>
     this.tenant.branches().filter((b) => b.isActive && b.kind === 'store'),
@@ -100,6 +106,18 @@ export class DevicesPageComponent {
 
   protected branchName(branchId: string): string {
     return this.branchNames().get(branchId) ?? branchId;
+  }
+
+  protected formatLastSync(device: DeviceSummary): string {
+    return formatCairoDateTime(device.lastPushAtMs);
+  }
+
+  protected formatSyncAge(device: DeviceSummary): string {
+    return formatSyncAgeLabel(device.lastPushAtMs, this.asOfMs());
+  }
+
+  protected isStale(device: DeviceSummary): boolean {
+    return isDeviceSyncStale(device, this.asOfMs());
   }
 
   protected async activate(): Promise<void> {
@@ -208,6 +226,7 @@ export class DevicesPageComponent {
         this.tenant.resolvedBranchScope(),
       );
       this.devices.set(list);
+      this.asOfMs.set(Date.now());
     } catch (error) {
       this.errorMessage.set(mapCallableErrorMessage(error, 'تعذر تحميل قائمة الأجهزة.'));
     } finally {

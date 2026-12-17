@@ -16,6 +16,8 @@ export { createCompany } from "./callables/createCompany";
 export { ensureCashCustomer } from "./callables/ensureCashCustomer";
 export { health } from "./callables/health";
 export { refreshClaims } from "./callables/refreshClaims";
+export { resolveDeadLetter } from "./callables/resolveDeadLetter";
+export { retryProjectionFailure } from "./callables/retryProjectionFailure";
 export { revokeDevice } from "./callables/revokeDevice";
 export { setCompanyModules } from "./callables/setCompanyModules";
 export { syncPush } from "./callables/syncPush";
