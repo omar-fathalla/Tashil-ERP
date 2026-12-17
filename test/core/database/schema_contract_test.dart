@@ -75,7 +75,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 14);
+      expect(db.schemaVersion, 15);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '

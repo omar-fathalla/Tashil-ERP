@@ -12,6 +12,11 @@ class StockSnapshot extends Table {
 
   /// Highest `device_seq` from this device already folded into [quantityMilli].
   IntColumn get appliedSeq => integer().withDefault(const Constant(0))();
+
+  /// Branch-wide last sale timestamp (`stockLevels.lastSaleAt`, epoch ms UTC),
+  /// used by the offline Stock & Shortages report (`TAS2-27`) to detect
+  /// stagnant items across all devices in the branch.
+  IntColumn get lastSaleAtMs => integer().nullable()();
   IntColumn get revision => integer().withDefault(const Constant(0))();
   IntColumn get updatedAt => integer()();
 

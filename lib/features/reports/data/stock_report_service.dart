@@ -98,28 +98,60 @@ class StockReportService {
       for (final p in branchPriceRows) p.productId: p.sellingPrice,
     };
 
-    // Derive last sale timestamp per product in this branch from local
-    // non-rejected, non-voided sales (`TAS2-27` AC #3).
-    final voidedSaleIds =
-        (await (_db.select(_db.saleReturns)..where(
-                  (t) =>
-                      t.branchId.equals(branchId) &
-                      t.kind.equals('void') &
-                      t.syncStatus.isNotIn(_rejectedSyncStatuses),
-                ))
-                .get())
-            .map((r) => r.saleId)
-            .toSet();
+    // Derive branch-wide last sale timestamp per product (`TAS2-27` AC #3):
+    // 1) Seed from `stock_snapshot.last_sale_at_ms` pulled from server
+    //    `stockLevels.lastSaleAt` so sales from other devices in the branch
+    //    (and across device reinstalls) are respected.
+    // 2) Fold local non-rejected, non-voided sales within the stagnant window
+    //    (`device_time >= asOfMs - stagnantWindowMs`) using `max(...)` so
+    //    unprojected local sales update stagnation immediately without
+    //    scanning unbounded historical sales on SUNMI V3.
+    final stagnantWindowMs = stagnantDays * Duration.millisecondsPerDay;
+    final cutoffMs = effectiveAsOfMs - stagnantWindowMs;
+
+    final snapshotRows = await (_db.select(
+      _db.stockSnapshot,
+    )..where((t) => t.branchId.equals(branchId))).get();
+    final lastSoldByProduct = <String, int>{};
+    for (final row in snapshotRows) {
+      final serverLastSale = row.lastSaleAtMs;
+      if (serverLastSale != null) {
+        lastSoldByProduct[row.productId] = serverLastSale;
+      }
+    }
 
     final saleRows =
         await (_db.select(_db.sales)..where(
               (t) =>
                   t.branchId.equals(branchId) &
+                  t.deviceTime.isBiggerOrEqualValue(cutoffMs) &
                   t.syncStatus.isNotIn(_rejectedSyncStatuses),
             ))
             .get();
 
-    final lastSoldByProduct = <String, int>{};
+    final voidedSaleIds = <String>{};
+    if (saleRows.isNotEmpty) {
+      final recentSaleIds = saleRows.map((s) => s.id).toList(growable: false);
+      for (var i = 0; i < recentSaleIds.length; i += 500) {
+        final end = i + 500 > recentSaleIds.length
+            ? recentSaleIds.length
+            : i + 500;
+        final chunk = recentSaleIds.sublist(i, end);
+        final returns =
+            await (_db.select(_db.saleReturns)..where(
+                  (t) =>
+                      t.branchId.equals(branchId) &
+                      t.kind.equals('void') &
+                      t.saleId.isIn(chunk) &
+                      t.syncStatus.isNotIn(_rejectedSyncStatuses),
+                ))
+                .get();
+        for (final r in returns) {
+          voidedSaleIds.add(r.saleId);
+        }
+      }
+    }
+
     for (final s in saleRows) {
       if (voidedSaleIds.contains(s.id)) continue;
       for (final pid in _extractSoldProductIds(s.itemsJson)) {
@@ -130,7 +162,6 @@ class StockReportService {
       }
     }
 
-    final stagnantWindowMs = stagnantDays * Duration.millisecondsPerDay;
     var totalCostValue = 0;
     var totalSellingValue = 0;
     var lowStockCount = 0;

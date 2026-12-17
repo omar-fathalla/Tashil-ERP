@@ -383,6 +383,187 @@ void main() {
         expect(report.byCategory.first.sellingValue, 20000);
       },
     );
+
+    test('uses snapshot lastSaleAtMs and bounds local sales query', () async {
+      await seedBaseCatalog();
+
+      final soldElsewhereId = ulid.next();
+      final staleBothId = ulid.next();
+      final localNewerId = ulid.next();
+
+      // 1) Item created 90d ago, ZERO local sales on this device, but
+      //    server `stock_snapshot.last_sale_at_ms` is 5 days ago (sold on
+      //    another cashier in the branch) -> MUST NOT be stagnant!
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: soldElsewhereId,
+              name: 'عصير مانجو',
+              categoryId: const Value<String?>(_catDrinksId),
+              baseUnitId: _unitPieceId,
+              sellingPrice: 1500,
+              costPrice: const Value<int>(900),
+              minStockMilli: const Value<int>(2000),
+              revision: 1,
+              createdAt: _asOfMs - 90 * _dayMs,
+              updatedAt: _asOfMs - 90 * _dayMs,
+            ),
+          );
+      await db
+          .into(db.stockSnapshot)
+          .insert(
+            StockSnapshotCompanion.insert(
+              branchId: _branchId,
+              productId: soldElsewhereId,
+              quantityMilli: const Value<int>(6000),
+              lastSaleAtMs: const Value<int?>(_asOfMs - 5 * _dayMs),
+              revision: const Value<int>(2),
+              updatedAt: _asOfMs - 5 * _dayMs,
+            ),
+          );
+
+      // 2) Item with an old local sale (45d ago, outside 30d window) and
+      //    matching snapshot lastSaleAtMs (45d ago) -> IS stagnant.
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: staleBothId,
+              name: 'مربى فراولة',
+              categoryId: const Value<String?>(_catSnacksId),
+              baseUnitId: _unitPieceId,
+              sellingPrice: 3000,
+              costPrice: const Value<int>(2000),
+              minStockMilli: const Value<int>(1000),
+              revision: 1,
+              createdAt: _asOfMs - 120 * _dayMs,
+              updatedAt: _asOfMs - 120 * _dayMs,
+            ),
+          );
+      await db
+          .into(db.stockSnapshot)
+          .insert(
+            StockSnapshotCompanion.insert(
+              branchId: _branchId,
+              productId: staleBothId,
+              quantityMilli: const Value<int>(4000),
+              lastSaleAtMs: const Value<int?>(_asOfMs - 45 * _dayMs),
+              revision: const Value<int>(2),
+              updatedAt: _asOfMs - 45 * _dayMs,
+            ),
+          );
+      // Old local sale outside the 30-day window (with intentionally broken
+      // JSON to prove the bounded query skips rows older than 30 days).
+      await db
+          .into(db.sales)
+          .insert(
+            SalesCompanion.insert(
+              id: ulid.next(),
+              invoiceNo: 'D1-OLD-001',
+              branchId: _branchId,
+              deviceId: _deviceId,
+              deviceSeq: 1,
+              deviceTime: _asOfMs - 45 * _dayMs,
+              businessDay: '20261101',
+              createdBy: _memberId,
+              customerName: 'عميل نقدي',
+              subTotal: 3000,
+              total: 3000,
+              paidTotal: 3000,
+              itemsJson: jsonEncode(<Map<String, Object?>>[
+                <String, Object?>{
+                  'productId': staleBothId,
+                  'quantityMilli': 1000,
+                },
+              ]),
+              paymentsJson: '[]',
+              lineCount: 1,
+              payloadHash: 'hash_old_sale',
+            ),
+          );
+
+      // 3) Item whose snapshot lastSaleAtMs is 45d ago, but an unsynced
+      //    local sale happened 1d ago -> max(snapshot, local) clears stagnant!
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: localNewerId,
+              name: 'بسكويت شوكولاتة',
+              categoryId: const Value<String?>(_catSnacksId),
+              baseUnitId: _unitPieceId,
+              sellingPrice: 1000,
+              costPrice: const Value<int>(600),
+              minStockMilli: const Value<int>(1000),
+              revision: 1,
+              createdAt: _asOfMs - 100 * _dayMs,
+              updatedAt: _asOfMs - 100 * _dayMs,
+            ),
+          );
+      await db
+          .into(db.stockSnapshot)
+          .insert(
+            StockSnapshotCompanion.insert(
+              branchId: _branchId,
+              productId: localNewerId,
+              quantityMilli: const Value<int>(5000),
+              lastSaleAtMs: const Value<int?>(_asOfMs - 45 * _dayMs),
+              revision: const Value<int>(2),
+              updatedAt: _asOfMs - 45 * _dayMs,
+            ),
+          );
+      await db
+          .into(db.sales)
+          .insert(
+            SalesCompanion.insert(
+              id: ulid.next(),
+              invoiceNo: 'D1-REC-002',
+              branchId: _branchId,
+              deviceId: _deviceId,
+              deviceSeq: 2,
+              deviceTime: _asOfMs - 1 * _dayMs,
+              businessDay: '20261215',
+              createdBy: _memberId,
+              customerName: 'عميل نقدي',
+              subTotal: 1000,
+              total: 1000,
+              paidTotal: 1000,
+              itemsJson: jsonEncode(<Map<String, Object?>>[
+                <String, Object?>{
+                  'productId': localNewerId,
+                  'quantityMilli': 1000,
+                },
+              ]),
+              paymentsJson: '[]',
+              lineCount: 1,
+              payloadHash: 'hash_recent_local',
+            ),
+          );
+
+      final service = StockReportService(db);
+      final report = await service.getReport(
+        branchId: _branchId,
+        asOfMs: _asOfMs,
+      );
+
+      final elsewhere = report.items.firstWhere(
+        (i) => i.productId == soldElsewhereId,
+      );
+      expect(elsewhere.isStagnant, isFalse);
+      expect(elsewhere.lastSoldAtMs, _asOfMs - 5 * _dayMs);
+
+      final stale = report.items.firstWhere((i) => i.productId == staleBothId);
+      expect(stale.isStagnant, isTrue);
+      expect(stale.lastSoldAtMs, _asOfMs - 45 * _dayMs);
+
+      final localNewer = report.items.firstWhere(
+        (i) => i.productId == localNewerId,
+      );
+      expect(localNewer.isStagnant, isFalse);
+      expect(localNewer.lastSoldAtMs, _asOfMs - 1 * _dayMs);
+      expect(report.stagnantCount, 1);
+    });
   });
 
   group('StockReportScreen widget (360×780 RTL)', () {

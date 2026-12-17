@@ -1218,6 +1218,82 @@ void main() {
       }
       expect(latestSync, now.millisecondsSinceEpoch);
     });
+
+    test('maps stockLevels.lastSaleAt into stock_snapshot.last_sale_at_ms '
+        '(TAS2-27)', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final source = _FakePullSource();
+      final saleAtMs = DateTime.utc(
+        2026,
+        12,
+        14,
+        15,
+        30,
+      ).millisecondsSinceEpoch;
+      source.putDoc(
+        'stockLevels',
+        PullDocument(
+          id: '${_branchId}_$_prodId',
+          revision: 1,
+          updatedAtMs: saleAtMs,
+          createdAtMs: saleAtMs,
+          data: <String, Object?>{
+            'branchId': _branchId,
+            'productId': _prodId,
+            'quantityMilli': 8000,
+            'lastSaleAt': Timestamp.fromMillisecondsSinceEpoch(saleAtMs),
+            'lastSeqByDevice': <String, Object?>{_deviceId: 3},
+          },
+        ),
+      );
+
+      final worker = PullWorker(db, source: source);
+      final spec = kPullCollectionSpecs.firstWhere(
+        (s) => s.collection == 'stockLevels',
+      );
+      final first = await worker.pullCollection(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        spec: spec,
+        fullSnapshot: true,
+      );
+      expect(first.appliedCount, 1);
+      var snap = await db.select(db.stockSnapshot).getSingle();
+      expect(snap.quantityMilli, 8000);
+      expect(snap.lastSaleAtMs, saleAtMs);
+
+      // Subsequent non-sale revision with null lastSaleAt keeps existing value.
+      source.putDoc(
+        'stockLevels',
+        PullDocument(
+          id: '${_branchId}_$_prodId',
+          revision: 2,
+          updatedAtMs: saleAtMs + 60000,
+          createdAtMs: saleAtMs,
+          data: <String, Object?>{
+            'branchId': _branchId,
+            'productId': _prodId,
+            'quantityMilli': 7000,
+            'lastSaleAt': null,
+            'lastSeqByDevice': <String, Object?>{_deviceId: 4},
+          },
+        ),
+      );
+      final second = await worker.pullCollection(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        spec: spec,
+        fullSnapshot: true,
+      );
+      expect(second.appliedCount, 1);
+      snap = await db.select(db.stockSnapshot).getSingle();
+      expect(snap.quantityMilli, 7000);
+      expect(snap.lastSaleAtMs, saleAtMs);
+    });
   });
 }
 
