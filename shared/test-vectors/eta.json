@@ -226,6 +226,71 @@
       "expectedUuid": "67e847e0179246ec24489c1193305a7a34cecb39368710254b3e02b2ee45d707",
       "expectedTotalAmount": "57.00",
       "expectedQrUrl": "https://invoicing.eta.gov.eg/receipts/search/67e847e0179246ec24489c1193305a7a34cecb39368710254b3e02b2ee45d707/share/2026-12-17T10:30Z#Total:57.00,IssuerRIN:123456789"
+    },
+    {
+      "name": "b2b_multiline_discount_and_exempt_preprod",
+      "input": {
+        "environment": "preprod",
+        "receiptType": "s",
+        "receiptNumber": "SUNMI01-20261217-0003",
+        "dateTimeIssuedUtc": "2026-12-17T11:05:12Z",
+        "previousUuid": "67e847e0179246ec24489c1193305a7a34cecb39368710254b3e02b2ee45d707",
+        "sellerRin": "123456789",
+        "companyTradeName": "Tashil Trading LLC",
+        "branchCode": "0",
+        "branchAddress": {
+          "country": "EG",
+          "governorate": "Cairo",
+          "regionCity": "Nasr City",
+          "street": "Abbas El Akkad St",
+          "buildingNumber": "12"
+        },
+        "deviceSerialNumber": "V3-TEST-0001",
+        "activityCode": "4711",
+        "buyerType": "B",
+        "buyerId": "987654321",
+        "buyerName": "Nile Hospitality SAE",
+        "items": [
+          {
+            "lineNo": 1,
+            "productId": "01J00000000000000000000001",
+            "productName": "Arabica Coffee 250g",
+            "quantityMilli": 2000,
+            "unitPrice": 5000,
+            "lineDiscount": 500,
+            "lineTax": 1330,
+            "lineTotal": 10830,
+            "vatRateBp": 1400,
+            "etaItemType": "EGS",
+            "etaItemCode": "EG-123456789-COFFEE250",
+            "etaTaxType": "T1",
+            "etaTaxSubtype": "V009",
+            "etaUnitCode": "EA"
+          },
+          {
+            "lineNo": 2,
+            "productId": "01J00000000000000000000003",
+            "productName": "Fresh Milk 1L (Exempt)",
+            "quantityMilli": 1500,
+            "unitPrice": 3000,
+            "lineDiscount": 0,
+            "lineTax": 0,
+            "lineTotal": 4500,
+            "vatRateBp": 0,
+            "etaItemType": "GS1",
+            "etaItemCode": "6221155000014",
+            "etaTaxType": "T1",
+            "etaTaxSubtype": "V001",
+            "etaUnitCode": "LTR"
+          }
+        ],
+        "invoiceDiscountPiastres": 330,
+        "totalPiastres": 15000,
+        "paymentMethod": "V"
+      },
+      "expectedUuid": "e69afdeeea56b618b773d1556c37da97e86efce0122ec6a78ad5e11752638ace",
+      "expectedTotalAmount": "150.00",
+      "expectedQrUrl": "https://preprod.invoicing.eta.gov.eg/receipts/search/e69afdeeea56b618b773d1556c37da97e86efce0122ec6a78ad5e11752638ace/share/2026-12-17T11:05Z#Total:150.00,IssuerRIN:123456789"
     }
   ]
 }
