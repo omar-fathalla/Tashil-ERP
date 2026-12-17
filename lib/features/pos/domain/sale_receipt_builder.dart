@@ -94,7 +94,7 @@ ReceiptDocument buildSaleReceiptDocument({
     for (final p in sale.payments) _formatPaymentLine(p),
   ];
 
-  final etaAccepted = etaStatus == null || isPrintableEtaStatus(etaStatus);
+  final etaAccepted = isPrintableEtaStatus(etaStatus);
   final trimmedEtaUuid = etaAccepted ? etaUuid?.trim() : null;
   final trimmedEtaQrUrl = etaAccepted ? etaQrUrl?.trim() : null;
   final hasEtaQr = trimmedEtaQrUrl != null && trimmedEtaQrUrl.isNotEmpty;
@@ -213,7 +213,7 @@ ReceiptDocument buildSaleReturnReceiptDocument({
         '${r.method.labelAr} ${Money.amount(r.amount)}',
   ];
 
-  final etaAccepted = etaStatus == null || isPrintableEtaStatus(etaStatus);
+  final etaAccepted = isPrintableEtaStatus(etaStatus);
   final trimmedEtaUuid = etaAccepted ? etaUuid?.trim() : null;
   final trimmedEtaQrUrl = etaAccepted ? etaQrUrl?.trim() : null;
   final hasEtaQr = trimmedEtaQrUrl != null && trimmedEtaQrUrl.isNotEmpty;

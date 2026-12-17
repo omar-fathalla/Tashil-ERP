@@ -1467,4 +1467,171 @@ describe("ETA Auth, Client & Worker Core (TAS2-42)", () => {
     ).data()!;
     expect(settingsAfter.posSerials[deviceId].leaseUntilMs).toBe(0);
   });
+
+  it("polls submissionId-less submitted docs (including recovered InProgress orphans) by etaUuid to Valid and Invalid", async () => {
+    const { db, companyId, branchId, deviceId, auth } =
+      await seedCompanyAndAdmin();
+
+    await upsertEtaSettingsCore(db, auth, {
+      companyId,
+      enabled: true,
+      environment: "preprod",
+      taxpayerRin: "123456789",
+      activityCode: "4711",
+      clientId: "eta-client-1",
+      clientSecretRef: VALID_CLIENT_SECRET_REF,
+      posSerials: {
+        [deviceId]: {
+          serialNo: "V3-SUNMI-01",
+          osVersion: "Android 13",
+          modelFramework: "1",
+          presharedKeyRef: VALID_PSK_REF,
+        },
+      },
+    });
+
+    const baseMs = Date.UTC(2026, 11, 17, 10, 0, 0);
+    const uuidValid = "d".repeat(64);
+    const uuidInvalid = "e".repeat(64);
+
+    // Seed stale `submitting` orphan (seq 1) with no submissionId.
+    await db.doc(`companies/${companyId}/etaDocuments/INV-INPROG-1`).set({
+      id: "INV-INPROG-1",
+      internalId: "INV-INPROG-1",
+      companyId,
+      branchId,
+      deviceId,
+      deviceSeq: 1,
+      sourceCollection: "sales",
+      sourceDocId: nextUlid(),
+      receiptNumber: "INV-INPROG-1",
+      docType: "receipt",
+      etaReceiptType: "s",
+      dateTimeIssuedUtc: "2026-12-17T10:00:01Z",
+      issuedAtMs: baseMs + 1000,
+      etaUuid: uuidValid,
+      submissionId: null,
+      status: "submitting",
+      submittingAtMs: baseMs + 1000,
+      errors: [],
+      attempts: 1,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    const nowMs = baseMs + 10 * 60 * 1000;
+    const transport = new MockEtaTransport();
+    const secretLoader = createFakeSecretLoader();
+    const authClient = new EtaAuthClient(secretLoader, transport, () => nowMs);
+    const apiClient = new EtaReceiptApiClient(transport);
+
+    // Run 1: orphan lookup returns `InProgress` -> becomes `submitted` (submissionId still null).
+    transport.queue(() => ({
+      status: 200,
+      body: JSON.stringify({ access_token: "tok-inprog", expires_in: 3600 }),
+    }));
+    transport.queue((req) => {
+      expect(req.url).toContain(`/api/v1/receipts/${uuidValid}/details`);
+      return {
+        status: 200,
+        body: JSON.stringify({
+          receipt: { uuid: uuidValid, status: "InProgress", errors: [] },
+        }),
+      };
+    });
+
+    const r1 = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => nowMs },
+    });
+    expect(r1.recovered).toBe(1);
+    expect(r1.validated).toBe(0);
+    const afterR1 = (
+      await db.doc(`companies/${companyId}/etaDocuments/INV-INPROG-1`).get()
+    ).data()!;
+    expect(afterR1.status).toBe("submitted");
+    expect(afterR1.submissionId ?? null).toBeNull();
+
+    // Also seed a second `submitted` doc without submissionId that will become `Invalid`.
+    await db.doc(`companies/${companyId}/etaDocuments/INV-INPROG-2`).set({
+      id: "INV-INPROG-2",
+      internalId: "INV-INPROG-2",
+      companyId,
+      branchId,
+      deviceId,
+      deviceSeq: 2,
+      sourceCollection: "sales",
+      sourceDocId: nextUlid(),
+      receiptNumber: "INV-INPROG-2",
+      docType: "receipt",
+      etaReceiptType: "s",
+      dateTimeIssuedUtc: "2026-12-17T10:00:02Z",
+      issuedAtMs: baseMs + 2000,
+      etaUuid: uuidInvalid,
+      submissionId: null,
+      status: "submitted",
+      errors: [],
+      attempts: 1,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    // Run 2: Step 1 polls both submissionId-less `submitted` docs by `etaUuid` ->
+    // `INV-INPROG-1` becomes `valid`, `INV-INPROG-2` becomes `invalid`.
+    for (let i = 0; i < 2; i++) {
+      transport.queue((req) => {
+        if (req.url.includes(uuidValid)) {
+          return {
+            status: 200,
+            body: JSON.stringify({
+              receipt: {
+                uuid: uuidValid,
+                status: "Valid",
+                longId: "LONG-INPROG-1",
+                errors: [],
+              },
+            }),
+          };
+        }
+        return {
+          status: 200,
+          body: JSON.stringify({
+            receipt: {
+              uuid: uuidInvalid,
+              status: "Invalid",
+              errors: [
+                {
+                  code: "CV999",
+                  message: "Delayed rejection",
+                  target: "totalAmount",
+                },
+              ],
+            },
+          }),
+        };
+      });
+    }
+
+    const r2 = await processEtaQueueForCompany(db, companyId, {
+      deps: {
+        secretLoader,
+        transport,
+        authClient,
+        apiClient,
+        now: () => nowMs + 60_000,
+      },
+    });
+    expect(r2.validated).toBe(1);
+    expect(r2.invalid).toBe(1);
+
+    const doc1 = (
+      await db.doc(`companies/${companyId}/etaDocuments/INV-INPROG-1`).get()
+    ).data()!;
+    expect(doc1.status).toBe("valid");
+    expect(doc1.etaLongId).toBe("LONG-INPROG-1");
+
+    const doc2 = (
+      await db.doc(`companies/${companyId}/etaDocuments/INV-INPROG-2`).get()
+    ).data()!;
+    expect(doc2.status).toBe("invalid");
+    expect(doc2.lastRejectedUuid).toBe(uuidInvalid);
+    expect(doc2.errors[0].code).toBe("CV999");
+  });
 });

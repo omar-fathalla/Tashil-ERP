@@ -574,11 +574,24 @@ export async function processEtaQueueForCompany(
       string,
       { deviceId: string; submissionId: string; docs: FirebaseFirestore.QueryDocumentSnapshot[] }
     >();
+    const withoutSubIdByDevice = new Map<
+      string,
+      FirebaseFirestore.QueryDocumentSnapshot[]
+    >();
     for (const d of submittedSnap.docs) {
       const data = d.data();
       const subId = asNonEmptyString(data.submissionId);
       const devId = asNonEmptyString(data.deviceId);
-      if (!subId || !devId) continue;
+      if (!devId) continue;
+      if (!subId) {
+        const uuid = asNonEmptyString(data.etaUuid);
+        if (uuid.length === 64) {
+          const list = withoutSubIdByDevice.get(devId) ?? [];
+          list.push(d);
+          withoutSubIdByDevice.set(devId, list);
+        }
+        continue;
+      }
       const key = `${devId}::${subId}`;
       const group = bySubKey.get(key) ?? { deviceId: devId, submissionId: subId, docs: [] };
       group.docs.push(d);
@@ -627,7 +640,64 @@ export async function processEtaQueueForCompany(
             await docSnap.ref.set(
               {
                 status: "invalid",
+                lastRejectedUuid: uuid,
                 errors: match.errors,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            invalid++;
+          }
+        }
+      } catch {
+        // Polling failure is transient; next scheduled run will retry.
+      }
+    }
+
+    // Also poll `submitted` docs that have no `submissionId` (e.g. recovered
+    // `InProgress` orphans or submissions where ETA returned an empty
+    // submissionId) by their `etaUuid` via `GET /api/v1/receipts/{uuid}/details`.
+    for (const [devId, docs] of withoutSubIdByDevice.entries()) {
+      const posCfg = settings.posSerials[devId];
+      if (!posCfg || !posCfg.serialNo || !posCfg.presharedKeyRef) continue;
+      try {
+        const token = await authClient.getPosAccessToken({
+          companyId,
+          deviceId: devId,
+          environment: settings.environment,
+          clientId: settings.clientId,
+          clientSecretRef: settings.clientSecretRef,
+          posSerial: posCfg.serialNo,
+          posOsVersion: posCfg.osVersion,
+          posModelFramework: posCfg.modelFramework,
+          presharedKeyRef: posCfg.presharedKeyRef,
+        });
+        for (const docSnap of docs) {
+          const uuid = asNonEmptyString(docSnap.data().etaUuid);
+          const lookup = await apiClient.getReceiptDetails({
+            environment: settings.environment,
+            accessToken: token,
+            uuid,
+          });
+          if (!lookup.found) continue;
+          const lowerStatus = (lookup.status ?? "").toLowerCase();
+          if (lowerStatus === "valid") {
+            await docSnap.ref.set(
+              {
+                status: "valid",
+                etaLongId: lookup.longId ?? null,
+                errors: [],
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            validated++;
+          } else if (lowerStatus === "invalid") {
+            await docSnap.ref.set(
+              {
+                status: "invalid",
+                lastRejectedUuid: uuid,
+                errors: lookup.errors,
                 updatedAt: FieldValue.serverTimestamp(),
               },
               { merge: true }

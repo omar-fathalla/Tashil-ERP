@@ -258,8 +258,9 @@ void main() {
       expect(etaDoc.qrCaption, 'الإيصال الإلكتروني (ETA)');
       expect(etaDoc.footer, contains('ETA UUID: $etaUuid'));
 
-      // Finding 5: rejected/queued/submitting receipts MUST NOT print ETA QR/UUID.
-      for (final unaccepted in const <String>[
+      // Finding 5: null/rejected/queued/submitting receipts MUST NOT print ETA QR/UUID.
+      for (final unaccepted in const <String?>[
+        null,
         'invalid',
         'queued',
         'submitting',
