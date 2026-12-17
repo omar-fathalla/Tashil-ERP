@@ -23,6 +23,7 @@ import type {
   RevokeDeviceRequest,
   RevokeDeviceResult,
   RoleSummary,
+  StockLevelRecord,
   UnitSummary,
   UpsertMasterRequest,
   UpsertMasterResult,
@@ -60,6 +61,7 @@ export interface FakeGatewaySeed {
   barcodesByCompany?: Readonly<Record<string, readonly ProductBarcodeSummary[]>>;
   branchPricesByCompany?: Readonly<Record<string, readonly ProductBranchPriceSummary[]>>;
   devicesByCompany?: Readonly<Record<string, readonly DeviceSummary[]>>;
+  stockLevelsByCompany?: Readonly<Record<string, readonly StockLevelRecord[]>>;
   dailySummariesByCompany?: Readonly<Record<string, readonly DailySummaryRecord[]>>;
   expenseCategoriesByCompany?: Readonly<Record<string, readonly ExpenseCategorySummary[]>>;
   expensesByCompany?: Readonly<Record<string, readonly ExpenseRecordSummary[]>>;
@@ -83,6 +85,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   barcodesByCompany: Record<string, readonly ProductBarcodeSummary[]>;
   branchPricesByCompany: Record<string, readonly ProductBranchPriceSummary[]>;
   devicesByCompany: Record<string, readonly DeviceSummary[]>;
+  stockLevelsByCompany: Record<string, readonly StockLevelRecord[]>;
   dailySummariesByCompany: Record<string, readonly DailySummaryRecord[]>;
   expenseCategoriesByCompany: Record<string, readonly ExpenseCategorySummary[]>;
   expensesByCompany: Record<string, readonly ExpenseRecordSummary[]>;
@@ -100,6 +103,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly activateDeviceSpy = vi.fn<FirebaseGateway['activateDevice']>();
   readonly revokeDeviceSpy = vi.fn<FirebaseGateway['revokeDevice']>();
   readonly listDailySummariesSpy = vi.fn<FirebaseGateway['listDailySummaries']>();
+  readonly listStockLevelsSpy = vi.fn<FirebaseGateway['listStockLevels']>();
   readonly listExpensesSpy = vi.fn<FirebaseGateway['listExpenses']>();
 
   constructor(seed: FakeGatewaySeed = {}) {
@@ -118,6 +122,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.barcodesByCompany = { ...(seed.barcodesByCompany ?? {}) };
     this.branchPricesByCompany = { ...(seed.branchPricesByCompany ?? {}) };
     this.devicesByCompany = { ...(seed.devicesByCompany ?? {}) };
+    this.stockLevelsByCompany = { ...(seed.stockLevelsByCompany ?? {}) };
     this.dailySummariesByCompany = { ...(seed.dailySummariesByCompany ?? {}) };
     this.expenseCategoriesByCompany = { ...(seed.expenseCategoriesByCompany ?? {}) };
     this.expensesByCompany = { ...(seed.expensesByCompany ?? {}) };
@@ -249,6 +254,19 @@ export class FakeFirebaseGateway implements FirebaseGateway {
 
   async listDevices(companyId: string): Promise<readonly DeviceSummary[]> {
     return this.devicesByCompany[companyId] ?? [];
+  }
+
+  async listStockLevels(
+    companyId: string,
+    branchScope: readonly string[] | null,
+  ): Promise<readonly StockLevelRecord[]> {
+    this.listStockLevelsSpy(companyId, branchScope);
+    const all = this.stockLevelsByCompany[companyId] ?? [];
+    if (!branchScope || branchScope.length === 0) {
+      return all;
+    }
+    const allowed = new Set(branchScope);
+    return all.filter((row) => allowed.has(row.branchId));
   }
 
   async listDailySummaries(

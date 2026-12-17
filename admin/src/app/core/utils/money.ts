@@ -147,3 +147,22 @@ export function formatMilli(quantityMilli: number): string {
   const fracStr = String(frac).padStart(3, '0').replace(/0+$/, '');
   return `${sign}${whole}.${fracStr}`;
 }
+
+/**
+ * Exact integer `(a * b) / denom` rounded half away from zero (`core-schema §1.4`).
+ * Uses `BigInt` to match Dart (`lib/core/money/money_math.dart`) and Cloud Functions
+ * (`functions/src/core/money.ts`) without floating-point drift.
+ */
+export function roundMulDiv(a: number, b: number, denom: number): number {
+  const safeDenom = Math.trunc(denom);
+  if (safeDenom <= 0) {
+    throw new RangeError(`roundMulDiv denom must be > 0, got ${denom}`);
+  }
+  const numerator = BigInt(Math.trunc(a)) * BigInt(Math.trunc(b));
+  const d = BigInt(safeDenom);
+  const half = d / 2n;
+  const negative = numerator < 0n;
+  const absNum = negative ? -numerator : numerator;
+  const rounded = (absNum + half) / d;
+  return Number(negative ? -rounded : rounded);
+}

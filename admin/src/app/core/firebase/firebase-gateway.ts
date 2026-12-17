@@ -43,6 +43,7 @@ import {
   RevokeDeviceRequest,
   RevokeDeviceResult,
   RoleSummary,
+  StockLevelRecord,
   UnitSummary,
   UpsertMasterRequest,
   UpsertMasterResult,
@@ -96,6 +97,10 @@ export interface FirebaseGateway {
     companyId: string,
     branchScope: readonly string[] | null,
   ): Promise<readonly DeviceSummary[]>;
+  listStockLevels(
+    companyId: string,
+    branchScope: readonly string[] | null,
+  ): Promise<readonly StockLevelRecord[]>;
   listDailySummaries(
     companyId: string,
     branchScope: readonly string[] | null,
@@ -135,6 +140,24 @@ function asNullableString(value: unknown): string | null {
 
 function asNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function asTimestampMs(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.trunc(value);
+  }
+  if (typeof value === 'object' && value !== null) {
+    const obj = value as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? Math.trunc(ms) : null;
+    }
+    if (typeof obj.seconds === 'number' && Number.isFinite(obj.seconds)) {
+      const nanos = typeof obj.nanoseconds === 'number' ? obj.nanoseconds : 0;
+      return Math.trunc(obj.seconds * 1000 + nanos / 1_000_000);
+    }
+  }
+  return null;
 }
 
 function asStringArray(value: unknown): readonly string[] {
@@ -322,6 +345,8 @@ function mapProductDoc(
     baseUnitId: asString(data['baseUnitId']),
     sku: asNullableString(data['sku']),
     sellingPrice: asNumber(data['sellingPrice'], 0),
+    costPrice: asNumber(data['costPrice'], 0),
+    createdAtMs: asTimestampMs(data['createdAt']) ?? undefined,
     vatRateBp: typeof data['vatRateBp'] === 'number' ? data['vatRateBp'] : null,
     etaItemType: asNullableString(data['etaItemType']),
     etaItemCode: asNullableString(data['etaItemCode']),
@@ -599,6 +624,37 @@ function createAngularFireGateway(): FirebaseGateway {
         const snapshot = await getDocs(query(colRef, where('branchId', 'in', chunk)));
         for (const snap of snapshot.docs) {
           byId.set(snap.id, mapDeviceDoc(snap.id, companyId, snap.data()));
+        }
+      }
+      return Array.from(byId.values());
+    },
+
+    async listStockLevels(companyId, branchScope) {
+      const colRef = collection(firestore, 'companies', companyId, 'stockLevels');
+      const mapStockDoc = (
+        id: string,
+        data: Record<string, unknown>,
+      ): StockLevelRecord => ({
+        id,
+        companyId,
+        branchId: asString(data['branchId']),
+        productId: asString(data['productId']),
+        quantityMilli: Math.trunc(asNumber(data['quantityMilli'], 0)),
+        lastSaleAtMs: asTimestampMs(data['lastSaleAt']),
+        oversold: data['oversold'] === true,
+        revision: Math.trunc(asNumber(data['revision'], 1)),
+      });
+
+      if (!branchScope || branchScope.length === 0) {
+        const snapshot = await getDocs(colRef);
+        return snapshot.docs.map((snap) => mapStockDoc(snap.id, snap.data()));
+      }
+
+      const byId = new Map<string, StockLevelRecord>();
+      for (const chunk of chunkArray(branchScope, 10)) {
+        const snapshot = await getDocs(query(colRef, where('branchId', 'in', chunk)));
+        for (const snap of snapshot.docs) {
+          byId.set(snap.id, mapStockDoc(snap.id, snap.data()));
         }
       }
       return Array.from(byId.values());

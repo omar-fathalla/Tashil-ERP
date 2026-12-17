@@ -129,6 +129,8 @@ export interface ProductSummary {
   readonly baseUnitId: string;
   readonly sku: string | null;
   readonly sellingPrice: number;
+  readonly costPrice?: number;
+  readonly createdAtMs?: number;
   readonly vatRateBp: number | null;
   readonly etaItemType: string | null;
   readonly etaItemCode: string | null;
@@ -198,6 +200,17 @@ export interface ProductBranchPriceSummary {
   readonly productId: string;
   readonly productUnitId: string | null;
   readonly sellingPrice: number;
+  readonly revision: number;
+}
+
+export interface StockLevelRecord {
+  readonly id: string;
+  readonly companyId: string;
+  readonly branchId: string;
+  readonly productId: string;
+  readonly quantityMilli: number;
+  readonly lastSaleAtMs: number | null;
+  readonly oversold: boolean;
   readonly revision: number;
 }
 

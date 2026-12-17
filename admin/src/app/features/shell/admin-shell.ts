@@ -51,6 +51,11 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     requiredPermissions: ['reports.view_sales'],
   },
   {
+    path: '/stock-report',
+    label: 'تقرير المخزون',
+    requiredPermissions: ['inventory.view', 'reports.view_sales'],
+  },
+  {
     path: '/expenses',
     label: 'المصروفات',
     requiredPermissions: ['expenses.view', 'expenses.create'],
