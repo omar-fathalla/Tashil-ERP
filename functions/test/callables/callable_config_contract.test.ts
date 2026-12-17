@@ -18,6 +18,7 @@ const EXPECTED_CALLABLES = [
   "createCompany",
   "ensureCashCustomer",
   "health",
+  "listCompanyBranches",
   "refreshClaims",
   "resolveDeadLetter",
   "retryEtaDocument",

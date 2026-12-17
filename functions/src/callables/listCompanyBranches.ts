@@ -1,6 +1,6 @@
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { REGION } from "../core/config";
+import { REGION, shouldEnforceAppCheck } from "../core/config";
 
 export interface CompanyBranchDirectoryEntry {
   readonly id: string;
@@ -29,7 +29,7 @@ function toMillis(raw: unknown): number {
  * transfer destination and display sibling branch names cleanly.
  */
 export const listCompanyBranches = onCall(
-  { region: REGION, enforceAppCheck: false },
+  { region: REGION, enforceAppCheck: shouldEnforceAppCheck() },
   async (request): Promise<{ branches: CompanyBranchDirectoryEntry[] }> => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Authentication is required.");
