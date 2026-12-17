@@ -17,6 +17,7 @@ import 'package:tashil_erp/features/auth/presentation/pin_login_screen.dart';
 import 'package:tashil_erp/features/auth/presentation/roles_permissions_screen.dart';
 import 'package:tashil_erp/features/catalog/presentation/catalog_provider.dart';
 import 'package:tashil_erp/features/catalog/presentation/categories_units_screen.dart';
+import 'package:tashil_erp/features/credit/presentation/account_statement_screen.dart';
 import 'package:tashil_erp/features/credit/presentation/credit_provider.dart';
 import 'package:tashil_erp/features/credit/presentation/vouchers_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/inventory_operations_screen.dart';
@@ -83,6 +84,7 @@ class HomeScreen extends ConsumerWidget {
     final canSellPos = ref.watch(canSellPosProvider);
     final canManageOffers = ref.watch(canManageOffersProvider);
     final canCollectCredit = ref.watch(canCollectCreditProvider);
+    final canViewCreditStatements = ref.watch(canViewCreditStatementsProvider);
     final canViewSalesReports = ref.watch(canViewSalesReportsProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
@@ -252,6 +254,25 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const VouchersScreen(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: TashilSpacing.md),
+          ],
+          if (canViewCreditStatements) ...[
+            Card(
+              child: ListTile(
+                key: const Key('home_credit_statements_tile'),
+                leading: const Icon(Icons.request_quote_outlined),
+                title: const Text('كشف الحساب وأعمار الديون'),
+                subtitle: const Text(
+                  'كشوف حسابات العملاء والموردين وأعمار المديونيات والمستحقات',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AccountStatementScreen(),
                   ),
                 ),
               ),
