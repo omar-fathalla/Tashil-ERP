@@ -37,6 +37,8 @@ import 'package:tashil_erp/features/receiving/presentation/receiving_invoice_scr
 import 'package:tashil_erp/features/receiving/presentation/receiving_provider.dart';
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_provider.dart';
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_screen.dart';
+import 'package:tashil_erp/features/reports/presentation/stock_report_provider.dart';
+import 'package:tashil_erp/features/reports/presentation/stock_report_screen.dart';
 import 'package:tashil_erp/features/settings/presentation/settings_screen.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_screen.dart';
@@ -89,6 +91,7 @@ class HomeScreen extends ConsumerWidget {
     final canViewCreditStatements = ref.watch(canViewCreditStatementsProvider);
     final canViewExpenses = ref.watch(canViewExpensesProvider);
     final canViewSalesReports = ref.watch(canViewSalesReportsProvider);
+    final canViewStockReport = ref.watch(canViewStockReportProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
 
@@ -314,6 +317,25 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const DailySalesReportScreen(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: TashilSpacing.md),
+          ],
+          if (canViewStockReport) ...[
+            Card(
+              child: ListTile(
+                key: const Key('home_stock_report_tile'),
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: const Text('تقرير المخزون والنواقص'),
+                subtitle: const Text(
+                  'قيمة المخزون بالتكلفة والبيع والنواقص والأصناف الراكدة',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const StockReportScreen(),
                   ),
                 ),
               ),

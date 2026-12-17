@@ -164,6 +164,7 @@ interface StockLevelAccumulator {
   readonly productId: string;
   quantityMilli: number;
   lastSeqByDevice: Record<string, number>;
+  lastSaleAtMs: number | null;
   revision: number;
   wasOversold: boolean;
   triggeredByDocId: string;
@@ -1164,6 +1165,7 @@ async function runSingleOrderedPass(
           productId,
           quantityMilli: 0,
           lastSeqByDevice: {},
+          lastSaleAtMs: null,
           revision: 0,
           wasOversold: false,
           triggeredByDocId: "",
@@ -1187,6 +1189,16 @@ async function runSingleOrderedPass(
           }
         }
       }
+      let existingLastSaleAtMs: number | null = null;
+      if (sData.lastSaleAt instanceof Timestamp) {
+        existingLastSaleAtMs = sData.lastSaleAt.toMillis();
+      } else if (
+        typeof sData.lastSaleAt === "number" &&
+        Number.isSafeInteger(sData.lastSaleAt) &&
+        sData.lastSaleAt > 0
+      ) {
+        existingLastSaleAtMs = sData.lastSaleAt;
+      }
       accumulators.set(key, {
         branchId:
           typeof sData.branchId === "string" ? sData.branchId : branchId!,
@@ -1198,6 +1210,7 @@ async function runSingleOrderedPass(
             ? sData.quantityMilli
             : 0,
         lastSeqByDevice: seqMap,
+        lastSaleAtMs: existingLastSaleAtMs,
         revision:
           typeof sData.revision === "number" && Number.isSafeInteger(sData.revision)
             ? sData.revision
@@ -1285,6 +1298,12 @@ async function runSingleOrderedPass(
       writtenMovementCount++;
 
       acc.quantityMilli += m.quantityMilli;
+      if (
+        m.sourceType === "SALE" &&
+        m.occurredAtMs > (acc.lastSaleAtMs ?? 0)
+      ) {
+        acc.lastSaleAtMs = m.occurredAtMs;
+      }
       const prevSeq = acc.lastSeqByDevice[m.deviceId] ?? 0;
       if (m.deviceSeq > prevSeq) {
         acc.lastSeqByDevice[m.deviceId] = m.deviceSeq;
@@ -1309,6 +1328,10 @@ async function runSingleOrderedPass(
         productId: acc.productId,
         quantityMilli: acc.quantityMilli,
         lastSeqByDevice: acc.lastSeqByDevice,
+        lastSaleAt:
+          acc.lastSaleAtMs != null
+            ? Timestamp.fromMillis(acc.lastSaleAtMs)
+            : null,
         oversold: isNegative,
         flags,
         revision: nextRevision,

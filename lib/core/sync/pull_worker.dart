@@ -1256,6 +1256,20 @@ class PullWorker {
         ? incomingAppliedSeq
         : math.max(existing.appliedSeq, incomingAppliedSeq);
 
+    final incomingLastSaleAtMs = _readOptionalTimestampMs(
+      d['lastSaleAt'],
+      field: 'lastSaleAt',
+    );
+    final effectiveLastSaleAtMs = switch ((
+      existing?.lastSaleAtMs,
+      incomingLastSaleAtMs,
+    )) {
+      (final int prev, final int next) => math.max(prev, next),
+      (null, final int next) => next,
+      (final int prev, null) => prev,
+      (null, null) => null,
+    };
+
     await _db
         .into(_db.stockSnapshot)
         .insertOnConflictUpdate(
@@ -1264,6 +1278,7 @@ class PullWorker {
             productId: productId,
             quantityMilli: Value(quantityMilli),
             appliedSeq: Value(effectiveAppliedSeq),
+            lastSaleAtMs: Value(effectiveLastSaleAtMs),
             revision: Value(doc.revision),
             updatedAt: doc.updatedAtMs,
           ),

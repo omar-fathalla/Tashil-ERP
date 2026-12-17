@@ -13,3 +13,12 @@
 ## Acceptance criteria
 - [ ] Report numbers equal Firestore projections for the same range (test dataset).
 - [ ] BigQuery views documented and reproducible from the repo.
+
+## Notes
+- **Stagnant stock `lastSaleAt` semantics (`TAS2-27`):** The Cloud Functions
+  projector updates `stockLevels.lastSaleAt` monotonically on every `SALE`
+  movement (even if that sale is later voided) to keep the stock projector
+  O(1) without reverse-scanning historical sales on void. On the POS,
+  `StockReportService` combines `stock_snapshot.last_sale_at_ms` (pulled from
+  `stockLevels.lastSaleAt`) with local non-voided sales inside the stagnant
+  window (`device_time >= asOfMs - stagnantDays * 86400000`).

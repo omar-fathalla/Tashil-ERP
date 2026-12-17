@@ -60,6 +60,15 @@ export const routes: Routes = [
         title: 'التقارير اليومية — لوحة إدارة تسهيل',
       },
       {
+        path: 'stock-report',
+        canActivate: [permissionGuard(['inventory.view', 'reports.view_sales'])],
+        loadComponent: () =>
+          import('./features/reports/stock-report-page').then(
+            (m) => m.StockReportPageComponent,
+          ),
+        title: 'تقرير المخزون والنواقص — لوحة إدارة تسهيل',
+      },
+      {
         path: 'expenses',
         canActivate: [permissionGuard(['expenses.view', 'expenses.create'])],
         loadComponent: () =>

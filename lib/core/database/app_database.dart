@@ -123,8 +123,11 @@ class AppDatabase extends _$AppDatabase {
   /// payment documents table.
   /// Version `14` (`TAS2-40`, Step 14): adds `expense_categories` reference
   /// table and `expenses` immutable drawer/safe expense documents table.
+  /// Version `15` (`TAS2-27`, Step 15): adds nullable `last_sale_at_ms` to
+  /// `stock_snapshot` to mirror server `stockLevels.lastSaleAt` for
+  /// branch-wide stagnant stock detection across devices.
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -213,6 +216,9 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(idxExpensesShiftTime);
         await m.createIndex(idxExpensesCategoryTime);
         await m.createIndex(idxExpensesBranchDay);
+      }
+      if (from < 15 && to >= 15) {
+        await m.addColumn(stockSnapshot, stockSnapshot.lastSaleAtMs);
       }
     },
     beforeOpen: (details) async {

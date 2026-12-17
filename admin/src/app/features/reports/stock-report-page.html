@@ -1,0 +1,223 @@
+<section class="stock-report-page" dir="rtl">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">تقرير المخزون والنواقص</h1>
+      <p class="page-subtitle">
+        تقييم المخزون بالتكلفة وسعر البيع، النواقص تحت الحد الأدنى، والأصناف الراكدة لأكثر من 30 يومًا.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      @if (canExport()) {
+        <button
+          mat-filled-button
+          type="button"
+          class="nowrap-btn"
+          [disabled]="loading() || filteredRows().length === 0"
+          (click)="exportCsv()"
+        >
+          تصدير CSV
+        </button>
+      }
+      <button
+        mat-stroked-button
+        type="button"
+        class="nowrap-btn"
+        [disabled]="loading()"
+        (click)="refresh()"
+      >
+        تحديث
+      </button>
+    </div>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل تقرير المخزون" />
+  }
+
+  @if (errorMessage(); as error) {
+    <div class="feedback-banner feedback-banner--error" role="alert">{{ error }}</div>
+  }
+
+  <div class="kpi-grid">
+    @if (canViewCost()) {
+      <mat-card appearance="outlined" class="kpi-card">
+        <span class="kpi-label">قيمة المخزون بالتكلفة</span>
+        <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().totalCostValue) }}</strong>
+      </mat-card>
+    }
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">قيمة المخزون بسعر البيع</span>
+      <strong class="kpi-value" dir="ltr">{{ formatMoney(totals().totalSellingValue) }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">تحت الحد الأدنى</span>
+      <strong class="kpi-value" dir="ltr">{{ totals().lowStockCount }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">أصناف خلصانة</span>
+      <strong class="kpi-value kpi-value--danger" dir="ltr">{{ totals().outOfStockCount }}</strong>
+    </mat-card>
+    <mat-card appearance="outlined" class="kpi-card">
+      <span class="kpi-label">أصناف راكدة (+30 يوم)</span>
+      <strong class="kpi-value" dir="ltr">{{ totals().stagnantCount }}</strong>
+    </mat-card>
+  </div>
+
+  @if (byCategory().length > 0) {
+    <mat-card appearance="outlined" class="panel-card">
+      <h2 class="section-title">التقييم حسب التصنيف</h2>
+      <div class="table-wrap">
+        <table mat-table [dataSource]="byCategory()" class="reports-table">
+          <ng-container matColumnDef="categoryName">
+            <th mat-header-cell *matHeaderCellDef>التصنيف</th>
+            <td mat-cell *matCellDef="let row" class="strong-cell">{{ row.categoryName }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="productCount">
+            <th mat-header-cell *matHeaderCellDef>الأصناف</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ row.productCount }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="alerts">
+            <th mat-header-cell *matHeaderCellDef>التنبيهات</th>
+            <td mat-cell *matCellDef="let row">
+              <span class="secondary-note">
+                نواقص: {{ row.lowStockCount }} • خلصان: {{ row.outOfStockCount }} • راكد: {{ row.stagnantCount }}
+              </span>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="costValue">
+            <th mat-header-cell *matHeaderCellDef>التكلفة</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.costValue) }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="sellingValue">
+            <th mat-header-cell *matHeaderCellDef>بسعر البيع</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.sellingValue) }}
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="categoryColumns()"></tr>
+          <tr mat-row *matRowDef="let row; columns: categoryColumns()"></tr>
+        </table>
+      </div>
+    </mat-card>
+  }
+
+  <mat-card appearance="outlined" class="panel-card">
+    <div class="filter-row">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>الحالة</mat-label>
+        <mat-select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+          <mat-option value="all">الكل ({{ totals().totalProducts }})</mat-option>
+          <mat-option value="low_stock">تحت الحد الأدنى ({{ totals().lowStockCount }})</mat-option>
+          <mat-option value="out_of_stock">خلصان ({{ totals().outOfStockCount }})</mat-option>
+          <mat-option value="stagnant">راكد +30 يوم ({{ totals().stagnantCount }})</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>التصنيف</mat-label>
+        <mat-select [ngModel]="categoryFilter()" (ngModelChange)="categoryFilter.set($event)">
+          <mat-option value="all">كل التصنيفات</mat-option>
+          @for (cat of byCategory(); track cat.categoryKey) {
+            <mat-option [value]="cat.categoryKey">{{ cat.categoryName }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-field">
+        <mat-label>بحث بالاسم أو SKU</mat-label>
+        <input
+          matInput
+          type="text"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+        />
+      </mat-form-field>
+    </div>
+
+    @if (filteredRows().length === 0 && !loading()) {
+      <p class="empty-note">لا توجد أصناف مطابقة للفلتر المحدد.</p>
+    } @else {
+      <div class="table-wrap">
+        <table mat-table [dataSource]="filteredRows()" class="reports-table">
+          <ng-container matColumnDef="product">
+            <th mat-header-cell *matHeaderCellDef>الصنف</th>
+            <td mat-cell *matCellDef="let row">
+              <div class="strong-cell">{{ row.productName }}</div>
+              @if (row.sku) {
+                <div class="secondary-note" dir="ltr">{{ row.sku }}</div>
+              }
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="category">
+            <th mat-header-cell *matHeaderCellDef>التصنيف</th>
+            <td mat-cell *matCellDef="let row">{{ row.categoryName }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="quantity">
+            <th mat-header-cell *matHeaderCellDef>المتاح</th>
+            <td mat-cell *matCellDef="let row">
+              <span dir="ltr" class="strong-cell">{{ formatQty(row.quantityMilli) }}</span>
+              <span class="secondary-note"> {{ row.unitName }}</span>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="minStock">
+            <th mat-header-cell *matHeaderCellDef>الحد الأدنى</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ formatQty(row.minStockMilli) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="status">
+            <th mat-header-cell *matHeaderCellDef>الحالة</th>
+            <td mat-cell *matCellDef="let row">
+              <div class="badge-row">
+                @if (row.isOutOfStock) {
+                  <span class="status-badge status-badge--error">خلصان</span>
+                }
+                @if (row.isLowStock) {
+                  <span class="status-badge status-badge--warn">تحت الحد</span>
+                }
+                @if (row.isStagnant) {
+                  <span class="status-badge status-badge--muted">راكد</span>
+                }
+                @if (!row.isOutOfStock && !row.isLowStock && !row.isStagnant) {
+                  <span class="status-badge status-badge--ok">متوفر</span>
+                }
+              </div>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="lastSale">
+            <th mat-header-cell *matHeaderCellDef>آخر بيع</th>
+            <td mat-cell *matCellDef="let row" dir="ltr">{{ formatLastSale(row.lastSaleAtMs) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="costValue">
+            <th mat-header-cell *matHeaderCellDef>قيمة التكلفة</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.costValue) }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="sellingValue">
+            <th mat-header-cell *matHeaderCellDef>قيمة البيع</th>
+            <td mat-cell *matCellDef="let row" dir="ltr" class="strong-cell">
+              {{ formatMoney(row.sellingValue) }}
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="itemColumns()"></tr>
+          <tr mat-row *matRowDef="let row; columns: itemColumns()"></tr>
+        </table>
+      </div>
+    }
+  </mat-card>
+</section>

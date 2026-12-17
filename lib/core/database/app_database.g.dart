@@ -10730,6 +10730,17 @@ class $StockSnapshotTable extends StockSnapshot
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _lastSaleAtMsMeta = const VerificationMeta(
+    'lastSaleAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastSaleAtMs = GeneratedColumn<int>(
+    'last_sale_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _revisionMeta = const VerificationMeta(
     'revision',
   );
@@ -10759,6 +10770,7 @@ class $StockSnapshotTable extends StockSnapshot
     productId,
     quantityMilli,
     appliedSeq,
+    lastSaleAtMs,
     revision,
     updatedAt,
   ];
@@ -10805,6 +10817,15 @@ class $StockSnapshotTable extends StockSnapshot
         appliedSeq.isAcceptableOrUnknown(data['applied_seq']!, _appliedSeqMeta),
       );
     }
+    if (data.containsKey('last_sale_at_ms')) {
+      context.handle(
+        _lastSaleAtMsMeta,
+        lastSaleAtMs.isAcceptableOrUnknown(
+          data['last_sale_at_ms']!,
+          _lastSaleAtMsMeta,
+        ),
+      );
+    }
     if (data.containsKey('revision')) {
       context.handle(
         _revisionMeta,
@@ -10844,6 +10865,10 @@ class $StockSnapshotTable extends StockSnapshot
         DriftSqlType.int,
         data['${effectivePrefix}applied_seq'],
       )!,
+      lastSaleAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_sale_at_ms'],
+      ),
       revision: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}revision'],
@@ -10871,6 +10896,11 @@ class StockSnapshotRow extends DataClass
 
   /// Highest `device_seq` from this device already folded into [quantityMilli].
   final int appliedSeq;
+
+  /// Branch-wide last sale timestamp (`stockLevels.lastSaleAt`, epoch ms UTC),
+  /// used by the offline Stock & Shortages report (`TAS2-27`) to detect
+  /// stagnant items across all devices in the branch.
+  final int? lastSaleAtMs;
   final int revision;
   final int updatedAt;
   const StockSnapshotRow({
@@ -10878,6 +10908,7 @@ class StockSnapshotRow extends DataClass
     required this.productId,
     required this.quantityMilli,
     required this.appliedSeq,
+    this.lastSaleAtMs,
     required this.revision,
     required this.updatedAt,
   });
@@ -10888,6 +10919,9 @@ class StockSnapshotRow extends DataClass
     map['product_id'] = Variable<String>(productId);
     map['quantity_milli'] = Variable<int>(quantityMilli);
     map['applied_seq'] = Variable<int>(appliedSeq);
+    if (!nullToAbsent || lastSaleAtMs != null) {
+      map['last_sale_at_ms'] = Variable<int>(lastSaleAtMs);
+    }
     map['revision'] = Variable<int>(revision);
     map['updated_at'] = Variable<int>(updatedAt);
     return map;
@@ -10899,6 +10933,9 @@ class StockSnapshotRow extends DataClass
       productId: Value(productId),
       quantityMilli: Value(quantityMilli),
       appliedSeq: Value(appliedSeq),
+      lastSaleAtMs: lastSaleAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSaleAtMs),
       revision: Value(revision),
       updatedAt: Value(updatedAt),
     );
@@ -10914,6 +10951,7 @@ class StockSnapshotRow extends DataClass
       productId: serializer.fromJson<String>(json['productId']),
       quantityMilli: serializer.fromJson<int>(json['quantityMilli']),
       appliedSeq: serializer.fromJson<int>(json['appliedSeq']),
+      lastSaleAtMs: serializer.fromJson<int?>(json['lastSaleAtMs']),
       revision: serializer.fromJson<int>(json['revision']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
     );
@@ -10926,6 +10964,7 @@ class StockSnapshotRow extends DataClass
       'productId': serializer.toJson<String>(productId),
       'quantityMilli': serializer.toJson<int>(quantityMilli),
       'appliedSeq': serializer.toJson<int>(appliedSeq),
+      'lastSaleAtMs': serializer.toJson<int?>(lastSaleAtMs),
       'revision': serializer.toJson<int>(revision),
       'updatedAt': serializer.toJson<int>(updatedAt),
     };
@@ -10936,6 +10975,7 @@ class StockSnapshotRow extends DataClass
     String? productId,
     int? quantityMilli,
     int? appliedSeq,
+    Value<int?> lastSaleAtMs = const Value.absent(),
     int? revision,
     int? updatedAt,
   }) => StockSnapshotRow(
@@ -10943,6 +10983,7 @@ class StockSnapshotRow extends DataClass
     productId: productId ?? this.productId,
     quantityMilli: quantityMilli ?? this.quantityMilli,
     appliedSeq: appliedSeq ?? this.appliedSeq,
+    lastSaleAtMs: lastSaleAtMs.present ? lastSaleAtMs.value : this.lastSaleAtMs,
     revision: revision ?? this.revision,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -10956,6 +10997,9 @@ class StockSnapshotRow extends DataClass
       appliedSeq: data.appliedSeq.present
           ? data.appliedSeq.value
           : this.appliedSeq,
+      lastSaleAtMs: data.lastSaleAtMs.present
+          ? data.lastSaleAtMs.value
+          : this.lastSaleAtMs,
       revision: data.revision.present ? data.revision.value : this.revision,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -10968,6 +11012,7 @@ class StockSnapshotRow extends DataClass
           ..write('productId: $productId, ')
           ..write('quantityMilli: $quantityMilli, ')
           ..write('appliedSeq: $appliedSeq, ')
+          ..write('lastSaleAtMs: $lastSaleAtMs, ')
           ..write('revision: $revision, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -10980,6 +11025,7 @@ class StockSnapshotRow extends DataClass
     productId,
     quantityMilli,
     appliedSeq,
+    lastSaleAtMs,
     revision,
     updatedAt,
   );
@@ -10991,6 +11037,7 @@ class StockSnapshotRow extends DataClass
           other.productId == this.productId &&
           other.quantityMilli == this.quantityMilli &&
           other.appliedSeq == this.appliedSeq &&
+          other.lastSaleAtMs == this.lastSaleAtMs &&
           other.revision == this.revision &&
           other.updatedAt == this.updatedAt);
 }
@@ -11000,6 +11047,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
   final Value<String> productId;
   final Value<int> quantityMilli;
   final Value<int> appliedSeq;
+  final Value<int?> lastSaleAtMs;
   final Value<int> revision;
   final Value<int> updatedAt;
   final Value<int> rowid;
@@ -11008,6 +11056,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
     this.productId = const Value.absent(),
     this.quantityMilli = const Value.absent(),
     this.appliedSeq = const Value.absent(),
+    this.lastSaleAtMs = const Value.absent(),
     this.revision = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -11017,6 +11066,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
     required String productId,
     this.quantityMilli = const Value.absent(),
     this.appliedSeq = const Value.absent(),
+    this.lastSaleAtMs = const Value.absent(),
     this.revision = const Value.absent(),
     required int updatedAt,
     this.rowid = const Value.absent(),
@@ -11028,6 +11078,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
     Expression<String>? productId,
     Expression<int>? quantityMilli,
     Expression<int>? appliedSeq,
+    Expression<int>? lastSaleAtMs,
     Expression<int>? revision,
     Expression<int>? updatedAt,
     Expression<int>? rowid,
@@ -11037,6 +11088,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
       if (productId != null) 'product_id': productId,
       if (quantityMilli != null) 'quantity_milli': quantityMilli,
       if (appliedSeq != null) 'applied_seq': appliedSeq,
+      if (lastSaleAtMs != null) 'last_sale_at_ms': lastSaleAtMs,
       if (revision != null) 'revision': revision,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -11048,6 +11100,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
     Value<String>? productId,
     Value<int>? quantityMilli,
     Value<int>? appliedSeq,
+    Value<int?>? lastSaleAtMs,
     Value<int>? revision,
     Value<int>? updatedAt,
     Value<int>? rowid,
@@ -11057,6 +11110,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
       productId: productId ?? this.productId,
       quantityMilli: quantityMilli ?? this.quantityMilli,
       appliedSeq: appliedSeq ?? this.appliedSeq,
+      lastSaleAtMs: lastSaleAtMs ?? this.lastSaleAtMs,
       revision: revision ?? this.revision,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -11078,6 +11132,9 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
     if (appliedSeq.present) {
       map['applied_seq'] = Variable<int>(appliedSeq.value);
     }
+    if (lastSaleAtMs.present) {
+      map['last_sale_at_ms'] = Variable<int>(lastSaleAtMs.value);
+    }
     if (revision.present) {
       map['revision'] = Variable<int>(revision.value);
     }
@@ -11097,6 +11154,7 @@ class StockSnapshotCompanion extends UpdateCompanion<StockSnapshotRow> {
           ..write('productId: $productId, ')
           ..write('quantityMilli: $quantityMilli, ')
           ..write('appliedSeq: $appliedSeq, ')
+          ..write('lastSaleAtMs: $lastSaleAtMs, ')
           ..write('revision: $revision, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -36896,6 +36954,7 @@ typedef $$StockSnapshotTableCreateCompanionBuilder =
       required String productId,
       Value<int> quantityMilli,
       Value<int> appliedSeq,
+      Value<int?> lastSaleAtMs,
       Value<int> revision,
       required int updatedAt,
       Value<int> rowid,
@@ -36906,6 +36965,7 @@ typedef $$StockSnapshotTableUpdateCompanionBuilder =
       Value<String> productId,
       Value<int> quantityMilli,
       Value<int> appliedSeq,
+      Value<int?> lastSaleAtMs,
       Value<int> revision,
       Value<int> updatedAt,
       Value<int> rowid,
@@ -36937,6 +36997,11 @@ class $$StockSnapshotTableFilterComposer
 
   ColumnFilters<int> get appliedSeq => $composableBuilder(
     column: $table.appliedSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastSaleAtMs => $composableBuilder(
+    column: $table.lastSaleAtMs,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -36980,6 +37045,11 @@ class $$StockSnapshotTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get lastSaleAtMs => $composableBuilder(
+    column: $table.lastSaleAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get revision => $composableBuilder(
     column: $table.revision,
     builder: (column) => ColumnOrderings(column),
@@ -37013,6 +37083,11 @@ class $$StockSnapshotTableAnnotationComposer
 
   GeneratedColumn<int> get appliedSeq => $composableBuilder(
     column: $table.appliedSeq,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastSaleAtMs => $composableBuilder(
+    column: $table.lastSaleAtMs,
     builder: (column) => column,
   );
 
@@ -37062,6 +37137,7 @@ class $$StockSnapshotTableTableManager
                 Value<String> productId = const Value.absent(),
                 Value<int> quantityMilli = const Value.absent(),
                 Value<int> appliedSeq = const Value.absent(),
+                Value<int?> lastSaleAtMs = const Value.absent(),
                 Value<int> revision = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -37070,6 +37146,7 @@ class $$StockSnapshotTableTableManager
                 productId: productId,
                 quantityMilli: quantityMilli,
                 appliedSeq: appliedSeq,
+                lastSaleAtMs: lastSaleAtMs,
                 revision: revision,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -37080,6 +37157,7 @@ class $$StockSnapshotTableTableManager
                 required String productId,
                 Value<int> quantityMilli = const Value.absent(),
                 Value<int> appliedSeq = const Value.absent(),
+                Value<int?> lastSaleAtMs = const Value.absent(),
                 Value<int> revision = const Value.absent(),
                 required int updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -37088,6 +37166,7 @@ class $$StockSnapshotTableTableManager
                 productId: productId,
                 quantityMilli: quantityMilli,
                 appliedSeq: appliedSeq,
+                lastSaleAtMs: lastSaleAtMs,
                 revision: revision,
                 updatedAt: updatedAt,
                 rowid: rowid,

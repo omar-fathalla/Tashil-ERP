@@ -15,24 +15,53 @@ void main() {
     });
 
     test(
-      'drift_schema_v14.json matches live AppDatabase at version 14',
+      'drift_schema_v15.json matches live AppDatabase at version 15',
       () async {
-        final connection = await verifier.startAt(14);
+        final connection = await verifier.startAt(15);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 14);
+        await verifier.migrateAndValidate(db, 15);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v14 preserving existing data (TAS2-40)',
+      'migrates cleanly from v1 to v15 preserving existing data (TAS2-27)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 14);
+        await verifier.migrateAndValidate(db, 15);
+      },
+    );
+
+    test(
+      'migrates cleanly from v14 to v15 adding stock_snapshot.last_sale_at_ms '
+      '(TAS2-27)',
+      () async {
+        final schema = await verifier.schemaAt(14);
+        final rawDb = schema.newConnection();
+        final db = AppDatabase(rawDb);
+        schema.rawDatabase.execute('''
+          INSERT INTO stock_snapshot (
+            branch_id, product_id, quantity_milli, applied_seq, revision, updated_at
+          ) VALUES (
+            '01J0000000BRANCH0000000001',
+            '01J0000000PR0DCT0000000001',
+            5000,
+            2,
+            3,
+            1700000000000
+          )
+        ''');
+        addTearDown(db.close);
+
+        await verifier.migrateAndValidate(db, 15);
+
+        final row = await db.select(db.stockSnapshot).getSingle();
+        expect(row.quantityMilli, 5000);
+        expect(row.lastSaleAtMs, isNull);
       },
     );
 
