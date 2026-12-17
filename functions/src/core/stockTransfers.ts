@@ -359,3 +359,122 @@ export function validateTransferReceiptAgainstSource(options: {
 
   return { ok: true };
 }
+
+export interface CompanyBranchDirectoryEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly kind: string;
+  readonly isActive: boolean;
+  readonly revision: number;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export type BranchDirectoryCallerValidation =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code: "unauthenticated" | "not-found" | "permission-denied";
+      readonly message: string;
+    };
+
+/**
+ * Pure authorization check for `listCompanyBranches` callable (`TAS2-41`).
+ */
+export function validateBranchDirectoryCaller(options: {
+  readonly companyExists: boolean;
+  readonly companyData?: Record<string, unknown>;
+  readonly role: string;
+  readonly deviceExists?: boolean;
+  readonly deviceData?: Record<string, unknown>;
+  readonly memberExists?: boolean;
+  readonly memberData?: Record<string, unknown>;
+}): BranchDirectoryCallerValidation {
+  if (!options.companyExists || !options.companyData) {
+    return {
+      ok: false,
+      code: "not-found",
+      message: "Company does not exist.",
+    };
+  }
+  if (options.companyData.status !== "active") {
+    return {
+      ok: false,
+      code: "permission-denied",
+      message: "Company is not active.",
+    };
+  }
+  if (options.role === "device") {
+    if (!options.deviceExists || !options.deviceData) {
+      return {
+        ok: false,
+        code: "permission-denied",
+        message: "Device not registered.",
+      };
+    }
+    if (
+      options.deviceData.status !== "active" ||
+      options.deviceData.immediateLockout === true
+    ) {
+      return {
+        ok: false,
+        code: "permission-denied",
+        message: "Device is not active.",
+      };
+    }
+    return { ok: true };
+  }
+  if (!options.memberExists || !options.memberData) {
+    return {
+      ok: false,
+      code: "permission-denied",
+      message: "Member not found.",
+    };
+  }
+  if (
+    options.memberData.status !== "active" ||
+    (options.memberData.deletedAt !== null &&
+      options.memberData.deletedAt !== undefined)
+  ) {
+    return {
+      ok: false,
+      code: "permission-denied",
+      message: "Member is not active.",
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Normalizes and sorts non-deleted Firestore branch documents into a clean
+ * directory list returned by `listCompanyBranches` (`TAS2-41`).
+ */
+export function buildCompanyBranchDirectory(
+  docs: ReadonlyArray<{
+    readonly id: string;
+    readonly data: Record<string, unknown>;
+  }>,
+  toMillis: (raw: unknown) => number
+): CompanyBranchDirectoryEntry[] {
+  const branches: CompanyBranchDirectoryEntry[] = [];
+  for (const doc of docs) {
+    const d = doc.data;
+    if (d.deletedAt !== null && d.deletedAt !== undefined) continue;
+    branches.push({
+      id: doc.id,
+      name: typeof d.name === "string" ? d.name : doc.id,
+      code: typeof d.code === "string" ? d.code : "",
+      kind: typeof d.kind === "string" ? d.kind : "store",
+      isActive: d.isActive !== false,
+      revision:
+        typeof d.revision === "number" && Number.isSafeInteger(d.revision)
+          ? d.revision
+          : 1,
+      createdAtMs: toMillis(d.createdAt),
+      updatedAtMs: toMillis(d.updatedAt),
+    });
+  }
+  branches.sort((a, b) => a.name.localeCompare(b.name));
+  return branches;
+}

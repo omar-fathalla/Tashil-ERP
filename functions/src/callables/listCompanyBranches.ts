@@ -1,17 +1,13 @@
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { REGION, shouldEnforceAppCheck } from "../core/config";
+import {
+  buildCompanyBranchDirectory,
+  type CompanyBranchDirectoryEntry,
+  validateBranchDirectoryCaller,
+} from "../core/stockTransfers";
 
-export interface CompanyBranchDirectoryEntry {
-  readonly id: string;
-  readonly name: string;
-  readonly code: string;
-  readonly kind: string;
-  readonly isActive: boolean;
-  readonly revision: number;
-  readonly createdAtMs: number;
-  readonly updatedAtMs: number;
-}
+export type { CompanyBranchDirectoryEntry };
 
 function toMillis(raw: unknown): number {
   if (raw instanceof Timestamp) return raw.toMillis();
@@ -21,12 +17,7 @@ function toMillis(raw: unknown): number {
 
 /**
  * Read-only callable returning a company's active/non-deleted branch directory
- * metadata (`id`, `name`, `code`, `kind`, `isActive`, `revision`, timestamps)
- * for authenticated tenant devices and staff (`TAS2-41`).
- *
- * Keeps `firestore.rules` strictly branch-scoped on `/branches/{branchId}`
- * while allowing devices in Branch A to pick Branch B as an inter-branch
- * transfer destination and display sibling branch names cleanly.
+ * metadata for authenticated tenant devices and staff (`TAS2-41`).
  */
 export const listCompanyBranches = onCall(
   { region: REGION, enforceAppCheck: shouldEnforceAppCheck() },
@@ -37,80 +28,55 @@ export const listCompanyBranches = onCall(
 
     const token = request.auth.token as Record<string, unknown>;
     const companyId = typeof token.cid === "string" ? token.cid.trim() : "";
-    if (!companyId) {
-      throw new HttpsError("permission-denied", "Missing company claim.");
+    const role = typeof token.role === "string" ? token.role : "";
+    const subjectId =
+      role === "device"
+        ? typeof token.did === "string"
+          ? token.did.trim()
+          : ""
+        : typeof token.mid === "string"
+          ? token.mid.trim()
+          : "";
+    if (!companyId || !subjectId) {
+      throw new HttpsError("permission-denied", "Missing tenant claims.");
     }
 
     const db = getFirestore();
-    const companySnap = await db.doc(`companies/${companyId}`).get();
-    if (!companySnap.exists) {
-      throw new HttpsError("not-found", "Company does not exist.");
-    }
-    const companyData = companySnap.data() as Record<string, unknown>;
-    if (companyData.status !== "active") {
-      throw new HttpsError("permission-denied", "Company is not active.");
-    }
-
-    const role = typeof token.role === "string" ? token.role : "";
-    if (role === "device") {
-      const deviceId = typeof token.did === "string" ? token.did.trim() : "";
-      if (!deviceId) {
-        throw new HttpsError("permission-denied", "Missing device claim.");
-      }
-      const deviceSnap = await db
-        .doc(`companies/${companyId}/devices/${deviceId}`)
-        .get();
-      if (!deviceSnap.exists) {
-        throw new HttpsError("permission-denied", "Device not registered.");
-      }
-      const deviceData = deviceSnap.data() as Record<string, unknown>;
-      if (
-        deviceData.status !== "active" ||
-        deviceData.immediateLockout === true
-      ) {
-        throw new HttpsError("permission-denied", "Device is not active.");
-      }
-    } else {
-      const memberId = typeof token.mid === "string" ? token.mid.trim() : "";
-      if (!memberId) {
-        throw new HttpsError("permission-denied", "Missing member claim.");
-      }
-      const memberSnap = await db
-        .doc(`companies/${companyId}/members/${memberId}`)
-        .get();
-      if (!memberSnap.exists) {
-        throw new HttpsError("permission-denied", "Member not found.");
-      }
-      const memberData = memberSnap.data() as Record<string, unknown>;
-      if (
-        memberData.status !== "active" ||
-        (memberData.deletedAt !== null && memberData.deletedAt !== undefined)
-      ) {
-        throw new HttpsError("permission-denied", "Member is not active.");
-      }
+    const subjectCol = role === "device" ? "devices" : "members";
+    const [companySnap, subjectSnap] = await Promise.all([
+      db.doc(`companies/${companyId}`).get(),
+      db.doc(`companies/${companyId}/${subjectCol}/${subjectId}`).get(),
+    ]);
+    const check = validateBranchDirectoryCaller({
+      companyExists: companySnap.exists,
+      companyData: companySnap.exists
+        ? (companySnap.data() as Record<string, unknown>)
+        : undefined,
+      role,
+      deviceExists: role === "device" ? subjectSnap.exists : undefined,
+      deviceData:
+        role === "device" && subjectSnap.exists
+          ? (subjectSnap.data() as Record<string, unknown>)
+          : undefined,
+      memberExists: role !== "device" ? subjectSnap.exists : undefined,
+      memberData:
+        role !== "device" && subjectSnap.exists
+          ? (subjectSnap.data() as Record<string, unknown>)
+          : undefined,
+    });
+    if (!check.ok) {
+      throw new HttpsError(check.code, check.message);
     }
 
     const snap = await db.collection(`companies/${companyId}/branches`).get();
-    const branches: CompanyBranchDirectoryEntry[] = [];
-    for (const doc of snap.docs) {
-      const d = doc.data() as Record<string, unknown>;
-      if (d.deletedAt !== null && d.deletedAt !== undefined) continue;
-      branches.push({
-        id: doc.id,
-        name: typeof d.name === "string" ? d.name : doc.id,
-        code: typeof d.code === "string" ? d.code : "",
-        kind: typeof d.kind === "string" ? d.kind : "store",
-        isActive: d.isActive !== false,
-        revision:
-          typeof d.revision === "number" && Number.isSafeInteger(d.revision)
-            ? d.revision
-            : 1,
-        createdAtMs: toMillis(d.createdAt),
-        updatedAtMs: toMillis(d.updatedAt),
-      });
-    }
-
-    branches.sort((a, b) => a.name.localeCompare(b.name));
-    return { branches };
+    return {
+      branches: buildCompanyBranchDirectory(
+        snap.docs.map((doc) => ({
+          id: doc.id,
+          data: doc.data() as Record<string, unknown>,
+        })),
+        toMillis
+      ),
+    };
   }
 );
