@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
@@ -7,6 +9,7 @@ import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/tokens.dart';
 import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
+import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/features/inventory/domain/stock_transfer_models.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_ledger_provider.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_transfers_provider.dart';
@@ -46,6 +49,37 @@ class StockTransfersScreen extends ConsumerStatefulWidget {
 
 class _StockTransfersScreenState extends ConsumerState<StockTransfersScreen> {
   _TransferDirectionTab _tab = _TransferDirectionTab.incoming;
+  bool _refreshingDirectory = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_refreshBranchesDirectory(force: false));
+    });
+  }
+
+  Future<void> _refreshBranchesDirectory({required bool force}) async {
+    if (_refreshingDirectory) return;
+    if (!ref.read(isOnlineProvider)) return;
+    _refreshingDirectory = true;
+    try {
+      await ref
+          .read(pullWorkerProvider)
+          .refreshCompanyBranchesDirectory(force: force);
+      if (force) {
+        final lifecycle = ref.read(syncLifecycleProvider);
+        if (lifecycle.isActive) {
+          await lifecycle.triggerPull();
+        }
+      }
+    } on Object catch (_) {
+      // Fail softly when offline or when Firebase is unavailable.
+    } finally {
+      _refreshingDirectory = false;
+    }
+  }
 
   static String _formatQtyMilli(int milli) {
     final neg = milli < 0;
@@ -175,10 +209,23 @@ class _StockTransfersScreenState extends ConsumerState<StockTransfersScreen> {
     final destinations = branches
         .where((b) => b.id != branchId)
         .toList(growable: false);
+    final syncFailures =
+        ref.watch(transferSyncFailuresProvider).value ??
+        const <TransferSyncFailure>[];
     final transfersAsync = ref.watch(branchStockTransfersProvider(branchId));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('التحويل بين الفروع')),
+      appBar: AppBar(
+        title: const Text('التحويل بين الفروع'),
+        actions: [
+          IconButton(
+            key: const Key('stock_transfers_refresh_btn'),
+            tooltip: 'تحديث',
+            onPressed: () => _refreshBranchesDirectory(force: true),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('stock_transfers_new_fab'),
         onPressed:
@@ -235,6 +282,36 @@ class _StockTransfersScreenState extends ConsumerState<StockTransfersScreen> {
               onSelectionChanged: (sel) => setState(() => _tab = sel.first),
             ),
           ),
+          if (syncFailures.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TashilSpacing.page,
+                vertical: TashilSpacing.xs,
+              ),
+              child: Card(
+                key: const Key('stock_transfers_sync_error_banner'),
+                margin: EdgeInsets.zero,
+                color: scheme.errorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(TashilSpacing.sm),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: TashilSpacing.sm,
+                    children: [
+                      Icon(Icons.error_outline, color: scheme.onErrorContainer),
+                      Expanded(
+                        child: Text(
+                          syncFailures.first.messageAr,
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           if (destinations.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(
@@ -275,54 +352,69 @@ class _StockTransfersScreenState extends ConsumerState<StockTransfersScreen> {
                     .toList(growable: false);
 
                 if (visible.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(TashilSpacing.lg),
-                      child: Text(
-                        _tab == _TransferDirectionTab.incoming
-                            ? 'لا توجد تحويلات واردة لهذا الفرع حالياً.'
-                            : 'لا توجد تحويلات صادرة من هذا الفرع بعد.',
-                        key: const Key('stock_transfers_empty_state'),
-                        style: text.bodyLarge?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                  return RefreshIndicator(
+                    onRefresh: () => _refreshBranchesDirectory(force: true),
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.sizeOf(context).height * 0.45,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(TashilSpacing.lg),
+                              child: Text(
+                                _tab == _TransferDirectionTab.incoming
+                                    ? 'لا توجد تحويلات واردة لهذا الفرع حالياً.'
+                                    : 'لا توجد تحويلات صادرة من هذا الفرع بعد.',
+                                key: const Key('stock_transfers_empty_state'),
+                                style: text.bodyLarge?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
                         ),
-                        textAlign: TextAlign.center,
-                      ),
+                      ],
                     ),
                   );
                 }
 
-                return ListView.separated(
-                  key: const Key('stock_transfers_list'),
-                  padding: const EdgeInsets.fromLTRB(
-                    TashilSpacing.page,
-                    TashilSpacing.xs,
-                    TashilSpacing.page,
-                    TashilSizes.posButtonHeight + TashilSpacing.lg,
+                return RefreshIndicator(
+                  onRefresh: () => _refreshBranchesDirectory(force: true),
+                  child: ListView.separated(
+                    key: const Key('stock_transfers_list'),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(
+                      TashilSpacing.page,
+                      TashilSpacing.xs,
+                      TashilSpacing.page,
+                      TashilSizes.posButtonHeight + TashilSpacing.lg,
+                    ),
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: TashilSpacing.sm),
+                    itemBuilder: (context, index) {
+                      final item = visible[index];
+                      final canReceive =
+                          _tab == _TransferDirectionTab.incoming &&
+                          !item.isReceived &&
+                          deviceId.isNotEmpty &&
+                          actorMemberId.isNotEmpty;
+                      return _TransferCard(
+                        transfer: item,
+                        formatQty: _formatQtyMilli,
+                        onReceive: canReceive
+                            ? () => _openReceiveTransferSheet(
+                                transfer: item,
+                                receivingBranchId: branchId,
+                                deviceId: deviceId,
+                                actorMemberId: actorMemberId,
+                              )
+                            : null,
+                      );
+                    },
                   ),
-                  itemCount: visible.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: TashilSpacing.sm),
-                  itemBuilder: (context, index) {
-                    final item = visible[index];
-                    final canReceive =
-                        _tab == _TransferDirectionTab.incoming &&
-                        !item.isReceived &&
-                        deviceId.isNotEmpty &&
-                        actorMemberId.isNotEmpty;
-                    return _TransferCard(
-                      transfer: item,
-                      formatQty: _formatQtyMilli,
-                      onReceive: canReceive
-                          ? () => _openReceiveTransferSheet(
-                              transfer: item,
-                              receivingBranchId: branchId,
-                              deviceId: deviceId,
-                              actorMemberId: actorMemberId,
-                            )
-                          : null,
-                    );
-                  },
                 );
               },
             ),
@@ -418,6 +510,17 @@ class _TransferCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (transfer.hasSyncRejection)
+              Text(
+                (transfer.receiptSyncError ?? '').contains(
+                      'transfer_already_received',
+                    )
+                    ? 'رفض الخادم الاستلام المكرر: '
+                          'تم الاستلام مسبقاً من جهاز آخر.'
+                    : 'تعذّرت مزامنة هذا التحويل مع الخادم.',
+                key: Key('transfer_card_sync_error_${transfer.id}'),
+                style: text.labelSmall?.copyWith(color: scheme.error),
+              ),
             if (transfer.isReceived &&
                 (transfer.totalDiscrepancyMilli ?? 0) > 0)
               Text(

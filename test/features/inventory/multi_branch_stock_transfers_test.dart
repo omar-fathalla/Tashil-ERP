@@ -12,6 +12,7 @@ import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/design/app_localizations.dart';
 import 'package:tashil_erp/core/design/app_theme.dart';
 import 'package:tashil_erp/core/providers.dart';
+import 'package:tashil_erp/core/sync/branch_directory_client.dart';
 import 'package:tashil_erp/features/inventory/data/inventory_service.dart';
 import 'package:tashil_erp/features/inventory/data/stock_transfer_service.dart';
 import 'package:tashil_erp/features/inventory/domain/inventory_models.dart';
@@ -27,6 +28,7 @@ import 'package:tashil_erp/features/reports/presentation/daily_sales_report_prov
 import 'package:tashil_erp/features/reports/presentation/daily_sales_report_screen.dart';
 import 'package:tashil_erp/features/reports/presentation/stock_report_provider.dart';
 import 'package:tashil_erp/features/reports/presentation/stock_report_screen.dart';
+import 'package:tashil_erp/features/reports/presentation/widgets/report_branch_filter_bar.dart';
 
 const String _companyId = '01J0000000C0MPANY000000001';
 const String _branchA = '01J0000000BRANCHA000000001';
@@ -240,6 +242,26 @@ class _InMemoryMultiBranchCloud implements SyncPushTransport, SyncPullSource {
       lastCursor: pageDocs.isEmpty ? pageAfterCursor : pageDocs.last.cursor,
     );
   }
+
+  /// Formats the cloud's non-deleted branches in the exact payload shape
+  /// returned by the `listCompanyBranches` Cloud Function callable.
+  Map<String, Object?> listCompanyBranchesPayload() {
+    final branches = allBranchDocs()
+        .map(
+          (doc) => <String, Object?>{
+            'id': doc.id,
+            'name': doc.data['name'],
+            'code': doc.data['code'],
+            'kind': doc.data['kind'],
+            'isActive': doc.data['isActive'] ?? true,
+            'revision': doc.revision,
+            'createdAtMs': doc.createdAtMs,
+            'updatedAtMs': doc.updatedAtMs,
+          },
+        )
+        .toList(growable: false);
+    return <String, Object?>{'branches': branches};
+  }
 }
 
 void _seedCloudMasterData(_InMemoryMultiBranchCloud cloud) {
@@ -326,7 +348,13 @@ Future<void> _pullDevice(
   required String branchId,
   required String deviceId,
 }) async {
-  final worker = PullWorker(db, source: cloud);
+  final worker = PullWorker(
+    db,
+    source: cloud,
+    branchDirectoryClient: FirebaseCompanyBranchDirectoryClient(
+      invokeCallable: (_) async => cloud.listCompanyBranchesPayload(),
+    ),
+  );
   final summary = await worker.pullAll(
     companyId: _companyId,
     branchId: branchId,
@@ -339,7 +367,6 @@ Future<void> _pullDevice(
     forceFullSnapshot: true,
   );
   expect(summary.hasErrors, isFalse);
-  await worker.applyCompanyBranchesDirectory(cloud.allBranchDocs());
 }
 
 class _StubServerSummaryFetcher implements ServerDailySummaryFetcher {
@@ -868,5 +895,558 @@ void main() {
         await db.close();
       },
     );
+
+    test('Finding 1: PullWorker wires listCompanyBranches with throttling & '
+        'offline fail-soft', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final cloud = _InMemoryMultiBranchCloud();
+      _seedCloudMasterData(cloud);
+
+      var currentNow = DateTime.utc(2026, 12, 15, 10);
+      var callableCalls = 0;
+      var shouldFailOffline = false;
+
+      final directoryClient = FirebaseCompanyBranchDirectoryClient(
+        invokeCallable: (_) async {
+          callableCalls++;
+          if (shouldFailOffline) {
+            throw Exception('unavailable: offline');
+          }
+          return cloud.listCompanyBranchesPayload();
+        },
+      );
+
+      final worker = PullWorker(
+        db,
+        source: cloud,
+        branchDirectoryClient: directoryClient,
+        now: () => currentNow,
+      );
+
+      // First pull fetches own branch via Firestore + sibling directory via
+      // `listCompanyBranches` callable (no direct helper call).
+      final first = await worker.pullAll(
+        companyId: _companyId,
+        branchId: _branchA,
+        deviceId: _deviceA1,
+        enabledModules: const <String>{
+          AppModule.core,
+          AppModule.products,
+          AppModule.inventory,
+        },
+      );
+      expect(first.hasErrors, isFalse);
+      expect(callableCalls, 1);
+
+      final destinations = await StockTransferService(db)
+          .listTransferDestinations(_branchA);
+      expect(destinations.map((b) => b.id), equals(<String>[_branchB]));
+
+      // Second incremental pull 5 minutes later is throttled (no callable).
+      currentNow = currentNow.add(const Duration(minutes: 5));
+      await worker.pullAll(
+        companyId: _companyId,
+        branchId: _branchA,
+        deviceId: _deviceA1,
+        enabledModules: const <String>{
+          AppModule.core,
+          AppModule.products,
+          AppModule.inventory,
+        },
+      );
+      expect(callableCalls, 1);
+
+      // After 20 minutes while offline, callable fails softly without breaking
+      // the pull cycle.
+      currentNow = currentNow.add(const Duration(minutes: 20));
+      shouldFailOffline = true;
+      final offlinePull = await worker.pullAll(
+        companyId: _companyId,
+        branchId: _branchA,
+        deviceId: _deviceA1,
+        enabledModules: const <String>{
+          AppModule.core,
+          AppModule.products,
+          AppModule.inventory,
+        },
+      );
+      expect(offlinePull.hasErrors, isFalse);
+      expect(callableCalls, 2);
+    });
+
+    testWidgets(
+      'Finding 1 & 3 UI: StockTransfersScreen fetches sibling branches via '
+      'callable on open & refresh, and surfaces duplicate-receipt rejections',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase(NativeDatabase.memory());
+        final cloud = _InMemoryMultiBranchCloud();
+        _seedCloudMasterData(cloud);
+
+        // Device starts with ONLY its own branch (simulating real Firestore
+        // singleBranchDoc pull before `listCompanyBranches` runs).
+        await db
+            .into(db.branches)
+            .insert(
+              BranchesCompanion.insert(
+                id: _branchA,
+                name: 'الفرع الرئيسي',
+                code: 'MAIN',
+                kind: const Value('store'),
+                isActive: const Value(true),
+                revision: 1,
+                createdAt: _baseTimeMs,
+                updatedAt: _baseTimeMs,
+              ),
+            );
+
+        // Seed a server-rejected duplicate receipt outbox entry to verify the
+        // banner surfaces `transfer_already_received` to the operator.
+        await db
+            .into(db.syncOutbox)
+            .insert(
+              SyncOutboxCompanion.insert(
+                seq: const Value(99),
+                docType: 'transfer_receipt',
+                collection: 'transferReceipts',
+                docId: '01J0000000RCVDUPL000000001',
+                payloadJson: '{}',
+                payloadHash: 'd' * 64,
+                prevHash: '0' * 64,
+                status: const Value('poison'),
+                lastError: const Value('transfer_already_received'),
+                createdAt: _baseTimeMs,
+              ),
+            );
+
+        var callableCalls = 0;
+        final fakeDirectoryClient = FirebaseCompanyBranchDirectoryClient(
+          invokeCallable: (_) async {
+            callableCalls++;
+            return cloud.listCompanyBranchesPayload();
+          },
+        );
+
+        final identityA = DeviceIdentity(
+          companyId: _companyId,
+          deviceId: _deviceA1,
+          branchId: _branchA,
+          invoicePrefix: 'D1',
+          label: 'جهاز الفرع 1',
+          activatedAtMs: _baseTimeMs,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              isOnlineProvider.overrideWithValue(true),
+              syncPullSourceProvider.overrideWithValue(cloud),
+              companyBranchDirectoryClientProvider.overrideWithValue(
+                fakeDirectoryClient,
+              ),
+              initialDeviceIdentityProvider.overrideWithValue(identityA),
+              activeMemberIdProvider.overrideWithValue(_memberId),
+              canManageTransfersProvider.overrideWithValue(true),
+              activeInventoryBranchIdProvider.overrideWithValue(_branchA),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: const StockTransfersScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Opening the screen invoked `listCompanyBranches` and loaded Branch B,
+        // so the "no destinations" notice is gone!
+        expect(callableCalls, 1);
+        expect(
+          find.byKey(const Key('stock_transfers_no_destinations')),
+          findsNothing,
+        );
+
+        // Duplicate-receipt server rejection banner is visible.
+        expect(
+          find.byKey(const Key('stock_transfers_sync_error_banner')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('جهاز آخر'), findsOneWidget);
+
+        // Tapping the refresh button forces another directory refresh.
+        await tester.tap(find.byKey(const Key('stock_transfers_refresh_btn')));
+        await tester.pumpAndSettle();
+        expect(callableCalls, 2);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      'Finding 2: ReportBranchFilterBar hides unsynced sibling branches and '
+      'shows an explicit notice if an unsynced branch is selected',
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final cloud = _InMemoryMultiBranchCloud();
+        _seedCloudMasterData(cloud);
+        await _pullDevice(db, cloud, branchId: _branchA, deviceId: _deviceA1);
+
+        // Only Branch A has local stock data; Branch B is in `branches` from
+        // `listCompanyBranches` but has zero local report data.
+        await db
+            .into(db.stockSnapshot)
+            .insert(
+              StockSnapshotCompanion.insert(
+                branchId: _branchA,
+                productId: _prodMilk,
+                quantityMilli: const Value(5000),
+                updatedAt: _baseTimeMs,
+              ),
+            );
+
+        final identityA = DeviceIdentity(
+          companyId: _companyId,
+          deviceId: _deviceA1,
+          branchId: _branchA,
+          invoicePrefix: 'D1',
+          label: 'جهاز الفرع 1',
+          activatedAtMs: _baseTimeMs,
+        );
+
+        // When viewing Branch A (only 1 synced branch), bar hides completely so
+        // unsynced Branch B is never offered with misleading 0.00 totals.
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              initialDeviceIdentityProvider.overrideWithValue(identityA),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: Scaffold(
+                body: ReportBranchFilterBar(
+                  selectedBranchId: _branchA,
+                  onBranchSelected: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('report_branch_filter_bar')), findsNothing);
+        expect(
+          find.byKey(const Key('report_branch_chip_$_branchB')),
+          findsNothing,
+        );
+
+        // If unsynced Branch B is selected explicitly, show the clear notice.
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('unsynced_selected_scope'),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              initialDeviceIdentityProvider.overrideWithValue(identityA),
+            ],
+            child: MaterialApp(
+              locale: TashilLocale.arabic,
+              supportedLocales: TashilLocale.supported,
+              localizationsDelegates: TashilLocale.delegates,
+              theme: TashilTheme.light(),
+              home: Scaffold(
+                body: ReportBranchFilterBar(
+                  selectedBranchId: _branchB,
+                  onBranchSelected: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('report_branch_unavailable_notice')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('بيانات هذا الفرع غير متاحة على هذا الجهاز'),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+        await db.close();
+      },
+    );
+
+    test(
+      'Findings 3, 5 & 6: prevents duplicate local receipts atomically (with '
+      'UNIQUE index & peer reconciliation), rejects trackStock=false, and '
+      'avoids TR-TR- prefix duplication',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+
+        final cloud = _InMemoryMultiBranchCloud();
+        _seedCloudMasterData(cloud);
+        const nonTrackedProdId = '01J0000000SERV1CE000000003';
+        cloud.seed(
+          'products',
+          const PullDocument(
+            id: nonTrackedProdId,
+            revision: 1,
+            createdAtMs: _baseTimeMs,
+            updatedAtMs: _baseTimeMs,
+            data: <String, Object?>{
+              'name': 'خدمة توصيل',
+              'baseUnitId': _unitId,
+              'sellingPrice': 2000,
+              'costPrice': 0,
+              'trackStock': false,
+              'isActive': true,
+            },
+          ),
+        );
+        await _pullDevice(db, cloud, branchId: _branchA, deviceId: _deviceA1);
+
+        final service = StockTransferService(
+          db,
+          now: () => DateTime.utc(2026, 12, 15, 11),
+        );
+
+        // Finding 5: non-stock-tracked product throws StockTransferException
+        // instead of being silently dropped.
+        await expectLater(
+          () => service.sendTransfer(
+            fromBranchId: _branchA,
+            toBranchId: _branchB,
+            deviceId: _deviceA1,
+            createdBy: _memberId,
+            lines: const <StockTransferLineInput>[
+              StockTransferLineInput(
+                productId: nonTrackedProdId,
+                quantityMilli: 1000,
+              ),
+            ],
+          ),
+          throwsA(
+            isA<StockTransferException>().having(
+              (e) => e.messageAr,
+              'messageAr',
+              contains('خدمة توصيل'),
+            ),
+          ),
+        );
+
+        // Finding 6: default prefix 'TR' produces 'TR-000001' (never 'TR-TR-'),
+        // while custom prefix 'A1' produces 'TR-A1-000002'.
+        final trDefault = await service.sendTransfer(
+          fromBranchId: _branchA,
+          toBranchId: _branchB,
+          deviceId: _deviceA1,
+          createdBy: _memberId,
+          lines: const <StockTransferLineInput>[
+            StockTransferLineInput(productId: _prodMilk, quantityMilli: 2000),
+          ],
+        );
+        expect(trDefault.transferNo, 'TR-000001');
+
+        final trCustom = await service.sendTransfer(
+          fromBranchId: _branchA,
+          toBranchId: _branchB,
+          deviceId: _deviceA1,
+          createdBy: _memberId,
+          invoicePrefix: 'A1',
+          lines: const <StockTransferLineInput>[
+            StockTransferLineInput(productId: _prodMilk, quantityMilli: 3000),
+          ],
+        );
+        expect(trCustom.transferNo, 'TR-A1-000002');
+
+        // Finding 3a: Concurrent double-receive on the same transfer succeeds
+        // once and rejects the second atomically without inflating stock.
+        final results = await Future.wait<Object>(<Future<Object>>[
+          service
+              .receiveTransfer(
+                transferId: trDefault.transferId,
+                receivingBranchId: _branchB,
+                deviceId: _deviceB1,
+                createdBy: _memberId,
+              )
+              .then<Object>((v) => v)
+              .catchError((Object e) => e),
+          service
+              .receiveTransfer(
+                transferId: trDefault.transferId,
+                receivingBranchId: _branchB,
+                deviceId: _deviceB1,
+                createdBy: _memberId,
+              )
+              .then<Object>((v) => v)
+              .catchError((Object e) => e),
+        ]);
+        expect(results.whereType<CommittedTransferReceipt>().length, 1);
+        expect(results.whereType<StockTransferException>().length, 1);
+
+        final receiptRows = await (db.select(
+          db.transferReceipts,
+        )..where((r) => r.transferId.equals(trDefault.transferId))).get();
+        expect(receiptRows.length, 1);
+        expect(
+          await StockReader(db)
+              .available(branchId: _branchB, productId: _prodMilk),
+          2000, // strictly once, not 4000!
+        );
+
+        // Finding 3b: Raw duplicate insert hits SQLite UNIQUE index directly.
+        await expectLater(
+          () => db
+              .into(db.transferReceipts)
+              .insert(
+                TransferReceiptsCompanion.insert(
+                  id: '01J0000000RAWDUPL000000001',
+                  branchId: _branchB,
+                  deviceId: _deviceB1,
+                  deviceSeq: 999,
+                  deviceTime: _baseTimeMs,
+                  businessDay: '20261215',
+                  createdBy: _memberId,
+                  payloadHash: 'e' * 64,
+                  transferId: trDefault.transferId,
+                  fromBranchId: _branchA,
+                  toBranchId: _branchB,
+                  linesJson: '[]',
+                  lineCount: 1,
+                  totalSentMilli: 2000,
+                  totalReceivedMilli: 2000,
+                ),
+              ),
+          throwsA(anything),
+        );
+
+        // Finding 3c: PushWorker mirrors `poison` onto `transfer_receipts`
+        // when the server rejects a duplicate receipt, and PullWorker cleanly
+        // replaces the local poison receipt + its unprojected movements when
+        // the peer's winning receipt is pulled.
+        final winningReceipt = results
+            .whereType<CommittedTransferReceipt>()
+            .first;
+        final poisonWorker = PushWorker(
+          db,
+          transport: _ConflictReceiptTransport(
+            conflictSeq: winningReceipt.deviceSeq,
+          ),
+        );
+        final pushRes = await poisonWorker.drain();
+        expect(pushRes.poisonCount, 1);
+
+        final mirrored = await (db.select(
+          db.transferReceipts,
+        )..where((r) => r.id.equals(winningReceipt.receiptId))).getSingle();
+        expect(mirrored.syncStatus, 'poison');
+
+        final failures = await service.listTransferSyncFailures();
+        expect(failures.any((f) => f.isDuplicateReceipt), isTrue);
+
+        // Peer's winning receipt arrives on pull -> reconciles cleanly without
+        // UNIQUE crash and strips our rejected receipt's local movements.
+        const peerReceiptId = '01J0000000PEERRCV000000001';
+        cloud.seed(
+          'transferReceipts',
+          PullDocument(
+            id: peerReceiptId,
+            revision: 1,
+            createdAtMs: _baseTimeMs + 5000,
+            updatedAtMs: _baseTimeMs + 5000,
+            data: <String, Object?>{
+              'id': peerReceiptId,
+              'transferId': trDefault.transferId,
+              'branchId': _branchB,
+              'fromBranchId': _branchA,
+              'toBranchId': _branchB,
+              'deviceId': '01J0000000DEV1CEB000000004',
+              'deviceSeq': 1,
+              'deviceTime': _baseTimeMs + 5000,
+              'businessDay': '20261215',
+              'createdBy': _memberId,
+              'payloadHash': 'f' * 64,
+              'lines': <Map<String, Object?>>[
+                <String, Object?>{
+                  'lineNo': 1,
+                  'productId': _prodMilk,
+                  'productName': 'لبن جهينة 1 لتر',
+                  'sentQuantityMilli': 2000,
+                  'quantityMilli': 2000,
+                  'discrepancyMilli': 0,
+                  'unitCost': 3800,
+                },
+              ],
+              'lineCount': 1,
+              'totalSentMilli': 2000,
+              'totalReceivedMilli': 2000,
+              'totalDiscrepancyMilli': 0,
+            },
+          ),
+        );
+        await _pullDevice(db, cloud, branchId: _branchB, deviceId: _deviceB1);
+
+        final reconciled = await (db.select(
+          db.transferReceipts,
+        )..where((r) => r.transferId.equals(trDefault.transferId))).get();
+        expect(reconciled.length, 1);
+        expect(reconciled.single.id, peerReceiptId);
+        expect(reconciled.single.syncStatus, 'synced');
+
+        final orphanMovements = await (db.select(
+          db.localStockMovements,
+        )..where((m) => m.sourceId.equals(winningReceipt.receiptId))).get();
+        expect(orphanMovements, isEmpty);
+      },
+    );
   });
+}
+
+class _ConflictReceiptTransport implements SyncPushTransport {
+  const new({required this.conflictSeq});
+
+  final int conflictSeq;
+
+  @override
+  Future<SyncPushResponse> pushBatch(SyncPushRequest request) async {
+    return SyncPushResponse(
+      serverTimeMs: _baseTimeMs + 1000,
+      clockOffsetMs: 0,
+      clockSkew: false,
+      deviceStatus: 'active',
+      lastAckedSeq: request.items.isEmpty ? 0 : request.items.last.seq,
+      results: request.items
+          .map(
+            (item) => item.seq == conflictSeq
+                ? SyncPushItemResult(
+                    seq: item.seq,
+                    status: SyncPushItemStatus.conflict,
+                    reason: 'transfer_already_received',
+                  )
+                : SyncPushItemResult(
+                    seq: item.seq,
+                    status: SyncPushItemStatus.created,
+                  ),
+          )
+          .toList(growable: false),
+    );
+  }
 }

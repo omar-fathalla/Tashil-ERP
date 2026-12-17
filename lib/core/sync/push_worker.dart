@@ -155,6 +155,32 @@ Map<String, DocumentStatusMirrorCallback> defaultDocumentStatusMirrors() {
             ),
           );
         },
+    'stockTransfers':
+        (db, {required docId, required syncStatus, syncedAtMs}) async {
+          await (db.update(
+            db.stockTransfers,
+          )..where((t) => t.id.equals(docId))).write(
+            StockTransfersCompanion(
+              syncStatus: Value(syncStatus),
+              syncedAt: syncedAtMs != null
+                  ? Value(syncedAtMs)
+                  : const Value.absent(),
+            ),
+          );
+        },
+    'transferReceipts':
+        (db, {required docId, required syncStatus, syncedAtMs}) async {
+          await (db.update(
+            db.transferReceipts,
+          )..where((t) => t.id.equals(docId))).write(
+            TransferReceiptsCompanion(
+              syncStatus: Value(syncStatus),
+              syncedAt: syncedAtMs != null
+                  ? Value(syncedAtMs)
+                  : const Value.absent(),
+            ),
+          );
+        },
   };
 }
 

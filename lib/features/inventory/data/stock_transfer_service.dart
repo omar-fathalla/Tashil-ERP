@@ -149,7 +149,9 @@ class StockTransferService {
         );
       }
       if (!product.trackStock) {
-        continue;
+        throw StockTransferException(
+          'لا يمكن تحويل الصنف «${product.name}» لأنه غير متتبع بالمخزون.',
+        );
       }
       lineNo++;
       final qtyMilli = entry.value;
@@ -184,9 +186,7 @@ class StockTransferService {
     final effectiveNotes = (cleanNotes == null || cleanNotes.isEmpty)
         ? null
         : cleanNotes;
-    final cleanPrefix = invoicePrefix.trim().isEmpty
-        ? 'TR'
-        : invoicePrefix.trim().toUpperCase();
+    final rawPrefix = invoicePrefix.trim().toUpperCase();
     final linesPayload = snapshots.map((l) => l.toJson()).toList();
     final linesJson = jsonEncode(linesPayload);
     late String transferNo;
@@ -199,8 +199,10 @@ class StockTransferService {
       createdBy: createdBy,
       movements: movements,
       buildPayload: (env) {
-        transferNo =
-            'TR-$cleanPrefix-${env.deviceSeq.toString().padLeft(6, '0')}';
+        final seqStr = env.deviceSeq.toString().padLeft(6, '0');
+        transferNo = rawPrefix.isEmpty || rawPrefix == 'TR'
+            ? 'TR-$seqStr'
+            : 'TR-$rawPrefix-$seqStr';
         return <String, Object?>{
           'id': env.id,
           'transferNo': transferNo,
@@ -292,10 +294,12 @@ class StockTransferService {
       throw const StockTransferException('هذا التحويل غير موجه للفرع الحالي.');
     }
 
-    final existingReceipt = await (_db.select(
-      _db.transferReceipts,
-    )..where((r) => r.transferId.equals(transferId))).getSingleOrNull();
-    if (existingReceipt != null) {
+    final existingReceipts =
+        await (_db.select(_db.transferReceipts)
+              ..where((r) => r.transferId.equals(transferId))
+              ..limit(1))
+            .get();
+    if (existingReceipts.isNotEmpty) {
       throw const StockTransferException('تم استلام هذا التحويل مسبقاً.');
     }
 
@@ -360,72 +364,93 @@ class StockTransferService {
     final linesPayload = receiptLines.map((l) => l.toJson()).toList();
     final linesJson = jsonEncode(linesPayload);
 
-    final committed = await _committer.commit<CommittedTransferReceipt>(
-      docType: 'transfer_receipt',
-      collection: 'transferReceipts',
-      branchId: receivingBranchId,
-      deviceId: deviceId,
-      createdBy: createdBy,
-      movements: movements,
-      buildPayload: (env) => <String, Object?>{
-        'id': env.id,
-        'transferId': transferId,
-        'branchId': receivingBranchId,
-        'fromBranchId': transfer.fromBranchId,
-        'toBranchId': transfer.toBranchId,
-        'deviceId': env.deviceId,
-        'deviceSeq': env.deviceSeq,
-        'deviceTime': env.deviceTimeMs,
-        'businessDay': env.businessDay,
-        'createdBy': env.createdBy,
-        'notes': ?effectiveNotes,
-        'lines': linesPayload,
-        'lineCount': receiptLines.length,
-        'totalSentMilli': totalSentMilli,
-        'totalReceivedMilli': totalReceivedMilli,
-        'totalDiscrepancyMilli': totalDiscrepancyMilli,
-      },
-      writeDocument: (meta) async {
-        await _db
-            .into(_db.transferReceipts)
-            .insert(
-              TransferReceiptsCompanion.insert(
-                id: meta.id,
-                branchId: receivingBranchId,
-                deviceId: meta.deviceId,
-                deviceSeq: meta.deviceSeq,
-                deviceTime: meta.deviceTimeMs,
-                businessDay: meta.businessDay,
-                createdBy: meta.createdBy,
-                payloadHash: meta.payloadHash,
-                transferId: transferId,
-                fromBranchId: transfer.fromBranchId,
-                toBranchId: transfer.toBranchId,
-                notes: Value(effectiveNotes),
-                linesJson: linesJson,
-                lineCount: receiptLines.length,
-                totalSentMilli: totalSentMilli,
-                totalReceivedMilli: totalReceivedMilli,
-                totalDiscrepancyMilli: Value(totalDiscrepancyMilli),
-              ),
-            );
-        return CommittedTransferReceipt(
-          receiptId: meta.id,
-          transferId: transferId,
-          fromBranchId: transfer.fromBranchId,
-          toBranchId: transfer.toBranchId,
-          deviceSeq: meta.deviceSeq,
-          payloadHash: meta.payloadHash,
-          businessDay: meta.businessDay,
-          lines: List<TransferReceiptLineSnapshot>.unmodifiable(receiptLines),
-          totalSentMilli: totalSentMilli,
-          totalReceivedMilli: totalReceivedMilli,
-          totalDiscrepancyMilli: totalDiscrepancyMilli,
-        );
-      },
-    );
+    try {
+      final committed = await _committer.commit<CommittedTransferReceipt>(
+        docType: 'transfer_receipt',
+        collection: 'transferReceipts',
+        branchId: receivingBranchId,
+        deviceId: deviceId,
+        createdBy: createdBy,
+        movements: movements,
+        buildPayload: (env) => <String, Object?>{
+          'id': env.id,
+          'transferId': transferId,
+          'branchId': receivingBranchId,
+          'fromBranchId': transfer.fromBranchId,
+          'toBranchId': transfer.toBranchId,
+          'deviceId': env.deviceId,
+          'deviceSeq': env.deviceSeq,
+          'deviceTime': env.deviceTimeMs,
+          'businessDay': env.businessDay,
+          'createdBy': env.createdBy,
+          'notes': ?effectiveNotes,
+          'lines': linesPayload,
+          'lineCount': receiptLines.length,
+          'totalSentMilli': totalSentMilli,
+          'totalReceivedMilli': totalReceivedMilli,
+          'totalDiscrepancyMilli': totalDiscrepancyMilli,
+        },
+        writeDocument: (meta) async {
+          // Enforce single-receipt invariant atomically inside the Drift
+          // transaction so concurrent taps or races roll back outbox +
+          // TRANSFER_IN movements cleanly (backed by UNIQUE INDEX
+          // `idx_transfer_receipts_transfer`).
+          final alreadyReceived =
+              await (_db.select(_db.transferReceipts)
+                    ..where((r) => r.transferId.equals(transferId))
+                    ..limit(1))
+                  .get();
+          if (alreadyReceived.isNotEmpty) {
+            throw const StockTransferException('تم استلام هذا التحويل مسبقاً.');
+          }
+          await _db
+              .into(_db.transferReceipts)
+              .insert(
+                TransferReceiptsCompanion.insert(
+                  id: meta.id,
+                  branchId: receivingBranchId,
+                  deviceId: meta.deviceId,
+                  deviceSeq: meta.deviceSeq,
+                  deviceTime: meta.deviceTimeMs,
+                  businessDay: meta.businessDay,
+                  createdBy: meta.createdBy,
+                  payloadHash: meta.payloadHash,
+                  transferId: transferId,
+                  fromBranchId: transfer.fromBranchId,
+                  toBranchId: transfer.toBranchId,
+                  notes: Value(effectiveNotes),
+                  linesJson: linesJson,
+                  lineCount: receiptLines.length,
+                  totalSentMilli: totalSentMilli,
+                  totalReceivedMilli: totalReceivedMilli,
+                  totalDiscrepancyMilli: Value(totalDiscrepancyMilli),
+                ),
+              );
+          return CommittedTransferReceipt(
+            receiptId: meta.id,
+            transferId: transferId,
+            fromBranchId: transfer.fromBranchId,
+            toBranchId: transfer.toBranchId,
+            deviceSeq: meta.deviceSeq,
+            payloadHash: meta.payloadHash,
+            businessDay: meta.businessDay,
+            lines: List<TransferReceiptLineSnapshot>.unmodifiable(receiptLines),
+            totalSentMilli: totalSentMilli,
+            totalReceivedMilli: totalReceivedMilli,
+            totalDiscrepancyMilli: totalDiscrepancyMilli,
+          );
+        },
+      );
 
-    return committed.value;
+      return committed.value;
+    } on StockTransferException {
+      rethrow;
+    } on Object catch (error) {
+      if (error.toString().toUpperCase().contains('UNIQUE')) {
+        throw const StockTransferException('تم استلام هذا التحويل مسبقاً.');
+      }
+      rethrow;
+    }
   }
 
   /// Lists all incoming and outgoing transfers involving [branchId], newest
@@ -459,6 +484,22 @@ class StockTransferService {
       for (final b in branches) b.id: b.name,
     };
 
+    final failedOutboxRows =
+        await (_db.select(_db.syncOutbox)..where(
+              (o) =>
+                  o.collection.isIn(const <String>[
+                    'stockTransfers',
+                    'transferReceipts',
+                  ]) &
+                  o.status.isIn(const <String>['poison', 'failed']),
+            ))
+            .get();
+    final outboxErrorByDocId = <String, String>{
+      for (final o in failedOutboxRows)
+        if (o.lastError != null && o.lastError!.isNotEmpty)
+          o.docId: o.lastError!,
+    };
+
     return List<StockTransferView>.unmodifiable(
       transfers.map((t) {
         final r = receiptByTransferId[t.id];
@@ -486,6 +527,10 @@ class StockTransferService {
               : TransferReceiptLineSnapshot.decodeList(r.linesJson),
           totalReceivedMilli: r?.totalReceivedMilli,
           totalDiscrepancyMilli: r?.totalDiscrepancyMilli,
+          receiptSyncStatus: r?.syncStatus,
+          receiptSyncError: r == null
+              ? outboxErrorByDocId[t.id]
+              : (outboxErrorByDocId[r.id] ?? outboxErrorByDocId[t.id]),
         );
       }),
     );
@@ -501,10 +546,134 @@ class StockTransferService {
             _db.stockTransfers,
             _db.transferReceipts,
             _db.branches,
+            _db.syncOutbox,
           },
         )
         .watch()
         .asyncMap((_) => listTransfersForBranch(branchId));
+  }
+
+  /// Lists server-rejected (`poison` / `failed`) outbox entries for stock
+  /// transfers or transfer receipts so duplicate-receipt rejections are
+  /// surfaced clearly to the operator (`TAS2-41`).
+  Future<List<TransferSyncFailure>> listTransferSyncFailures() async {
+    final rows =
+        await (_db.select(_db.syncOutbox)
+              ..where(
+                (o) =>
+                    o.collection.isIn(const <String>[
+                      'stockTransfers',
+                      'transferReceipts',
+                    ]) &
+                    o.status.isIn(const <String>['poison', 'failed']),
+              )
+              ..orderBy([(o) => OrderingTerm.desc(o.createdAt)]))
+            .get();
+    return List<TransferSyncFailure>.unmodifiable(
+      rows.map(
+        (o) => TransferSyncFailure(
+          outboxSeq: o.seq,
+          collection: o.collection,
+          docId: o.docId,
+          status: o.status,
+          reason: o.lastError ?? o.status,
+          createdAtMs: o.createdAt,
+        ),
+      ),
+    );
+  }
+
+  /// Reactively watches server-rejected transfer/receipt outbox failures.
+  Stream<List<TransferSyncFailure>> watchTransferSyncFailures() {
+    return (_db.select(_db.syncOutbox)
+          ..where(
+            (o) =>
+                o.collection.isIn(const <String>[
+                  'stockTransfers',
+                  'transferReceipts',
+                ]) &
+                o.status.isIn(const <String>['poison', 'failed']),
+          )
+          ..orderBy([(o) => OrderingTerm.desc(o.createdAt)]))
+        .watch()
+        .map(
+          (rows) => List<TransferSyncFailure>.unmodifiable(
+            rows.map(
+              (o) => TransferSyncFailure(
+                outboxSeq: o.seq,
+                collection: o.collection,
+                docId: o.docId,
+                status: o.status,
+                reason: o.lastError ?? o.status,
+                createdAtMs: o.createdAt,
+              ),
+            ),
+          ),
+        );
+  }
+
+  /// Returns the set of branch IDs that have locally synced report data on
+  /// this device (stock projections/movements, sales, returns, or expenses)
+  /// plus the device's active [activeBranchId] (`TAS2-41`).
+  Future<Set<String>> listLocallySyncedBranchIds({
+    String? activeBranchId,
+  }) async {
+    final rows = await _db.customSelect('''
+      SELECT DISTINCT branch_id FROM stock_snapshot
+      UNION
+      SELECT DISTINCT branch_id FROM local_stock_movements
+      UNION
+      SELECT DISTINCT branch_id FROM sales
+      UNION
+      SELECT DISTINCT branch_id FROM sale_returns
+      UNION
+      SELECT DISTINCT branch_id FROM expenses
+      ''').get();
+    final ids = <String>{
+      if (activeBranchId != null && activeBranchId.trim().isNotEmpty)
+        activeBranchId.trim(),
+      for (final r in rows)
+        if ((r.readNullable<String>('branch_id') ?? '').isNotEmpty)
+          r.read<String>('branch_id'),
+    };
+    return Set<String>.unmodifiable(ids);
+  }
+
+  /// Reactively watches branch IDs that have locally synced report data on
+  /// this device (`TAS2-41`).
+  Stream<Set<String>> watchLocallySyncedBranchIds({String? activeBranchId}) {
+    return _db
+        .customSelect(
+          '''
+          SELECT DISTINCT branch_id FROM stock_snapshot
+          UNION
+          SELECT DISTINCT branch_id FROM local_stock_movements
+          UNION
+          SELECT DISTINCT branch_id FROM sales
+          UNION
+          SELECT DISTINCT branch_id FROM sale_returns
+          UNION
+          SELECT DISTINCT branch_id FROM expenses
+          ''',
+          readsFrom: <TableInfo<Table, Object?>>{
+            _db.stockSnapshot,
+            _db.localStockMovements,
+            _db.sales,
+            _db.saleReturns,
+            _db.expenses,
+          },
+        )
+        .watch()
+        .map((rows) {
+          final ids = <String>{
+            if (activeBranchId != null && activeBranchId.trim().isNotEmpty)
+              activeBranchId.trim(),
+            for (final r in rows)
+              if ((r.readNullable<String>('branch_id') ?? '').isNotEmpty)
+                r.read<String>('branch_id'),
+          };
+          return Set<String>.unmodifiable(ids);
+        });
   }
 
   /// Current UTC timestamp from the injected clock (exposed for deterministic

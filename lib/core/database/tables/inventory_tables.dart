@@ -179,7 +179,11 @@ class StockTransfers extends Table with DocumentColumns {
 /// with positive `TRANSFER_IN` movements and one `sync_outbox` row in one
 /// Drift transaction, or pulled onto source/sibling branch devices via
 /// `PullWorker`.
-@TableIndex(name: 'idx_transfer_receipts_transfer', columns: {#transferId})
+@TableIndex(
+  name: 'idx_transfer_receipts_transfer',
+  columns: {#transferId},
+  unique: true,
+)
 @TableIndex(
   name: 'idx_transfer_receipts_to_branch_time',
   columns: {#toBranchId, #deviceTime},

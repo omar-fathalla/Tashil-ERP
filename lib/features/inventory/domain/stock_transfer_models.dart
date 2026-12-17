@@ -227,6 +227,8 @@ class StockTransferView {
     this.receiptLines = const <TransferReceiptLineSnapshot>[],
     this.totalReceivedMilli,
     this.totalDiscrepancyMilli,
+    this.receiptSyncStatus,
+    this.receiptSyncError,
   });
 
   final String id;
@@ -251,8 +253,16 @@ class StockTransferView {
   final List<TransferReceiptLineSnapshot> receiptLines;
   final int? totalReceivedMilli;
   final int? totalDiscrepancyMilli;
+  final String? receiptSyncStatus;
+  final String? receiptSyncError;
 
   bool get isReceived => receiptId != null && receiptId!.isNotEmpty;
+
+  bool get hasSyncRejection =>
+      syncStatus == 'poison' ||
+      syncStatus == 'failed' ||
+      receiptSyncStatus == 'poison' ||
+      receiptSyncStatus == 'failed';
 
   StockTransferStatus get status {
     if (!isReceived) return StockTransferStatus.inTransit;
@@ -282,6 +292,40 @@ class BranchOption {
   final String kind;
 
   bool get isWarehouse => kind == 'warehouse';
+}
+
+/// Server-rejected (`poison` / `failed`) outbox record for a stock transfer or
+/// transfer receipt surfaced to the user in `StockTransfersScreen` (`TAS2-41`).
+@immutable
+class TransferSyncFailure {
+  const new({
+    required this.outboxSeq,
+    required this.collection,
+    required this.docId,
+    required this.status,
+    required this.reason,
+    required this.createdAtMs,
+  });
+
+  final int outboxSeq;
+  final String collection;
+  final String docId;
+  final String status;
+  final String reason;
+  final int createdAtMs;
+
+  bool get isDuplicateReceipt => reason.contains('transfer_already_received');
+
+  String get messageAr {
+    if (isDuplicateReceipt) {
+      return 'تم رفض استلام أحد التحويلات من الخادم '
+          'لأنه تم استلامه مسبقاً من جهاز آخر.';
+    }
+    if (collection == 'transferReceipts') {
+      return 'تعذّرت مزامنة مستند استلام تحويل ($reason).';
+    }
+    return 'تعذّرت مزامنة مستند تحويل مخزني ($reason).';
+  }
 }
 
 /// Domain validation exception thrown by `StockTransferService`.

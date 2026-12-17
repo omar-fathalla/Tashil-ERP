@@ -7020,7 +7020,7 @@
         "on": 26,
         "name": "idx_transfer_receipts_transfer",
         "sql": null,
-        "unique": false,
+        "unique": true,
         "columns": [
           {
             "column": "transfer_id",
@@ -8337,7 +8337,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_transfer_receipts_transfer ON transfer_receipts (transfer_id)"
+          "sql": "CREATE UNIQUE INDEX idx_transfer_receipts_transfer ON transfer_receipts (transfer_id)"
         }
       ]
     },

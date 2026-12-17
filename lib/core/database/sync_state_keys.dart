@@ -39,6 +39,11 @@ abstract final class SyncStateKeys {
   /// `docs/plan/steps/11-pos-shifts.md`). Never synced to Firestore.
   static const String posHeldCarts = 'pos_held_carts';
 
+  /// Last successful `listCompanyBranches` directory refresh timestamp (epoch
+  /// ms UTC) used to throttle sibling branch directory pulls (`TAS2-41`).
+  static const String lastBranchDirectoryPullAt =
+      'last_branch_directory_pull_at';
+
   /// Per-collection full-snapshot completion timestamp key
   /// (`last_full_snapshot_at:<collection>`) so a single failing collection
   /// never forces re-snapshotting healthy collections (`TAS2-78`).

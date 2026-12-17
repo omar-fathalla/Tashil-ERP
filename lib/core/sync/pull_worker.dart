@@ -7,6 +7,7 @@ import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
+import 'package:tashil_erp/core/sync/branch_directory_client.dart';
 import 'package:tashil_erp/core/sync/firestore_pull_source.dart';
 import 'package:tashil_erp/core/sync/pull_models.dart';
 
@@ -44,6 +45,7 @@ class PullWorker {
   new(
     this._db, {
     required this.source,
+    this.branchDirectoryClient,
     ProductsFtsIndex? ftsIndex,
     PartiesFtsIndex? partiesFtsIndex,
     DateTime Function()? now,
@@ -52,6 +54,7 @@ class PullWorker {
     this.pageSize = kPullPageSize,
     this.overlapWindowMs = kPullOverlapWindowMs,
     this.fullSnapshotIntervalMs = kFullSnapshotIntervalMs,
+    this.branchDirectoryRefreshIntervalMs = 15 * 60 * 1000,
     this.autoFullSnapshotOnAnomaly = true,
     this.maxPagesPerCollection = 200,
   }) : assert(pageSize >= 1 && pageSize <= 500, 'pageSize must be 1..500'),
@@ -61,6 +64,7 @@ class PullWorker {
 
   final AppDatabase _db;
   final SyncPullSource source;
+  final CompanyBranchDirectoryClient? branchDirectoryClient;
   final ProductsFtsIndex _fts;
   final PartiesFtsIndex _partiesFts;
   final DateTime Function() _now;
@@ -69,6 +73,7 @@ class PullWorker {
   final int pageSize;
   final int overlapWindowMs;
   final int fullSnapshotIntervalMs;
+  final int branchDirectoryRefreshIntervalMs;
   final bool autoFullSnapshotOnAnomaly;
   final int maxPagesPerCollection;
 
@@ -319,6 +324,13 @@ class PullWorker {
         );
       }
       summaries.add(summary);
+      if (spec.collection == 'branches') {
+        // Refresh the sibling branch directory via `listCompanyBranches`
+        // (throttled & fail-soft when offline) so transfer destinations are
+        // available on the device while `/branches/{id}` rules remain strictly
+        // branch-scoped (`TAS2-41`).
+        await refreshCompanyBranchesDirectory(force: forceFullSnapshot);
+      }
       if (!runCollectionFull &&
           !spec.isProjection &&
           summary.succeeded &&
@@ -1639,10 +1651,50 @@ class PullWorker {
     return const _DocApplyOutcome(applied: true);
   }
 
+  /// Fetches the active company's branch & warehouse directory via the
+  /// `listCompanyBranches` callable (`branchDirectoryClient`), throttled by
+  /// [branchDirectoryRefreshIntervalMs] unless [force] is `true`, and merges
+  /// it into local Drift `branches` (`TAS2-41`).
+  ///
+  /// Always fails softly (returns `0`) when offline or when no
+  /// [branchDirectoryClient] is configured so pull cycles and UI screens never
+  /// fail due to transient connectivity loss.
+  Future<int> refreshCompanyBranchesDirectory({bool force = false}) async {
+    final client = branchDirectoryClient;
+    if (client == null) return 0;
+
+    final nowMs = _now().toUtc().millisecondsSinceEpoch;
+    if (!force && branchDirectoryRefreshIntervalMs > 0) {
+      final row =
+          await (_db.select(_db.syncState)
+                ..where(
+                  (t) => t.key.equals(SyncStateKeys.lastBranchDirectoryPullAt),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      final lastMs = row == null ? 0 : (int.tryParse(row.value) ?? 0);
+      if (lastMs > 0 && nowMs - lastMs < branchDirectoryRefreshIntervalMs) {
+        return 0;
+      }
+    }
+
+    try {
+      final docs = await client.fetchCompanyBranches();
+      final applied = await applyCompanyBranchesDirectory(docs);
+      await _upsertSyncState(
+        key: SyncStateKeys.lastBranchDirectoryPullAt,
+        value: '$nowMs',
+        updatedAtMs: nowMs,
+      );
+      return applied;
+    } on Object catch (_) {
+      return 0;
+    }
+  }
+
   /// Upserts company branch directory rows (e.g. returned from the
   /// `listCompanyBranches` callable) into local Drift `branches` so devices
-  /// can select sibling branches as transfer destinations and filter reports
-  /// (`TAS2-41`).
+  /// can select sibling branches as transfer destinations (`TAS2-41`).
   Future<int> applyCompanyBranchesDirectory(List<PullDocument> docs) async {
     var applied = 0;
     await _db.transaction(() async {
@@ -1803,6 +1855,30 @@ class PullWorker {
       throw const _InvalidPullDocumentException(
         'transferReceipts missing lines array',
       );
+    }
+
+    // Reconcile against any local receipt for the same transferId (e.g., if
+    // two devices in the same branch received the transfer offline and the
+    // server accepted the peer's receipt while rejecting ours as poison).
+    final existingByTransfer =
+        await (_db.select(_db.transferReceipts)
+              ..where((t) => t.transferId.equals(transferId))
+              ..limit(1))
+            .get();
+    if (existingByTransfer.isNotEmpty) {
+      final localRow = existingByTransfer.first;
+      if (localRow.id == doc.id) {
+        return const _DocApplyOutcome(applied: false);
+      }
+      if (localRow.syncStatus == 'synced') {
+        return const _DocApplyOutcome(applied: false);
+      }
+      await (_db.delete(
+        _db.localStockMovements,
+      )..where((m) => m.sourceId.equals(localRow.id))).go();
+      await (_db.delete(
+        _db.transferReceipts,
+      )..where((t) => t.id.equals(localRow.id))).go();
     }
     var computedSentMilli = 0;
     var computedReceivedMilli = 0;

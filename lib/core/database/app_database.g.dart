@@ -35065,7 +35065,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final Index idxTransferReceiptsTransfer = Index(
     'idx_transfer_receipts_transfer',
-    'CREATE INDEX idx_transfer_receipts_transfer ON transfer_receipts (transfer_id)',
+    'CREATE UNIQUE INDEX idx_transfer_receipts_transfer ON transfer_receipts (transfer_id)',
   );
   late final Index idxTransferReceiptsToBranchTime = Index(
     'idx_transfer_receipts_to_branch_time',

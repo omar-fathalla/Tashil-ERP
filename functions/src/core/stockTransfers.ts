@@ -328,7 +328,14 @@ export function validateTransferReceiptAgainstSource(options: {
   const rawSourceLines = Array.isArray(options.transferData.lines)
     ? options.transferData.lines
     : [];
-  const sourceQtyByProduct = new Map<string, number>();
+  const sourceLineByProduct = new Map<
+    string,
+    {
+      readonly lineNo: number;
+      readonly quantityMilli: number;
+      readonly unitCost: number;
+    }
+  >();
   for (const raw of rawSourceLines) {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
       continue;
@@ -336,23 +343,40 @@ export function validateTransferReceiptAgainstSource(options: {
     const line = raw as Record<string, unknown>;
     if (
       typeof line.productId === "string" &&
+      typeof line.lineNo === "number" &&
+      Number.isSafeInteger(line.lineNo) &&
       typeof line.quantityMilli === "number" &&
-      Number.isSafeInteger(line.quantityMilli)
+      Number.isSafeInteger(line.quantityMilli) &&
+      typeof line.unitCost === "number" &&
+      Number.isSafeInteger(line.unitCost)
     ) {
-      sourceQtyByProduct.set(line.productId, line.quantityMilli);
+      sourceLineByProduct.set(line.productId, {
+        lineNo: line.lineNo,
+        quantityMilli: line.quantityMilli,
+        unitCost: line.unitCost,
+      });
     }
   }
 
-  if (options.lines.length !== sourceQtyByProduct.size) {
+  if (options.lines.length !== sourceLineByProduct.size) {
     return { ok: false, reason: "transfer_receipt_lines_mismatch" };
   }
 
   for (const line of options.lines) {
-    const expectedSent = sourceQtyByProduct.get(line.productId);
-    if (expectedSent === undefined || expectedSent !== line.sentQuantityMilli) {
+    const expected = sourceLineByProduct.get(line.productId);
+    if (
+      expected === undefined ||
+      expected.quantityMilli !== line.sentQuantityMilli
+    ) {
       return { ok: false, reason: "transfer_receipt_lines_mismatch" };
     }
-    if (line.quantityMilli > expectedSent) {
+    if (expected.lineNo !== line.lineNo) {
+      return { ok: false, reason: "transfer_receipt_line_no_mismatch" };
+    }
+    if (expected.unitCost !== line.unitCost) {
+      return { ok: false, reason: "transfer_receipt_unit_cost_mismatch" };
+    }
+    if (line.quantityMilli > expected.quantityMilli) {
       return { ok: false, reason: "received_exceeds_sent" };
     }
   }

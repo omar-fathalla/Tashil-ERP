@@ -155,8 +155,8 @@ describe("stockTransfers & transferReceipts validation & projection (TAS2-41)", 
           fromBranchId: BRANCH_A,
           toBranchId: BRANCH_B,
           lines: [
-            { productId: PROD_1, quantityMilli: 10000 },
-            { productId: PROD_2, quantityMilli: 5000 },
+            { lineNo: 1, productId: PROD_1, quantityMilli: 10000, unitCost: 3500 },
+            { lineNo: 2, productId: PROD_2, quantityMilli: 5000, unitCost: 2900 },
           ],
         },
         receiptLockExists: false,
@@ -176,8 +176,8 @@ describe("stockTransfers & transferReceipts validation & projection (TAS2-41)", 
           fromBranchId: BRANCH_A,
           toBranchId: BRANCH_B,
           lines: [
-            { productId: PROD_1, quantityMilli: 10000 },
-            { productId: PROD_2, quantityMilli: 5000 },
+            { lineNo: 1, productId: PROD_1, quantityMilli: 10000, unitCost: 3500 },
+            { lineNo: 2, productId: PROD_2, quantityMilli: 5000, unitCost: 2900 },
           ],
         },
         receiptLockExists: true,
@@ -592,8 +592,8 @@ describe("stockTransfers & transferReceipts validation & projection (TAS2-41)", 
           toBranchId: BRANCH_B,
           lines: [
             null,
-            { productId: PROD_1, quantityMilli: 5000 },
-            { productId: PROD_2, quantityMilli: 2000 },
+            { lineNo: 1, productId: PROD_1, quantityMilli: 5000, unitCost: 100 },
+            { lineNo: 2, productId: PROD_2, quantityMilli: 2000, unitCost: 100 },
           ],
         },
         receiptLockExists: false,
@@ -610,12 +610,50 @@ describe("stockTransfers & transferReceipts validation & projection (TAS2-41)", 
         transferData: {
           fromBranchId: BRANCH_A,
           toBranchId: BRANCH_B,
-          lines: [{ productId: PROD_1, quantityMilli: 3000 }],
+          lines: [
+            { lineNo: 1, productId: PROD_1, quantityMilli: 3000, unitCost: 100 },
+          ],
         },
         receiptLockExists: false,
         receiptLockData: undefined,
       })
     ).toEqual({ ok: false, reason: "transfer_receipt_lines_mismatch" });
+    expect(
+      validateTransferReceiptAgainstSource({
+        receiptDocId: RECEIPT_ID,
+        fromBranchId: BRANCH_A,
+        toBranchId: BRANCH_B,
+        lines: sampleLines,
+        transferExists: true,
+        transferData: {
+          fromBranchId: BRANCH_A,
+          toBranchId: BRANCH_B,
+          lines: [
+            { lineNo: 2, productId: PROD_1, quantityMilli: 5000, unitCost: 100 },
+          ],
+        },
+        receiptLockExists: false,
+        receiptLockData: undefined,
+      })
+    ).toEqual({ ok: false, reason: "transfer_receipt_line_no_mismatch" });
+    expect(
+      validateTransferReceiptAgainstSource({
+        receiptDocId: RECEIPT_ID,
+        fromBranchId: BRANCH_A,
+        toBranchId: BRANCH_B,
+        lines: sampleLines,
+        transferExists: true,
+        transferData: {
+          fromBranchId: BRANCH_A,
+          toBranchId: BRANCH_B,
+          lines: [
+            { lineNo: 1, productId: PROD_1, quantityMilli: 5000, unitCost: 250 },
+          ],
+        },
+        receiptLockExists: false,
+        receiptLockData: undefined,
+      })
+    ).toEqual({ ok: false, reason: "transfer_receipt_unit_cost_mismatch" });
     expect(
       validateTransferReceiptAgainstSource({
         receiptDocId: RECEIPT_ID,
@@ -636,7 +674,9 @@ describe("stockTransfers & transferReceipts validation & projection (TAS2-41)", 
         transferData: {
           fromBranchId: BRANCH_A,
           toBranchId: BRANCH_B,
-          lines: [{ productId: PROD_1, quantityMilli: 5000 }],
+          lines: [
+            { lineNo: 1, productId: PROD_1, quantityMilli: 5000, unitCost: 100 },
+          ],
         },
         receiptLockExists: false,
         receiptLockData: undefined,
