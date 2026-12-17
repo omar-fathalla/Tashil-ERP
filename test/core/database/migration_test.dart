@@ -15,34 +15,34 @@ void main() {
     });
 
     test(
-      'drift_schema_v13.json matches live AppDatabase at version 13',
+      'drift_schema_v14.json matches live AppDatabase at version 14',
       () async {
-        final connection = await verifier.startAt(13);
+        final connection = await verifier.startAt(14);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 13);
+        await verifier.migrateAndValidate(db, 14);
       },
     );
 
     test(
-      'migrates cleanly from v1 to v13 preserving existing data (TAS2-46)',
+      'migrates cleanly from v1 to v14 preserving existing data (TAS2-40)',
       () async {
         final connection = await verifier.startAt(1);
         final db = AppDatabase(connection);
         addTearDown(db.close);
 
-        await verifier.migrateAndValidate(db, 13);
+        await verifier.migrateAndValidate(db, 14);
       },
     );
 
-    test('migrates cleanly from v12 to v13 adding vouchers table '
-        '(TAS2-46)', () async {
-      final connection = await verifier.startAt(12);
+    test('migrates cleanly from v13 to v14 adding expense_categories and '
+        'expenses tables (TAS2-40)', () async {
+      final connection = await verifier.startAt(13);
       final db = AppDatabase(connection);
       addTearDown(db.close);
 
-      await verifier.migrateAndValidate(db, 13);
+      await verifier.migrateAndValidate(db, 14);
     });
 
     test(
@@ -128,6 +128,11 @@ void main() {
             'idx_sale_returns_shift_time',
             'idx_offers_active_window',
             'idx_offers_target',
+            'idx_expense_categories_active',
+            'idx_expenses_branch_time',
+            'idx_expenses_shift_time',
+            'idx_expenses_category_time',
+            'idx_expenses_branch_day',
           }),
         );
       },

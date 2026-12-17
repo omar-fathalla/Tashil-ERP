@@ -66,6 +66,8 @@ void main() {
           'shift_closes',
           'cash_movements',
           'vouchers',
+          'expense_categories',
+          'expenses',
           'sync_outbox',
           'sync_cursors',
           'sync_state',
@@ -73,7 +75,7 @@ void main() {
           'products_fts',
         }),
       );
-      expect(db.schemaVersion, 13);
+      expect(db.schemaVersion, 14);
     });
 
     test('enforces zero REAL columns and zero AUTOINCREMENT across '
@@ -134,6 +136,7 @@ void main() {
         'product_branch_prices',
         'customers',
         'suppliers',
+        'expense_categories',
       };
 
       const requiredCols = <String>{
@@ -186,6 +189,8 @@ void main() {
         db.stockWaste,
         db.sales,
         db.saleReturns,
+        db.vouchers,
+        db.expenses,
       ]) {
         final colMap = {for (final c in table.$columns) c.name: c};
         for (final entry in expected.entries) {

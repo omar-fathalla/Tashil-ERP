@@ -154,6 +154,11 @@ const List<PullCollectionSpec> kPullCollectionSpecs = <PullCollectionSpec>[
     queryMode: PullQueryMode.companyCollection,
   ),
   PullCollectionSpec(
+    collection: 'expenseCategories',
+    requiredModule: AppModule.expenses,
+    queryMode: PullQueryMode.companyCollection,
+  ),
+  PullCollectionSpec(
     collection: 'stockLevels',
     requiredModule: AppModule.inventory,
     queryMode: PullQueryMode.branchScopedCollection,

@@ -20,6 +20,8 @@ import 'package:tashil_erp/features/catalog/presentation/categories_units_screen
 import 'package:tashil_erp/features/credit/presentation/account_statement_screen.dart';
 import 'package:tashil_erp/features/credit/presentation/credit_provider.dart';
 import 'package:tashil_erp/features/credit/presentation/vouchers_screen.dart';
+import 'package:tashil_erp/features/expenses/presentation/expenses_provider.dart';
+import 'package:tashil_erp/features/expenses/presentation/expenses_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/inventory_operations_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_alerts_screen.dart';
 import 'package:tashil_erp/features/inventory/presentation/stock_balance_screen.dart';
@@ -85,6 +87,7 @@ class HomeScreen extends ConsumerWidget {
     final canManageOffers = ref.watch(canManageOffersProvider);
     final canCollectCredit = ref.watch(canCollectCreditProvider);
     final canViewCreditStatements = ref.watch(canViewCreditStatementsProvider);
+    final canViewExpenses = ref.watch(canViewExpensesProvider);
     final canViewSalesReports = ref.watch(canViewSalesReportsProvider);
     final canCreateReceiving = ref.watch(canCreateReceivingProvider);
     final isDevFlavor = ref.watch(isDevFlavorProvider);
@@ -273,6 +276,25 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const AccountStatementScreen(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: TashilSpacing.md),
+          ],
+          if (canViewExpenses) ...[
+            Card(
+              child: ListTile(
+                key: const Key('home_expenses_tile'),
+                leading: const Icon(Icons.payments_outlined),
+                title: const Text('المصروفات'),
+                subtitle: const Text(
+                  'تسجيل مصروفات الدرج والخزنة ومتابعة السجل اليومي',
+                ),
+                trailing: const MirroredIcon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ExpensesScreen(),
                   ),
                 ),
               ),

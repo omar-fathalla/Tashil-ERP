@@ -764,7 +764,7 @@ class ShiftService {
       cashOut: summary.cashOut,
       cashVoucherReceipts: summary.cashVoucherReceipts,
       cashVoucherPayments: summary.cashVoucherPayments,
-      cashExpenses: shift.cashExpenses,
+      cashExpenses: shift.isClosed ? shift.cashExpenses : summary.cashExpenses,
       salesCount: summary.salesCount,
       returnsCount: summary.returnsCount,
       voidsCount: summary.voidsCount,
@@ -802,7 +802,8 @@ class ShiftService {
   }
 
   /// Watches live [ShiftCashSummary] for [shiftId], recomputing whenever
-  /// `sales`, `sale_returns`, or `cash_movements` linked to [shiftId] change.
+  /// `sales`, `sale_returns`, `cash_movements`, `vouchers`, or `expenses`
+  /// linked to [shiftId] change.
   Stream<ShiftCashSummary> watchShiftCashSummary(String shiftId) {
     return _db
         .customSelect(
@@ -814,8 +815,11 @@ class ShiftService {
           'SELECT id FROM cash_movements WHERE shift_id = ? '
           'UNION ALL '
           'SELECT id FROM vouchers WHERE shift_id = ? '
+          'UNION ALL '
+          'SELECT id FROM expenses WHERE shift_id = ? '
           ')',
           variables: <Variable<Object>>[
+            Variable.withString(shiftId),
             Variable.withString(shiftId),
             Variable.withString(shiftId),
             Variable.withString(shiftId),
@@ -827,6 +831,7 @@ class ShiftService {
             _db.saleReturns,
             _db.cashMovements,
             _db.vouchers,
+            _db.expenses,
           },
         )
         .watch()
@@ -860,6 +865,14 @@ class ShiftService {
               (t) =>
                   t.shiftId.equals(shiftRow.id) &
                   t.method.equals('cash') &
+                  t.syncStatus.isNotIn(_rejectedSyncStatuses),
+            ))
+            .get();
+    final expenseRows =
+        await (_db.select(_db.expenses)..where(
+              (t) =>
+                  t.shiftId.equals(shiftRow.id) &
+                  t.source.equals('drawer') &
                   t.syncStatus.isNotIn(_rejectedSyncStatuses),
             ))
             .get();
@@ -967,6 +980,12 @@ class ShiftService {
       }
     }
 
+    var cashExpensesRaw = 0;
+    for (final e in expenseRows) {
+      cashExpensesRaw += e.amount;
+    }
+    final cashExpenses = cashExpensesRaw > 0 ? cashExpensesRaw : 0;
+
     return ShiftCashSummary(
       openingCash: shiftRow.openingCash,
       cashSalesNet: cashSalesNet,
@@ -983,6 +1002,7 @@ class ShiftService {
       cashOut: cashOut,
       cashVoucherReceipts: cashVoucherReceipts,
       cashVoucherPayments: cashVoucherPayments,
+      cashExpenses: cashExpenses,
       salesCount: saleRows.length,
       returnsCount: returnRows.length,
       voidsCount: voidsCount,
