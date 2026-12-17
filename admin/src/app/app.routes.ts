@@ -59,6 +59,15 @@ export const routes: Routes = [
           ),
         title: 'التقارير اليومية — لوحة إدارة تسهيل',
       },
+      {
+        path: 'expenses',
+        canActivate: [permissionGuard(['expenses.view', 'expenses.create'])],
+        loadComponent: () =>
+          import('./features/expenses/expenses-page').then(
+            (m) => m.ExpensesPageComponent,
+          ),
+        title: 'المصروفات — لوحة إدارة تسهيل',
+      },
     ],
   },
   { path: '**', redirectTo: 'overview' },

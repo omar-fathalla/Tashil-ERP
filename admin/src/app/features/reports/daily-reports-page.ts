@@ -32,6 +32,8 @@ export interface DailyReportTotals {
   readonly returnsTotal: number;
   readonly netSalesTotal: number;
   readonly grossProfit: number;
+  readonly expensesTotal: number;
+  readonly netProfit: number;
 }
 
 function formatCairoIsoDate(date: Date): string {
@@ -113,7 +115,9 @@ export class DailyReportsPageComponent {
       'netSalesTotal',
       'byPayment',
     ];
-    return this.canViewProfit() ? [...base, 'grossProfit'] : base;
+    return this.canViewProfit()
+      ? [...base, 'grossProfit', 'expensesTotal', 'netProfit']
+      : base;
   });
 
   protected readonly branchNames = computed<ReadonlyMap<string, string>>(() => {
@@ -139,6 +143,7 @@ export class DailyReportsPageComponent {
     let returnsTotal = 0;
     let netSalesTotal = 0;
     let grossProfit = 0;
+    let expensesTotal = 0;
 
     const rows = this.filteredSummaries();
     for (const r of rows) {
@@ -149,6 +154,7 @@ export class DailyReportsPageComponent {
       returnsTotal += r.returnsTotal;
       netSalesTotal += r.netSalesTotal;
       grossProfit += r.grossProfit;
+      expensesTotal += r.expensesTotal;
     }
 
     return {
@@ -160,6 +166,8 @@ export class DailyReportsPageComponent {
       returnsTotal,
       netSalesTotal,
       grossProfit,
+      expensesTotal,
+      netProfit: grossProfit - expensesTotal,
     };
   });
 

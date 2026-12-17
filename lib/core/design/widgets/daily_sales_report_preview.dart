@@ -142,11 +142,14 @@ class DailySalesReportPreview extends StatelessWidget {
                   Money.amount(report.netRevenueExVat),
                 ),
                 row('التكلفة (Snapshot)', Money.amount(report.costTotal)),
+                row('الربح التقريبي', Money.format(report.grossProfit)),
                 row(
-                  'الربح التقريبي',
-                  Money.format(report.grossProfit),
-                  style: bold,
+                  'المصروفات',
+                  report.expensesTotal > 0
+                      ? '-${Money.amount(report.expensesTotal)}'
+                      : Money.amount(report.expensesTotal),
                 ),
+                row('صافي الربح', Money.format(report.netProfit), style: bold),
               ],
               rule,
               Text('حسب طريقة الدفع (صافي)', style: sectionTitle),

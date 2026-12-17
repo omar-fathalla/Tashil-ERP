@@ -50,6 +50,11 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: 'التقارير اليومية',
     requiredPermissions: ['reports.view_sales'],
   },
+  {
+    path: '/expenses',
+    label: 'المصروفات',
+    requiredPermissions: ['expenses.view', 'expenses.create'],
+  },
 ];
 
 @Component({

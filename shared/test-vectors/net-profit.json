@@ -1,0 +1,308 @@
+{
+  "description": "Shared integer-piastre net profit & expenses report test vectors verified by both Dart (DailySalesReportService + ExpensesReportService) and TypeScript (dailySummary projector) per Step 14 (TAS2-48).",
+  "formula": {
+    "netSalesTotal": "salesTotal - returnsTotal",
+    "taxTotal": "salesTaxTotal - returnsTaxTotal",
+    "netRevenueExVat": "netSalesTotal - taxTotal",
+    "costTotal": "salesCostTotal - returnsCostTotal",
+    "grossProfit": "netRevenueExVat - costTotal",
+    "expensesTotal": "sum(expense.amount) where regular > 0 and void < 0",
+    "netProfit": "grossProfit - expensesTotal"
+  },
+  "cases": [
+    {
+      "name": "sample_day_profitable_with_return_and_voided_expense",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261216",
+      "toBusinessDay": "20261216",
+      "sales": [
+        {
+          "id": "01J0000000SALE000000000001",
+          "deviceTimeMs": 1797415200000,
+          "businessDay": "20261216",
+          "subTotal": 57000,
+          "discount": 0,
+          "tax": 7000,
+          "total": 57000,
+          "items": [
+            {
+              "baseQuantityMilli": 5000,
+              "unitCost": 6000
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 57000 }
+          ]
+        },
+        {
+          "id": "01J0000000SALE000000000002",
+          "deviceTimeMs": 1797418800000,
+          "businessDay": "20261216",
+          "subTotal": 34200,
+          "discount": 2280,
+          "tax": 3920,
+          "total": 31920,
+          "items": [
+            {
+              "baseQuantityMilli": 3000,
+              "unitCost": 5500
+            }
+          ],
+          "payments": [
+            { "method": "card", "amount": 31920 }
+          ]
+        }
+      ],
+      "saleReturns": [
+        {
+          "id": "01J0000000RET0000000000001",
+          "saleId": "01J0000000SALE000000000001",
+          "deviceTimeMs": 1797422400000,
+          "businessDay": "20261216",
+          "kind": "partial",
+          "restock": true,
+          "subTotal": 11400,
+          "tax": 1400,
+          "total": 11400,
+          "refundMethod": "cash",
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 6000,
+              "restock": true
+            }
+          ],
+          "refunds": [
+            { "method": "cash", "amount": 11400 }
+          ]
+        }
+      ],
+      "expenses": [
+        {
+          "id": "01J0000000EXP0000000000001",
+          "deviceTimeMs": 1797426000000,
+          "businessDay": "20261216",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "كهرباء ومياه",
+          "source": "drawer",
+          "amount": 5000,
+          "voidOfId": null
+        },
+        {
+          "id": "01J0000000EXP0000000000002",
+          "deviceTimeMs": 1797429600000,
+          "businessDay": "20261216",
+          "categoryId": "01J0000000EXPCAT0000000002",
+          "categoryName": "نقل وشحن",
+          "source": "safe",
+          "amount": 3500,
+          "voidOfId": null
+        },
+        {
+          "id": "01J0000000EXP0000000000003",
+          "deviceTimeMs": 1797433200000,
+          "businessDay": "20261216",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "كهرباء ومياه",
+          "source": "drawer",
+          "amount": 2000,
+          "voidOfId": null
+        },
+        {
+          "id": "01J0000000EXP0000000000004",
+          "deviceTimeMs": 1797436800000,
+          "businessDay": "20261216",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "كهرباء ومياه",
+          "source": "drawer",
+          "amount": -2000,
+          "voidOfId": "01J0000000EXP0000000000003"
+        }
+      ],
+      "expected": {
+        "salesCount": 2,
+        "returnsCount": 1,
+        "salesTotal": 88920,
+        "returnsTotal": 11400,
+        "netSalesTotal": 77520,
+        "taxTotal": 9520,
+        "netRevenueExVat": 68000,
+        "costTotal": 40500,
+        "grossProfit": 27500,
+        "expensesTotal": 8500,
+        "netProfit": 19000,
+        "drawerExpenses": 5000,
+        "safeExpenses": 3500,
+        "expensesByCategory": {
+          "01J0000000EXPCAT0000000001": 5000,
+          "01J0000000EXPCAT0000000002": 3500
+        }
+      }
+    },
+    {
+      "name": "sample_day_loss_with_non_restocked_return",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261217",
+      "toBusinessDay": "20261217",
+      "sales": [
+        {
+          "id": "01J0000000SALE000000000011",
+          "deviceTimeMs": 1797501600000,
+          "businessDay": "20261217",
+          "subTotal": 22800,
+          "discount": 0,
+          "tax": 2800,
+          "total": 22800,
+          "items": [
+            {
+              "baseQuantityMilli": 2000,
+              "unitCost": 7500
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 22800 }
+          ]
+        }
+      ],
+      "saleReturns": [
+        {
+          "id": "01J0000000RET0000000000011",
+          "saleId": "01J0000000SALE000000000011",
+          "deviceTimeMs": 1797505200000,
+          "businessDay": "20261217",
+          "kind": "partial",
+          "restock": false,
+          "subTotal": 11400,
+          "tax": 1400,
+          "total": 11400,
+          "refundMethod": "cash",
+          "items": [
+            {
+              "baseQuantityMilli": 1000,
+              "unitCost": 7500,
+              "restock": false
+            }
+          ],
+          "refunds": [
+            { "method": "cash", "amount": 11400 }
+          ]
+        }
+      ],
+      "expenses": [
+        {
+          "id": "01J0000000EXP0000000000011",
+          "deviceTimeMs": 1797508800000,
+          "businessDay": "20261217",
+          "categoryId": "01J0000000EXPCAT0000000003",
+          "categoryName": "إيجار",
+          "source": "safe",
+          "amount": 12000,
+          "voidOfId": null
+        }
+      ],
+      "expected": {
+        "salesCount": 1,
+        "returnsCount": 1,
+        "salesTotal": 22800,
+        "returnsTotal": 11400,
+        "netSalesTotal": 11400,
+        "taxTotal": 1400,
+        "netRevenueExVat": 10000,
+        "costTotal": 15000,
+        "grossProfit": -5000,
+        "expensesTotal": 12000,
+        "netProfit": -17000,
+        "drawerExpenses": 0,
+        "safeExpenses": 12000,
+        "expensesByCategory": {
+          "01J0000000EXPCAT0000000003": 12000
+        }
+      }
+    },
+    {
+      "name": "multi_day_period_aggregation_with_fractional_qty",
+      "branchId": "01J0000000BRANCH0000000001",
+      "fromBusinessDay": "20261215",
+      "toBusinessDay": "20261216",
+      "sales": [
+        {
+          "id": "01J0000000SALE000000000021",
+          "deviceTimeMs": 1797328800000,
+          "businessDay": "20261215",
+          "subTotal": 15000,
+          "discount": 0,
+          "tax": 0,
+          "total": 15000,
+          "items": [
+            {
+              "baseQuantityMilli": 1500,
+              "unitCost": 6667
+            }
+          ],
+          "payments": [
+            { "method": "cash", "amount": 15000 }
+          ]
+        },
+        {
+          "id": "01J0000000SALE000000000022",
+          "deviceTimeMs": 1797415200000,
+          "businessDay": "20261216",
+          "subTotal": 20000,
+          "discount": 0,
+          "tax": 0,
+          "total": 20000,
+          "items": [
+            {
+              "baseQuantityMilli": 2000,
+              "unitCost": 5000
+            }
+          ],
+          "payments": [
+            { "method": "wallet", "amount": 20000 }
+          ]
+        }
+      ],
+      "saleReturns": [],
+      "expenses": [
+        {
+          "id": "01J0000000EXP0000000000021",
+          "deviceTimeMs": 1797332400000,
+          "businessDay": "20261215",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "كهرباء ومياه",
+          "source": "drawer",
+          "amount": 2500,
+          "voidOfId": null
+        },
+        {
+          "id": "01J0000000EXP0000000000022",
+          "deviceTimeMs": 1797418800000,
+          "businessDay": "20261216",
+          "categoryId": "01J0000000EXPCAT0000000001",
+          "categoryName": "كهرباء ومياه",
+          "source": "safe",
+          "amount": 4500,
+          "voidOfId": null
+        }
+      ],
+      "expected": {
+        "salesCount": 2,
+        "returnsCount": 0,
+        "salesTotal": 35000,
+        "returnsTotal": 0,
+        "netSalesTotal": 35000,
+        "taxTotal": 0,
+        "netRevenueExVat": 35000,
+        "costTotal": 20001,
+        "grossProfit": 14999,
+        "expensesTotal": 7000,
+        "netProfit": 7999,
+        "drawerExpenses": 2500,
+        "safeExpenses": 4500,
+        "expensesByCategory": {
+          "01J0000000EXPCAT0000000001": 7000
+        }
+      }
+    }
+  ]
+}

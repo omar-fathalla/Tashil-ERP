@@ -13,7 +13,9 @@ import 'package:tashil_erp/core/design/widgets/loading_indicator.dart';
 import 'package:tashil_erp/core/design/widgets/pos_widgets.dart';
 import 'package:tashil_erp/core/design/widgets/text_fields.dart';
 import 'package:tashil_erp/features/expenses/domain/expense_models.dart';
+import 'package:tashil_erp/features/expenses/presentation/expense_categories_screen.dart';
 import 'package:tashil_erp/features/expenses/presentation/expenses_provider.dart';
+import 'package:tashil_erp/features/expenses/presentation/expenses_report_screen.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_provider.dart';
 import 'package:tashil_erp/features/shifts/presentation/shift_screen.dart';
 
@@ -331,7 +333,31 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         : (categories.isNotEmpty ? categories.first.id : null);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('المصروفات')),
+      appBar: AppBar(
+        title: const Text('المصروفات'),
+        actions: [
+          IconButton(
+            key: const Key('expenses_open_report_button'),
+            tooltip: 'تقرير المصروفات',
+            icon: const Icon(Icons.assessment_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ExpensesReportScreen(),
+              ),
+            ),
+          ),
+          IconButton(
+            key: const Key('expenses_open_categories_button'),
+            tooltip: 'أنواع المصروفات',
+            icon: const Icon(Icons.category_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ExpenseCategoriesScreen(),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(TashilSpacing.page),
         children: [

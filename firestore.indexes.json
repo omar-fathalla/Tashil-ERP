@@ -167,6 +167,20 @@
       ]
     },
     {
+      "collectionGroup": "expenses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "branchId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "businessDay",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "accountEntries",
       "queryScope": "COLLECTION",
       "fields": [

@@ -634,6 +634,11 @@ class _ServerFiguresCard extends StatelessWidget {
                 label: 'مرتجعات الخادم',
                 value: Money.format(server.returnsTotal),
               ),
+              if (server.expensesTotal != 0 || local.expensesTotal != 0)
+                _MetricRow(
+                  label: 'مصروفات الخادم',
+                  value: Money.format(server.expensesTotal),
+                ),
               const SizedBox(height: TashilSpacing.xs),
               Text(
                 matched
@@ -690,8 +695,23 @@ class _ProfitCard extends StatelessWidget {
               label: 'الربح التقريبي',
               value: Money.format(report.grossProfit),
               valueKey: const Key('daily_report_gross_profit_value'),
-              emphasize: true,
               isDestructive: report.grossProfit < 0,
+            ),
+            _MetricRow(
+              label: 'المصروفات',
+              value: report.expensesTotal > 0
+                  ? '-${Money.format(report.expensesTotal)}'
+                  : Money.format(report.expensesTotal),
+              valueKey: const Key('daily_report_expenses_value'),
+              isDestructive: report.expensesTotal > 0,
+            ),
+            const Divider(height: TashilSpacing.md),
+            _MetricRow(
+              label: 'صافي الربح',
+              value: Money.format(report.netProfit),
+              valueKey: const Key('daily_report_net_profit_value'),
+              emphasize: true,
+              isDestructive: report.netProfit < 0,
             ),
             const SizedBox(height: TashilSpacing.xs),
             Text(

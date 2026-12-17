@@ -541,6 +541,7 @@ describe("Daily summary & stock projector integration (Firestore Emulator, TAS2-
       costTotal: 12000,
       grossProfit: 7000,
       expensesTotal: 0,
+      netProfit: 7000,
       salesByPayment: { cash: 17100, card: 6000, wallet: 4260, credit: 5700 },
       refundsByPayment: { cash: 5700, card: 0, wallet: 0, credit: 5700 },
       byPayment: { cash: 11400, card: 6000, wallet: 4260, credit: 0 },

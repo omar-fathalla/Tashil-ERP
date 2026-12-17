@@ -90,6 +90,7 @@ export interface DailySummaryAccumulator {
   costTotal: number;
   grossProfit: number;
   expensesTotal: number;
+  netProfit: number;
   salesByPayment: PaymentBreakdown;
   refundsByPayment: PaymentBreakdown;
   byPayment: PaymentBreakdown;
@@ -619,6 +620,7 @@ export function parseDailySummaryDoc(
       costTotal: 0,
       grossProfit: 0,
       expensesTotal: 0,
+      netProfit: 0,
       salesByPayment: emptyPaymentBreakdown(),
       refundsByPayment: emptyPaymentBreakdown(),
       byPayment: emptyPaymentBreakdown(),
@@ -684,6 +686,11 @@ export function parseDailySummaryDoc(
     costTotal,
     grossProfit: asAnySafeInt(raw.grossProfit, netRevenueExVat - costTotal),
     expensesTotal: asAnySafeInt(raw.expensesTotal, 0),
+    netProfit: asAnySafeInt(
+      raw.netProfit,
+      asAnySafeInt(raw.grossProfit, netRevenueExVat - costTotal) -
+        asAnySafeInt(raw.expensesTotal, 0)
+    ),
     salesByPayment,
     refundsByPayment,
     byPayment,
@@ -724,6 +731,7 @@ export function applyDailySummaryDelta(
   acc.costTotal = acc.salesCostTotal - acc.returnsCostTotal;
   acc.grossProfit = acc.netRevenueExVat - acc.costTotal;
   acc.expensesTotal += delta.expensesTotalDelta;
+  acc.netProfit = acc.grossProfit - acc.expensesTotal;
 
   for (const method of SALE_PAYMENT_METHODS) {
     acc.salesByPayment[method] += delta.salesByPaymentDelta[method];
@@ -786,6 +794,7 @@ export function buildDailySummaryDocPayload(
     costTotal: acc.costTotal,
     grossProfit: acc.grossProfit,
     expensesTotal: acc.expensesTotal,
+    netProfit: acc.netProfit,
     salesByPayment: { ...acc.salesByPayment },
     refundsByPayment: { ...acc.refundsByPayment },
     byPayment: { ...acc.byPayment },
