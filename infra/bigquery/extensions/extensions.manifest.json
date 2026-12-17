@@ -1,0 +1,101 @@
+{
+  "extension": "firebase/firestore-bigquery-export",
+  "recommendedVersion": "0.1.56",
+  "location": "europe-west1",
+  "rawDataset": "tashil_erp_raw",
+  "reportsDataset": "tashil_erp_reports",
+  "timePartitioning": "DAY",
+  "timePartitioningFieldType": "TIMESTAMP",
+  "clustering": ["document_id"],
+  "wildcardIds": true,
+  "collections": [
+    {
+      "instanceId": "bq-export-sales",
+      "collectionPath": "companies/{companyId}/sales",
+      "tableId": "sales",
+      "latestView": "sales_raw_latest",
+      "category": "documents",
+      "description": "Immutable POS sale invoices"
+    },
+    {
+      "instanceId": "bq-export-sale-returns",
+      "collectionPath": "companies/{companyId}/saleReturns",
+      "tableId": "sale_returns",
+      "latestView": "sale_returns_raw_latest",
+      "category": "documents",
+      "description": "Immutable full voids and partial returns"
+    },
+    {
+      "instanceId": "bq-export-stock-movements",
+      "collectionPath": "companies/{companyId}/stockMovements",
+      "tableId": "stock_movements",
+      "latestView": "stock_movements_raw_latest",
+      "category": "projections",
+      "description": "Append-only server stock movement ledger"
+    },
+    {
+      "instanceId": "bq-export-expenses",
+      "collectionPath": "companies/{companyId}/expenses",
+      "tableId": "expenses",
+      "latestView": "expenses_raw_latest",
+      "category": "documents",
+      "description": "Immutable drawer and safe expenses (and negative void docs)"
+    },
+    {
+      "instanceId": "bq-export-daily-summaries",
+      "collectionPath": "companies/{companyId}/dailySummaries",
+      "tableId": "daily_summaries",
+      "latestView": "daily_summaries_raw_latest",
+      "category": "projections",
+      "description": "Server-projected daily sales, tax, COGS, expenses, and net profit per branch"
+    },
+    {
+      "instanceId": "bq-export-daily-product-sales",
+      "collectionPath": "companies/{companyId}/dailyProductSales",
+      "tableId": "daily_product_sales",
+      "latestView": "daily_product_sales_raw_latest",
+      "category": "projections",
+      "description": "Server-projected daily per-product quantity, revenue, tax, COGS, and gross profit"
+    },
+    {
+      "instanceId": "bq-export-stock-levels",
+      "collectionPath": "companies/{companyId}/stockLevels",
+      "tableId": "stock_levels",
+      "latestView": "stock_levels_raw_latest",
+      "category": "projections",
+      "description": "Current projected stock balance and lastSaleAt per branch and product"
+    },
+    {
+      "instanceId": "bq-export-products",
+      "collectionPath": "companies/{companyId}/products",
+      "tableId": "products",
+      "latestView": "products_raw_latest",
+      "category": "reference",
+      "description": "Product master catalog (name, SKU, category, costPrice, sellingPrice, minStockMilli)"
+    },
+    {
+      "instanceId": "bq-export-categories",
+      "collectionPath": "companies/{companyId}/categories",
+      "tableId": "categories",
+      "latestView": "categories_raw_latest",
+      "category": "reference",
+      "description": "Product categories"
+    },
+    {
+      "instanceId": "bq-export-branches",
+      "collectionPath": "companies/{companyId}/branches",
+      "tableId": "branches",
+      "latestView": "branches_raw_latest",
+      "category": "reference",
+      "description": "Company branches"
+    },
+    {
+      "instanceId": "bq-export-product-branch-prices",
+      "collectionPath": "companies/{companyId}/productBranchPrices",
+      "tableId": "product_branch_prices",
+      "latestView": "product_branch_prices_raw_latest",
+      "category": "reference",
+      "description": "Per-branch selling price overrides"
+    }
+  ]
+}
