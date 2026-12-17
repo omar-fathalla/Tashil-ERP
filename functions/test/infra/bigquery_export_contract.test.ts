@@ -485,7 +485,10 @@ describe("BigQuery export contract: manifest, Firestore writers & SQL views (TAS
           data: docData,
           nowMs: occurredAtMs + 200,
         });
-        expect(res.outcome).toBe("applied");
+        // When the Functions emulator is running (e.g. full Emulator Suite in
+        // CI), the Firestore `onDocumentCreated` trigger may project the doc
+        // before this direct call returns, yielding idempotent `already_applied`.
+        expect(["applied", "already_applied"]).toContain(res.outcome);
       };
 
       // seq 1: openingBalances (+20 milk, +6 cheese)
