@@ -731,6 +731,15 @@ service cloud.firestore {
               && inBranch(cid, resource.data.branchId));
         allow write: if false;
       }
+
+      match /dailyProductSales/{id} {
+        allow read: if superAdmin()
+          || (tenantOk(cid)
+              && isStaff(cid)
+              && hasModule('reports')
+              && inBranch(cid, resource.data.branchId));
+        allow write: if false;
+      }
     }
 
     // -------------------------------------------------------------------------

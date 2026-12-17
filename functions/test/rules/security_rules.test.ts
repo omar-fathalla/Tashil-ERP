@@ -355,6 +355,27 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       });
       await setDoc(doc(db, `companies/${CO_A}/expenses/e1`), { branchId: B1, amount: 500 });
       await setDoc(doc(db, `companies/${CO_A}/dailySummaries/${B1}_20261214`), { branchId: B1, total: 10000 });
+      await setDoc(doc(db, `companies/${CO_A}/dailyProductSales/${B1}_20261214_p1`), {
+        branchId: B1,
+        businessDay: "20261214",
+        productId: "p1",
+        quantityMilli: 3000,
+        revenue: 4500,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/dailyProductSales/${B2}_20261214_p1`), {
+        branchId: B2,
+        businessDay: "20261214",
+        productId: "p1",
+        quantityMilli: 1000,
+        revenue: 1500,
+      });
+      await setDoc(doc(db, `companies/${CO_B}/dailyProductSales/${B1}_20261214_p1`), {
+        branchId: B1,
+        businessDay: "20261214",
+        productId: "p1",
+        quantityMilli: 1000,
+        revenue: 1000,
+      });
       await setDoc(doc(db, `companies/${CO_A}/eta/settings`), { env: "preprod" });
       await setDoc(doc(db, `companies/${CO_A}/unknownCollection/x1`), { secret: true });
     });
@@ -1441,6 +1462,124 @@ describe("Step 03 multi-tenant firestore.rules (TAS2-31 / TAS2-57)", () => {
       );
       await assertFails(updateDoc(doc(db, offerPath), { isActive: false }));
       await assertFails(deleteDoc(doc(db, offerPath)));
+    }
+  });
+
+  it("enforces reports module, staff-only, branch scope, tenant isolation, pv, and read-only rules on dailyProductSales (TAS2-28)", async () => {
+    const b1Path = `companies/${CO_A}/dailyProductSales/${B1}_20261214_p1`;
+    const b2Path = `companies/${CO_A}/dailyProductSales/${B2}_20261214_p1`;
+    const coBPath = `companies/${CO_B}/dailyProductSales/${B1}_20261214_p1`;
+    const reportsMods = [...POS_MODS, "reports"];
+
+    const ownerWithReports = testEnv
+      .authenticatedContext("u-dps-owner", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: reportsMods,
+        pv: 1,
+      })
+      .firestore();
+    const ownerStalePv = testEnv
+      .authenticatedContext("u-dps-stale-pv", {
+        cid: CO_A,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: reportsMods,
+        pv: 99,
+      })
+      .firestore();
+    const b1StaffWithReports = testEnv
+      .authenticatedContext("u-dps-b1", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [B1],
+        mods: reportsMods,
+        pv: 1,
+      })
+      .firestore();
+    const b1StaffWithoutReports = testEnv
+      .authenticatedContext("u-dps-no-rep", {
+        cid: CO_A,
+        mid: MEM_MGR_B1,
+        role: "manager",
+        bids: [B1],
+        mods: POS_MODS,
+        pv: 1,
+      })
+      .firestore();
+    const activeDeviceWithReports = testEnv
+      .authenticatedContext(`device_${DEV_ACTIVE}`, {
+        cid: CO_A,
+        role: "device",
+        did: DEV_ACTIVE,
+        bid: B1,
+        mods: reportsMods,
+        pv: 1,
+      })
+      .firestore();
+    const otherCoOwner = testEnv
+      .authenticatedContext("u-dps-co-b", {
+        cid: CO_B,
+        mid: MEM_ALL,
+        role: "owner",
+        bids: [],
+        mods: reportsMods,
+        pv: 1,
+      })
+      .firestore();
+    const saDb = testEnv.authenticatedContext("sa-dps", { sa: true }).firestore();
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+    // Allowed reads: owner (all branches + unfiltered query), branch-scoped staff (assigned branch only), superAdmin.
+    await assertSucceeds(getDoc(doc(ownerWithReports, b1Path)));
+    await assertSucceeds(getDoc(doc(ownerWithReports, b2Path)));
+    const ownerAllSnap = await assertSucceeds(
+      getDocs(collection(ownerWithReports, `companies/${CO_A}/dailyProductSales`))
+    );
+    expect(ownerAllSnap.size).toBe(2);
+    await assertSucceeds(getDoc(doc(b1StaffWithReports, b1Path)));
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(b1StaffWithReports, `companies/${CO_A}/dailyProductSales`),
+          where("branchId", "==", B1)
+        )
+      )
+    );
+    await assertSucceeds(getDoc(doc(saDb, b1Path)));
+    await assertSucceeds(getDoc(doc(saDb, b2Path)));
+
+    // Denied reads: wrong branch, unfiltered query for branch-scoped staff, missing `reports` module,
+    // POS device (even active with `reports` module), stale `pv`, cross-tenant, unauthenticated.
+    await assertFails(getDoc(doc(b1StaffWithReports, b2Path)));
+    await assertFails(
+      getDocs(collection(b1StaffWithReports, `companies/${CO_A}/dailyProductSales`))
+    );
+    for (const db of [
+      b1StaffWithoutReports,
+      activeDeviceWithReports,
+      ownerStalePv,
+      otherCoOwner,
+      unauthDb,
+    ]) {
+      await assertFails(getDoc(doc(db, b1Path)));
+    }
+    await assertFails(getDoc(doc(ownerWithReports, coBPath)));
+
+    // Denied direct client writes (create, update, delete) for owner, staff, device, and superAdmin.
+    for (const db of [ownerWithReports, b1StaffWithReports, activeDeviceWithReports, saDb]) {
+      await assertFails(
+        setDoc(doc(db, `companies/${CO_A}/dailyProductSales/${B1}_20261215_p1`), {
+          branchId: B1,
+          revenue: 100,
+        })
+      );
+      await assertFails(updateDoc(doc(db, b1Path), { revenue: 1 }));
+      await assertFails(deleteDoc(doc(db, b1Path)));
     }
   });
 });

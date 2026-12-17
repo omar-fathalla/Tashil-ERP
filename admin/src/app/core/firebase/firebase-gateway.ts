@@ -30,6 +30,7 @@ import {
   CompanyMembership,
   CompanySummary,
   DailyPaymentBreakdown,
+  DailyProductSalesRecord,
   DailySummaryRecord,
   DeviceSummary,
   ExpenseCategorySummary,
@@ -106,6 +107,11 @@ export interface FirebaseGateway {
     branchScope: readonly string[] | null,
     options: DailySummariesQueryOptions,
   ): Promise<readonly DailySummaryRecord[]>;
+  listDailyProductSales(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
+  ): Promise<readonly DailyProductSalesRecord[]>;
   listExpenseCategories(companyId: string): Promise<readonly ExpenseCategorySummary[]>;
   listExpenses(
     companyId: string,
@@ -776,6 +782,104 @@ function createAngularFireGateway(): FirebaseGateway {
         }
       }
       return sortSummaries(Array.from(byId.values())).slice(0, maxDocs);
+    },
+
+    async listDailyProductSales(companyId, branchScope, options) {
+      const colRef = collection(firestore, 'companies', companyId, 'dailyProductSales');
+      const maxDocs = Math.max(1, Math.min(2000, Math.trunc(options.maxDocs ?? 1000)));
+      const fromDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.fromBusinessDay
+          : options.toBusinessDay;
+      const toDay =
+        options.fromBusinessDay <= options.toBusinessDay
+          ? options.toBusinessDay
+          : options.fromBusinessDay;
+
+      const mapDoc = (
+        id: string,
+        data: Record<string, unknown>,
+      ): DailyProductSalesRecord => {
+        const businessDay = asString(data['businessDay']);
+        const fallbackDay =
+          businessDay.length === 8
+            ? `${businessDay.slice(0, 4)}-${businessDay.slice(4, 6)}-${businessDay.slice(6, 8)}`
+            : businessDay;
+        const soldQuantityMilli = Math.trunc(asNumber(data['soldQuantityMilli'], 0));
+        const returnedQuantityMilli = Math.trunc(
+          asNumber(data['returnedQuantityMilli'], 0),
+        );
+        const salesTotal = Math.trunc(asNumber(data['salesTotal'], 0));
+        const returnsTotal = Math.trunc(asNumber(data['returnsTotal'], 0));
+        const netSalesTotal = Math.trunc(
+          asNumber(data['netSalesTotal'], salesTotal - returnsTotal),
+        );
+        const taxTotal = Math.trunc(asNumber(data['taxTotal'], 0));
+        const netRevenueExVat = Math.trunc(
+          asNumber(data['netRevenueExVat'], netSalesTotal - taxTotal),
+        );
+        const costTotal = Math.trunc(asNumber(data['costTotal'], 0));
+        return {
+          id,
+          companyId,
+          branchId: asString(data['branchId']),
+          businessDay,
+          day: asString(data['day'], fallbackDay),
+          productId: asString(data['productId']),
+          productName: asString(data['productName'], asString(data['productId'])),
+          soldQuantityMilli,
+          returnedQuantityMilli,
+          netQuantityMilli: Math.trunc(
+            asNumber(
+              data['netQuantityMilli'],
+              soldQuantityMilli - returnedQuantityMilli,
+            ),
+          ),
+          salesLineCount: Math.trunc(asNumber(data['salesLineCount'], 0)),
+          returnsLineCount: Math.trunc(asNumber(data['returnsLineCount'], 0)),
+          salesTotal,
+          returnsTotal,
+          netSalesTotal,
+          taxTotal,
+          netRevenueExVat,
+          costTotal,
+          grossProfit: Math.trunc(
+            asNumber(data['grossProfit'], netRevenueExVat - costTotal),
+          ),
+          revision: Math.trunc(asNumber(data['revision'], 1)),
+        };
+      };
+
+      if (!branchScope || branchScope.length === 0) {
+        const snapshot = await getDocs(
+          query(
+            colRef,
+            where('businessDay', '>=', fromDay),
+            where('businessDay', '<=', toDay),
+            orderBy('businessDay', 'desc'),
+            limit(maxDocs),
+          ),
+        );
+        return snapshot.docs.map((snap) => mapDoc(snap.id, snap.data()));
+      }
+
+      const byId = new Map<string, DailyProductSalesRecord>();
+      for (const chunk of chunkArray(branchScope, 10)) {
+        const snapshot = await getDocs(
+          query(
+            colRef,
+            where('branchId', 'in', chunk),
+            where('businessDay', '>=', fromDay),
+            where('businessDay', '<=', toDay),
+            orderBy('businessDay', 'desc'),
+            limit(maxDocs),
+          ),
+        );
+        for (const snap of snapshot.docs) {
+          byId.set(snap.id, mapDoc(snap.id, snap.data()));
+        }
+      }
+      return Array.from(byId.values()).slice(0, maxDocs);
     },
 
     async listExpenseCategories(companyId) {

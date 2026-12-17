@@ -222,6 +222,8 @@ const TENANCY_MATRIX: readonly MatrixRow[] = [
   // Reports
   { label: "dailySummaries (branch X)", docPath: `companies/${CO_A}/dailySummaries/ds-x`, allowRead: BRANCH_X_STAFF_ONLY },
   { label: "dailySummaries (branch Y)", docPath: `companies/${CO_A}/dailySummaries/ds-y`, allowRead: ["owner"] },
+  { label: "dailyProductSales (branch X)", docPath: `companies/${CO_A}/dailyProductSales/dps-x`, allowRead: BRANCH_X_STAFF_ONLY },
+  { label: "dailyProductSales (branch Y)", docPath: `companies/${CO_A}/dailyProductSales/dps-y`, allowRead: ["owner"] },
 
   // Cross-tenant reverse check: Company B docs must only be readable by otherCompany
   { label: "Company B root", docPath: `companies/${CO_B}`, allowRead: ["otherCompany"] },
@@ -273,6 +275,7 @@ const MODULE_GATING_MATRIX: readonly ModuleGateRow[] = [
   { moduleId: "eta", docPath: `companies/${CO_A}/eta/settings`, managerReadable: true, cashierReadable: false, deviceReadable: false },
   { moduleId: "eta", docPath: `companies/${CO_A}/etaDocuments/eta-x`, managerReadable: true, cashierReadable: true, deviceReadable: true },
   { moduleId: "reports", docPath: `companies/${CO_A}/dailySummaries/ds-x`, managerReadable: true, cashierReadable: true, deviceReadable: false },
+  { moduleId: "reports", docPath: `companies/${CO_A}/dailyProductSales/dps-x`, managerReadable: true, cashierReadable: true, deviceReadable: false },
 ];
 
 /**
@@ -329,6 +332,7 @@ const NEW_DOC_CREATE_PATHS: readonly string[] = [
   `companies/${CO_A}/eta/new-eta`,
   `companies/${CO_A}/etaDocuments/new-etadoc`,
   `companies/${CO_A}/dailySummaries/new-ds`,
+  `companies/${CO_A}/dailyProductSales/new-dps`,
 ];
 
 describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (TAS2-92)", () => {
@@ -494,6 +498,20 @@ describe("Table-driven tenancy matrix, module gating, and >20-branch fallback (T
         branchId: null,
         isActive: true,
         revision: 1,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/dailyProductSales/dps-x`), {
+        branchId: BRANCH_X,
+        businessDay: "20261214",
+        productId: "p1",
+        quantityMilli: 2000,
+        revenue: 8400,
+      });
+      await setDoc(doc(db, `companies/${CO_A}/dailyProductSales/dps-y`), {
+        branchId: BRANCH_Y,
+        businessDay: "20261214",
+        productId: "p1",
+        quantityMilli: 1000,
+        revenue: 4300,
       });
     });
 

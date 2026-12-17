@@ -6,6 +6,14 @@ import {
 } from "firebase-admin/firestore";
 import { isValidUlid } from "../core/ulid";
 import {
+  applyDailyProductSaleLineDelta,
+  buildDailyProductSaleDocPayload,
+  deriveDailyProductSalesDeltaForDocument,
+  parseDailyProductSaleDoc,
+  type DailyProductSaleAccumulator,
+  type DerivedDailyProductSalesDelta,
+} from "./dailyProductSales";
+import {
   applyDailySummaryDelta,
   buildDailySummaryDocPayload,
   deriveDailySummaryDeltaForDocument,
@@ -148,6 +156,7 @@ interface ValidatedDocToApply {
   readonly movements: DerivedStockMovement[];
   readonly partyLedgerEntries: DerivedPartyLedgerEntry[];
   readonly dailySummaryDelta: DerivedDailySummaryDelta | null;
+  readonly dailyProductSalesDelta: DerivedDailyProductSalesDelta | null;
 }
 
 interface BadPendingDocInfo {
@@ -522,6 +531,8 @@ export async function projectDeviceDocumentCore(
   const initialPartyEntries = derivePartyLedgerEntriesForDocument(initialCtx);
   const initialDailySummaryDelta =
     deriveDailySummaryDeltaForDocument(initialCtx);
+  const initialDailyProductSalesDelta =
+    deriveDailyProductSalesDeltaForDocument(initialCtx);
 
   const stateRef = projectionStateRef(db, companyId, envelope.deviceId);
   const validatedInitial: ValidatedDocToApply = {
@@ -532,6 +543,7 @@ export async function projectDeviceDocumentCore(
     movements: initialMovements,
     partyLedgerEntries: initialPartyEntries,
     dailySummaryDelta: initialDailySummaryDelta,
+    dailyProductSalesDelta: initialDailyProductSalesDelta,
   };
 
   let totalAppliedDocs = 0;
@@ -814,6 +826,8 @@ async function runSingleOrderedPass(
             derivePartyLedgerEntriesForDocument(pendingCtx);
           const pendingDailySummaryDelta =
             deriveDailySummaryDeltaForDocument(pendingCtx);
+          const pendingDailyProductSalesDelta =
+            deriveDailyProductSalesDeltaForDocument(pendingCtx);
           docsToApply.push({
             collection: pendingEntry.collection,
             docId: pendingEntry.docId,
@@ -822,6 +836,7 @@ async function runSingleOrderedPass(
             movements: pendingMovements,
             partyLedgerEntries: pendingPartyEntries,
             dailySummaryDelta: pendingDailySummaryDelta,
+            dailyProductSalesDelta: pendingDailyProductSalesDelta,
           });
           delete remainingPending[nextSeqKey];
           cursorSeq = nextSeq;
@@ -862,11 +877,15 @@ async function runSingleOrderedPass(
     const allMovements: DerivedStockMovement[] = [];
     const allPartyEntries: DerivedPartyLedgerEntry[] = [];
     const allDailySummaryDeltas: DerivedDailySummaryDelta[] = [];
+    const allDailyProductSalesDeltas: DerivedDailyProductSalesDelta[] = [];
     for (const item of docsToApply) {
       allMovements.push(...item.movements);
       allPartyEntries.push(...item.partyLedgerEntries);
       if (item.dailySummaryDelta !== null) {
         allDailySummaryDeltas.push(item.dailySummaryDelta);
+      }
+      if (item.dailyProductSalesDelta !== null) {
+        allDailyProductSalesDeltas.push(item.dailyProductSalesDelta);
       }
     }
 
@@ -970,6 +989,34 @@ async function runSingleOrderedPass(
     const dailySummaryKeys = [...dailySummaryRefs.keys()];
     const dailySummaryAppliedKeys = [...dailySummaryAppliedRefs.keys()];
 
+    const dailyProductSaleMeta = new Map<
+      string,
+      {
+        branchId: string;
+        businessDay: string;
+        productId: string;
+        productName: string;
+      }
+    >();
+    const dailyProductSaleRefs = new Map<string, DocumentReference>();
+    for (const prodDelta of allDailyProductSalesDeltas) {
+      for (const line of prodDelta.lines) {
+        if (!dailyProductSaleRefs.has(line.docKey)) {
+          dailyProductSaleRefs.set(
+            line.docKey,
+            db.doc(`companies/${companyId}/dailyProductSales/${line.docKey}`)
+          );
+          dailyProductSaleMeta.set(line.docKey, {
+            branchId: prodDelta.branchId,
+            businessDay: prodDelta.businessDay,
+            productId: line.productId,
+            productName: line.productName,
+          });
+        }
+      }
+    }
+    const dailyProductSaleKeys = [...dailyProductSaleRefs.keys()];
+
     const costUpdateProductIds = [
       ...new Set(
         allMovements.filter((m) => m.updatesWeightedCost).map((m) => m.productId)
@@ -986,6 +1033,7 @@ async function runSingleOrderedPass(
       partyBalanceSnaps,
       dailySummarySnaps,
       dailySummaryAppliedSnaps,
+      dailyProductSaleSnaps,
     ] = await Promise.all([
       Promise.all(productIds.map((id) => tx.get(productRefs.get(id)!))),
       Promise.all(allMovements.map((m) => tx.get(movementRefs.get(m.movementId)!))),
@@ -1014,7 +1062,30 @@ async function runSingleOrderedPass(
           tx.get(dailySummaryAppliedRefs.get(k)!)
         )
       ),
+      Promise.all(
+        dailyProductSaleKeys.map((k) => tx.get(dailyProductSaleRefs.get(k)!))
+      ),
     ]);
+
+    const dailyProductSaleAccumulators = new Map<
+      string,
+      DailyProductSaleAccumulator
+    >();
+    dailyProductSaleKeys.forEach((key, idx) => {
+      const snap = dailyProductSaleSnaps[idx]!;
+      const meta = dailyProductSaleMeta.get(key)!;
+      dailyProductSaleAccumulators.set(
+        key,
+        parseDailyProductSaleDoc(
+          key,
+          meta.branchId,
+          meta.businessDay,
+          meta.productId,
+          meta.productName,
+          snap.exists ? (snap.data() as Record<string, unknown>) : undefined
+        )
+      );
+    });
 
     const existingDailySummaryAppliedKeys = new Set<string>();
     dailySummaryAppliedKeys.forEach((key, idx) => {
@@ -1443,11 +1514,23 @@ async function runSingleOrderedPass(
       );
     }
 
-    // Write idempotent `dailySummaries/{branchId}_{yyyyMMdd}` aggregates
-    // (`TAS2-33`, `docs/plan/steps/12-daily-report.md`). Per-document marker
-    // `appliedDocs/{collection}_{docId}` guarantees zero double-counting even
-    // under `bypassAppliedSeqCheck` retries or replay sweeps.
+    // Write idempotent `dailySummaries/{branchId}_{yyyyMMdd}` and matching
+    // `dailyProductSales/{branchId}_{yyyyMMdd}_{productId}` aggregates
+    // (`TAS2-33`, `TAS2-28`). Per-document marker `appliedDocs/{collection}_{docId}`
+    // guarantees zero double-counting across both projections even under replays.
+    const productDeltasByAppliedKey = new Map<
+      string,
+      DerivedDailyProductSalesDelta
+    >();
+    for (const prodDelta of allDailyProductSalesDeltas) {
+      productDeltasByAppliedKey.set(
+        `${prodDelta.summaryId}/${prodDelta.appliedDocId}`,
+        prodDelta
+      );
+    }
+
     const touchedDailySummaries = new Set<string>();
+    const touchedDailyProductSales = new Set<string>();
     for (const delta of allDailySummaryDeltas) {
       const appliedKey = `${delta.summaryId}/${delta.appliedDocId}`;
       if (existingDailySummaryAppliedKeys.has(appliedKey)) {
@@ -1469,12 +1552,29 @@ async function runSingleOrderedPass(
       const summaryAcc = dailySummaryAccumulators.get(delta.summaryId)!;
       applyDailySummaryDelta(summaryAcc, delta);
       touchedDailySummaries.add(delta.summaryId);
+
+      const prodDelta = productDeltasByAppliedKey.get(appliedKey);
+      if (prodDelta) {
+        for (const line of prodDelta.lines) {
+          const prodAcc = dailyProductSaleAccumulators.get(line.docKey)!;
+          applyDailyProductSaleLineDelta(prodAcc, line);
+          touchedDailyProductSales.add(line.docKey);
+        }
+      }
     }
 
     for (const summaryId of touchedDailySummaries) {
       const summaryAcc = dailySummaryAccumulators.get(summaryId)!;
       tx.set(dailySummaryRefs.get(summaryId)!, {
         ...buildDailySummaryDocPayload(summaryAcc, companyId),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    for (const prodKey of touchedDailyProductSales) {
+      const prodAcc = dailyProductSaleAccumulators.get(prodKey)!;
+      tx.set(dailyProductSaleRefs.get(prodKey)!, {
+        ...buildDailyProductSaleDocPayload(prodAcc, companyId),
         updatedAt: FieldValue.serverTimestamp(),
       });
     }
@@ -2317,6 +2417,7 @@ async function deleteDailySummariesWithAppliedDocs(
     );
   }
   await deleteCollectionDocs(db, `companies/${companyId}/dailySummaries`);
+  await deleteCollectionDocs(db, `companies/${companyId}/dailyProductSales`);
 }
 
 async function deleteCollectionDocs(

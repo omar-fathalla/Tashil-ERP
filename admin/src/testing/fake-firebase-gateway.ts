@@ -12,6 +12,7 @@ import type {
   CategorySummary,
   CompanyMembership,
   CompanySummary,
+  DailyProductSalesRecord,
   DailySummaryRecord,
   DeviceSummary,
   ExpenseCategorySummary,
@@ -63,6 +64,7 @@ export interface FakeGatewaySeed {
   devicesByCompany?: Readonly<Record<string, readonly DeviceSummary[]>>;
   stockLevelsByCompany?: Readonly<Record<string, readonly StockLevelRecord[]>>;
   dailySummariesByCompany?: Readonly<Record<string, readonly DailySummaryRecord[]>>;
+  dailyProductSalesByCompany?: Readonly<Record<string, readonly DailyProductSalesRecord[]>>;
   expenseCategoriesByCompany?: Readonly<Record<string, readonly ExpenseCategorySummary[]>>;
   expensesByCompany?: Readonly<Record<string, readonly ExpenseRecordSummary[]>>;
 }
@@ -87,6 +89,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   devicesByCompany: Record<string, readonly DeviceSummary[]>;
   stockLevelsByCompany: Record<string, readonly StockLevelRecord[]>;
   dailySummariesByCompany: Record<string, readonly DailySummaryRecord[]>;
+  dailyProductSalesByCompany: Record<string, readonly DailyProductSalesRecord[]>;
   expenseCategoriesByCompany: Record<string, readonly ExpenseCategorySummary[]>;
   expensesByCompany: Record<string, readonly ExpenseRecordSummary[]>;
 
@@ -103,6 +106,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
   readonly activateDeviceSpy = vi.fn<FirebaseGateway['activateDevice']>();
   readonly revokeDeviceSpy = vi.fn<FirebaseGateway['revokeDevice']>();
   readonly listDailySummariesSpy = vi.fn<FirebaseGateway['listDailySummaries']>();
+  readonly listDailyProductSalesSpy = vi.fn<FirebaseGateway['listDailyProductSales']>();
   readonly listStockLevelsSpy = vi.fn<FirebaseGateway['listStockLevels']>();
   readonly listExpensesSpy = vi.fn<FirebaseGateway['listExpenses']>();
 
@@ -124,6 +128,7 @@ export class FakeFirebaseGateway implements FirebaseGateway {
     this.devicesByCompany = { ...(seed.devicesByCompany ?? {}) };
     this.stockLevelsByCompany = { ...(seed.stockLevelsByCompany ?? {}) };
     this.dailySummariesByCompany = { ...(seed.dailySummariesByCompany ?? {}) };
+    this.dailyProductSalesByCompany = { ...(seed.dailyProductSalesByCompany ?? {}) };
     this.expenseCategoriesByCompany = { ...(seed.expenseCategoriesByCompany ?? {}) };
     this.expensesByCompany = { ...(seed.expensesByCompany ?? {}) };
   }
@@ -298,6 +303,33 @@ export class FakeFirebaseGateway implements FirebaseGateway {
           b.businessDay.localeCompare(a.businessDay) ||
           a.branchId.localeCompare(b.branchId),
       )
+      .slice(0, maxDocs);
+  }
+
+  async listDailyProductSales(
+    companyId: string,
+    branchScope: readonly string[] | null,
+    options: DailySummariesQueryOptions,
+  ): Promise<readonly DailyProductSalesRecord[]> {
+    this.listDailyProductSalesSpy(companyId, branchScope, options);
+    const fromDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.fromBusinessDay
+        : options.toBusinessDay;
+    const toDay =
+      options.fromBusinessDay <= options.toBusinessDay
+        ? options.toBusinessDay
+        : options.fromBusinessDay;
+    const maxDocs = Math.max(1, Math.min(2000, Math.trunc(options.maxDocs ?? 1000)));
+    const allowed =
+      branchScope && branchScope.length > 0 ? new Set(branchScope) : null;
+    return (this.dailyProductSalesByCompany[companyId] ?? [])
+      .filter((item) => {
+        if (allowed && !allowed.has(item.branchId)) {
+          return false;
+        }
+        return item.businessDay >= fromDay && item.businessDay <= toDay;
+      })
       .slice(0, maxDocs);
   }
 

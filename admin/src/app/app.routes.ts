@@ -69,6 +69,15 @@ export const routes: Routes = [
         title: 'تقرير المخزون والنواقص — لوحة إدارة تسهيل',
       },
       {
+        path: 'best-sellers',
+        canActivate: [permissionGuard(['reports.view_sales'])],
+        loadComponent: () =>
+          import('./features/reports/best-sellers-page').then(
+            (m) => m.BestSellersPageComponent,
+          ),
+        title: 'تقرير الأكثر مبيعًا — لوحة إدارة تسهيل',
+      },
+      {
         path: 'expenses',
         canActivate: [permissionGuard(['expenses.view', 'expenses.create'])],
         loadComponent: () =>
