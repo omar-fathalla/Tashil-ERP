@@ -578,6 +578,10 @@ class PullWorker {
       'customers' => _applyCustomer(doc, detectAnomaly: detectAnomaly),
       'suppliers' => _applySupplier(doc, detectAnomaly: detectAnomaly),
       'offers' => _applyOffer(doc, detectAnomaly: detectAnomaly),
+      'expenseCategories' => _applyExpenseCategory(
+        doc,
+        detectAnomaly: detectAnomaly,
+      ),
       'stockLevels' => _applyStockLevel(
         doc,
         fallbackBranchId: branchId,
@@ -1150,6 +1154,42 @@ class PullWorker {
             freeQtyMilli: Value(freeQtyMilli),
             startsAt: startsAt,
             endsAt: endsAt,
+            isActive: Value(_readBool(d['isActive'], fallback: true)),
+            revision: doc.revision,
+            createdAt: doc.createdAtMs,
+            updatedAt: doc.updatedAtMs,
+            deletedAt: Value(doc.deletedAtMs),
+          ),
+        );
+    return const _DocApplyOutcome(applied: true);
+  }
+
+  Future<_DocApplyOutcome> _applyExpenseCategory(
+    PullDocument doc, {
+    required bool detectAnomaly,
+  }) async {
+    final existing = await (_db.select(
+      _db.expenseCategories,
+    )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
+    if (existing != null && doc.revision <= existing.revision) {
+      return _DocApplyOutcome(
+        applied: false,
+        cursorAnomaly: detectAnomaly && doc.revision < existing.revision,
+      );
+    }
+    final d = doc.data;
+    final name = _readString(d['name']);
+    if (name.isEmpty) {
+      throw const _InvalidPullDocumentException(
+        'Missing name on expenseCategories doc',
+      );
+    }
+    await _db
+        .into(_db.expenseCategories)
+        .insertOnConflictUpdate(
+          ExpenseCategoriesCompanion.insert(
+            id: doc.id,
+            name: name,
             isActive: Value(_readBool(d['isActive'], fallback: true)),
             revision: doc.revision,
             createdAt: doc.createdAtMs,

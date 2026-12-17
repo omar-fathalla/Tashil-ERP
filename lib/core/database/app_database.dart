@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:tashil_erp/core/database/arabic_fts.dart';
 import 'package:tashil_erp/core/database/tables/core_tables.dart';
 import 'package:tashil_erp/core/database/tables/credit_tables.dart';
+import 'package:tashil_erp/core/database/tables/expense_tables.dart';
 import 'package:tashil_erp/core/database/tables/inventory_tables.dart';
 import 'package:tashil_erp/core/database/tables/parties_tables.dart';
 import 'package:tashil_erp/core/database/tables/pos_tables.dart';
@@ -14,6 +15,8 @@ import 'package:tashil_erp/core/database/tables/shift_tables.dart';
 import 'package:tashil_erp/core/database/tables/stock_sync_tables.dart';
 
 export 'tables/core_tables.dart';
+export 'tables/credit_tables.dart';
+export 'tables/expense_tables.dart';
 export 'tables/inventory_tables.dart';
 export 'tables/mixins.dart';
 export 'tables/parties_tables.dart';
@@ -67,6 +70,8 @@ part 'app_database.g.dart';
     ShiftCloses,
     CashMovements,
     Vouchers,
+    ExpenseCategories,
+    Expenses,
     SyncOutbox,
     SyncCursors,
     SyncState,
@@ -116,8 +121,10 @@ class AppDatabase extends _$AppDatabase {
   /// tracking the highest projected `device_seq` for this device.
   /// Version `13` (`TAS2-46`, Step 13): adds `vouchers` immutable receipt and
   /// payment documents table.
+  /// Version `14` (`TAS2-40`, Step 14): adds `expense_categories` reference
+  /// table and `expenses` immutable drawer/safe expense documents table.
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -197,6 +204,15 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(idxVouchersCustomerTime);
         await m.createIndex(idxVouchersSupplierTime);
         await m.createIndex(idxVouchersShiftTime);
+      }
+      if (from < 14 && to >= 14) {
+        await m.createTable(expenseCategories);
+        await m.createIndex(idxExpenseCategoriesActive);
+        await m.createTable(expenses);
+        await m.createIndex(idxExpensesBranchTime);
+        await m.createIndex(idxExpensesShiftTime);
+        await m.createIndex(idxExpensesCategoryTime);
+        await m.createIndex(idxExpensesBranchDay);
       }
     },
     beforeOpen: (details) async {

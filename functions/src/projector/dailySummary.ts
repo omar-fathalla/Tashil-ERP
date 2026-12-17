@@ -36,7 +36,7 @@ export interface DerivedDailySummaryDelta {
   readonly branchId: string;
   readonly businessDay: string;
   readonly day: string;
-  readonly collection: "sales" | "saleReturns";
+  readonly collection: "sales" | "saleReturns" | "expenses";
   readonly docId: string;
   readonly deviceId: string;
   readonly deviceSeq: number;
@@ -342,7 +342,11 @@ function extractReturnRefundsBreakdown(
 export function deriveDailySummaryDeltaForDocument(
   ctx: DocumentProjectionContext
 ): DerivedDailySummaryDelta | null {
-  if (ctx.collection !== "sales" && ctx.collection !== "saleReturns") {
+  if (
+    ctx.collection !== "sales" &&
+    ctx.collection !== "saleReturns" &&
+    ctx.collection !== "expenses"
+  ) {
     return null;
   }
 
@@ -358,6 +362,55 @@ export function deriveDailySummaryDeltaForDocument(
   const day = formatBusinessDayIso(businessDay);
   const summaryId = buildDailySummaryId(branchId, businessDay);
   const appliedDocId = buildDailySummaryAppliedDocId(ctx.collection, ctx.docId);
+
+  if (ctx.collection === "expenses") {
+    const rawAmount = ctx.data.amount;
+    if (
+      typeof rawAmount !== "number" ||
+      !Number.isSafeInteger(rawAmount) ||
+      rawAmount === 0
+    ) {
+      return null;
+    }
+    return {
+      summaryId,
+      appliedDocId,
+      branchId,
+      businessDay,
+      day,
+      collection: "expenses",
+      docId: ctx.docId,
+      deviceId: ctx.deviceId,
+      deviceSeq: ctx.deviceSeq,
+      occurredAtMs: ctx.occurredAtMs,
+      salesCountDelta: 0,
+      returnsCountDelta: 0,
+      voidsCountDelta: 0,
+      partialReturnsCountDelta: 0,
+      grossTotalDelta: 0,
+      discountsTotalDelta: 0,
+      salesTaxTotalDelta: 0,
+      returnsTaxTotalDelta: 0,
+      salesTotalDelta: 0,
+      returnsTotalDelta: 0,
+      voidsTotalDelta: 0,
+      partialReturnsTotalDelta: 0,
+      salesCostTotalDelta: 0,
+      returnsCostTotalDelta: 0,
+      expensesTotalDelta: rawAmount,
+      salesByPaymentDelta: emptyPaymentBreakdown(),
+      refundsByPaymentDelta: emptyPaymentBreakdown(),
+      cashierId: "",
+      cashierDelta: {
+        salesCount: 0,
+        salesTotal: 0,
+        discountsTotal: 0,
+        returnsCount: 0,
+        returnsTotal: 0,
+        netSalesTotal: 0,
+      },
+    };
+  }
 
   if (ctx.collection === "sales") {
     const lines = extractLines(ctx.data);
@@ -413,7 +466,6 @@ export function deriveDailySummaryDeltaForDocument(
       partialReturnsTotalDelta: 0,
       salesCostTotalDelta,
       returnsCostTotalDelta: 0,
-      // TODO(Step 14 / TAS2-40): project `expenses` documents into `expensesTotalDelta`.
       expensesTotalDelta: 0,
       salesByPaymentDelta,
       refundsByPaymentDelta: emptyPaymentBreakdown(),
@@ -680,22 +732,24 @@ export function applyDailySummaryDelta(
       acc.salesByPayment[method] - acc.refundsByPayment[method];
   }
 
-  const prevCashier = acc.byCashier[delta.cashierId] ?? {
-    salesCount: 0,
-    salesTotal: 0,
-    discountsTotal: 0,
-    returnsCount: 0,
-    returnsTotal: 0,
-    netSalesTotal: 0,
-  };
-  prevCashier.salesCount += delta.cashierDelta.salesCount;
-  prevCashier.salesTotal += delta.cashierDelta.salesTotal;
-  prevCashier.discountsTotal += delta.cashierDelta.discountsTotal;
-  prevCashier.returnsCount += delta.cashierDelta.returnsCount;
-  prevCashier.returnsTotal += delta.cashierDelta.returnsTotal;
-  prevCashier.netSalesTotal =
-    prevCashier.salesTotal - prevCashier.returnsTotal;
-  acc.byCashier[delta.cashierId] = prevCashier;
+  if (delta.collection !== "expenses" && delta.cashierId.length > 0) {
+    const prevCashier = acc.byCashier[delta.cashierId] ?? {
+      salesCount: 0,
+      salesTotal: 0,
+      discountsTotal: 0,
+      returnsCount: 0,
+      returnsTotal: 0,
+      netSalesTotal: 0,
+    };
+    prevCashier.salesCount += delta.cashierDelta.salesCount;
+    prevCashier.salesTotal += delta.cashierDelta.salesTotal;
+    prevCashier.discountsTotal += delta.cashierDelta.discountsTotal;
+    prevCashier.returnsCount += delta.cashierDelta.returnsCount;
+    prevCashier.returnsTotal += delta.cashierDelta.returnsTotal;
+    prevCashier.netSalesTotal =
+      prevCashier.salesTotal - prevCashier.returnsTotal;
+    acc.byCashier[delta.cashierId] = prevCashier;
+  }
 }
 
 /**

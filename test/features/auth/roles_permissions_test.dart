@@ -1114,6 +1114,10 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('home_roles_permissions_tile')),
+      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('home_roles_permissions_tile')),
         findsOneWidget,

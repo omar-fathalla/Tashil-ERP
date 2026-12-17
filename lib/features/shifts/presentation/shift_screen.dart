@@ -396,6 +396,12 @@ class _ActiveShiftCard extends ConsumerWidget {
                 piastres: -summary.cashVoucherPayments,
                 isNegativeHighlight: true,
               ),
+            if (summary.cashExpenses > 0)
+              _ShiftMetricRow(
+                label: 'مصروفات الدرج',
+                piastres: -summary.cashExpenses,
+                isNegativeHighlight: true,
+              ),
             if (summary.cardSales > 0)
               _ShiftMetricRow(
                 label: 'مبيعات بطاقة (خارج الدرج)',
@@ -1037,6 +1043,27 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
                                     _ShiftMetricRow(
                                       label: 'مسحوبات الدرج',
                                       piastres: -summary.cashOut,
+                                      isNegativeHighlight: true,
+                                    ),
+                                  if (summary.cashVoucherReceipts > 0)
+                                    _ShiftMetricRow(
+                                      label:
+                                          'تحصيل عملاء نقدي '
+                                          '(${summary.voucherReceiptsCount})',
+                                      piastres: summary.cashVoucherReceipts,
+                                    ),
+                                  if (summary.cashVoucherPayments > 0)
+                                    _ShiftMetricRow(
+                                      label:
+                                          'سداد موردين نقدي '
+                                          '(${summary.voucherPaymentsCount})',
+                                      piastres: -summary.cashVoucherPayments,
+                                      isNegativeHighlight: true,
+                                    ),
+                                  if (summary.cashExpenses > 0)
+                                    _ShiftMetricRow(
+                                      label: 'مصروفات الدرج',
+                                      piastres: -summary.cashExpenses,
                                       isNegativeHighlight: true,
                                     ),
                                   const Divider(height: TashilSpacing.sm),
