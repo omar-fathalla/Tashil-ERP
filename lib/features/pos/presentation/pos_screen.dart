@@ -489,6 +489,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           if (!mounted || opened == null) return;
           shiftId = opened.id;
         }
+        ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
         final completed = await Navigator.of(context).push<CommittedSale>(
           MaterialPageRoute<CommittedSale>(
             builder: (_) => PosPaymentScreen(cart: cart, shiftId: shiftId),

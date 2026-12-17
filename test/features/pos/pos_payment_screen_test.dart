@@ -1021,5 +1021,73 @@ void main() {
         await _disposeTree(tester);
       },
     );
+
+    testWidgets('PosScreen clears active barcode-scan SnackBar before pushing '
+        'PosPaymentScreen so Commit & Print CTA is never obscured (TAS2-103)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(720, 1600);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final seeded = await _seedPaymentDb(db);
+      const testBarcode = '6221155000014';
+      await db
+          .into(db.productBarcodes)
+          .insert(
+            ProductBarcodesCompanion.insert(
+              barcode: testBarcode,
+              productId: _prodMilk,
+              revision: const Value(1),
+              createdAt: _nowMs,
+              updatedAt: _nowMs,
+            ),
+          );
+      final renderer = _RecordingReceiptRenderer();
+      final printer = _StubReceiptPrinter();
+
+      await tester.pumpWidget(
+        _buildPaymentHarness(
+          db: db,
+          cashier: seeded.cashier,
+          roles: seeded.roles,
+          renderer: renderer,
+          printer: printer,
+          home: const PosScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Scan barcode -> displays scan confirmation SnackBar at bottom.
+      final searchField = find.byKey(const Key('pos_search_field'));
+      await tester.enterText(searchField, testBarcode);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(SnackBar), findsOneWidget);
+
+      // Immediately tap Pay while SnackBar is still visible -> PosScreen
+      // clears snackbars before pushing PosPaymentScreen.
+      await tester.tap(find.byKey(const Key('pos_pay_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('pos_payment_screen')), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Commit & Print CTA receives pointer hit cleanly with zero overlap.
+      await tester.tap(find.byKey(const Key('pos_quick_exact_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pos_commit_and_print_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('pos_payment_completed_screen')),
+        findsOneWidget,
+      );
+      expect(await db.select(db.sales).get(), hasLength(1));
+
+      await _disposeTree(tester);
+    });
   });
 }
