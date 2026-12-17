@@ -31456,6 +31456,691 @@ class LocalSettingsCompanion extends UpdateCompanion<LocalSettingRow> {
   }
 }
 
+class $EtaReceiptStatusTable extends EtaReceiptStatus
+    with TableInfo<$EtaReceiptStatusTable, EtaReceiptStatusRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EtaReceiptStatusTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _internalIdMeta = const VerificationMeta(
+    'internalId',
+  );
+  @override
+  late final GeneratedColumn<String> internalId = GeneratedColumn<String>(
+    'internal_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _branchIdMeta = const VerificationMeta(
+    'branchId',
+  );
+  @override
+  late final GeneratedColumn<String> branchId = GeneratedColumn<String>(
+    'branch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _saleIdMeta = const VerificationMeta('saleId');
+  @override
+  late final GeneratedColumn<String> saleId = GeneratedColumn<String>(
+    'sale_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _saleReturnIdMeta = const VerificationMeta(
+    'saleReturnId',
+  );
+  @override
+  late final GeneratedColumn<String> saleReturnId = GeneratedColumn<String>(
+    'sale_return_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _docTypeMeta = const VerificationMeta(
+    'docType',
+  );
+  @override
+  late final GeneratedColumn<String> docType = GeneratedColumn<String>(
+    'doc_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('receipt'),
+  );
+  static const VerificationMeta _etaReceiptTypeMeta = const VerificationMeta(
+    'etaReceiptType',
+  );
+  @override
+  late final GeneratedColumn<String> etaReceiptType = GeneratedColumn<String>(
+    'eta_receipt_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('s'),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('queued'),
+  );
+  static const VerificationMeta _etaUuidMeta = const VerificationMeta(
+    'etaUuid',
+  );
+  @override
+  late final GeneratedColumn<String> etaUuid = GeneratedColumn<String>(
+    'eta_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _qrUrlMeta = const VerificationMeta('qrUrl');
+  @override
+  late final GeneratedColumn<String> qrUrl = GeneratedColumn<String>(
+    'qr_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _errorSummaryMeta = const VerificationMeta(
+    'errorSummary',
+  );
+  @override
+  late final GeneratedColumn<String> errorSummary = GeneratedColumn<String>(
+    'error_summary',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    internalId,
+    branchId,
+    saleId,
+    saleReturnId,
+    docType,
+    etaReceiptType,
+    status,
+    etaUuid,
+    qrUrl,
+    errorSummary,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'eta_receipt_status';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EtaReceiptStatusRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('internal_id')) {
+      context.handle(
+        _internalIdMeta,
+        internalId.isAcceptableOrUnknown(data['internal_id']!, _internalIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_internalIdMeta);
+    }
+    if (data.containsKey('branch_id')) {
+      context.handle(
+        _branchIdMeta,
+        branchId.isAcceptableOrUnknown(data['branch_id']!, _branchIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_branchIdMeta);
+    }
+    if (data.containsKey('sale_id')) {
+      context.handle(
+        _saleIdMeta,
+        saleId.isAcceptableOrUnknown(data['sale_id']!, _saleIdMeta),
+      );
+    }
+    if (data.containsKey('sale_return_id')) {
+      context.handle(
+        _saleReturnIdMeta,
+        saleReturnId.isAcceptableOrUnknown(
+          data['sale_return_id']!,
+          _saleReturnIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('doc_type')) {
+      context.handle(
+        _docTypeMeta,
+        docType.isAcceptableOrUnknown(data['doc_type']!, _docTypeMeta),
+      );
+    }
+    if (data.containsKey('eta_receipt_type')) {
+      context.handle(
+        _etaReceiptTypeMeta,
+        etaReceiptType.isAcceptableOrUnknown(
+          data['eta_receipt_type']!,
+          _etaReceiptTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('eta_uuid')) {
+      context.handle(
+        _etaUuidMeta,
+        etaUuid.isAcceptableOrUnknown(data['eta_uuid']!, _etaUuidMeta),
+      );
+    }
+    if (data.containsKey('qr_url')) {
+      context.handle(
+        _qrUrlMeta,
+        qrUrl.isAcceptableOrUnknown(data['qr_url']!, _qrUrlMeta),
+      );
+    }
+    if (data.containsKey('error_summary')) {
+      context.handle(
+        _errorSummaryMeta,
+        errorSummary.isAcceptableOrUnknown(
+          data['error_summary']!,
+          _errorSummaryMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {internalId};
+  @override
+  EtaReceiptStatusRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EtaReceiptStatusRow(
+      internalId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}internal_id'],
+      )!,
+      branchId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}branch_id'],
+      )!,
+      saleId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sale_id'],
+      ),
+      saleReturnId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sale_return_id'],
+      ),
+      docType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}doc_type'],
+      )!,
+      etaReceiptType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}eta_receipt_type'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      etaUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}eta_uuid'],
+      ),
+      qrUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}qr_url'],
+      ),
+      errorSummary: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error_summary'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $EtaReceiptStatusTable createAlias(String alias) {
+    return $EtaReceiptStatusTable(attachedDatabase, alias);
+  }
+}
+
+class EtaReceiptStatusRow extends DataClass
+    implements Insertable<EtaReceiptStatusRow> {
+  /// Sanitised receipt/return internal ID (matches Firestore `etaDocuments/{internalId}`).
+  final String internalId;
+  final String branchId;
+  final String? saleId;
+  final String? saleReturnId;
+
+  /// `receipt | return_receipt`.
+  final String docType;
+
+  /// Exact ETA SDK v1.2 casing: `s | r | RWR`.
+  final String etaReceiptType;
+
+  /// `queued | submitting | submitted | valid | invalid`.
+  final String status;
+
+  /// 64-character lowercase SHA-256 hex UUID computed by ETA worker.
+  final String? etaUuid;
+
+  /// Full ETA QR verification string including `#Total:{Total},IssuerRIN:{RIN}`.
+  final String? qrUrl;
+
+  /// First human-readable error summary when [status] is `invalid`.
+  final String? errorSummary;
+  final int updatedAt;
+  const EtaReceiptStatusRow({
+    required this.internalId,
+    required this.branchId,
+    this.saleId,
+    this.saleReturnId,
+    required this.docType,
+    required this.etaReceiptType,
+    required this.status,
+    this.etaUuid,
+    this.qrUrl,
+    this.errorSummary,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['internal_id'] = Variable<String>(internalId);
+    map['branch_id'] = Variable<String>(branchId);
+    if (!nullToAbsent || saleId != null) {
+      map['sale_id'] = Variable<String>(saleId);
+    }
+    if (!nullToAbsent || saleReturnId != null) {
+      map['sale_return_id'] = Variable<String>(saleReturnId);
+    }
+    map['doc_type'] = Variable<String>(docType);
+    map['eta_receipt_type'] = Variable<String>(etaReceiptType);
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || etaUuid != null) {
+      map['eta_uuid'] = Variable<String>(etaUuid);
+    }
+    if (!nullToAbsent || qrUrl != null) {
+      map['qr_url'] = Variable<String>(qrUrl);
+    }
+    if (!nullToAbsent || errorSummary != null) {
+      map['error_summary'] = Variable<String>(errorSummary);
+    }
+    map['updated_at'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  EtaReceiptStatusCompanion toCompanion(bool nullToAbsent) {
+    return EtaReceiptStatusCompanion(
+      internalId: Value(internalId),
+      branchId: Value(branchId),
+      saleId: saleId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(saleId),
+      saleReturnId: saleReturnId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(saleReturnId),
+      docType: Value(docType),
+      etaReceiptType: Value(etaReceiptType),
+      status: Value(status),
+      etaUuid: etaUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(etaUuid),
+      qrUrl: qrUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(qrUrl),
+      errorSummary: errorSummary == null && nullToAbsent
+          ? const Value.absent()
+          : Value(errorSummary),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory EtaReceiptStatusRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EtaReceiptStatusRow(
+      internalId: serializer.fromJson<String>(json['internalId']),
+      branchId: serializer.fromJson<String>(json['branchId']),
+      saleId: serializer.fromJson<String?>(json['saleId']),
+      saleReturnId: serializer.fromJson<String?>(json['saleReturnId']),
+      docType: serializer.fromJson<String>(json['docType']),
+      etaReceiptType: serializer.fromJson<String>(json['etaReceiptType']),
+      status: serializer.fromJson<String>(json['status']),
+      etaUuid: serializer.fromJson<String?>(json['etaUuid']),
+      qrUrl: serializer.fromJson<String?>(json['qrUrl']),
+      errorSummary: serializer.fromJson<String?>(json['errorSummary']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'internalId': serializer.toJson<String>(internalId),
+      'branchId': serializer.toJson<String>(branchId),
+      'saleId': serializer.toJson<String?>(saleId),
+      'saleReturnId': serializer.toJson<String?>(saleReturnId),
+      'docType': serializer.toJson<String>(docType),
+      'etaReceiptType': serializer.toJson<String>(etaReceiptType),
+      'status': serializer.toJson<String>(status),
+      'etaUuid': serializer.toJson<String?>(etaUuid),
+      'qrUrl': serializer.toJson<String?>(qrUrl),
+      'errorSummary': serializer.toJson<String?>(errorSummary),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  EtaReceiptStatusRow copyWith({
+    String? internalId,
+    String? branchId,
+    Value<String?> saleId = const Value.absent(),
+    Value<String?> saleReturnId = const Value.absent(),
+    String? docType,
+    String? etaReceiptType,
+    String? status,
+    Value<String?> etaUuid = const Value.absent(),
+    Value<String?> qrUrl = const Value.absent(),
+    Value<String?> errorSummary = const Value.absent(),
+    int? updatedAt,
+  }) => EtaReceiptStatusRow(
+    internalId: internalId ?? this.internalId,
+    branchId: branchId ?? this.branchId,
+    saleId: saleId.present ? saleId.value : this.saleId,
+    saleReturnId: saleReturnId.present ? saleReturnId.value : this.saleReturnId,
+    docType: docType ?? this.docType,
+    etaReceiptType: etaReceiptType ?? this.etaReceiptType,
+    status: status ?? this.status,
+    etaUuid: etaUuid.present ? etaUuid.value : this.etaUuid,
+    qrUrl: qrUrl.present ? qrUrl.value : this.qrUrl,
+    errorSummary: errorSummary.present ? errorSummary.value : this.errorSummary,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  EtaReceiptStatusRow copyWithCompanion(EtaReceiptStatusCompanion data) {
+    return EtaReceiptStatusRow(
+      internalId: data.internalId.present
+          ? data.internalId.value
+          : this.internalId,
+      branchId: data.branchId.present ? data.branchId.value : this.branchId,
+      saleId: data.saleId.present ? data.saleId.value : this.saleId,
+      saleReturnId: data.saleReturnId.present
+          ? data.saleReturnId.value
+          : this.saleReturnId,
+      docType: data.docType.present ? data.docType.value : this.docType,
+      etaReceiptType: data.etaReceiptType.present
+          ? data.etaReceiptType.value
+          : this.etaReceiptType,
+      status: data.status.present ? data.status.value : this.status,
+      etaUuid: data.etaUuid.present ? data.etaUuid.value : this.etaUuid,
+      qrUrl: data.qrUrl.present ? data.qrUrl.value : this.qrUrl,
+      errorSummary: data.errorSummary.present
+          ? data.errorSummary.value
+          : this.errorSummary,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EtaReceiptStatusRow(')
+          ..write('internalId: $internalId, ')
+          ..write('branchId: $branchId, ')
+          ..write('saleId: $saleId, ')
+          ..write('saleReturnId: $saleReturnId, ')
+          ..write('docType: $docType, ')
+          ..write('etaReceiptType: $etaReceiptType, ')
+          ..write('status: $status, ')
+          ..write('etaUuid: $etaUuid, ')
+          ..write('qrUrl: $qrUrl, ')
+          ..write('errorSummary: $errorSummary, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    internalId,
+    branchId,
+    saleId,
+    saleReturnId,
+    docType,
+    etaReceiptType,
+    status,
+    etaUuid,
+    qrUrl,
+    errorSummary,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EtaReceiptStatusRow &&
+          other.internalId == this.internalId &&
+          other.branchId == this.branchId &&
+          other.saleId == this.saleId &&
+          other.saleReturnId == this.saleReturnId &&
+          other.docType == this.docType &&
+          other.etaReceiptType == this.etaReceiptType &&
+          other.status == this.status &&
+          other.etaUuid == this.etaUuid &&
+          other.qrUrl == this.qrUrl &&
+          other.errorSummary == this.errorSummary &&
+          other.updatedAt == this.updatedAt);
+}
+
+class EtaReceiptStatusCompanion extends UpdateCompanion<EtaReceiptStatusRow> {
+  final Value<String> internalId;
+  final Value<String> branchId;
+  final Value<String?> saleId;
+  final Value<String?> saleReturnId;
+  final Value<String> docType;
+  final Value<String> etaReceiptType;
+  final Value<String> status;
+  final Value<String?> etaUuid;
+  final Value<String?> qrUrl;
+  final Value<String?> errorSummary;
+  final Value<int> updatedAt;
+  final Value<int> rowid;
+  const EtaReceiptStatusCompanion({
+    this.internalId = const Value.absent(),
+    this.branchId = const Value.absent(),
+    this.saleId = const Value.absent(),
+    this.saleReturnId = const Value.absent(),
+    this.docType = const Value.absent(),
+    this.etaReceiptType = const Value.absent(),
+    this.status = const Value.absent(),
+    this.etaUuid = const Value.absent(),
+    this.qrUrl = const Value.absent(),
+    this.errorSummary = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EtaReceiptStatusCompanion.insert({
+    required String internalId,
+    required String branchId,
+    this.saleId = const Value.absent(),
+    this.saleReturnId = const Value.absent(),
+    this.docType = const Value.absent(),
+    this.etaReceiptType = const Value.absent(),
+    this.status = const Value.absent(),
+    this.etaUuid = const Value.absent(),
+    this.qrUrl = const Value.absent(),
+    this.errorSummary = const Value.absent(),
+    required int updatedAt,
+    this.rowid = const Value.absent(),
+  }) : internalId = Value(internalId),
+       branchId = Value(branchId),
+       updatedAt = Value(updatedAt);
+  static Insertable<EtaReceiptStatusRow> custom({
+    Expression<String>? internalId,
+    Expression<String>? branchId,
+    Expression<String>? saleId,
+    Expression<String>? saleReturnId,
+    Expression<String>? docType,
+    Expression<String>? etaReceiptType,
+    Expression<String>? status,
+    Expression<String>? etaUuid,
+    Expression<String>? qrUrl,
+    Expression<String>? errorSummary,
+    Expression<int>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (internalId != null) 'internal_id': internalId,
+      if (branchId != null) 'branch_id': branchId,
+      if (saleId != null) 'sale_id': saleId,
+      if (saleReturnId != null) 'sale_return_id': saleReturnId,
+      if (docType != null) 'doc_type': docType,
+      if (etaReceiptType != null) 'eta_receipt_type': etaReceiptType,
+      if (status != null) 'status': status,
+      if (etaUuid != null) 'eta_uuid': etaUuid,
+      if (qrUrl != null) 'qr_url': qrUrl,
+      if (errorSummary != null) 'error_summary': errorSummary,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EtaReceiptStatusCompanion copyWith({
+    Value<String>? internalId,
+    Value<String>? branchId,
+    Value<String?>? saleId,
+    Value<String?>? saleReturnId,
+    Value<String>? docType,
+    Value<String>? etaReceiptType,
+    Value<String>? status,
+    Value<String?>? etaUuid,
+    Value<String?>? qrUrl,
+    Value<String?>? errorSummary,
+    Value<int>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return EtaReceiptStatusCompanion(
+      internalId: internalId ?? this.internalId,
+      branchId: branchId ?? this.branchId,
+      saleId: saleId ?? this.saleId,
+      saleReturnId: saleReturnId ?? this.saleReturnId,
+      docType: docType ?? this.docType,
+      etaReceiptType: etaReceiptType ?? this.etaReceiptType,
+      status: status ?? this.status,
+      etaUuid: etaUuid ?? this.etaUuid,
+      qrUrl: qrUrl ?? this.qrUrl,
+      errorSummary: errorSummary ?? this.errorSummary,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (internalId.present) {
+      map['internal_id'] = Variable<String>(internalId.value);
+    }
+    if (branchId.present) {
+      map['branch_id'] = Variable<String>(branchId.value);
+    }
+    if (saleId.present) {
+      map['sale_id'] = Variable<String>(saleId.value);
+    }
+    if (saleReturnId.present) {
+      map['sale_return_id'] = Variable<String>(saleReturnId.value);
+    }
+    if (docType.present) {
+      map['doc_type'] = Variable<String>(docType.value);
+    }
+    if (etaReceiptType.present) {
+      map['eta_receipt_type'] = Variable<String>(etaReceiptType.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (etaUuid.present) {
+      map['eta_uuid'] = Variable<String>(etaUuid.value);
+    }
+    if (qrUrl.present) {
+      map['qr_url'] = Variable<String>(qrUrl.value);
+    }
+    if (errorSummary.present) {
+      map['error_summary'] = Variable<String>(errorSummary.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EtaReceiptStatusCompanion(')
+          ..write('internalId: $internalId, ')
+          ..write('branchId: $branchId, ')
+          ..write('saleId: $saleId, ')
+          ..write('saleReturnId: $saleReturnId, ')
+          ..write('docType: $docType, ')
+          ..write('etaReceiptType: $etaReceiptType, ')
+          ..write('status: $status, ')
+          ..write('etaUuid: $etaUuid, ')
+          ..write('qrUrl: $qrUrl, ')
+          ..write('errorSummary: $errorSummary, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -31511,6 +32196,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SyncCursorsTable syncCursors = $SyncCursorsTable(this);
   late final $SyncStateTable syncState = $SyncStateTable(this);
   late final $LocalSettingsTable localSettings = $LocalSettingsTable(this);
+  late final $EtaReceiptStatusTable etaReceiptStatus = $EtaReceiptStatusTable(
+    this,
+  );
   late final Index idxSensitiveAuditOccurred = Index(
     'idx_sensitive_audit_occurred',
     'CREATE INDEX idx_sensitive_audit_occurred ON sensitive_audit_logs (device_time DESC, id DESC)',
@@ -31683,6 +32371,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_outbox_status_seq',
     'CREATE INDEX idx_outbox_status_seq ON sync_outbox (status, seq)',
   );
+  late final Index idxEtaReceiptStatusBranchUpdated = Index(
+    'idx_eta_receipt_status_branch_updated',
+    'CREATE INDEX idx_eta_receipt_status_branch_updated ON eta_receipt_status (branch_id, updated_at)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -31728,6 +32420,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     syncCursors,
     syncState,
     localSettings,
+    etaReceiptStatus,
     idxSensitiveAuditOccurred,
     idxProductsCategory,
     idxProductUnitsProduct,
@@ -31771,6 +32464,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxExpensesCategoryTime,
     idxExpensesBranchDay,
     idxOutboxStatusSeq,
+    idxEtaReceiptStatusBranchUpdated,
   ];
 }
 
@@ -46609,6 +47303,349 @@ typedef $$LocalSettingsTableProcessedTableManager =
       LocalSettingRow,
       PrefetchHooks Function()
     >;
+typedef $$EtaReceiptStatusTableCreateCompanionBuilder =
+    EtaReceiptStatusCompanion Function({
+      required String internalId,
+      required String branchId,
+      Value<String?> saleId,
+      Value<String?> saleReturnId,
+      Value<String> docType,
+      Value<String> etaReceiptType,
+      Value<String> status,
+      Value<String?> etaUuid,
+      Value<String?> qrUrl,
+      Value<String?> errorSummary,
+      required int updatedAt,
+      Value<int> rowid,
+    });
+typedef $$EtaReceiptStatusTableUpdateCompanionBuilder =
+    EtaReceiptStatusCompanion Function({
+      Value<String> internalId,
+      Value<String> branchId,
+      Value<String?> saleId,
+      Value<String?> saleReturnId,
+      Value<String> docType,
+      Value<String> etaReceiptType,
+      Value<String> status,
+      Value<String?> etaUuid,
+      Value<String?> qrUrl,
+      Value<String?> errorSummary,
+      Value<int> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$EtaReceiptStatusTableFilterComposer
+    extends Composer<_$AppDatabase, $EtaReceiptStatusTable> {
+  $$EtaReceiptStatusTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get internalId => $composableBuilder(
+    column: $table.internalId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get saleId => $composableBuilder(
+    column: $table.saleId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get saleReturnId => $composableBuilder(
+    column: $table.saleReturnId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get docType => $composableBuilder(
+    column: $table.docType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get etaReceiptType => $composableBuilder(
+    column: $table.etaReceiptType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get etaUuid => $composableBuilder(
+    column: $table.etaUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get qrUrl => $composableBuilder(
+    column: $table.qrUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get errorSummary => $composableBuilder(
+    column: $table.errorSummary,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$EtaReceiptStatusTableOrderingComposer
+    extends Composer<_$AppDatabase, $EtaReceiptStatusTable> {
+  $$EtaReceiptStatusTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get internalId => $composableBuilder(
+    column: $table.internalId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get branchId => $composableBuilder(
+    column: $table.branchId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get saleId => $composableBuilder(
+    column: $table.saleId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get saleReturnId => $composableBuilder(
+    column: $table.saleReturnId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get docType => $composableBuilder(
+    column: $table.docType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get etaReceiptType => $composableBuilder(
+    column: $table.etaReceiptType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get etaUuid => $composableBuilder(
+    column: $table.etaUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get qrUrl => $composableBuilder(
+    column: $table.qrUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get errorSummary => $composableBuilder(
+    column: $table.errorSummary,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$EtaReceiptStatusTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EtaReceiptStatusTable> {
+  $$EtaReceiptStatusTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get internalId => $composableBuilder(
+    column: $table.internalId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get branchId =>
+      $composableBuilder(column: $table.branchId, builder: (column) => column);
+
+  GeneratedColumn<String> get saleId =>
+      $composableBuilder(column: $table.saleId, builder: (column) => column);
+
+  GeneratedColumn<String> get saleReturnId => $composableBuilder(
+    column: $table.saleReturnId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get docType =>
+      $composableBuilder(column: $table.docType, builder: (column) => column);
+
+  GeneratedColumn<String> get etaReceiptType => $composableBuilder(
+    column: $table.etaReceiptType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get etaUuid =>
+      $composableBuilder(column: $table.etaUuid, builder: (column) => column);
+
+  GeneratedColumn<String> get qrUrl =>
+      $composableBuilder(column: $table.qrUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get errorSummary => $composableBuilder(
+    column: $table.errorSummary,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$EtaReceiptStatusTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EtaReceiptStatusTable,
+          EtaReceiptStatusRow,
+          $$EtaReceiptStatusTableFilterComposer,
+          $$EtaReceiptStatusTableOrderingComposer,
+          $$EtaReceiptStatusTableAnnotationComposer,
+          $$EtaReceiptStatusTableCreateCompanionBuilder,
+          $$EtaReceiptStatusTableUpdateCompanionBuilder,
+          (
+            EtaReceiptStatusRow,
+            BaseReferences<
+              _$AppDatabase,
+              $EtaReceiptStatusTable,
+              EtaReceiptStatusRow
+            >,
+          ),
+          EtaReceiptStatusRow,
+          PrefetchHooks Function()
+        > {
+  $$EtaReceiptStatusTableTableManager(
+    _$AppDatabase db,
+    $EtaReceiptStatusTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EtaReceiptStatusTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EtaReceiptStatusTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EtaReceiptStatusTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> internalId = const Value.absent(),
+                Value<String> branchId = const Value.absent(),
+                Value<String?> saleId = const Value.absent(),
+                Value<String?> saleReturnId = const Value.absent(),
+                Value<String> docType = const Value.absent(),
+                Value<String> etaReceiptType = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> etaUuid = const Value.absent(),
+                Value<String?> qrUrl = const Value.absent(),
+                Value<String?> errorSummary = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EtaReceiptStatusCompanion(
+                internalId: internalId,
+                branchId: branchId,
+                saleId: saleId,
+                saleReturnId: saleReturnId,
+                docType: docType,
+                etaReceiptType: etaReceiptType,
+                status: status,
+                etaUuid: etaUuid,
+                qrUrl: qrUrl,
+                errorSummary: errorSummary,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String internalId,
+                required String branchId,
+                Value<String?> saleId = const Value.absent(),
+                Value<String?> saleReturnId = const Value.absent(),
+                Value<String> docType = const Value.absent(),
+                Value<String> etaReceiptType = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> etaUuid = const Value.absent(),
+                Value<String?> qrUrl = const Value.absent(),
+                Value<String?> errorSummary = const Value.absent(),
+                required int updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => EtaReceiptStatusCompanion.insert(
+                internalId: internalId,
+                branchId: branchId,
+                saleId: saleId,
+                saleReturnId: saleReturnId,
+                docType: docType,
+                etaReceiptType: etaReceiptType,
+                status: status,
+                etaUuid: etaUuid,
+                qrUrl: qrUrl,
+                errorSummary: errorSummary,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EtaReceiptStatusTable, EtaReceiptStatusRow>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $EtaReceiptStatusTable,
+                    EtaReceiptStatusRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$EtaReceiptStatusTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EtaReceiptStatusTable,
+      EtaReceiptStatusRow,
+      $$EtaReceiptStatusTableFilterComposer,
+      $$EtaReceiptStatusTableOrderingComposer,
+      $$EtaReceiptStatusTableAnnotationComposer,
+      $$EtaReceiptStatusTableCreateCompanionBuilder,
+      $$EtaReceiptStatusTableUpdateCompanionBuilder,
+      (
+        EtaReceiptStatusRow,
+        BaseReferences<
+          _$AppDatabase,
+          $EtaReceiptStatusTable,
+          EtaReceiptStatusRow
+        >,
+      ),
+      EtaReceiptStatusRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -46693,4 +47730,6 @@ class $AppDatabaseManager {
       $$SyncStateTableTableManager(_db, _db.syncState);
   $$LocalSettingsTableTableManager get localSettings =>
       $$LocalSettingsTableTableManager(_db, _db.localSettings);
+  $$EtaReceiptStatusTableTableManager get etaReceiptStatus =>
+      $$EtaReceiptStatusTableTableManager(_db, _db.etaReceiptStatus);
 }

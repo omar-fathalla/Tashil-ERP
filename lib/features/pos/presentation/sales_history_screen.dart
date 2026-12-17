@@ -648,6 +648,7 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
     final text = Theme.of(context).textTheme;
     final canCancel = ref.watch(canCancelSaleProvider);
     final returnsAsync = ref.watch(saleReturnsForSaleProvider(sale.id));
+    final etaStatus = ref.watch(etaReceiptStatusProvider(sale.invoiceNo)).value;
     final returns = returnsAsync.value ?? const <CommittedSaleReturn>[];
     final hasActiveNonVoidReturns = returns.any(
       (r) => r.kind != SaleReturnKind.voidSale && !r.hasSyncError,
@@ -704,6 +705,61 @@ class _SaleDetailsPanelState extends ConsumerState<SaleDetailsPanel> {
                     _SaleStatusBadge(isVoided: sale.isVoided),
                   ],
                 ),
+                if (etaStatus != null)
+                  Container(
+                    key: const Key('sale_detail_eta_status_card'),
+                    padding: const EdgeInsets.all(TashilSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: etaStatus.status == 'valid'
+                          ? scheme.secondaryContainer
+                          : etaStatus.status == 'invalid'
+                          ? scheme.errorContainer
+                          : scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(TashilRadius.medium),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: TashilSpacing.xs,
+                      children: [
+                        Text(
+                          switch (etaStatus.status) {
+                            'valid' => 'الإيصال الإلكتروني (ETA): مُعتمد',
+                            'invalid' => 'الإيصال الإلكتروني (ETA): مرفوض',
+                            'submitted' || 'submitting' =>
+                              'الإيصال الإلكتروني (ETA): قيد التحقق',
+                            _ => 'الإيصال الإلكتروني (ETA): قيد الإرسال',
+                          },
+                          style: text.titleSmall?.copyWith(
+                            color: etaStatus.status == 'valid'
+                                ? scheme.onSecondaryContainer
+                                : etaStatus.status == 'invalid'
+                                ? scheme.onErrorContainer
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (etaStatus.etaUuid != null &&
+                            etaStatus.etaUuid!.isNotEmpty)
+                          Text(
+                            Bidi.ltr('UUID: ${etaStatus.etaUuid}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(
+                              color: etaStatus.status == 'valid'
+                                  ? scheme.onSecondaryContainer
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        if (etaStatus.errorSummary != null &&
+                            etaStatus.errorSummary!.isNotEmpty)
+                          Text(
+                            etaStatus.errorSummary!,
+                            style: text.bodySmall?.copyWith(
+                              color: scheme.onErrorContainer,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (sale.isVoided)
                   Container(
                     key: const Key('sale_detail_voided_banner'),

@@ -76,6 +76,7 @@ part 'app_database.g.dart';
     SyncCursors,
     SyncState,
     LocalSettings,
+    EtaReceiptStatus,
   ],
   include: {'tables/products_fts.drift'},
 )
@@ -126,8 +127,11 @@ class AppDatabase extends _$AppDatabase {
   /// Version `15` (`TAS2-27`, Step 15): adds nullable `last_sale_at_ms` to
   /// `stock_snapshot` to mirror server `stockLevels.lastSaleAt` for
   /// branch-wide stagnant stock detection across devices.
+  /// Version `16` (`TAS2-42`, Step 17): adds `eta_receipt_status` projection
+  /// table mirroring `companies/{cid}/etaDocuments` for ETA QR printing and
+  /// invoice status badges.
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -219,6 +223,10 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 15 && to >= 15) {
         await m.addColumn(stockSnapshot, stockSnapshot.lastSaleAtMs);
+      }
+      if (from < 16 && to >= 16) {
+        await m.createTable(etaReceiptStatus);
+        await m.createIndex(idxEtaReceiptStatusBranchUpdated);
       }
     },
     beforeOpen: (details) async {

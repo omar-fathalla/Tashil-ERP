@@ -36,6 +36,13 @@
       </div>
     }
 
+    @if (etaAtRiskDevicesCount() > 0 && etaSettings(); as etaCfg) {
+      <div class="alert-banner alert-banner--warning" role="alert" data-testid="eta-deadline-alert">
+        تنبيه مهلة ETA: يوجد {{ etaAtRiskDevicesCount() }} جهاز نشط تجاوز {{ etaCfg.offlineWarningHours }} ساعة بدون مزامنة قبل مهلة الإرسال ({{ etaCfg.submissionDeadlineHours }} ساعة).
+        <a mat-button routerLink="/eta" class="nowrap-btn">الإيصال الإلكتروني</a>
+      </div>
+    }
+
     @if (canViewSales()) {
       <div class="kpi-section">
         <div class="section-header-row">

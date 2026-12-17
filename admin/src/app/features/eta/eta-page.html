@@ -1,0 +1,328 @@
+<section class="eta-page" dir="rtl">
+  <header class="eta-header">
+    <div>
+      <h1 class="page-title">الإيصال الإلكتروني (ETA)</h1>
+      <p class="page-subtitle">
+        إعدادات الربط مع مصلحة الضرائب المصرية ومتابعة طابور إرسال الإيصالات والمرتجعات.
+      </p>
+    </div>
+
+    <button
+      mat-stroked-button
+      type="button"
+      class="nowrap-btn"
+      [disabled]="loading()"
+      (click)="reload()"
+    >
+      تحديث
+    </button>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل بيانات ETA" />
+  }
+
+  @if (!etaModuleEnabled()) {
+    <mat-card appearance="outlined" class="section-card" data-testid="eta-module-disabled">
+      <p>
+        وحدة الإيصال الإلكتروني (<code>eta</code>) غير مفعّلة لهذه الشركة. يمكنك تفعيلها من صفحة
+        الشركات والفروع.
+      </p>
+    </mat-card>
+  } @else {
+    @if (loadError(); as err) {
+      <div class="alert-banner alert-banner--error" role="alert" data-testid="eta-load-error">
+        {{ err }}
+      </div>
+    }
+    @if (actionError(); as err) {
+      <div class="alert-banner alert-banner--error" role="alert" data-testid="eta-action-error">
+        {{ err }}
+      </div>
+    }
+    @if (actionMessage(); as msg) {
+      <div class="alert-banner alert-banner--success" role="status" data-testid="eta-action-message">
+        {{ msg }}
+      </div>
+    }
+
+    <div class="summary-grid">
+      <mat-card appearance="outlined" class="summary-card" data-testid="eta-kpi-valid">
+        <div class="card-label">مُعتمد (Valid)</div>
+        <div class="card-value">{{ queueCounts().valid }}</div>
+      </mat-card>
+      <mat-card appearance="outlined" class="summary-card" data-testid="eta-kpi-queued">
+        <div class="card-label">قيد الإرسال</div>
+        <div class="card-value">{{ queueCounts().queued + queueCounts().submitted }}</div>
+      </mat-card>
+      <mat-card appearance="outlined" class="summary-card" data-testid="eta-kpi-invalid">
+        <div class="card-label">مرفوض / خطأ</div>
+        <div class="card-value">{{ queueCounts().invalid }}</div>
+      </mat-card>
+      <mat-card appearance="outlined" class="summary-card" data-testid="eta-kpi-env">
+        <div class="card-label">البيئة والمهلة</div>
+        <div class="card-value" dir="ltr">
+          {{ settings()?.environment === 'prod' ? 'PROD' : 'PREPROD' }} ·
+          {{ settings()?.submissionDeadlineHours ?? 24 }}h
+        </div>
+      </mat-card>
+    </div>
+
+    <mat-tab-group animationDuration="0ms">
+      <mat-tab label="طابور الإيصالات">
+        <div class="tab-content">
+          <div class="filter-bar">
+            <mat-form-field appearance="outline" class="filter-field">
+              <mat-label>الحالة</mat-label>
+              <mat-select
+                [ngModel]="statusFilter()"
+                (ngModelChange)="statusFilter.set($event)"
+                data-testid="eta-status-filter"
+              >
+                <mat-option value="all">الكل ({{ queueCounts().total }})</mat-option>
+                <mat-option value="valid">مُعتمد ({{ queueCounts().valid }})</mat-option>
+                <mat-option value="queued">قيد الإرسال ({{ queueCounts().queued }})</mat-option>
+                <mat-option value="submitted">قيد التحقق ({{ queueCounts().submitted }})</mat-option>
+                <mat-option value="invalid">مرفوض ({{ queueCounts().invalid }})</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          @if (filteredDocuments().length === 0) {
+            <mat-card appearance="outlined" class="section-card">
+              <p>لا توجد إيصالات إلكترونية مطابقة للفلتر الحالي.</p>
+            </mat-card>
+          } @else {
+            <mat-card appearance="outlined" class="section-card">
+              <div class="table-wrap">
+                <table class="eta-table" data-testid="eta-documents-table">
+                  <thead>
+                    <tr>
+                      <th>رقم الإيصال</th>
+                      <th>النوع</th>
+                      <th>الحالة</th>
+                      <th>UUID</th>
+                      <th>الأخطاء</th>
+                      <th>آخر تحديث</th>
+                      <th>إجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (doc of filteredDocuments(); track doc.internalId) {
+                      <tr [attr.data-testid]="'eta-row-' + doc.internalId">
+                        <td dir="ltr">{{ doc.receiptNumber }}</td>
+                        <td>{{ formatReceiptTypeLabel(doc.etaReceiptType) }}</td>
+                        <td>
+                          <span
+                            class="status-pill"
+                            [class.status-pill--valid]="doc.status === 'valid'"
+                            [class.status-pill--invalid]="doc.status === 'invalid'"
+                          >
+                            {{ formatStatusLabel(doc.status) }}
+                          </span>
+                        </td>
+                        <td dir="ltr" class="mono-cell">
+                          {{ doc.etaUuid ? (doc.etaUuid.slice(0, 14) + '…') : '—' }}
+                        </td>
+                        <td>
+                          @if (doc.errors.length > 0) {
+                            <span class="error-text">
+                              {{ doc.errors[0].code }}: {{ doc.errors[0].message }}
+                            </span>
+                          } @else {
+                            —
+                          }
+                        </td>
+                        <td dir="ltr">{{ formatDate(doc.updatedAtMs) }}</td>
+                        <td class="actions-cell">
+                          @if (doc.status !== 'valid' && canSubmitEta()) {
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              class="nowrap-btn"
+                              [disabled]="retryingId() === doc.internalId"
+                              [attr.data-testid]="'eta-retry-' + doc.internalId"
+                              (click)="retryDocument(doc, false)"
+                            >
+                              إعادة
+                            </button>
+                            <button
+                              mat-button
+                              type="button"
+                              class="nowrap-btn"
+                              [disabled]="retryingId() === doc.internalId"
+                              [attr.data-testid]="'eta-retry-refresh-' + doc.internalId"
+                              (click)="retryDocument(doc, true)"
+                            >
+                              تحديث توكن
+                            </button>
+                          } @else {
+                            —
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </mat-card>
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab label="إعدادات ETA والأجهزة">
+        <div class="tab-content">
+          <mat-card appearance="outlined" class="section-card">
+            <div class="form-grid">
+              <mat-slide-toggle
+                [(ngModel)]="enabled"
+                [disabled]="!canEditSettings()"
+                data-testid="eta-enabled-toggle"
+              >
+                تفعيل الإرسال التلقائي لـ ETA
+              </mat-slide-toggle>
+
+              <mat-form-field appearance="outline">
+                <mat-label>البيئة</mat-label>
+                <mat-select [(ngModel)]="environment" [disabled]="!canEditSettings()">
+                  <mat-option value="preprod">PreProd (تجريبي)</mat-option>
+                  <mat-option value="prod">Production (إنتاج)</mat-option>
+                </mat-select>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>الرقم الضريبي (9 أرقام)</mat-label>
+                <input
+                  matInput
+                  dir="ltr"
+                  [(ngModel)]="taxpayerRin"
+                  [disabled]="!canEditSettings()"
+                  data-testid="eta-rin-input"
+                />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>كود النشاط (Activity Code)</mat-label>
+                <input
+                  matInput
+                  dir="ltr"
+                  [(ngModel)]="activityCode"
+                  [disabled]="!canEditSettings()"
+                  data-testid="eta-activity-input"
+                />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>POS Client ID</mat-label>
+                <input
+                  matInput
+                  dir="ltr"
+                  [(ngModel)]="clientId"
+                  [disabled]="!canEditSettings()"
+                  data-testid="eta-client-id-input"
+                />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>Client Secret Ref (Secret Manager)</mat-label>
+                <input
+                  matInput
+                  dir="ltr"
+                  [(ngModel)]="clientSecretRef"
+                  [disabled]="!canEditSettings()"
+                  placeholder="projects/PROJECT/secrets/NAME/versions/1"
+                  data-testid="eta-client-secret-ref-input"
+                />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>مهلة الإرسال (ساعات)</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  dir="ltr"
+                  [(ngModel)]="submissionDeadlineHours"
+                  [disabled]="!canEditSettings()"
+                />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>تنبيه الأوفلاين (ساعات)</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  dir="ltr"
+                  [(ngModel)]="offlineWarningHours"
+                  [disabled]="!canEditSettings()"
+                />
+              </mat-form-field>
+            </div>
+
+            <div class="serials-header">
+              <h3>ربط أجهزة نقطة البيع (POS Serials)</h3>
+              @if (canEditSettings()) {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="nowrap-btn"
+                  data-testid="eta-add-pos-btn"
+                  (click)="addPosSerialRow()"
+                >
+                  إضافة جهاز
+                </button>
+              }
+            </div>
+
+            @for (row of posSerialRows(); track $index) {
+              <div class="serial-row">
+                <mat-form-field appearance="outline">
+                  <mat-label>معرف الجهاز (Device ID)</mat-label>
+                  <input matInput dir="ltr" [(ngModel)]="row.deviceId" [disabled]="!canEditSettings()" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>POS Serial</mat-label>
+                  <input matInput dir="ltr" [(ngModel)]="row.serialNo" [disabled]="!canEditSettings()" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Preshared Key Ref</mat-label>
+                  <input
+                    matInput
+                    dir="ltr"
+                    [(ngModel)]="row.presharedKeyRef"
+                    [disabled]="!canEditSettings()"
+                    placeholder="projects/PROJECT/secrets/PSK/versions/1"
+                  />
+                </mat-form-field>
+                @if (canEditSettings()) {
+                  <button
+                    mat-button
+                    type="button"
+                    class="nowrap-btn"
+                    (click)="removePosSerialRow($index)"
+                  >
+                    حذف
+                  </button>
+                }
+              </div>
+            }
+
+            @if (canEditSettings()) {
+              <div class="form-actions">
+                <button
+                  mat-flat-button
+                  type="button"
+                  class="nowrap-btn"
+                  [disabled]="savingSettings()"
+                  data-testid="eta-save-settings-btn"
+                  (click)="saveSettings()"
+                >
+                  حفظ الإعدادات
+                </button>
+              </div>
+            }
+          </mat-card>
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  }
+</section>

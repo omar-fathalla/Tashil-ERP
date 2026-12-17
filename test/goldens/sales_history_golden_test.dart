@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
 import 'package:tashil_erp/features/pos/presentation/pos_provider.dart';
@@ -158,6 +159,9 @@ void main() {
                     (_) => Stream<List<CommittedSaleReturn>>.value(
                       const <CommittedSaleReturn>[],
                     ),
+                  ),
+                  etaReceiptStatusProvider(activeSale.invoiceNo).overrideWith(
+                    (_) => Stream<EtaReceiptStatusRow?>.value(null),
                   ),
                 ],
                 child: const Scaffold(body: SaleDetailsPanel(sale: activeSale)),

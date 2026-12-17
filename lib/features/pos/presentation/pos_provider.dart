@@ -7,9 +7,11 @@ import 'package:tashil_erp/core/auth/member_session_provider.dart';
 import 'package:tashil_erp/core/auth/permissions.dart';
 import 'package:tashil_erp/core/auth/role.dart' show cairoBusinessDay;
 import 'package:tashil_erp/core/auth/roles_permissions_provider.dart';
+import 'package:tashil_erp/core/database/app_database.dart';
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/document_committer.dart';
 import 'package:tashil_erp/core/database/stock_reader.dart';
+import 'package:tashil_erp/core/eta/eta_qr_helper.dart';
 import 'package:tashil_erp/core/printing/printing_provider.dart';
 import 'package:tashil_erp/core/sync/sync_provider.dart';
 import 'package:tashil_erp/core/telemetry/telemetry_provider.dart';
@@ -413,3 +415,19 @@ final Provider<bool> canManageOffersProvider = Provider<bool>((ref) {
     permission: AppPermission.productsPriceChange,
   );
 });
+
+/// Watches the synced ETA e-Receipt status projection (`eta_receipt_status`)
+/// for a given invoice/return number when the `eta` module is enabled (`TAS2-42`).
+final StreamProviderFamily<EtaReceiptStatusRow?, String>
+etaReceiptStatusProvider = StreamProvider.autoDispose
+    .family<EtaReceiptStatusRow?, String>((ref, rawNumber) {
+      final enabledModules = ref.watch(enabledModulesProvider);
+      if (!enabledModules.contains(AppModule.eta)) {
+        return Stream<EtaReceiptStatusRow?>.value(null);
+      }
+      final db = ref.watch(appDatabaseProvider);
+      final internalId = sanitizeEtaInternalId(rawNumber, rawNumber);
+      return (db.select(
+        db.etaReceiptStatus,
+      )..where((t) => t.internalId.equals(internalId))).watchSingleOrNull();
+    });

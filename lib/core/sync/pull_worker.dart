@@ -731,6 +731,7 @@ class PullWorker {
       ),
       'stockAlerts' => _applyStockAlert(doc, fallbackBranchId: branchId),
       'partyBalances' => _applyPartyBalance(doc, deviceId: deviceId),
+      'etaDocuments' => _applyEtaDocument(doc, fallbackBranchId: branchId),
       _ => const _DocApplyOutcome(applied: false),
     };
   }
@@ -1495,6 +1496,58 @@ class PullWorker {
             resolved: Value(_readBool(d['resolved'])),
             resolvedAt: Value(resolvedAt),
             createdAt: doc.createdAtMs,
+            updatedAt: doc.updatedAtMs,
+          ),
+        );
+    return const _DocApplyOutcome(applied: true);
+  }
+
+  Future<_DocApplyOutcome> _applyEtaDocument(
+    PullDocument doc, {
+    required String fallbackBranchId,
+  }) async {
+    final existing = await (_db.select(
+      _db.etaReceiptStatus,
+    )..where((t) => t.internalId.equals(doc.id))).getSingleOrNull();
+    if (existing != null && doc.updatedAtMs < existing.updatedAt) {
+      return const _DocApplyOutcome(applied: false);
+    }
+
+    final d = doc.data;
+    final branchId = _readString(d['branchId'], fallback: fallbackBranchId);
+    final rawErrors = d['errors'];
+    String? errorSummary;
+    if (rawErrors is List && rawErrors.isNotEmpty) {
+      final first = rawErrors.first;
+      if (first is Map) {
+        final code = _readNullableString(first['code']);
+        final message = _readNullableString(first['message']);
+        if (code != null && message != null) {
+          errorSummary = '$code: $message';
+        } else {
+          errorSummary = message ?? code;
+        }
+      } else if (first is String && first.trim().isNotEmpty) {
+        errorSummary = first.trim();
+      }
+    }
+
+    await _db
+        .into(_db.etaReceiptStatus)
+        .insertOnConflictUpdate(
+          EtaReceiptStatusCompanion.insert(
+            internalId: doc.id,
+            branchId: branchId,
+            saleId: Value(_readNullableString(d['saleId'])),
+            saleReturnId: Value(_readNullableString(d['saleReturnId'])),
+            docType: Value(_readString(d['docType'], fallback: 'receipt')),
+            etaReceiptType: Value(
+              _readString(d['etaReceiptType'], fallback: 's'),
+            ),
+            status: Value(_readString(d['status'], fallback: 'queued')),
+            etaUuid: Value(_readNullableString(d['etaUuid'])),
+            qrUrl: Value(_readNullableString(d['qrUrl'])),
+            errorSummary: Value(errorSummary),
             updatedAt: doc.updatedAtMs,
           ),
         );

@@ -17,6 +17,7 @@ import { FIREBASE_GATEWAY } from '../../core/firebase/firebase-gateway';
 import {
   DailySummaryRecord,
   DeviceSummary,
+  EtaSettingsSummary,
   formatRoleLabel,
   ProductBranchPriceSummary,
   ProductSummary,
@@ -116,6 +117,7 @@ export class OverviewPageComponent {
   protected readonly stockLevels = signal<readonly StockLevelRecord[]>([]);
   protected readonly stockAlerts = signal<readonly StockAlertSummary[]>([]);
   protected readonly devices = signal<readonly DeviceSummary[]>([]);
+  protected readonly etaSettings = signal<EtaSettingsSummary | null>(null);
 
   protected readonly canViewSales = computed(() =>
     this.tenant.hasAnyPermission(['reports.view_sales']),
@@ -334,6 +336,26 @@ export class OverviewPageComponent {
     this.devicesError() ? 0 : this.deviceHealthRows().filter((row) => row.isStale).length,
   );
 
+  /**
+   * Active devices approaching the configured ETA submission deadline
+   * (`offlineWarningHours`, default 18h before `submissionDeadlineHours` 24h,
+   * `docs/eta.md` §3.5 & `TAS2-42`).
+   */
+  protected readonly etaAtRiskDevicesCount = computed(() => {
+    const cfg = this.etaSettings();
+    if (!cfg || !cfg.enabled || this.devicesError()) {
+      return 0;
+    }
+    const warnMs = Math.max(1, cfg.offlineWarningHours) * 60 * 60 * 1000;
+    const nowMs = this.asOfMs();
+    return this.deviceHealthRows().filter((row) => {
+      if (row.device.status !== 'active') return false;
+      const lastMs = row.device.lastPushAtMs;
+      if (lastMs == null) return false;
+      return nowMs - lastMs >= warnMs;
+    }).length;
+  });
+
   constructor() {
     effect(() => {
       const companyId = this.tenant.selectedCompanyId();
@@ -345,6 +367,7 @@ export class OverviewPageComponent {
           this.stockLevels.set([]);
           this.stockAlerts.set([]);
           this.devices.set([]);
+          this.etaSettings.set(null);
           this.salesError.set(null);
           this.stockError.set(null);
           this.devicesError.set(null);
@@ -479,11 +502,25 @@ export class OverviewPageComponent {
       }
     };
 
+    const loadEtaSection = async (): Promise<void> => {
+      if (!this.hasModule('eta')) {
+        this.etaSettings.set(null);
+        return;
+      }
+      try {
+        const cfg = await this.gateway.getEtaSettings(companyId);
+        this.etaSettings.set(cfg);
+      } catch {
+        this.etaSettings.set(null);
+      }
+    };
+
     try {
       await Promise.all([
         loadSalesSection(),
         loadStockSection(),
         loadDevicesSection(),
+        loadEtaSection(),
       ]);
     } finally {
       this.loadingDashboard.set(false);

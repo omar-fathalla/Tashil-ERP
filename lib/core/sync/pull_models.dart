@@ -176,6 +176,12 @@ const List<PullCollectionSpec> kPullCollectionSpecs = <PullCollectionSpec>[
     queryMode: PullQueryMode.companyCollection,
     isProjection: true,
   ),
+  PullCollectionSpec(
+    collection: 'etaDocuments',
+    requiredModule: AppModule.eta,
+    queryMode: PullQueryMode.branchScopedCollection,
+    isProjection: true,
+  ),
 ];
 
 /// Normalized document returned by [SyncPullSource].
