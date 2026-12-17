@@ -36,14 +36,20 @@ abstract interface class ServerAccountEntriesFetcher {
     required String companyId,
     required PartyKind kind,
     required String partyId,
-    required String fromBusinessDay,
+    String? fromBusinessDay,
     String? branchId,
   });
 }
 
 /// Firestore implementation reading `companies/{companyId}/accountEntries`
-/// bounded to `businessDay >= fromBusinessDay` and paginated via
-/// `startAfterDocument` until exhausted or [maxPages] is reached.
+/// paginated via `startAfterDocument` until exhausted or [maxPages] is reached.
+///
+/// - For company-wide statements (`branchId == null`), bounds the query to
+///   `businessDay >= fromBusinessDay` (opening balance is reconciled from
+///   `partyBalances`).
+/// - For branch-scoped statements (`branchId != null`), omits the lower bound
+///   (`fromBusinessDay == null`) so pre-period cloud entries for that branch
+///   are included in the branch opening balance.
 ///
 /// Fails gracefully to `null` whenever offline, when `credit` module is
 /// disabled, or when Security Rules deny the read so offline statements always
@@ -60,12 +66,13 @@ class FirestoreAccountEntriesFetcher implements ServerAccountEntriesFetcher {
     required String companyId,
     required PartyKind kind,
     required String partyId,
-    required String fromBusinessDay,
+    String? fromBusinessDay,
     String? branchId,
   }) async {
     if (companyId.trim().isEmpty || partyId.trim().isEmpty) return null;
     final cleanBranchId = branchId?.trim();
     final scopedToBranch = cleanBranchId != null && cleanBranchId.isNotEmpty;
+    final cleanFromDay = fromBusinessDay?.trim();
     try {
       var baseQuery = firestore
           .collection('companies')
@@ -76,10 +83,13 @@ class FirestoreAccountEntriesFetcher implements ServerAccountEntriesFetcher {
       if (scopedToBranch) {
         baseQuery = baseQuery.where('branchId', isEqualTo: cleanBranchId);
       }
-      baseQuery = baseQuery
-          .where('businessDay', isGreaterThanOrEqualTo: fromBusinessDay)
-          .orderBy('businessDay')
-          .orderBy('occurredAt');
+      if (cleanFromDay != null && cleanFromDay.isNotEmpty) {
+        baseQuery = baseQuery.where(
+          'businessDay',
+          isGreaterThanOrEqualTo: cleanFromDay,
+        );
+      }
+      baseQuery = baseQuery.orderBy('businessDay').orderBy('occurredAt');
 
       final out = <AccountStatementEntry>[];
       fs.QueryDocumentSnapshot<Map<String, dynamic>>? lastDoc;
@@ -244,11 +254,16 @@ class AccountStatementService {
     if (serverFetcher != null &&
         companyId != null &&
         companyId.trim().isNotEmpty) {
+      // For company-wide statements, bound cloud query to `>= startDay` since
+      // opening balance reconciles against company-wide `effectiveBalance`.
+      // For branch-scoped statements, fetch all branch entries (no lower
+      // bound, paginated) so pre-period cloud history on this branch is
+      // reflected accurately in the branch opening balance.
       final cloudResult = await serverFetcher!.fetchPartyEntries(
         companyId: companyId.trim(),
         kind: kind,
         partyId: partyId,
-        fromBusinessDay: startDay,
+        fromBusinessDay: isBranchScoped ? null : startDay,
         branchId: isBranchScoped ? cleanBranchId : null,
       );
       if (cloudResult != null) {

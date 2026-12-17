@@ -67,16 +67,18 @@ class _FakeServerEntriesFetcher implements ServerAccountEntriesFetcher {
     required String companyId,
     required PartyKind kind,
     required String partyId,
-    required String fromBusinessDay,
+    String? fromBusinessDay,
     String? branchId,
   }) async {
     callCount++;
     lastFromBusinessDay = fromBusinessDay;
     lastBranchId = branchId;
     if (_entries == null) return null;
-    final filtered = _entries
-        .where((e) => e.businessDay.compareTo(fromBusinessDay) >= 0)
-        .toList(growable: false);
+    final filtered = fromBusinessDay == null
+        ? _entries
+        : _entries
+              .where((e) => e.businessDay.compareTo(fromBusinessDay) >= 0)
+              .toList(growable: false);
     return ServerAccountEntriesResult(
       entries: filtered,
       isTruncated: isTruncated,
@@ -867,10 +869,24 @@ void main() {
         expect(companyStmt.rows[1].entry.entryId, 'SALE_BRANCH2_001');
 
         // 2. Branch-scoped statement (branchId: _branchId):
-        // Excludes Branch 2 entry AND does NOT fold Branch 2's 15000 into
-        // openingBalance!
+        // Queries Branch 1 cloud entries WITHOUT a lower date bound so a
+        // same-branch pre-period cloud entry (2026-11-10, 8000) is included
+        // in the branch opening balance, while Branch 2's 15000 is excluded
+        // and NOT folded into openingBalance!
         final branchOnlyCloud = _FakeServerEntriesFetcher(
           <AccountStatementEntry>[
+            const AccountStatementEntry(
+              entryId: 'SALE_BRANCH1_PRIOR',
+              sourceType: StatementSourceType.sale,
+              sourceId: 'BRANCH1_PRIOR',
+              referenceNo: 'INV-B1-001',
+              descriptionAr: 'فاتورة بيع آجل',
+              occurredAtMs: _nowMs - 36 * 86400000,
+              businessDay: '20261110',
+              debit: 8000,
+              credit: 0,
+              isFromCloud: true,
+            ),
             const AccountStatementEntry(
               entryId: 'SALE_01J0000000SA7E000000000020',
               sourceType: StatementSourceType.sale,
@@ -899,12 +915,14 @@ void main() {
           branchId: _branchId,
         );
         expect(branchOnlyCloud.lastBranchId, _branchId);
+        expect(branchOnlyCloud.lastFromBusinessDay, isNull);
         expect(branchStmt.isBranchScoped, isTrue);
-        expect(branchStmt.openingBalance, 0);
+        expect(branchStmt.openingBalance, 8000);
         expect(branchStmt.totalDebit, 20000);
-        expect(branchStmt.closingBalance, 20000);
+        expect(branchStmt.closingBalance, 28000);
         expect(branchStmt.currentEffectiveBalance, 50000);
         expect(branchStmt.rows, hasLength(1));
+        expect(branchStmt.rows.first.runningBalance, 28000);
 
         // 3. Truncated cloud history sets isHistoryIncomplete and refuses to
         // fold missing recent entries into openingBalance.

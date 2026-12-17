@@ -907,8 +907,9 @@ class _AccountStatementScreenState
                       borderRadius: BorderRadius.circular(TashilRadius.small),
                     ),
                     child: Text(
-                      'سجل الحركات السحابي غير مكتمل لهذه الفترة. '
-                      'اختر فترة أقصر لعرض جميع الحركات بدقة.',
+                      'سجل الحركات السحابي غير مكتمل لهذه الفترة؛ قد لا يكون '
+                      'رصيد أول المدة دقيقاً. اختر فترة أقصر لعرض جميع الحركات '
+                      'بدقة.',
                       style: text.bodySmall?.copyWith(
                         color: sem.onWarningContainer,
                       ),
