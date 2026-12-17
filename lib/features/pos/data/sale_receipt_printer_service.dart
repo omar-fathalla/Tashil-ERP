@@ -122,6 +122,7 @@ class SaleReceiptPrinterService {
       company: company,
       cashierName: cashierName,
       isCopy: isCopy,
+      etaStatus: etaRow?.status,
       etaUuid: etaRow?.etaUuid,
       etaQrUrl: etaRow?.qrUrl,
     );
@@ -289,6 +290,7 @@ class SaleReceiptPrinterService {
       company: company,
       cashierName: cashierName,
       isCopy: isCopy,
+      etaStatus: etaRow?.status,
       etaUuid: etaRow?.etaUuid,
       etaQrUrl: etaRow?.qrUrl,
     );
@@ -381,9 +383,13 @@ class SaleReceiptPrinterService {
   }) async {
     try {
       final internalId = sanitizeEtaInternalId(rawNumber, fallbackDocId);
-      return await (db.select(
+      final row = await (db.select(
         db.etaReceiptStatus,
       )..where((t) => t.internalId.equals(internalId))).getSingleOrNull();
+      if (row == null || !isPrintableEtaStatus(row.status)) {
+        return null;
+      }
+      return row;
     } on Object {
       return null;
     }

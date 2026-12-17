@@ -135,17 +135,19 @@
                         </td>
                         <td dir="ltr">{{ formatDate(doc.updatedAtMs) }}</td>
                         <td class="actions-cell">
-                          @if (doc.status !== 'valid' && canSubmitEta()) {
-                            <button
-                              mat-stroked-button
-                              type="button"
-                              class="nowrap-btn"
-                              [disabled]="retryingId() === doc.internalId"
-                              [attr.data-testid]="'eta-retry-' + doc.internalId"
-                              (click)="retryDocument(doc, false)"
-                            >
-                              إعادة
-                            </button>
+                          @if (doc.status === 'invalid' && canSubmitEta()) {
+                            @if (!isDeadlineExceeded(doc)) {
+                              <button
+                                mat-stroked-button
+                                type="button"
+                                class="nowrap-btn"
+                                [disabled]="retryingId() === doc.internalId"
+                                [attr.data-testid]="'eta-retry-' + doc.internalId"
+                                (click)="retryDocument(doc, false)"
+                              >
+                                إعادة
+                              </button>
+                            }
                             <button
                               mat-button
                               type="button"

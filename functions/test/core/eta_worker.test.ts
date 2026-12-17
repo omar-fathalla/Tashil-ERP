@@ -954,4 +954,517 @@ describe("ETA Auth, Client & Worker Core (TAS2-42)", () => {
     ).rejects.toThrow(/Invalid retryEtaDocument payload/);
     expect(FieldValue.serverTimestamp()).toBeDefined();
   });
+
+  it("stops device chain at head-of-line backoff so higher deviceSeq never jumps ahead (Finding 1)", async () => {
+    const { db, companyId, branchId, deviceId, auth } =
+      await seedCompanyAndAdmin();
+
+    await upsertEtaSettingsCore(db, auth, {
+      companyId,
+      enabled: true,
+      environment: "preprod",
+      taxpayerRin: "123456789",
+      activityCode: "4711",
+      clientId: "eta-client-1",
+      clientSecretRef: VALID_CLIENT_SECRET_REF,
+      posSerials: {
+        [deviceId]: {
+          serialNo: "V3-SUNMI-01",
+          osVersion: "Android 13",
+          modelFramework: "1",
+          presharedKeyRef: VALID_PSK_REF,
+        },
+      },
+    });
+
+    const baseMs = Date.UTC(2026, 11, 17, 10, 0, 0);
+    const makeSale = (seq: number) => ({
+      id: nextUlid(),
+      companyId,
+      branchId,
+      deviceId,
+      deviceSeq: seq,
+      invoiceNo: `INV-CHAIN-${seq}`,
+      deviceTimeMs: baseMs + seq * 1000,
+      discount: 0,
+      total: 11400,
+      payments: [{ method: "cash", amount: 11400 }],
+      items: [
+        {
+          lineNo: 1,
+          productId: "p1",
+          productName: "Coffee",
+          quantityMilli: 1000,
+          unitPrice: 10000,
+          lineDiscount: 0,
+          lineTax: 1400,
+          lineTotal: 11400,
+          vatRateBp: 1400,
+          etaItemType: "EGS",
+          etaItemCode: "EG-123456789-COFFEE",
+          etaUnitCode: "EA",
+        },
+      ],
+    });
+
+    const s1 = makeSale(1);
+    const s2 = makeSale(2);
+    await db.doc(`companies/${companyId}/sales/${s1.id}`).set(s1);
+    await db.doc(`companies/${companyId}/sales/${s2.id}`).set(s2);
+    await enqueueEtaDocumentForSale(db, {
+      companyId,
+      collection: "sales",
+      docId: s1.id,
+      data: s1,
+    });
+    await enqueueEtaDocumentForSale(db, {
+      companyId,
+      collection: "sales",
+      docId: s2.id,
+      data: s2,
+    });
+
+    let clock = baseMs + 10_000;
+    const transport = new MockEtaTransport();
+    const secretLoader = createFakeSecretLoader();
+    const authClient = new EtaAuthClient(secretLoader, transport, () => clock);
+    const apiClient = new EtaReceiptApiClient(transport);
+
+    // Run 1: seq 1 hits 503 -> nextRetryAt = clock + 60s.
+    transport.queue(() => ({
+      status: 200,
+      body: JSON.stringify({ access_token: "tok-1", expires_in: 3600 }),
+    }));
+    transport.queue(() => ({ status: 503, body: "busy" }));
+
+    const run1 = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => clock },
+    });
+    expect(run1.retriedLater).toBe(1);
+    expect(run1.submitted).toBe(0);
+
+    // Run 2 at clock + 30s (before seq 1 nextRetryAt): MUST submit 0 docs so seq 2 never jumps ahead!
+    clock += 30_000;
+    const run2 = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => clock },
+    });
+    expect(run2.submitted).toBe(0);
+    expect(transport.requests).toHaveLength(2); // No HTTP calls at all!
+
+    // Run 3 at clock + 35s (after seq 1 nextRetryAt): submits seq 1 then seq 2 chained cleanly.
+    clock += 35_000;
+    const seen: Array<{ receiptNumber: string; uuid: string; previousUUID: string }> = [];
+    for (let i = 0; i < 2; i++) {
+      transport.queue((req) => {
+        const parsed = JSON.parse(req.body!) as {
+          receipts: Array<{ header: { receiptNumber: string; uuid: string; previousUUID: string } }>;
+        };
+        const h = parsed.receipts[0]!.header;
+        seen.push(h);
+        return {
+          status: 202,
+          body: JSON.stringify({
+            submissionId: `sub-${i + 1}`,
+            acceptedDocuments: [
+              { uuid: h.uuid, receiptNumber: h.receiptNumber, longId: `L-${i + 1}` },
+            ],
+            rejectedDocuments: [],
+          }),
+        };
+      });
+    }
+
+    const run3 = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => clock },
+    });
+    expect(run3.submitted).toBe(2);
+    expect(seen.map((s) => s.receiptNumber)).toEqual(["INV-CHAIN-1", "INV-CHAIN-2"]);
+    expect(seen[0]!.previousUUID).toBe("");
+    expect(seen[1]!.previousUUID).toBe(seen[0]!.uuid);
+  });
+
+  it("processes >100 queued offline receipts strictly in deviceSeq ASC order across batches (Finding 2)", async () => {
+    const { db, companyId, branchId, deviceId, auth } =
+      await seedCompanyAndAdmin();
+
+    await upsertEtaSettingsCore(db, auth, {
+      companyId,
+      enabled: true,
+      environment: "preprod",
+      taxpayerRin: "123456789",
+      activityCode: "4711",
+      clientId: "eta-client-1",
+      clientSecretRef: VALID_CLIENT_SECRET_REF,
+      posSerials: {
+        [deviceId]: {
+          serialNo: "V3-SUNMI-01",
+          osVersion: "Android 13",
+          modelFramework: "1",
+          presharedKeyRef: VALID_PSK_REF,
+        },
+      },
+    });
+
+    const baseMs = Date.UTC(2026, 11, 17, 10, 0, 0);
+    // Write 105 queued receipts in reverse seq order (105..1) to verify
+    // Firestore `orderBy("deviceSeq", "asc")` processes 1..100 first, then 101..105.
+    const batch = db.batch();
+    for (let seq = 105; seq >= 1; seq--) {
+      const saleId = nextUlid();
+      const internalId = `INV-BULK-${String(seq).padStart(4, "0")}`;
+      const issuedAtMs = baseMs + seq * 1000;
+      batch.set(db.doc(`companies/${companyId}/sales/${saleId}`), {
+        id: saleId,
+        companyId,
+        branchId,
+        deviceId,
+        deviceSeq: seq,
+        invoiceNo: internalId,
+        deviceTimeMs: issuedAtMs,
+        discount: 0,
+        total: 11400,
+        payments: [{ method: "cash", amount: 11400 }],
+        items: [
+          {
+            lineNo: 1,
+            productId: "p1",
+            productName: "Coffee",
+            quantityMilli: 1000,
+            unitPrice: 10000,
+            lineDiscount: 0,
+            lineTax: 1400,
+            lineTotal: 11400,
+            vatRateBp: 1400,
+            etaItemType: "EGS",
+            etaItemCode: "EG-123456789-COFFEE",
+            etaUnitCode: "EA",
+          },
+        ],
+      });
+      batch.set(db.doc(`companies/${companyId}/etaDocuments/${internalId}`), {
+        id: internalId,
+        internalId,
+        companyId,
+        branchId,
+        deviceId,
+        deviceSeq: seq,
+        saleId,
+        saleReturnId: null,
+        sourceCollection: "sales",
+        sourceDocId: saleId,
+        receiptNumber: internalId,
+        docType: "receipt",
+        etaReceiptType: "s",
+        dateTimeIssuedUtc: new Date(issuedAtMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
+        issuedAtMs,
+        previousUuid: "",
+        originalEtaUuid: null,
+        etaUuid: null,
+        qrUrl: null,
+        status: "queued",
+        errors: [],
+        attempts: 0,
+        nextRetryAt: null,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+
+    const nowMs = baseMs + 200_000;
+    const submittedOrder: Array<{ receiptNumber: string; uuid: string; previousUUID: string }> = [];
+    const transport: EtaHttpTransport = {
+      async request(params) {
+        if (params.url.includes("/connect/token")) {
+          return {
+            status: 200,
+            body: JSON.stringify({ access_token: "tok-bulk", expires_in: 3600 }),
+          };
+        }
+        const parsed = JSON.parse(params.body!) as {
+          receipts: Array<{ header: { receiptNumber: string; uuid: string; previousUUID: string } }>;
+        };
+        const h = parsed.receipts[0]!.header;
+        submittedOrder.push(h);
+        return {
+          status: 202,
+          body: JSON.stringify({
+            submissionId: `sub-${h.receiptNumber}`,
+            acceptedDocuments: [
+              { uuid: h.uuid, receiptNumber: h.receiptNumber, longId: `L-${h.receiptNumber}` },
+            ],
+            rejectedDocuments: [],
+          }),
+        };
+      },
+    };
+    const secretLoader = createFakeSecretLoader();
+    const authClient = new EtaAuthClient(secretLoader, transport, () => nowMs);
+    const apiClient = new EtaReceiptApiClient(transport);
+
+    const run1 = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => nowMs },
+    });
+    expect(run1.submitted).toBe(100);
+    expect(submittedOrder[0]!.receiptNumber).toBe("INV-BULK-0001");
+    expect(submittedOrder[99]!.receiptNumber).toBe("INV-BULK-0100");
+
+    const run2 = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => nowMs + 1000 },
+    });
+    expect(run2.submitted).toBe(5);
+    expect(submittedOrder).toHaveLength(105);
+    expect(submittedOrder[100]!.receiptNumber).toBe("INV-BULK-0101");
+    expect(submittedOrder[100]!.previousUUID).toBe(submittedOrder[99]!.uuid);
+    expect(submittedOrder[104]!.receiptNumber).toBe("INV-BULK-0105");
+    for (let i = 1; i < submittedOrder.length; i++) {
+      expect(submittedOrder[i]!.previousUUID).toBe(submittedOrder[i - 1]!.uuid);
+    }
+  });
+
+  it("enforces per-device lease, recovers orphaned submitting docs (200 & 404), and blocks retry on in-flight docs (Findings 3 & 4)", async () => {
+    const { db, companyId, branchId, deviceId, auth } =
+      await seedCompanyAndAdmin();
+
+    await upsertEtaSettingsCore(db, auth, {
+      companyId,
+      enabled: true,
+      environment: "preprod",
+      taxpayerRin: "123456789",
+      activityCode: "4711",
+      clientId: "eta-client-1",
+      clientSecretRef: VALID_CLIENT_SECRET_REF,
+      posSerials: {
+        [deviceId]: {
+          serialNo: "V3-SUNMI-01",
+          osVersion: "Android 13",
+          modelFramework: "1",
+          presharedKeyRef: VALID_PSK_REF,
+        },
+      },
+    });
+
+    const baseMs = Date.UTC(2026, 11, 17, 10, 0, 0);
+    const orphanUuid = "b".repeat(64);
+    const s1Id = nextUlid();
+    const s2Id = nextUlid();
+    const makeSaleDoc = (id: string, seq: number, inv: string) => ({
+      id,
+      companyId,
+      branchId,
+      deviceId,
+      deviceSeq: seq,
+      invoiceNo: inv,
+      deviceTimeMs: baseMs + seq * 1000,
+      discount: 0,
+      total: 11400,
+      payments: [{ method: "cash", amount: 11400 }],
+      items: [
+        {
+          lineNo: 1,
+          productId: "p1",
+          productName: "Coffee",
+          quantityMilli: 1000,
+          unitPrice: 10000,
+          lineDiscount: 0,
+          lineTax: 1400,
+          lineTotal: 11400,
+          vatRateBp: 1400,
+          etaItemType: "EGS",
+          etaItemCode: "EG-123456789-COFFEE",
+          etaUnitCode: "EA",
+        },
+      ],
+    });
+    await db.doc(`companies/${companyId}/sales/${s1Id}`).set(makeSaleDoc(s1Id, 1, "INV-ORPHAN-1"));
+    await db.doc(`companies/${companyId}/sales/${s2Id}`).set(makeSaleDoc(s2Id, 2, "INV-ORPHAN-2"));
+
+    // Seed seq 1 stuck in `submitting` from 10 minutes ago, and seq 2 `queued`.
+    await db.doc(`companies/${companyId}/etaDocuments/INV-ORPHAN-1`).set({
+      id: "INV-ORPHAN-1",
+      internalId: "INV-ORPHAN-1",
+      companyId,
+      branchId,
+      deviceId,
+      deviceSeq: 1,
+      sourceCollection: "sales",
+      sourceDocId: s1Id,
+      receiptNumber: "INV-ORPHAN-1",
+      docType: "receipt",
+      etaReceiptType: "s",
+      dateTimeIssuedUtc: "2026-12-17T10:00:01Z",
+      issuedAtMs: baseMs + 1000,
+      etaUuid: orphanUuid,
+      qrUrl: "https://preprod.invoicing.eta.gov.eg/receipts/search/bbb",
+      status: "submitting",
+      submittingAtMs: baseMs + 1000,
+      errors: [],
+      attempts: 1,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await enqueueEtaDocumentForSale(db, {
+      companyId,
+      collection: "sales",
+      docId: s2Id,
+      data: makeSaleDoc(s2Id, 2, "INV-ORPHAN-2"),
+    });
+
+    // Finding 4: retryEtaDocumentCore MUST reject `submitting` (and `submitted`) with failed-precondition,
+    // and treat `queued` as a no-op without mutating.
+    await expect(
+      retryEtaDocumentCore(db, auth, { companyId, internalId: "INV-ORPHAN-1" })
+    ).rejects.toMatchObject({ code: "failed-precondition" });
+
+    const queuedNoop = await retryEtaDocumentCore(db, auth, {
+      companyId,
+      internalId: "INV-ORPHAN-2",
+    });
+    expect(queuedNoop.status).toBe("queued");
+
+    // Finding 3a: Active per-device lease skips device cleanly.
+    const nowMs = baseMs + 10 * 60 * 1000;
+    await db.doc(`companies/${companyId}/eta/settings`).set(
+      {
+        posSerials: {
+          [deviceId]: {
+            leaseUntilMs: nowMs + 60_000,
+            leaseOwner: "other_worker",
+          },
+        },
+      },
+      { merge: true }
+    );
+    const transport = new MockEtaTransport();
+    const secretLoader = createFakeSecretLoader();
+    const authClient = new EtaAuthClient(secretLoader, transport, () => nowMs);
+    const apiClient = new EtaReceiptApiClient(transport);
+
+    const lockedRun = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => nowMs },
+    });
+    expect(lockedRun.skippedLockedDevices).toBe(1);
+    expect(lockedRun.submitted).toBe(0);
+    expect(transport.requests).toHaveLength(0);
+
+    // Clear lease -> Finding 3b: stale `submitting` seq 1 recovers via GET /receipts/{uuid}/details (200 Valid),
+    // advances lastSubmittedUuid = orphanUuid, and chains seq 2 from orphanUuid!
+    await db.doc(`companies/${companyId}/eta/settings`).set(
+      { posSerials: { [deviceId]: { leaseUntilMs: 0, leaseOwner: "" } } },
+      { merge: true }
+    );
+    transport.queue(() => ({
+      status: 200,
+      body: JSON.stringify({ access_token: "tok-rec", expires_in: 3600 }),
+    }));
+    transport.queue((req) => {
+      expect(req.url).toContain(`/api/v1/receipts/${orphanUuid}/details`);
+      return {
+        status: 200,
+        body: JSON.stringify({
+          receipt: { uuid: orphanUuid, status: "Valid", longId: "LONG-ORPHAN-1", errors: [] },
+        }),
+      };
+    });
+    let seq2PrevUuid = "";
+    transport.queue((req) => {
+      const parsed = JSON.parse(req.body!) as {
+        receipts: Array<{ header: { uuid: string; receiptNumber: string; previousUUID: string } }>;
+      };
+      const h = parsed.receipts[0]!.header;
+      seq2PrevUuid = h.previousUUID;
+      return {
+        status: 202,
+        body: JSON.stringify({
+          submissionId: "sub-seq2",
+          acceptedDocuments: [{ uuid: h.uuid, receiptNumber: h.receiptNumber }],
+          rejectedDocuments: [],
+        }),
+      };
+    });
+
+    const recoveredRun = await processEtaQueueForCompany(db, companyId, {
+      deps: { secretLoader, transport, authClient, apiClient, now: () => nowMs },
+    });
+    expect(recoveredRun.recovered).toBe(1);
+    expect(recoveredRun.validated).toBe(1);
+    expect(recoveredRun.submitted).toBe(1);
+    expect(seq2PrevUuid).toBe(orphanUuid);
+
+    // Finding 4: `submitted` doc (seq 2) ALSO rejects retryEtaDocumentCore with failed-precondition.
+    await expect(
+      retryEtaDocumentCore(db, auth, { companyId, internalId: "INV-ORPHAN-2" })
+    ).rejects.toMatchObject({ code: "failed-precondition" });
+
+    // Finding 3c: Orphaned `submitting` doc returning 404 from ETA is re-queued and submitted cleanly.
+    const s3Id = nextUlid();
+    await db.doc(`companies/${companyId}/sales/${s3Id}`).set(makeSaleDoc(s3Id, 3, "INV-ORPHAN-3"));
+    await db.doc(`companies/${companyId}/etaDocuments/INV-ORPHAN-3`).set({
+      id: "INV-ORPHAN-3",
+      internalId: "INV-ORPHAN-3",
+      companyId,
+      branchId,
+      deviceId,
+      deviceSeq: 3,
+      sourceCollection: "sales",
+      sourceDocId: s3Id,
+      receiptNumber: "INV-ORPHAN-3",
+      docType: "receipt",
+      etaReceiptType: "s",
+      dateTimeIssuedUtc: "2026-12-17T10:00:03Z",
+      issuedAtMs: baseMs + 3000,
+      etaUuid: "c".repeat(64),
+      status: "submitting",
+      submittingAtMs: baseMs + 3000,
+      errors: [],
+      attempts: 1,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    // Step 1 polls `sub-seq2` (still `submitted`), then Step 2a looks up seq 3 -> 404 -> re-queues & submits!
+    transport.queue((req) => {
+      expect(req.url).toContain("/api/v1/receiptsubmissions/sub-seq2/details");
+      return {
+        status: 200,
+        body: JSON.stringify({ submissionId: "sub-seq2", status: "InProgress", receipts: [] }),
+      };
+    });
+    transport.queue((req) => {
+      expect(req.url).toContain("/api/v1/receipts/");
+      return { status: 404, body: "not found" };
+    });
+    transport.queue((req) => {
+      const parsed = JSON.parse(req.body!) as {
+        receipts: Array<{ header: { uuid: string; receiptNumber: string } }>;
+      };
+      const h = parsed.receipts[0]!.header;
+      return {
+        status: 202,
+        body: JSON.stringify({
+          submissionId: "sub-seq3",
+          acceptedDocuments: [
+            { uuid: h.uuid, receiptNumber: h.receiptNumber, longId: "LONG-3" },
+          ],
+          rejectedDocuments: [],
+        }),
+      };
+    });
+
+    const requeueRun = await processEtaQueueForCompany(db, companyId, {
+      deps: {
+        secretLoader,
+        transport,
+        authClient,
+        apiClient,
+        now: () => nowMs + 1000,
+      },
+      onlyInternalId: undefined,
+    });
+    expect(requeueRun.recovered).toBe(1);
+    expect(requeueRun.submitted).toBe(1);
+
+    // Lease was released cleanly in finally.
+    const settingsAfter = (
+      await db.doc(`companies/${companyId}/eta/settings`).get()
+    ).data()!;
+    expect(settingsAfter.posSerials[deviceId].leaseUntilMs).toBe(0);
+  });
 });

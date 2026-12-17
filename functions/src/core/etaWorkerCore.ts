@@ -33,6 +33,12 @@ const SAFE_DOC_ID_REGEX = /^[A-Za-z0-9_-]+$/;
 /** Exponential backoff schedule (in minutes) for transient ETA submission failures. */
 const RETRY_BACKOFF_MINUTES = [1, 5, 15, 30, 60] as const;
 
+/** Per-device transactional lease TTL (4 minutes) to prevent concurrent runs. */
+const DEVICE_LEASE_TTL_MS = 4 * 60 * 1000;
+
+/** Age threshold (5 minutes) after which a `submitting` doc is treated as orphaned. */
+const DEFAULT_STALE_SUBMITTING_MS = 5 * 60 * 1000;
+
 export interface EtaPosSerialSettings {
   readonly serialNo: string;
   readonly osVersion: string;
@@ -40,6 +46,8 @@ export interface EtaPosSerialSettings {
   readonly presharedKeyRef: string;
   readonly lastSubmittedUuid: string;
   readonly lastSubmittedSeq: number;
+  readonly leaseUntilMs?: number;
+  readonly leaseOwner?: string;
 }
 
 export interface EtaCompanySettings {
@@ -126,6 +134,7 @@ export interface EtaWorkerDeps {
   readonly authClient?: EtaAuthClient;
   readonly apiClient?: EtaReceiptApiClient;
   readonly now?: () => number;
+  readonly staleSubmittingMs?: number;
 }
 
 /**
@@ -181,6 +190,8 @@ function parseEtaSettingsDoc(
       presharedKeyRef: asNonEmptyString(obj.presharedKeyRef),
       lastSubmittedUuid: asNonEmptyString(obj.lastSubmittedUuid),
       lastSubmittedSeq: asInt(obj.lastSubmittedSeq, 0),
+      leaseUntilMs: asInt(obj.leaseUntilMs, 0),
+      leaseOwner: asNonEmptyString(obj.leaseOwner),
     };
   }
 
@@ -364,6 +375,80 @@ export interface ProcessEtaCompanySummary {
   readonly invalid: number;
   readonly expired: number;
   readonly retriedLater: number;
+  readonly recovered: number;
+  readonly skippedLockedDevices: number;
+}
+
+async function acquireDeviceLease(
+  db: Firestore,
+  companyId: string,
+  deviceId: string,
+  nowMs: number,
+  leaseOwner: string
+): Promise<{ acquired: boolean; posCfg?: EtaPosSerialSettings }> {
+  const settingsRef = db.doc(`companies/${companyId}/eta/settings`);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(settingsRef);
+    const parsed = parseEtaSettingsDoc(
+      snap.exists ? (snap.data() as Record<string, unknown>) : undefined
+    );
+    if (!parsed || !parsed.enabled) {
+      return { acquired: false };
+    }
+    const posCfg = parsed.posSerials[deviceId];
+    if (!posCfg || !posCfg.serialNo || !posCfg.presharedKeyRef) {
+      return { acquired: false };
+    }
+    const existingUntil = posCfg.leaseUntilMs ?? 0;
+    const existingOwner = posCfg.leaseOwner ?? "";
+    if (existingUntil > nowMs && existingOwner !== leaseOwner) {
+      return { acquired: false };
+    }
+    tx.set(
+      settingsRef,
+      {
+        posSerials: {
+          [deviceId]: {
+            leaseUntilMs: nowMs + DEVICE_LEASE_TTL_MS,
+            leaseOwner,
+          },
+        },
+      },
+      { merge: true }
+    );
+    return { acquired: true, posCfg };
+  });
+}
+
+async function releaseDeviceLease(
+  db: Firestore,
+  companyId: string,
+  deviceId: string,
+  leaseOwner: string
+): Promise<void> {
+  const settingsRef = db.doc(`companies/${companyId}/eta/settings`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(settingsRef);
+    const parsed = parseEtaSettingsDoc(
+      snap.exists ? (snap.data() as Record<string, unknown>) : undefined
+    );
+    const posCfg = parsed?.posSerials[deviceId];
+    if (!posCfg || posCfg.leaseOwner !== leaseOwner) {
+      return;
+    }
+    tx.set(
+      settingsRef,
+      {
+        posSerials: {
+          [deviceId]: {
+            leaseUntilMs: 0,
+            leaseOwner: "",
+          },
+        },
+      },
+      { merge: true }
+    );
+  });
 }
 
 function nextBackoffMs(attempts: number): number {
@@ -429,24 +514,47 @@ export async function processEtaQueueForCompany(
     options?.deps?.authClient ?? new EtaAuthClient(secretLoader, transport, nowFn);
   const apiClient = options?.deps?.apiClient ?? new EtaReceiptApiClient(transport);
 
+  const staleSubmittingMs =
+    options?.deps?.staleSubmittingMs ?? DEFAULT_STALE_SUBMITTING_MS;
+
   let submitted = 0;
   let validated = 0;
   let invalid = 0;
   let expired = 0;
   let retriedLater = 0;
+  let recovered = 0;
+  let skippedLockedDevices = 0;
 
   const [companySnap, settingsSnap] = await Promise.all([
     db.doc(`companies/${companyId}`).get(),
     db.doc(`companies/${companyId}/eta/settings`).get(),
   ]);
   if (!companySnap.exists || companySnap.data()?.status !== "active") {
-    return { companyId, submitted, validated, invalid, expired, retriedLater };
+    return {
+      companyId,
+      submitted,
+      validated,
+      invalid,
+      expired,
+      retriedLater,
+      recovered,
+      skippedLockedDevices,
+    };
   }
   const settings = parseEtaSettingsDoc(
     settingsSnap.exists ? (settingsSnap.data() as Record<string, unknown>) : undefined
   );
   if (!settings || !settings.enabled) {
-    return { companyId, submitted, validated, invalid, expired, retriedLater };
+    return {
+      companyId,
+      submitted,
+      validated,
+      invalid,
+      expired,
+      retriedLater,
+      recovered,
+      skippedLockedDevices,
+    };
   }
 
   const companyTradeName =
@@ -533,41 +641,6 @@ export async function processEtaQueueForCompany(
     }
   }
 
-  // Step 2: Load `queued` documents (either one specific internalId or batch).
-  let queuedDocs: FirebaseFirestore.DocumentSnapshot[];
-  if (options?.onlyInternalId) {
-    const single = await db
-      .doc(`companies/${companyId}/etaDocuments/${options.onlyInternalId}`)
-      .get();
-    queuedDocs = single.exists && single.data()?.status === "queued" ? [single] : [];
-  } else {
-    const snap = await db
-      .collection(`companies/${companyId}/etaDocuments`)
-      .where("status", "==", "queued")
-      .limit(100)
-      .get();
-    queuedDocs = snap.docs;
-  }
-
-  if (queuedDocs.length === 0) {
-    return { companyId, submitted, validated, invalid, expired, retriedLater };
-  }
-
-  // Group strictly by `deviceId` (single-POS batching per ETA Rule #24) and sort
-  // by `deviceSeq ASC` so `previousUUID` links sequentially.
-  const byDevice = new Map<string, FirebaseFirestore.DocumentSnapshot[]>();
-  for (const snap of queuedDocs) {
-    const data = snap.data()!;
-    const nextRetryMs = timestampToMs(data.nextRetryAt);
-    if (!options?.onlyInternalId && nextRetryMs !== null && nextRetryMs > nowMs) {
-      continue;
-    }
-    const devId = asNonEmptyString(data.deviceId);
-    const list = byDevice.get(devId) ?? [];
-    list.push(snap);
-    byDevice.set(devId, list);
-  }
-
   const branchCache = new Map<string, Record<string, unknown> | null>();
   const loadBranch = async (branchId: string): Promise<Record<string, unknown> | null> => {
     if (branchCache.has(branchId)) return branchCache.get(branchId) ?? null;
@@ -578,27 +651,48 @@ export async function processEtaQueueForCompany(
   };
 
   const deadlineMs = settings.submissionDeadlineHours * 60 * 60 * 1000;
+  const leaseOwner = `worker_${nextUlid()}`;
 
-  for (const [deviceId, docs] of byDevice.entries()) {
-    docs.sort(
-      (a, b) =>
-        asInt(a.data()?.deviceSeq, 0) - asInt(b.data()?.deviceSeq, 0) ||
-        a.id.localeCompare(b.id)
-    );
+  // Determine target device IDs to process.
+  let targetDeviceIds: string[];
+  let singleTargetDoc: FirebaseFirestore.DocumentSnapshot | null = null;
+  if (options?.onlyInternalId) {
+    const single = await db
+      .doc(`companies/${companyId}/etaDocuments/${options.onlyInternalId}`)
+      .get();
+    if (!single.exists || single.data()?.status !== "queued") {
+      return {
+        companyId,
+        submitted,
+        validated,
+        invalid,
+        expired,
+        retriedLater,
+        recovered,
+        skippedLockedDevices,
+      };
+    }
+    singleTargetDoc = single;
+    targetDeviceIds = [asNonEmptyString(single.data()?.deviceId)];
+  } else {
+    targetDeviceIds = Object.keys(settings.posSerials);
+  }
 
-    const posCfg = settings.posSerials[deviceId];
-    if (!posCfg || !posCfg.serialNo || !posCfg.presharedKeyRef) {
-      for (const docSnap of docs) {
-        const dData = docSnap.data()!;
+  for (const deviceId of targetDeviceIds) {
+    const cfgCheck = settings.posSerials[deviceId];
+    if (!cfgCheck || !cfgCheck.serialNo || !cfgCheck.presharedKeyRef) {
+      if (singleTargetDoc) {
+        const dData = singleTargetDoc.data()!;
         const errItem: EtaValidationErrorItem = {
           code: "POS_NOT_REGISTERED_FOR_ETA",
           message: `Device ${deviceId} is missing ETA POS serial or presharedKeyRef in eta/settings.`,
           target: "eta/settings.posSerials",
         };
-        await docSnap.ref.set(
+        await singleTargetDoc.ref.set(
           {
             status: "invalid",
             errors: [errItem],
+            submittingAtMs: null,
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true }
@@ -607,7 +701,7 @@ export async function processEtaQueueForCompany(
           companyId,
           branchId: asNonEmptyString(dData.branchId) || null,
           action: "eta.validation_failed",
-          targetId: docSnap.id,
+          targetId: singleTargetDoc.id,
           actorMemberId: "system_eta_worker",
           details: { errors: [errItem] },
         });
@@ -616,297 +710,215 @@ export async function processEtaQueueForCompany(
       continue;
     }
 
-    let runningPreviousUuid = posCfg.lastSubmittedUuid;
-    let runningLastSeq = posCfg.lastSubmittedSeq;
-    let accessToken: string | null = null;
+    // Acquire transactional per-device lease so overlapping scheduler/retry runs
+    // never race on the same device's `previousUUID` chain.
+    const lease = await acquireDeviceLease(
+      db,
+      companyId,
+      deviceId,
+      nowMs,
+      leaseOwner
+    );
+    if (!lease.acquired || !lease.posCfg) {
+      skippedLockedDevices++;
+      continue;
+    }
 
-    for (const docSnap of docs) {
-      const dData = docSnap.data()!;
-      const branchId = asNonEmptyString(dData.branchId);
-      const issuedAtMs = asInt(dData.issuedAtMs, nowMs);
-      const dateTimeIssuedUtc =
-        asNonEmptyString(dData.dateTimeIssuedUtc) ||
-        formatEtaUtcDateTime(issuedAtMs);
+    try {
+      const posCfg = lease.posCfg;
+      let runningPreviousUuid = posCfg.lastSubmittedUuid;
+      let runningLastSeq = posCfg.lastSubmittedSeq;
+      let accessToken: string | null = null;
+      let blockedByInFlight = false;
 
-      const docBypassDeadline =
-        options?.bypassDeadlineCheck === true ||
-        dData.bypassDeadlineCheck === true;
-      const docForceTokenRefresh =
-        options?.forceTokenRefresh === true ||
-        dData.forceTokenRefresh === true;
-
-      // Deadline check: stop auto-retry once ETA submission window elapsed.
-      if (!docBypassDeadline && nowMs - issuedAtMs >= deadlineMs) {
-        const errItem: EtaValidationErrorItem = {
-          code: "SUBMISSION_DEADLINE_EXCEEDED",
-          message: `Receipt exceeded ETA ${settings.submissionDeadlineHours}h submission window. File a Late Submission Request on ETA portal and retry with token refresh.`,
-          target: "header.dateTimeIssued",
-        };
-        await docSnap.ref.set(
-          {
-            status: "invalid",
-            errors: [errItem],
-            nextRetryAt: null,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
-        await writeEtaAuditLog(db, {
-          companyId,
-          branchId: branchId || null,
-          action: "eta.submission_deadline_exceeded",
-          targetId: docSnap.id,
-          actorMemberId: "system_eta_worker",
-          details: {
-            deviceId,
-            dateTimeIssuedUtc,
-            submissionDeadlineHours: settings.submissionDeadlineHours,
-          },
-        });
-        expired++;
-        continue;
-      }
-
-      const sourceCollection =
-        dData.sourceCollection === "saleReturns" ? "saleReturns" : "sales";
-      const sourceDocId = asNonEmptyString(dData.sourceDocId);
-      const srcSnap = await db
-        .doc(`companies/${companyId}/${sourceCollection}/${sourceDocId}`)
+      // Step 2a: Recover any orphaned `submitting` documents for this device
+      // before advancing queued receipts so the `previousUUID` chain never forks.
+      const submittingSnap = await db
+        .collection(`companies/${companyId}/etaDocuments`)
+        .where("status", "==", "submitting")
+        .where("deviceId", "==", deviceId)
+        .orderBy("deviceSeq", "asc")
+        .limit(20)
         .get();
-      if (!srcSnap.exists) {
-        const errItem: EtaValidationErrorItem = {
-          code: "SOURCE_DOCUMENT_MISSING",
-          message: `Source document ${sourceCollection}/${sourceDocId} not found.`,
-          target: "sourceDocId",
-        };
-        await docSnap.ref.set(
-          {
-            status: "invalid",
-            errors: [errItem],
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
-        invalid++;
-        continue;
-      }
 
-      const srcData = srcSnap.data() as Record<string, unknown>;
-      const branchData = await loadBranch(branchId);
-      const rawAddr =
-        branchData &&
-        typeof branchData.address === "object" &&
-        branchData.address !== null
-          ? (branchData.address as EtaBranchAddressInput)
-          : {};
-      const branchCode =
-        asNonEmptyString(branchData?.etaBranchId) ||
-        asNonEmptyString(branchData?.code) ||
-        "0";
-
-      // Resolve return receipt referenceUUID dynamically if original sale was
-      // submitted earlier in this same run.
-      let receiptType: EtaReceiptTypeCode =
-        dData.etaReceiptType === "r"
-          ? "r"
-          : dData.etaReceiptType === "RWR"
-            ? "RWR"
-            : "s";
-      let originalEtaUuid = asNonEmptyString(dData.originalEtaUuid) || null;
-      if (sourceCollection === "saleReturns" && !originalEtaUuid) {
-        const origInvNo = asNonEmptyString(srcData.invoiceNo);
-        const origSaleId = asNonEmptyString(srcData.saleId);
-        if (origInvNo) {
-          const origKey = sanitizeEtaInternalId(origInvNo, origSaleId);
-          const origSnap = await db
-            .doc(`companies/${companyId}/etaDocuments/${origKey}`)
-            .get();
-          const origUuid = origSnap.exists
-            ? asNonEmptyString(origSnap.data()?.etaUuid)
-            : "";
-          if (origUuid.length === 64) {
-            receiptType = "r";
-            originalEtaUuid = origUuid;
-          } else {
-            receiptType = "RWR";
-          }
+      for (const subDoc of submittingSnap.docs) {
+        const sData = subDoc.data();
+        const subAtMs =
+          timestampToMs(sData.submittingAtMs) ??
+          timestampToMs(sData.updatedAt) ??
+          0;
+        if (nowMs - subAtMs < staleSubmittingMs) {
+          blockedByInFlight = true;
+          break;
         }
-      }
-
-      const rawTenders =
-        sourceCollection === "sales" ? srcData.payments : srcData.refunds;
-      const paymentMethod = mapPaymentMethodToEta(
-        Array.isArray(rawTenders)
-          ? (rawTenders as ReadonlyArray<{ method?: unknown; amount?: unknown }>)
-          : undefined
-      );
-
-      const lineItems = parseSaleLineSnapshots(srcData.items ?? srcData.lines);
-      const receiptNumber = asNonEmptyString(dData.receiptNumber) || docSnap.id;
-      const prevRejectedUuid = asNonEmptyString(dData.lastRejectedUuid) || null;
-
-      const built = buildEtaReceiptV12({
-        environment: settings.environment,
-        receiptType,
-        receiptNumber,
-        dateTimeIssuedUtc,
-        previousUuid: runningPreviousUuid,
-        referenceUuid: receiptType === "r" ? originalEtaUuid : null,
-        referenceOldUuid: prevRejectedUuid,
-        sellerRin: settings.taxpayerRin,
-        companyTradeName,
-        branchCode,
-        branchAddress: rawAddr,
-        deviceSerialNumber: posCfg.serialNo,
-        activityCode: settings.activityCode,
-        buyerType: "P",
-        buyerName: asNonEmptyString(srcData.customerName) || null,
-        items: lineItems,
-        invoiceDiscountPiastres: asInt(srcData.discount, 0),
-        totalPiastres: asInt(srcData.total, 0),
-        paymentMethod,
-        defaultItemType: settings.defaultItemType,
-        defaultTaxType: settings.defaultTaxType,
-        defaultTaxSubtype: settings.defaultTaxSubtype,
-        defaultUnitCode: settings.defaultUnitCode,
-      });
-
-      if (!built.ok) {
-        await docSnap.ref.set(
-          {
-            status: "invalid",
-            errors: built.errors,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
-        await writeEtaAuditLog(db, {
-          companyId,
-          branchId: branchId || null,
-          action: "eta.validation_failed",
-          targetId: docSnap.id,
-          actorMemberId: "system_eta_worker",
-          details: { errors: built.errors },
-        });
-        invalid++;
-        continue;
-      }
-
-      // Authenticate single POS device once per batch (with forceRefresh if requested).
-      const nextAttempts = asInt(dData.attempts, 0) + 1;
-      try {
-        if (!accessToken || docForceTokenRefresh) {
-          accessToken = await authClient.getPosAccessToken({
-            companyId,
-            deviceId,
-            environment: settings.environment,
-            clientId: settings.clientId,
-            clientSecretRef: settings.clientSecretRef,
-            posSerial: posCfg.serialNo,
-            posOsVersion: posCfg.osVersion,
-            posModelFramework: posCfg.modelFramework,
-            presharedKeyRef: posCfg.presharedKeyRef,
-            forceRefresh: docForceTokenRefresh,
-          });
-        }
-
-        await docSnap.ref.set(
-          {
-            status: "submitting",
-            etaReceiptType: receiptType,
-            originalEtaUuid,
-            previousUuid: runningPreviousUuid,
-            etaUuid: built.uuid,
-            qrUrl: built.qrUrl,
-            attempts: nextAttempts,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
-
-        const res = await apiClient.submitPosBatch({
-          environment: settings.environment,
-          accessToken,
-          receipts: [
+        const orphanUuid = asNonEmptyString(sData.etaUuid);
+        if (orphanUuid.length !== 64) {
+          await subDoc.ref.set(
             {
-              receiptNumber,
-              uuid: built.uuid,
-              receiptJson: built.receiptJson,
-            },
-          ],
-        });
-
-        const accepted = res.acceptedDocuments.find(
-          (a) => a.uuid === built.uuid || a.receiptNumber === receiptNumber
-        );
-        const rejected = res.rejectedDocuments.find(
-          (r) => r.uuid === built.uuid || r.receiptNumber === receiptNumber
-        );
-
-        if (accepted) {
-          const docSeq = asInt(dData.deviceSeq, 0);
-          runningPreviousUuid = built.uuid;
-          if (docSeq > runningLastSeq) {
-            runningLastSeq = docSeq;
-          }
-
-          const batch = db.batch();
-          batch.set(
-            docSnap.ref,
-            {
-              status: accepted.longId ? "valid" : "submitted",
-              submissionId: res.submissionId || null,
-              etaLongId: accepted.longId ?? null,
-              errors: [],
+              status: "queued",
               nextRetryAt: null,
-              forceTokenRefresh: false,
-              bypassDeadlineCheck: false,
-              submittedAt: FieldValue.serverTimestamp(),
+              submittingAtMs: null,
               updatedAt: FieldValue.serverTimestamp(),
             },
             { merge: true }
           );
-          batch.set(
-            db.doc(`companies/${companyId}/eta/settings`),
-            {
-              posSerials: {
-                [deviceId]: {
-                  lastSubmittedUuid: runningPreviousUuid,
-                  lastSubmittedSeq: runningLastSeq,
-                },
+          recovered++;
+          continue;
+        }
+
+        try {
+          if (!accessToken) {
+            accessToken = await authClient.getPosAccessToken({
+              companyId,
+              deviceId,
+              environment: settings.environment,
+              clientId: settings.clientId,
+              clientSecretRef: settings.clientSecretRef,
+              posSerial: posCfg.serialNo,
+              posOsVersion: posCfg.osVersion,
+              posModelFramework: posCfg.modelFramework,
+              presharedKeyRef: posCfg.presharedKeyRef,
+            });
+          }
+          const lookup = await apiClient.getReceiptDetails({
+            environment: settings.environment,
+            accessToken,
+            uuid: orphanUuid,
+          });
+          if (!lookup.found) {
+            // ETA never received it -> re-queue cleanly so this seq runs first.
+            await subDoc.ref.set(
+              {
+                status: "queued",
+                nextRetryAt: null,
+                submittingAtMs: null,
+                updatedAt: FieldValue.serverTimestamp(),
               },
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true }
-          );
-          await batch.commit();
-          submitted++;
-          if (accepted.longId) validated++;
-        } else {
-          const errList: EtaValidationErrorItem[] =
-            rejected?.error?.details && rejected.error.details.length > 0
-              ? rejected.error.details.map((d) => ({
-                  code: d.code ?? "ETA_REJECTED",
-                  message: d.message ?? "ETA rejected receipt",
-                  target: d.target ?? "",
-                }))
-              : [
-                  {
-                    code: rejected?.error?.code ?? "ETA_REJECTED",
-                    message:
-                      rejected?.error?.message ?? "Receipt was rejected by ETA.",
-                    target: "",
+              { merge: true }
+            );
+            recovered++;
+          } else {
+            const lower = (lookup.status ?? "").toLowerCase();
+            if (lower === "invalid") {
+              await subDoc.ref.set(
+                {
+                  status: "invalid",
+                  lastRejectedUuid: orphanUuid,
+                  errors: lookup.errors,
+                  submittingAtMs: null,
+                  updatedAt: FieldValue.serverTimestamp(),
+                },
+                { merge: true }
+              );
+              invalid++;
+              recovered++;
+            } else {
+              const docSeq = asInt(sData.deviceSeq, 0);
+              runningPreviousUuid = orphanUuid;
+              if (docSeq > runningLastSeq) {
+                runningLastSeq = docSeq;
+              }
+              const batch = db.batch();
+              batch.set(
+                subDoc.ref,
+                {
+                  status: lower === "valid" ? "valid" : "submitted",
+                  etaLongId: lookup.longId ?? null,
+                  errors: [],
+                  nextRetryAt: null,
+                  submittingAtMs: null,
+                  forceTokenRefresh: false,
+                  bypassDeadlineCheck: false,
+                  updatedAt: FieldValue.serverTimestamp(),
+                },
+                { merge: true }
+              );
+              batch.set(
+                db.doc(`companies/${companyId}/eta/settings`),
+                {
+                  posSerials: {
+                    [deviceId]: {
+                      lastSubmittedUuid: runningPreviousUuid,
+                      lastSubmittedSeq: runningLastSeq,
+                    },
                   },
-                ];
+                  updatedAt: FieldValue.serverTimestamp(),
+                },
+                { merge: true }
+              );
+              await batch.commit();
+              recovered++;
+              if (lower === "valid") validated++;
+            }
+          }
+        } catch (err) {
+          if (err instanceof EtaApiError && err.statusCode === 401) {
+            authClient.clearCache(companyId, deviceId);
+            accessToken = null;
+          }
+          // Transient lookup failure -> do not advance this device's chain yet.
+          blockedByInFlight = true;
+          break;
+        }
+      }
+
+      if (blockedByInFlight) {
+        continue;
+      }
+
+      // Step 2b: Query queued docs strictly for this device ordered by
+      // `deviceSeq ASC` so offline backlogs > 100 never skip earlier seqs.
+      let docs: FirebaseFirestore.DocumentSnapshot[];
+      if (singleTargetDoc) {
+        docs = [singleTargetDoc];
+      } else {
+        const snap = await db
+          .collection(`companies/${companyId}/etaDocuments`)
+          .where("status", "==", "queued")
+          .where("deviceId", "==", deviceId)
+          .orderBy("deviceSeq", "asc")
+          .limit(100)
+          .get();
+        docs = snap.docs;
+      }
+
+      for (const docSnap of docs) {
+        const dData = docSnap.data()!;
+
+        // Head-of-line backoff check: if the earliest queued doc for this
+        // device is still in backoff (`nextRetryAt > now`), stop this device's
+        // run immediately so later seqs NEVER jump ahead in `previousUUID`.
+        const nextRetryMs = timestampToMs(dData.nextRetryAt);
+        if (!options?.onlyInternalId && nextRetryMs !== null && nextRetryMs > nowMs) {
+          break;
+        }
+
+        const branchId = asNonEmptyString(dData.branchId);
+        const issuedAtMs = asInt(dData.issuedAtMs, nowMs);
+        const dateTimeIssuedUtc =
+          asNonEmptyString(dData.dateTimeIssuedUtc) ||
+          formatEtaUtcDateTime(issuedAtMs);
+
+        const docBypassDeadline =
+          options?.bypassDeadlineCheck === true ||
+          dData.bypassDeadlineCheck === true;
+        const docForceTokenRefresh =
+          options?.forceTokenRefresh === true ||
+          dData.forceTokenRefresh === true;
+
+        // Deadline check: stop auto-retry once ETA submission window elapsed.
+        if (!docBypassDeadline && nowMs - issuedAtMs >= deadlineMs) {
+          const errItem: EtaValidationErrorItem = {
+            code: "SUBMISSION_DEADLINE_EXCEEDED",
+            message: `Receipt exceeded ETA ${settings.submissionDeadlineHours}h submission window. File a Late Submission Request on ETA portal and retry with token refresh.`,
+            target: "header.dateTimeIssued",
+          };
           await docSnap.ref.set(
             {
               status: "invalid",
-              submissionId: res.submissionId || null,
-              lastRejectedUuid: built.uuid,
-              errors: errList,
+              errors: [errItem],
               nextRetryAt: null,
-              forceTokenRefresh: false,
-              bypassDeadlineCheck: false,
+              submittingAtMs: null,
               updatedAt: FieldValue.serverTimestamp(),
             },
             { merge: true }
@@ -914,71 +926,392 @@ export async function processEtaQueueForCompany(
           await writeEtaAuditLog(db, {
             companyId,
             branchId: branchId || null,
-            action: "eta.receipt_rejected",
+            action: "eta.submission_deadline_exceeded",
             targetId: docSnap.id,
             actorMemberId: "system_eta_worker",
-            details: { submissionId: res.submissionId, errors: errList },
-          });
-          invalid++;
-        }
-      } catch (err) {
-        const retryable =
-          err instanceof EtaApiError
-            ? err.retryable
-            : err instanceof EtaAuthError
-              ? err.retryable
-              : true;
-
-        if (err instanceof EtaApiError && err.statusCode === 401) {
-          authClient.clearCache(companyId, deviceId);
-          accessToken = null;
-        }
-
-        const errMessage = err instanceof Error ? err.message : String(err);
-        const errItem: EtaValidationErrorItem = {
-          code: retryable ? "ETA_TRANSIENT_ERROR" : "ETA_PERMANENT_ERROR",
-          message: errMessage,
-          target: "etaApi",
-        };
-
-        const nextRetryAtMs = nowMs + nextBackoffMs(nextAttempts);
-        const withinDeadline =
-          docBypassDeadline || nextRetryAtMs - issuedAtMs < deadlineMs;
-
-        if (retryable && withinDeadline) {
-          await docSnap.ref.set(
-            {
-              status: "queued",
-              errors: [errItem],
-              attempts: nextAttempts,
-              nextRetryAt: Timestamp.fromMillis(nextRetryAtMs),
-              updatedAt: FieldValue.serverTimestamp(),
+            details: {
+              deviceId,
+              dateTimeIssuedUtc,
+              submissionDeadlineHours: settings.submissionDeadlineHours,
             },
-            { merge: true }
-          );
-          retriedLater++;
-          // Stop advancing this device's chain until this seq succeeds so
-          // subsequent receipts keep the exact previousUUID sequence.
-          break;
-        } else {
+          });
+          expired++;
+          continue;
+        }
+
+        const sourceCollection =
+          dData.sourceCollection === "saleReturns" ? "saleReturns" : "sales";
+        const sourceDocId = asNonEmptyString(dData.sourceDocId);
+        const srcSnap = await db
+          .doc(`companies/${companyId}/${sourceCollection}/${sourceDocId}`)
+          .get();
+        if (!srcSnap.exists) {
+          const errItem: EtaValidationErrorItem = {
+            code: "SOURCE_DOCUMENT_MISSING",
+            message: `Source document ${sourceCollection}/${sourceDocId} not found.`,
+            target: "sourceDocId",
+          };
           await docSnap.ref.set(
             {
               status: "invalid",
               errors: [errItem],
-              attempts: nextAttempts,
-              nextRetryAt: null,
+              submittingAtMs: null,
               updatedAt: FieldValue.serverTimestamp(),
             },
             { merge: true }
           );
           invalid++;
-          break;
+          continue;
+        }
+
+        const srcData = srcSnap.data() as Record<string, unknown>;
+        const branchData = await loadBranch(branchId);
+        const rawAddr =
+          branchData &&
+          typeof branchData.address === "object" &&
+          branchData.address !== null
+            ? (branchData.address as EtaBranchAddressInput)
+            : {};
+        const branchCode =
+          asNonEmptyString(branchData?.etaBranchId) ||
+          asNonEmptyString(branchData?.code) ||
+          "0";
+
+        // Resolve return receipt referenceUUID dynamically if original sale was
+        // submitted earlier in this same run.
+        let receiptType: EtaReceiptTypeCode =
+          dData.etaReceiptType === "r"
+            ? "r"
+            : dData.etaReceiptType === "RWR"
+              ? "RWR"
+              : "s";
+        let originalEtaUuid = asNonEmptyString(dData.originalEtaUuid) || null;
+        if (sourceCollection === "saleReturns" && !originalEtaUuid) {
+          const origInvNo = asNonEmptyString(srcData.invoiceNo);
+          const origSaleId = asNonEmptyString(srcData.saleId);
+          if (origInvNo) {
+            const origKey = sanitizeEtaInternalId(origInvNo, origSaleId);
+            const origSnap = await db
+              .doc(`companies/${companyId}/etaDocuments/${origKey}`)
+              .get();
+            const origUuid = origSnap.exists
+              ? asNonEmptyString(origSnap.data()?.etaUuid)
+              : "";
+            if (origUuid.length === 64) {
+              receiptType = "r";
+              originalEtaUuid = origUuid;
+            } else {
+              receiptType = "RWR";
+            }
+          }
+        }
+
+        const rawTenders =
+          sourceCollection === "sales" ? srcData.payments : srcData.refunds;
+        const paymentMethod = mapPaymentMethodToEta(
+          Array.isArray(rawTenders)
+            ? (rawTenders as ReadonlyArray<{ method?: unknown; amount?: unknown }>)
+            : undefined
+        );
+
+        const lineItems = parseSaleLineSnapshots(srcData.items ?? srcData.lines);
+        const receiptNumber = asNonEmptyString(dData.receiptNumber) || docSnap.id;
+        const prevRejectedUuid = asNonEmptyString(dData.lastRejectedUuid) || null;
+
+        const built = buildEtaReceiptV12({
+          environment: settings.environment,
+          receiptType,
+          receiptNumber,
+          dateTimeIssuedUtc,
+          previousUuid: runningPreviousUuid,
+          referenceUuid: receiptType === "r" ? originalEtaUuid : null,
+          referenceOldUuid: prevRejectedUuid,
+          sellerRin: settings.taxpayerRin,
+          companyTradeName,
+          branchCode,
+          branchAddress: rawAddr,
+          deviceSerialNumber: posCfg.serialNo,
+          activityCode: settings.activityCode,
+          buyerType: "P",
+          buyerName: asNonEmptyString(srcData.customerName) || null,
+          items: lineItems,
+          invoiceDiscountPiastres: asInt(srcData.discount, 0),
+          totalPiastres: asInt(srcData.total, 0),
+          paymentMethod,
+          defaultItemType: settings.defaultItemType,
+          defaultTaxType: settings.defaultTaxType,
+          defaultTaxSubtype: settings.defaultTaxSubtype,
+          defaultUnitCode: settings.defaultUnitCode,
+        });
+
+        if (!built.ok) {
+          await docSnap.ref.set(
+            {
+              status: "invalid",
+              errors: built.errors,
+              submittingAtMs: null,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+          await writeEtaAuditLog(db, {
+            companyId,
+            branchId: branchId || null,
+            action: "eta.validation_failed",
+            targetId: docSnap.id,
+            actorMemberId: "system_eta_worker",
+            details: { errors: built.errors },
+          });
+          invalid++;
+          continue;
+        }
+
+        // Authenticate single POS device once per batch (with forceRefresh if requested).
+        const nextAttempts = asInt(dData.attempts, 0) + 1;
+        try {
+          if (!accessToken || docForceTokenRefresh) {
+            accessToken = await authClient.getPosAccessToken({
+              companyId,
+              deviceId,
+              environment: settings.environment,
+              clientId: settings.clientId,
+              clientSecretRef: settings.clientSecretRef,
+              posSerial: posCfg.serialNo,
+              posOsVersion: posCfg.osVersion,
+              posModelFramework: posCfg.modelFramework,
+              presharedKeyRef: posCfg.presharedKeyRef,
+              forceRefresh: docForceTokenRefresh,
+            });
+          }
+
+          await docSnap.ref.set(
+            {
+              status: "submitting",
+              submittingAtMs: nowMs,
+              etaReceiptType: receiptType,
+              originalEtaUuid,
+              previousUuid: runningPreviousUuid,
+              etaUuid: built.uuid,
+              qrUrl: built.qrUrl,
+              attempts: nextAttempts,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+
+          const res = await apiClient.submitPosBatch({
+            environment: settings.environment,
+            accessToken,
+            receipts: [
+              {
+                receiptNumber,
+                uuid: built.uuid,
+                receiptJson: built.receiptJson,
+              },
+            ],
+          });
+
+          const accepted = res.acceptedDocuments.find(
+            (a) => a.uuid === built.uuid || a.receiptNumber === receiptNumber
+          );
+          const rejected = res.rejectedDocuments.find(
+            (r) => r.uuid === built.uuid || r.receiptNumber === receiptNumber
+          );
+
+          if (accepted) {
+            const docSeq = asInt(dData.deviceSeq, 0);
+            runningPreviousUuid = built.uuid;
+            if (docSeq > runningLastSeq) {
+              runningLastSeq = docSeq;
+            }
+
+            const batch = db.batch();
+            batch.set(
+              docSnap.ref,
+              {
+                status: accepted.longId ? "valid" : "submitted",
+                submissionId: res.submissionId || null,
+                etaLongId: accepted.longId ?? null,
+                errors: [],
+                nextRetryAt: null,
+                submittingAtMs: null,
+                forceTokenRefresh: false,
+                bypassDeadlineCheck: false,
+                submittedAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            batch.set(
+              db.doc(`companies/${companyId}/eta/settings`),
+              {
+                posSerials: {
+                  [deviceId]: {
+                    lastSubmittedUuid: runningPreviousUuid,
+                    lastSubmittedSeq: runningLastSeq,
+                  },
+                },
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            await batch.commit();
+            submitted++;
+            if (accepted.longId) validated++;
+          } else {
+            const errList: EtaValidationErrorItem[] =
+              rejected?.error?.details && rejected.error.details.length > 0
+                ? rejected.error.details.map((d) => ({
+                    code: d.code ?? "ETA_REJECTED",
+                    message: d.message ?? "ETA rejected receipt",
+                    target: d.target ?? "",
+                  }))
+                : [
+                    {
+                      code: rejected?.error?.code ?? "ETA_REJECTED",
+                      message:
+                        rejected?.error?.message ?? "Receipt was rejected by ETA.",
+                      target: "",
+                    },
+                  ];
+            await docSnap.ref.set(
+              {
+                status: "invalid",
+                submissionId: res.submissionId || null,
+                lastRejectedUuid: built.uuid,
+                errors: errList,
+                nextRetryAt: null,
+                submittingAtMs: null,
+                forceTokenRefresh: false,
+                bypassDeadlineCheck: false,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            await writeEtaAuditLog(db, {
+              companyId,
+              branchId: branchId || null,
+              action: "eta.receipt_rejected",
+              targetId: docSnap.id,
+              actorMemberId: "system_eta_worker",
+              details: { submissionId: res.submissionId, errors: errList },
+            });
+            invalid++;
+          }
+        } catch (err) {
+          const retryable =
+            err instanceof EtaApiError
+              ? err.retryable
+              : err instanceof EtaAuthError
+                ? err.retryable
+                : true;
+
+          if (err instanceof EtaApiError && err.statusCode === 401) {
+            authClient.clearCache(companyId, deviceId);
+            accessToken = null;
+          }
+
+          const errMessage = err instanceof Error ? err.message : String(err);
+          const errItem: EtaValidationErrorItem = {
+            code: retryable ? "ETA_TRANSIENT_ERROR" : "ETA_PERMANENT_ERROR",
+            message: errMessage,
+            target: "etaApi",
+          };
+
+          const nextRetryAtMs = nowMs + nextBackoffMs(nextAttempts);
+          const withinDeadline =
+            docBypassDeadline || nextRetryAtMs - issuedAtMs < deadlineMs;
+
+          if (retryable && withinDeadline) {
+            await docSnap.ref.set(
+              {
+                status: "queued",
+                errors: [errItem],
+                attempts: nextAttempts,
+                nextRetryAt: Timestamp.fromMillis(nextRetryAtMs),
+                submittingAtMs: null,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            retriedLater++;
+            // Stop advancing this device's chain until this seq succeeds so
+            // subsequent receipts keep the exact previousUUID sequence.
+            break;
+          } else {
+            await docSnap.ref.set(
+              {
+                status: "invalid",
+                errors: [errItem],
+                attempts: nextAttempts,
+                nextRetryAt: null,
+                submittingAtMs: null,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            invalid++;
+            break;
+          }
         }
       }
+    } finally {
+      await releaseDeviceLease(db, companyId, deviceId, leaseOwner);
     }
   }
 
-  return { companyId, submitted, validated, invalid, expired, retriedLater };
+  // Step 2c: Mark any queued receipts from unregistered POS devices invalid
+  // (never silently stuck in `queued`).
+  if (!options?.onlyInternalId) {
+    const unregisteredSnap = await db
+      .collection(`companies/${companyId}/etaDocuments`)
+      .where("status", "==", "queued")
+      .orderBy("deviceSeq", "asc")
+      .limit(100)
+      .get();
+    for (const docSnap of unregisteredSnap.docs) {
+      const dData = docSnap.data();
+      const devId = asNonEmptyString(dData.deviceId);
+      const cfg = settings.posSerials[devId];
+      if (cfg && cfg.serialNo && cfg.presharedKeyRef) {
+        continue;
+      }
+      const errItem: EtaValidationErrorItem = {
+        code: "POS_NOT_REGISTERED_FOR_ETA",
+        message: `Device ${devId} is missing ETA POS serial or presharedKeyRef in eta/settings.`,
+        target: "eta/settings.posSerials",
+      };
+      await docSnap.ref.set(
+        {
+          status: "invalid",
+          errors: [errItem],
+          submittingAtMs: null,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await writeEtaAuditLog(db, {
+        companyId,
+        branchId: asNonEmptyString(dData.branchId) || null,
+        action: "eta.validation_failed",
+        targetId: docSnap.id,
+        actorMemberId: "system_eta_worker",
+        details: { errors: [errItem] },
+      });
+      invalid++;
+    }
+  }
+
+  return {
+    companyId,
+    submitted,
+    validated,
+    invalid,
+    expired,
+    retriedLater,
+    recovered,
+    skippedLockedDevices,
+  };
 }
 
 /**
@@ -1097,6 +1430,8 @@ export async function upsertEtaSettingsCore(
         presharedKeyRef: cfg.presharedKeyRef,
         lastSubmittedUuid: prev?.lastSubmittedUuid ?? "",
         lastSubmittedSeq: prev?.lastSubmittedSeq ?? 0,
+        leaseUntilMs: prev?.leaseUntilMs ?? 0,
+        leaseOwner: prev?.leaseOwner ?? "",
       };
     }
 
@@ -1196,6 +1531,27 @@ export async function retryEtaDocumentCore(
       etaUuid: asNonEmptyString(snap.data()?.etaUuid) || null,
       qrUrl: asNonEmptyString(snap.data()?.qrUrl) || null,
     };
+  }
+  if (currentStatus === "submitted" || currentStatus === "submitting") {
+    throw new HttpsError(
+      "failed-precondition",
+      `Cannot retry ETA receipt while status is "${currentStatus}".`
+    );
+  }
+  if (currentStatus === "queued") {
+    return {
+      companyId: actor.companyId,
+      internalId: parsed.data.internalId,
+      status: "queued",
+      etaUuid: asNonEmptyString(snap.data()?.etaUuid) || null,
+      qrUrl: asNonEmptyString(snap.data()?.qrUrl) || null,
+    };
+  }
+  if (currentStatus !== "invalid") {
+    throw new HttpsError(
+      "failed-precondition",
+      `Unsupported ETA status for retry: "${currentStatus}".`
+    );
   }
 
   await docRef.set(

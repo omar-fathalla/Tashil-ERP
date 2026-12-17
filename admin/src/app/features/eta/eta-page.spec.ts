@@ -209,4 +209,67 @@ describe('EtaPageComponent (TAS2-42)', () => {
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('[data-testid="eta-module-disabled"]')).toBeTruthy();
   });
+
+  it('hides plain retry for SUBMISSION_DEADLINE_EXCEEDED and hides all retries for submitted docs (Finding 4)', async () => {
+    const { fixture, gateway } = await setup();
+    gateway.etaDocumentsByCompany['comp-1'] = [
+      {
+        id: 'INV-EXPIRED',
+        internalId: 'INV-EXPIRED',
+        companyId: 'comp-1',
+        branchId: 'b-1',
+        deviceId: 'dev-1',
+        deviceSeq: 3,
+        receiptNumber: 'SUNMI01-20261216-0003',
+        docType: 'receipt',
+        etaReceiptType: 's',
+        dateTimeIssuedUtc: '2026-12-16T08:00:00Z',
+        issuedAtMs: Date.now() - 26 * 3600_000,
+        etaUuid: null,
+        qrUrl: null,
+        submissionId: null,
+        status: 'invalid',
+        errors: [
+          {
+            code: 'SUBMISSION_DEADLINE_EXCEEDED',
+            message: 'Exceeded 24h deadline',
+            target: 'header.dateTimeIssued',
+          },
+        ],
+        attempts: 1,
+        updatedAtMs: Date.now(),
+      },
+      {
+        id: 'INV-INFLIGHT',
+        internalId: 'INV-INFLIGHT',
+        companyId: 'comp-1',
+        branchId: 'b-1',
+        deviceId: 'dev-1',
+        deviceSeq: 4,
+        receiptNumber: 'SUNMI01-20261217-0004',
+        docType: 'receipt',
+        etaReceiptType: 's',
+        dateTimeIssuedUtc: '2026-12-17T10:00:00Z',
+        issuedAtMs: Date.now(),
+        etaUuid: 'a'.repeat(64),
+        qrUrl: 'https://preprod.invoicing.eta.gov.eg/receipts/search/aaa',
+        submissionId: 'sub-4',
+        status: 'submitted',
+        errors: [],
+        attempts: 1,
+        updatedAtMs: Date.now(),
+      },
+    ];
+    (fixture.componentInstance as unknown as { reload: () => void }).reload();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    // Plain retry hidden for SUBMISSION_DEADLINE_EXCEEDED, token-refresh retry shown.
+    expect(el.querySelector('[data-testid="eta-retry-INV-EXPIRED"]')).toBeNull();
+    expect(el.querySelector('[data-testid="eta-retry-refresh-INV-EXPIRED"]')).not.toBeNull();
+    // Both retry buttons hidden for in-flight `submitted` receipt.
+    expect(el.querySelector('[data-testid="eta-retry-INV-INFLIGHT"]')).toBeNull();
+    expect(el.querySelector('[data-testid="eta-retry-refresh-INV-INFLIGHT"]')).toBeNull();
+  });
 });

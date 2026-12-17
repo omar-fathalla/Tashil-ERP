@@ -1,6 +1,7 @@
 import 'package:tashil_erp/core/auth/role.dart' show formatCairoTimestamp;
 import 'package:tashil_erp/core/design/money.dart';
 import 'package:tashil_erp/core/design/widgets/receipt_preview.dart';
+import 'package:tashil_erp/core/eta/eta_qr_helper.dart';
 import 'package:tashil_erp/core/printing/receipt_document.dart';
 import 'package:tashil_erp/features/parties/domain/party_models.dart';
 import 'package:tashil_erp/features/pos/domain/sale_models.dart';
@@ -22,6 +23,7 @@ ReceiptDocument buildSaleReceiptDocument({
   CompanyProfileView? company,
   String? cashierName,
   bool isCopy = false,
+  String? etaStatus,
   String? etaUuid,
   String? etaQrUrl,
 }) {
@@ -92,8 +94,9 @@ ReceiptDocument buildSaleReceiptDocument({
     for (final p in sale.payments) _formatPaymentLine(p),
   ];
 
-  final trimmedEtaUuid = etaUuid?.trim();
-  final trimmedEtaQrUrl = etaQrUrl?.trim();
+  final etaAccepted = etaStatus == null || isPrintableEtaStatus(etaStatus);
+  final trimmedEtaUuid = etaAccepted ? etaUuid?.trim() : null;
+  final trimmedEtaQrUrl = etaAccepted ? etaQrUrl?.trim() : null;
   final hasEtaQr = trimmedEtaQrUrl != null && trimmedEtaQrUrl.isNotEmpty;
 
   final footerParts = <String>[
@@ -152,6 +155,7 @@ ReceiptDocument buildSaleReturnReceiptDocument({
   CompanyProfileView? company,
   String? cashierName,
   bool isCopy = false,
+  String? etaStatus,
   String? etaUuid,
   String? etaQrUrl,
 }) {
@@ -209,8 +213,9 @@ ReceiptDocument buildSaleReturnReceiptDocument({
         '${r.method.labelAr} ${Money.amount(r.amount)}',
   ];
 
-  final trimmedEtaUuid = etaUuid?.trim();
-  final trimmedEtaQrUrl = etaQrUrl?.trim();
+  final etaAccepted = etaStatus == null || isPrintableEtaStatus(etaStatus);
+  final trimmedEtaUuid = etaAccepted ? etaUuid?.trim() : null;
+  final trimmedEtaQrUrl = etaAccepted ? etaQrUrl?.trim() : null;
   final hasEtaQr = trimmedEtaQrUrl != null && trimmedEtaQrUrl.isNotEmpty;
 
   final footerParts = <String>[

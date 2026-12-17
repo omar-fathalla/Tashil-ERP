@@ -185,6 +185,10 @@ export class EtaPageComponent {
     }
   }
 
+  protected isDeadlineExceeded(doc: EtaDocumentSummary): boolean {
+    return doc.errors.some((e) => e.code === 'SUBMISSION_DEADLINE_EXCEEDED');
+  }
+
   protected addPosSerialRow(): void {
     const existingIds = new Set(this.posSerialRows().map((r) => r.deviceId));
     const nextDevice = this.devices().find((d) => !existingIds.has(d.id));

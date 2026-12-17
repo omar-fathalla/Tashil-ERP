@@ -93,3 +93,10 @@ String sanitizeEtaInternalId(String rawNumber, String fallbackDocId) {
   }
   return fallbackDocId.replaceAll(_nonSafeIdRegex, '_');
 }
+
+/// Returns `true` only when ETA has actually accepted the receipt (`valid` or
+/// `submitted`). Receipts in `queued`, `submitting`, or `invalid` states must
+/// NEVER print an official ETA QR/UUID and must fall back to the local
+/// `tashil://` verification QR (`TAS2-42`).
+bool isPrintableEtaStatus(String? status) =>
+    status == 'valid' || status == 'submitted';
