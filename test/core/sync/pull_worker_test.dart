@@ -31,6 +31,7 @@ class _FakePullSource implements SyncPullSource {
 
   String? failCollectionOnCall;
   int? failOnPageNumber;
+  bool failCompanyPermissionDeniedOnce = false;
   final Set<String> alwaysFailCollections = <String>{};
   final Map<String, int> _pageCallCounts = {};
 
@@ -41,8 +42,17 @@ class _FakePullSource implements SyncPullSource {
   }
 
   @override
-  Future<PullDocument?> fetchCompanyDoc({required String companyId}) async =>
-      companyDoc;
+  Future<PullDocument?> fetchCompanyDoc({required String companyId}) async {
+    if (failCompanyPermissionDeniedOnce) {
+      failCompanyPermissionDeniedOnce = false;
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Stale permissionsVersion (pv) claim',
+      );
+    }
+    return companyDoc;
+  }
 
   @override
   Future<PullDocument?> fetchBranchDoc({
@@ -1293,6 +1303,156 @@ void main() {
       snap = await db.select(db.stockSnapshot).getSingle();
       expect(snap.quantityMilli, 7000);
       expect(snap.lastSaleAtMs, saleAtMs);
+    });
+
+    test(
+      'refreshes device claims on permission-denied stale pv and pulls newly '
+      'enabled module within the same pull (TAS2-73 AC #1)',
+      () async {
+        const expCatId = '01J0000000EXPCAT0000000001';
+        source
+          ..failCompanyPermissionDeniedOnce = true
+          ..companyDoc = PullDocument(
+            id: _companyId,
+            revision: 1,
+            updatedAtMs: now.millisecondsSinceEpoch,
+            createdAtMs: now.millisecondsSinceEpoch,
+            data: <String, Object?>{
+              'code': 'DEMO',
+              'legalName': 'شركة تسهيل',
+              'tradeName': 'تسهيل',
+              'permissionsVersion': 2,
+            },
+          )
+          ..putDoc(
+            'expenseCategories',
+            PullDocument(
+              id: expCatId,
+              revision: 1,
+              updatedAtMs: now.millisecondsSinceEpoch,
+              createdAtMs: now.millisecondsSinceEpoch,
+              data: <String, Object?>{'name': 'كهرباء', 'isActive': true},
+            ),
+          );
+
+        var refreshCalls = 0;
+        final workerWithRefresh = PullWorker(
+          db,
+          source: source,
+          now: () => now,
+          onRefreshDeviceClaims:
+              ({expectedPermissionsVersion, permissionDenied = false}) async {
+                refreshCalls++;
+                expect(permissionDenied, isTrue);
+                return const <String>{
+                  AppModule.core,
+                  AppModule.syncAdmin,
+                  AppModule.expenses,
+                };
+              },
+        );
+
+        final run = await workerWithRefresh.pullAll(
+          companyId: _companyId,
+          branchId: _branchId,
+          deviceId: _deviceId,
+          enabledModules: const <String>{AppModule.core, AppModule.syncAdmin},
+        );
+
+        expect(refreshCalls, 1);
+        expect(run.claimsRefreshed, isTrue);
+        expect(run.refreshedEnabledModules, contains(AppModule.expenses));
+        expect(
+          run.collections.any(
+            (c) => c.collection == 'expenseCategories' && c.appliedCount == 1,
+          ),
+          isTrue,
+        );
+
+        final pvRow =
+            await (db.select(
+                  db.syncState,
+                )..where((t) => t.key.equals(SyncStateKeys.permissionsVersion)))
+                .getSingle();
+        expect(pvRow.value, '2');
+      },
+    );
+
+    test('refreshes claims on permissionsVersion bump even when revision '
+        'is unchanged', () async {
+      source.companyDoc = PullDocument(
+        id: _companyId,
+        revision: 1,
+        updatedAtMs: now.millisecondsSinceEpoch,
+        createdAtMs: now.millisecondsSinceEpoch,
+        data: <String, Object?>{
+          'code': 'DEMO',
+          'legalName': 'شركة تسهيل',
+          'tradeName': 'تسهيل',
+          'permissionsVersion': 1,
+        },
+      );
+
+      var refreshCalls = 0;
+      final workerWithRefresh = PullWorker(
+        db,
+        source: source,
+        now: () => now,
+        onRefreshDeviceClaims:
+            ({expectedPermissionsVersion, permissionDenied = false}) async {
+              refreshCalls++;
+              return expectedPermissionsVersion == 2
+                  ? const <String>{
+                      AppModule.core,
+                      AppModule.syncAdmin,
+                      AppModule.parties,
+                    }
+                  : const <String>{AppModule.core, AppModule.syncAdmin};
+            },
+      );
+
+      // Initial pull observes pv=1
+      final first = await workerWithRefresh.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: const <String>{AppModule.core, AppModule.syncAdmin},
+      );
+      expect(first.claimsRefreshed, isTrue);
+      expect(refreshCalls, 1);
+
+      // Second pull with same pv=1 does not refresh
+      final second = await workerWithRefresh.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: const <String>{AppModule.core, AppModule.syncAdmin},
+      );
+      expect(second.claimsRefreshed, isFalse);
+      expect(refreshCalls, 1);
+
+      // Super-admin calls setCompanyModules -> pv bumps to 2 (revision stays 1)
+      source.companyDoc = PullDocument(
+        id: _companyId,
+        revision: 1,
+        updatedAtMs: now.millisecondsSinceEpoch + 1000,
+        createdAtMs: now.millisecondsSinceEpoch,
+        data: <String, Object?>{
+          'code': 'DEMO',
+          'legalName': 'شركة تسهيل',
+          'tradeName': 'تسهيل',
+          'permissionsVersion': 2,
+        },
+      );
+      final third = await workerWithRefresh.pullAll(
+        companyId: _companyId,
+        branchId: _branchId,
+        deviceId: _deviceId,
+        enabledModules: const <String>{AppModule.core, AppModule.syncAdmin},
+      );
+      expect(third.claimsRefreshed, isTrue);
+      expect(refreshCalls, 2);
+      expect(third.refreshedEnabledModules, contains(AppModule.parties));
     });
   });
 }

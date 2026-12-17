@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tashil_erp/core/auth/device_activation_provider.dart';
 import 'package:tashil_erp/core/auth/roles_permissions_provider.dart'
-    show enabledModulesProvider;
+    show deviceEnabledModulesProvider, enabledModulesProvider;
 import 'package:tashil_erp/core/database/database_provider.dart';
 import 'package:tashil_erp/core/database/sync_state_keys.dart';
 import 'package:tashil_erp/core/providers.dart'
@@ -54,11 +54,27 @@ final masterDataClientProvider = Provider<MasterDataClient>(
 /// (`TAS2-78`).
 final pullWorkerProvider = Provider<PullWorker>((ref) {
   final telemetry = ref.watch(telemetryServiceProvider);
+  final authClient = ref.watch(deviceAuthClientProvider);
   return PullWorker(
     ref.watch(appDatabaseProvider),
     source: ref.watch(syncPullSourceProvider),
     ftsIndex: ref.watch(productsFtsIndexProvider),
     now: ref.watch(clockProvider),
+    onRefreshDeviceClaims:
+        ({expectedPermissionsVersion, permissionDenied = false}) async {
+          if (authClient.currentUid == null) return null;
+          final claims = await authClient.refreshIdTokenClaims();
+          final rawMods = claims?['mods'];
+          if (rawMods is! List) return null;
+          final mods = rawMods
+              .whereType<String>()
+              .map((m) => m.trim())
+              .where((m) => m.isNotEmpty)
+              .toSet();
+          if (mods.isEmpty) return null;
+          ref.read(deviceEnabledModulesProvider.notifier).setModules(mods);
+          return mods;
+        },
     onInvalidDocument: (collection, docId, reason) {
       unawaited(
         telemetry.recordError(

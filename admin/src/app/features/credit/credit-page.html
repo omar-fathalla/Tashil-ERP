@@ -1,0 +1,194 @@
+<section class="credit-page" dir="rtl">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">الآجل وأعمار الديون</h1>
+      <p class="page-subtitle">
+        متابعة مديونيات العملاء ومستحقات الموردين وتوزيع أعمار الديون وسندات القبض والصرف.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      <button
+        mat-stroked-button
+        type="button"
+        class="nowrap-btn"
+        [disabled]="loading()"
+        (click)="refresh()"
+      >
+        تحديث
+      </button>
+
+      @if (canExport()) {
+        <button
+          mat-flat-button
+          type="button"
+          class="nowrap-btn"
+          [disabled]="loading() || entriesTruncated() || filteredAgingRows().length === 0"
+          (click)="exportCsv()"
+          data-testid="credit-export-btn"
+        >
+          تصدير CSV
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل بيانات الآجل" />
+  }
+
+  @if (errorMessage(); as error) {
+    <div class="feedback-banner feedback-banner--error" role="alert">{{ error }}</div>
+  }
+
+  @if (entriesTruncated() || vouchersTruncated()) {
+    <div class="feedback-banner feedback-banner--warning" role="status" data-testid="credit-truncation-banner">
+      تم الوصول للحد الأقصى للعرض؛ بعض القيود أو السندات قد تكون غير معروضة، يرجى تضييق الفترة.
+    </div>
+  }
+
+  <div class="summary-grid">
+    <mat-card appearance="outlined" class="summary-card" data-testid="kpi-receivables">
+      <div class="card-label">إجمالي مديونيات العملاء</div>
+      <div class="card-value" dir="ltr">{{ formatMoney(summaryTotals().totalReceivables) }}</div>
+    </mat-card>
+
+    <mat-card appearance="outlined" class="summary-card" data-testid="kpi-payables">
+      <div class="card-label">إجمالي مستحقات الموردين</div>
+      <div class="card-value" dir="ltr">{{ formatMoney(summaryTotals().totalPayables) }}</div>
+    </mat-card>
+
+    <mat-card appearance="outlined" class="summary-card">
+      <div class="card-label">تحصيلات الفترة (قبض)</div>
+      <div class="card-value" dir="ltr">{{ formatMoney(summaryTotals().periodReceipts) }}</div>
+    </mat-card>
+
+    <mat-card appearance="outlined" class="summary-card">
+      <div class="card-label">مدفوعات الفترة (صرف)</div>
+      <div class="card-value" dir="ltr">{{ formatMoney(summaryTotals().periodPayments) }}</div>
+    </mat-card>
+  </div>
+
+  <mat-card appearance="outlined" class="panel-card">
+    <div class="filters-row">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>الطرف</mat-label>
+        <mat-select [ngModel]="partyFilter()" (ngModelChange)="partyFilter.set($event)">
+          <mat-option value="all">الكل</mat-option>
+          <mat-option value="customer">العملاء</mat-option>
+          <mat-option value="supplier">الموردون</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>بحث بالاسم أو الهاتف</mat-label>
+        <input matInput [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>من تاريخ (للسندات)</mat-label>
+        <input matInput type="date" dir="ltr" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>إلى تاريخ (للسندات)</mat-label>
+        <input matInput type="date" dir="ltr" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" />
+      </mat-form-field>
+
+      <button mat-stroked-button type="button" class="nowrap-btn" [disabled]="loading()" (click)="refresh()">
+        تطبيق
+      </button>
+    </div>
+  </mat-card>
+
+  <mat-card appearance="outlined" class="panel-card">
+    <h2 class="table-heading">أرصدة وأعمار الديون ({{ filteredAgingRows().length }})</h2>
+    @if (filteredAgingRows().length === 0) {
+      <p class="empty-note">لا توجد أرصدة آجلة مطابقة للفلاتر الحالية.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table" data-testid="credit-aging-table">
+          <thead>
+            <tr>
+              <th>النوع</th>
+              <th>الاسم</th>
+              <th>الهاتف</th>
+              <th>المستحق</th>
+              <th>0–30 يوم</th>
+              <th>31–60 يوم</th>
+              <th>61–90 يوم</th>
+              <th>+90 يوم</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of filteredAgingRows(); track row.partyType + '_' + row.partyId) {
+              <tr>
+                <td>
+                  <span
+                    class="tashil-status-badge"
+                    [class.tashil-status-badge--success]="row.partyType === 'customer'"
+                    [class.tashil-status-badge--neutral]="row.partyType === 'supplier'"
+                  >
+                    {{ row.partyType === 'customer' ? 'عميل' : 'مورد' }}
+                  </span>
+                </td>
+                <td>{{ row.partyName }}</td>
+                <td dir="ltr">{{ row.phone || '—' }}</td>
+                <td dir="ltr"><strong>{{ formatMoney(row.openBalance) }}</strong></td>
+                <td dir="ltr">{{ formatMoney(row.bucket0_30) }}</td>
+                <td dir="ltr">{{ formatMoney(row.bucket31_60) }}</td>
+                <td dir="ltr">{{ formatMoney(row.bucket61_90) }}</td>
+                <td dir="ltr">{{ formatMoney(row.bucket90Plus) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </mat-card>
+
+  <mat-card appearance="outlined" class="panel-card">
+    <h2 class="table-heading">سندات القبض والصرف ({{ scopedVouchers().length }})</h2>
+    @if (scopedVouchers().length === 0) {
+      <p class="empty-note">لا توجد سندات مسجلة في الفترة المختارة.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table" data-testid="credit-vouchers-table">
+          <thead>
+            <tr>
+              <th>رقم السند</th>
+              <th>التاريخ</th>
+              <th>النوع</th>
+              <th>الطرف</th>
+              <th>الطريقة</th>
+              <th>المبلغ</th>
+              <th>ملاحظة</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (v of scopedVouchers(); track v.id) {
+              <tr>
+                <td dir="ltr">{{ v.voucherNo }}</td>
+                <td dir="ltr">{{ v.day }}</td>
+                <td>
+                  <span
+                    class="tashil-status-badge"
+                    [class.tashil-status-badge--success]="v.voucherType === 'receipt' && !v.voidOfId"
+                    [class.tashil-status-badge--warning]="v.voidOfId !== null"
+                    [class.tashil-status-badge--neutral]="v.voucherType !== 'receipt' && !v.voidOfId"
+                  >
+                    {{ v.voidOfId ? 'ملغي' : v.voucherType === 'receipt' ? 'قبض' : 'صرف' }}
+                  </span>
+                </td>
+                <td>{{ v.partyName }}</td>
+                <td>{{ voucherMethodLabel(v.method) }}</td>
+                <td dir="ltr">{{ formatMoney(v.amount) }}</td>
+                <td>{{ v.note || '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </mat-card>
+</section>

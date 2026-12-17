@@ -47,6 +47,7 @@ class PullWorker {
     ProductsFtsIndex? ftsIndex,
     DateTime Function()? now,
     this.onInvalidDocument,
+    this.onRefreshDeviceClaims,
     this.pageSize = kPullPageSize,
     this.overlapWindowMs = kPullOverlapWindowMs,
     this.fullSnapshotIntervalMs = kFullSnapshotIntervalMs,
@@ -61,6 +62,7 @@ class PullWorker {
   final ProductsFtsIndex _fts;
   final DateTime Function() _now;
   final PullInvalidDocumentCallback? onInvalidDocument;
+  final PullRefreshClaimsCallback? onRefreshDeviceClaims;
   final int pageSize;
   final int overlapWindowMs;
   final int fullSnapshotIntervalMs;
@@ -149,7 +151,11 @@ class PullWorker {
     bool fullSnapshot = false,
   }) async {
     if (spec.queryMode == PullQueryMode.companyDoc) {
-      return await _pullCompanyDoc(companyId: companyId, spec: spec);
+      final outcome = await _pullCompanyDocWithClaimsRefresh(
+        companyId: companyId,
+        spec: spec,
+      );
+      return outcome.summary;
     }
     if (spec.queryMode == PullQueryMode.singleBranchDoc) {
       return await _pullBranchDoc(
@@ -271,9 +277,12 @@ class PullWorker {
     final summaries = <PullCollectionSummary>[];
     final fullSnapshotCollections = <String>{};
     final anomalySpecs = <PullCollectionSpec>[];
+    var activeModules = Set<String>.from(enabledModules);
+    var claimsRefreshed = false;
+    Set<String>? refreshedEnabledModules;
 
     for (final spec in kPullCollectionSpecs) {
-      if (!enabledModules.contains(spec.requiredModule)) {
+      if (!activeModules.contains(spec.requiredModule)) {
         continue;
       }
       final runCollectionFull =
@@ -282,13 +291,30 @@ class PullWorker {
         fullSnapshotCollections.add(spec.collection);
       }
 
-      final summary = await pullCollection(
-        companyId: companyId,
-        branchId: branchId,
-        deviceId: deviceId,
-        spec: spec,
-        fullSnapshot: runCollectionFull,
-      );
+      late final PullCollectionSummary summary;
+      if (spec.queryMode == PullQueryMode.companyDoc) {
+        final companyOutcome = await _pullCompanyDocWithClaimsRefresh(
+          companyId: companyId,
+          spec: spec,
+        );
+        summary = companyOutcome.summary;
+        if (companyOutcome.claimsRefreshed) {
+          claimsRefreshed = true;
+          if (companyOutcome.refreshedModules != null &&
+              companyOutcome.refreshedModules!.isNotEmpty) {
+            refreshedEnabledModules = companyOutcome.refreshedModules;
+            activeModules = Set<String>.from(companyOutcome.refreshedModules!);
+          }
+        }
+      } else {
+        summary = await pullCollection(
+          companyId: companyId,
+          branchId: branchId,
+          deviceId: deviceId,
+          spec: spec,
+          fullSnapshot: runCollectionFull,
+        );
+      }
       summaries.add(summary);
       if (!runCollectionFull &&
           !spec.isProjection &&
@@ -366,20 +392,128 @@ class PullWorker {
         fullSnapshotCollections,
       ),
       fullSnapshotReconciledAnomaly: reconciledAnomaly,
+      claimsRefreshed: claimsRefreshed,
+      refreshedEnabledModules: refreshedEnabledModules == null
+          ? null
+          : Set<String>.unmodifiable(refreshedEnabledModules),
     );
   }
 
-  Future<PullCollectionSummary> _pullCompanyDoc({
+  static bool _isPermissionDeniedError(Object error) {
+    final lower = '$error'.toLowerCase();
+    return lower.contains('permission-denied') ||
+        lower.contains('permission_denied') ||
+        lower.contains('missing or insufficient permissions');
+  }
+
+  Future<int?> _readStoredPermissionsVersion() async {
+    final row =
+        await (_db.select(_db.syncState)
+              ..where((t) => t.key.equals(SyncStateKeys.permissionsVersion)))
+            .getSingleOrNull();
+    if (row == null) return null;
+    return int.tryParse(row.value);
+  }
+
+  Future<void> _persistClaimsMetadata({
+    int? permissionsVersion,
+    Set<String>? enabledModules,
+  }) async {
+    final nowMs = _now().toUtc().millisecondsSinceEpoch;
+    await _db.transaction(() async {
+      if (permissionsVersion != null) {
+        await _upsertSyncState(
+          key: SyncStateKeys.permissionsVersion,
+          value: '$permissionsVersion',
+          updatedAtMs: nowMs,
+        );
+      }
+      if (enabledModules != null && enabledModules.isNotEmpty) {
+        final sorted = enabledModules.toList()..sort();
+        await _upsertSyncState(
+          key: SyncStateKeys.enabledModules,
+          value: jsonEncode(sorted),
+          updatedAtMs: nowMs,
+        );
+      }
+    });
+  }
+
+  Future<_CompanyPullOutcome> _pullCompanyDocWithClaimsRefresh({
     required String companyId,
     required PullCollectionSpec spec,
   }) async {
+    var claimsRefreshed = false;
+    Set<String>? refreshedModules;
+
     try {
-      final doc = await source.fetchCompanyDoc(companyId: companyId);
+      PullDocument? doc;
+      try {
+        doc = await source.fetchCompanyDoc(companyId: companyId);
+      } on Object catch (error) {
+        if (!_isPermissionDeniedError(error) || onRefreshDeviceClaims == null) {
+          rethrow;
+        }
+        // When super-admin calls `setCompanyModules`, `permissionsVersion`
+        // bumps and Security Rules immediately reject the stale device token
+        // (`pv != company.permissionsVersion`). Force-refresh once and retry
+        // within the same pull cycle (`TAS2-73` AC #1).
+        refreshedModules = await onRefreshDeviceClaims!(permissionDenied: true);
+        claimsRefreshed = true;
+        if (refreshedModules != null && refreshedModules.isNotEmpty) {
+          await _persistClaimsMetadata(enabledModules: refreshedModules);
+        }
+        doc = await source.fetchCompanyDoc(companyId: companyId);
+      }
+
       if (doc == null) {
-        return PullCollectionSummary(
-          collection: spec.collection,
-          pagesFetched: 1,
+        return _CompanyPullOutcome(
+          summary: PullCollectionSummary(
+            collection: spec.collection,
+            pagesFetched: 1,
+          ),
+          claimsRefreshed: claimsRefreshed,
+          refreshedModules: refreshedModules,
         );
+      }
+
+      // Inspect `permissionsVersion` regardless of `company.revision` because
+      // `setCompanyModules` bumps `permissionsVersion` without bumping
+      // `company.revision`.
+      final rawPv = doc.data['permissionsVersion'];
+      final serverPv = rawPv is int
+          ? rawPv
+          : (rawPv is double &&
+                    rawPv.isFinite &&
+                    rawPv == rawPv.truncateToDouble()
+                ? rawPv.toInt()
+                : null);
+      if (serverPv != null && serverPv > 0) {
+        final storedPv = await _readStoredPermissionsVersion();
+        final pvChanged = storedPv == null || serverPv > storedPv;
+        if (pvChanged && !claimsRefreshed && onRefreshDeviceClaims != null) {
+          try {
+            refreshedModules = await onRefreshDeviceClaims!(
+              expectedPermissionsVersion: serverPv,
+              permissionDenied: false,
+            );
+            claimsRefreshed = true;
+          } on Object catch (_) {
+            // Fail open: keep pulling with current claims if token refresh
+            // fails transiently; do not advance storedPv so next pull retries.
+          }
+        }
+        if (pvChanged && (claimsRefreshed || onRefreshDeviceClaims == null)) {
+          await _persistClaimsMetadata(
+            permissionsVersion: serverPv,
+            enabledModules: refreshedModules,
+          );
+        } else if (claimsRefreshed) {
+          await _persistClaimsMetadata(
+            permissionsVersion: serverPv,
+            enabledModules: refreshedModules,
+          );
+        }
       }
 
       var applied = 0;
@@ -390,12 +524,12 @@ class PullWorker {
         await _db.transaction(() async {
           final existing = await (_db.select(
             _db.company,
-          )..where((t) => t.id.equals(doc.id))).getSingleOrNull();
-          if (existing != null && doc.revision <= existing.revision) {
+          )..where((t) => t.id.equals(doc!.id))).getSingleOrNull();
+          if (existing != null && doc!.revision <= existing.revision) {
             skipped = 1;
             return;
           }
-          await _upsertCompanyRow(doc);
+          await _upsertCompanyRow(doc!);
           applied = 1;
         });
       } on _InvalidPullDocumentException catch (e) {
@@ -403,19 +537,27 @@ class PullWorker {
         onInvalidDocument?.call(spec.collection, doc.id, e.message);
       }
 
-      return PullCollectionSummary(
-        collection: spec.collection,
-        pagesFetched: 1,
-        fetchedCount: 1,
-        appliedCount: applied,
-        skippedStaleCount: skipped,
-        invalidDocCount: invalid,
-        finalCursor: doc.cursor,
+      return _CompanyPullOutcome(
+        summary: PullCollectionSummary(
+          collection: spec.collection,
+          pagesFetched: 1,
+          fetchedCount: 1,
+          appliedCount: applied,
+          skippedStaleCount: skipped,
+          invalidDocCount: invalid,
+          finalCursor: doc.cursor,
+        ),
+        claimsRefreshed: claimsRefreshed,
+        refreshedModules: refreshedModules,
       );
     } on Object catch (error) {
-      return PullCollectionSummary(
-        collection: spec.collection,
-        error: '$error',
+      return _CompanyPullOutcome(
+        summary: PullCollectionSummary(
+          collection: spec.collection,
+          error: '$error',
+        ),
+        claimsRefreshed: claimsRefreshed,
+        refreshedModules: refreshedModules,
       );
     }
   }
@@ -1538,4 +1680,16 @@ class _DocApplyOutcome {
   final bool applied;
   final int compactedMovements;
   final bool cursorAnomaly;
+}
+
+class _CompanyPullOutcome {
+  const new({
+    required this.summary,
+    this.claimsRefreshed = false,
+    this.refreshedModules,
+  });
+
+  final PullCollectionSummary summary;
+  final bool claimsRefreshed;
+  final Set<String>? refreshedModules;
 }

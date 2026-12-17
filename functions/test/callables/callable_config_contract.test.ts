@@ -19,6 +19,8 @@ const EXPECTED_CALLABLES = [
   "ensureCashCustomer",
   "health",
   "refreshClaims",
+  "resolveDeadLetter",
+  "retryProjectionFailure",
   "revokeDevice",
   "setCompanyModules",
   "syncPush",

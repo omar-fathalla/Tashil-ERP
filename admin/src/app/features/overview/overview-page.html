@@ -1,21 +1,30 @@
 <section class="overview-page" dir="rtl">
   <header class="overview-header">
     <div>
-      <h1 class="page-title">نظرة عامة على الحساب</h1>
+      <h1 class="page-title">لوحة التحكم والمبيعات</h1>
       <p class="page-subtitle">
-        عرض للقراءة فقط لبيانات الشركة النشطة والفروع المصرح بها.
+        ملخص المبيعات والمخزون وصحة مزامنة أجهزة نقطة البيع للشركة والفرع المختار.
       </p>
     </div>
 
     <button
       mat-stroked-button
       type="button"
-      [disabled]="tenant.loading() || tenant.switching()"
+      class="nowrap-btn"
+      [disabled]="tenant.loading() || tenant.switching() || loadingDashboard()"
       (click)="reloadTenant()"
     >
-      تحديث البيانات
+      تحديث
     </button>
   </header>
+
+  @if (loadingDashboard()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل بيانات الداشبورد" />
+  }
+
+  @if (dashboardError(); as error) {
+    <div class="alert-banner alert-banner--error" role="alert">{{ error }}</div>
+  }
 
   @if (!tenant.loading() && tenant.memberships().length === 0) {
     <mat-card appearance="outlined" class="empty-card">
@@ -25,6 +34,189 @@
       </p>
     </mat-card>
   } @else if (tenant.activeCompany(); as company) {
+    @if (staleDevicesCount() > 0) {
+      <div class="alert-banner alert-banner--warning" role="alert" data-testid="stale-devices-alert">
+        تنبيه مزامنة: يوجد {{ staleDevicesCount() }} جهاز نشط لم يرفع عمليات منذ أكثر من 24 ساعة.
+      </div>
+    }
+
+    @if (canViewSales()) {
+      <div class="kpi-section">
+        <div class="section-header-row">
+          <h2 class="section-title">ملخص المبيعات</h2>
+          <a mat-button routerLink="/reports" class="nowrap-btn">التقارير</a>
+        </div>
+
+        <div class="summary-grid">
+          <mat-card appearance="outlined" class="summary-card" data-testid="kpi-sales-today">
+            <div class="card-label">مبيعات اليوم</div>
+            <div class="card-value" dir="ltr">{{ formatMoney(todaySales().netSalesTotal) }}</div>
+            <div class="card-meta">
+              <span>الفواتير: {{ todaySales().salesCount }}</span>
+              @if (canViewProfit()) {
+                <span dir="ltr">صافي الربح: {{ formatMoney(todaySales().netProfit) }}</span>
+              }
+            </div>
+          </mat-card>
+
+          <mat-card appearance="outlined" class="summary-card" data-testid="kpi-sales-week">
+            <div class="card-label">مبيعات آخر 7 أيام</div>
+            <div class="card-value" dir="ltr">{{ formatMoney(weekSales().netSalesTotal) }}</div>
+            <div class="card-meta">
+              <span>الفواتير: {{ weekSales().salesCount }}</span>
+              @if (canViewProfit()) {
+                <span dir="ltr">صافي الربح: {{ formatMoney(weekSales().netProfit) }}</span>
+              }
+            </div>
+          </mat-card>
+
+          <mat-card appearance="outlined" class="summary-card" data-testid="kpi-sales-month">
+            <div class="card-label">مبيعات آخر 30 يوم</div>
+            <div class="card-value" dir="ltr">{{ formatMoney(monthSales().netSalesTotal) }}</div>
+            <div class="card-meta">
+              <span>الفواتير: {{ monthSales().salesCount }}</span>
+              @if (canViewProfit()) {
+                <span dir="ltr">صافي الربح: {{ formatMoney(monthSales().netProfit) }}</span>
+              }
+            </div>
+          </mat-card>
+        </div>
+      </div>
+    }
+
+    @if (canViewStock()) {
+      <div class="kpi-section">
+        <div class="section-header-row">
+          <h2 class="section-title">المخزون والنواقص</h2>
+          <a mat-button routerLink="/stock-report" class="nowrap-btn">تقرير المخزون</a>
+        </div>
+
+        <div class="summary-grid">
+          <mat-card appearance="outlined" class="summary-card" data-testid="kpi-stock-selling">
+            <div class="card-label">قيمة المخزون (سعر البيع)</div>
+            <div class="card-value" dir="ltr">{{ formatMoney(stockStats().totalSellingValue) }}</div>
+            <div class="card-meta">
+              <span>الأصناف المراقبة: {{ stockStats().trackedCount }}</span>
+            </div>
+          </mat-card>
+
+          @if (canViewCost()) {
+            <mat-card appearance="outlined" class="summary-card" data-testid="kpi-stock-cost">
+              <div class="card-label">قيمة المخزون (التكلفة)</div>
+              <div class="card-value" dir="ltr">{{ formatMoney(stockStats().totalCostValue) }}</div>
+              <div class="card-meta">
+                <span>متوسط التكلفة المرجح</span>
+              </div>
+            </mat-card>
+          }
+
+          <mat-card appearance="outlined" class="summary-card" data-testid="kpi-stock-shortages">
+            <div class="card-label">أصناف تحت الحد / خلصانة</div>
+            <div class="card-value">
+              {{ stockStats().lowStockCount + stockStats().outOfStockCount }}
+            </div>
+            <div class="card-meta">
+              <span>تحت الحد: {{ stockStats().lowStockCount }}</span>
+              <span>خلصان: {{ stockStats().outOfStockCount }}</span>
+              @if (stockStats().openNegativeAlertsCount > 0) {
+                <span class="tashil-status-badge tashil-status-badge--warning">
+                  رصيد سالب: {{ stockStats().openNegativeAlertsCount }}
+                </span>
+              }
+            </div>
+          </mat-card>
+        </div>
+
+        @if (stockStats().topShortages.length > 0) {
+          <mat-card appearance="outlined" class="section-card">
+            <h3 class="subsection-title">أولوية النواقص (أعلى {{ stockStats().topShortages.length }})</h3>
+            <div class="branches-table-wrap">
+              <table class="branches-table" data-testid="shortages-table">
+                <thead>
+                  <tr>
+                    <th>الصنف</th>
+                    <th>SKU</th>
+                    <th>الكمية المتاحة</th>
+                    <th>الحد الأدنى</th>
+                    <th>الحالة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of stockStats().topShortages; track row.productId) {
+                    <tr>
+                      <td>{{ row.productName }}</td>
+                      <td dir="ltr">{{ row.sku || '—' }}</td>
+                      <td dir="ltr">{{ formatQty(row.quantityMilli) }}</td>
+                      <td dir="ltr">{{ formatQty(row.minStockMilli) }}</td>
+                      <td>
+                        <span
+                          class="tashil-status-badge"
+                          [class.tashil-status-badge--error]="row.isOutOfStock"
+                          [class.tashil-status-badge--warning]="!row.isOutOfStock"
+                        >
+                          {{ row.isOutOfStock ? 'خلصان' : 'تحت الحد' }}
+                        </span>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </mat-card>
+        }
+      </div>
+    }
+
+    <mat-card appearance="outlined" class="section-card">
+      <div class="section-header-row">
+        <h2 class="section-title">صحة مزامنة الأجهزة ({{ deviceHealthRows().length }})</h2>
+        @if (tenant.hasAnyPermission(['admin.devices'])) {
+          <a mat-button routerLink="/devices" class="nowrap-btn">إدارة الأجهزة</a>
+        }
+      </div>
+
+      @if (deviceHealthRows().length === 0) {
+        <p class="empty-branches">لا توجد أجهزة مسجلة في النطاق المحدد.</p>
+      } @else {
+        <div class="branches-table-wrap">
+          <table class="branches-table" data-testid="device-sync-table">
+            <thead>
+              <tr>
+                <th>الجهاز</th>
+                <th>الفرع</th>
+                <th>البادئة</th>
+                <th>آخر مزامنة</th>
+                <th>المدة</th>
+                <th>الحالة</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of deviceHealthRows(); track row.device.id) {
+                <tr [class.row-stale]="row.isStale">
+                  <td>{{ row.device.label }}</td>
+                  <td>{{ row.branchName }}</td>
+                  <td dir="ltr">{{ row.device.invoicePrefix }}</td>
+                  <td dir="ltr">{{ row.lastSyncLabel }}</td>
+                  <td>{{ row.ageLabel }}</td>
+                  <td>
+                    @if (row.device.status !== 'active') {
+                      <span class="tashil-status-badge tashil-status-badge--neutral">موقوف</span>
+                    } @else if (row.isStale) {
+                      <span class="tashil-status-badge tashil-status-badge--warning" data-testid="stale-badge">
+                        متأخر +24 ساعة
+                      </span>
+                    } @else {
+                      <span class="tashil-status-badge tashil-status-badge--success">متزامن</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </mat-card>
+
     <div class="summary-grid">
       <mat-card appearance="outlined" class="summary-card">
         <div class="card-label">الشركة النشطة</div>

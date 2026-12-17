@@ -35,11 +35,31 @@ final sensitiveAuditRepositoryProvider = Provider<SensitiveAuditRepository>(
   ),
 );
 
+/// Holds the device's server-verified enabled module set (`mods` from Firebase
+/// Auth custom claims) updated during pull claims-refresh (`TAS2-73` AC #1).
+/// `null` on unactivated/offline devices before the first claims sync.
+final deviceEnabledModulesProvider =
+    NotifierProvider<_DeviceEnabledModulesNotifier, Set<String>?>(
+      _DeviceEnabledModulesNotifier.new,
+    );
+
+class _DeviceEnabledModulesNotifier extends Notifier<Set<String>?> {
+  @override
+  Set<String>? build() => null;
+
+  void setModules(Set<String> modules) {
+    if (modules.isEmpty) return;
+    state = Set<String>.unmodifiable(modules);
+  }
+}
+
 /// Enabled modules for the active company (`core-schema §2.1`).
 ///
-/// Defaults to [AppModule.all] on unactivated/offline devices; populated from
-/// company claims (`mods`) once Step 05 sync lands.
-final enabledModulesProvider = Provider<Set<String>>((ref) => AppModule.all);
+/// Defaults to [AppModule.all] on unactivated/offline devices; automatically
+/// reflects refreshed company claims (`mods`) within one pull once synced.
+final enabledModulesProvider = Provider<Set<String>>((ref) {
+  return ref.watch(deviceEnabledModulesProvider) ?? AppModule.all;
+});
 
 /// Off-UI-thread PIN-to-approval-key deriver (`Isolate.run` in production;
 /// overridable in widget tests so fake-async `pumpAndSettle` never stalls on an

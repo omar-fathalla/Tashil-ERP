@@ -218,5 +218,53 @@
         </div>
       }
     </mat-card>
+
+    @if (isSuperAdmin()) {
+      <mat-card appearance="outlined" class="panel-card" data-testid="super-admin-modules-card">
+        <div class="panel-header">
+          <div>
+            <h2>وحدات الشركة (سوبر أدمن)</h2>
+            <p class="panel-caption">
+              تفعيل أو إيقاف الوحدات يرفع إصدار الصلاحيات ويحدّث صلاحيات أجهزة نقطة البيع خلال مزامنة واحدة.
+            </p>
+          </div>
+          <span class="tashil-status-badge tashil-status-badge--success">
+            إصدار الصلاحيات: {{ company.permissionsVersion }}
+          </span>
+        </div>
+
+        <div class="modules-grid">
+          @for (mod of moduleCatalog; track mod.id) {
+            <div class="module-item">
+              <mat-slide-toggle
+                [checked]="isModuleEnabled(mod.id)"
+                [disabled]="mod.alwaysEnabled || loadingModules() || savingModules()"
+                (change)="toggleModule(mod.id, $event.checked)"
+                [attr.data-testid]="'module-toggle-' + mod.id"
+              >
+                <span class="module-label">{{ mod.label }}</span>
+              </mat-slide-toggle>
+              <div class="module-desc">{{ mod.description }}</div>
+              @if (mod.dependencies.length > 0) {
+                <div class="module-deps" dir="ltr">Requires: {{ mod.dependencies.join(', ') }}</div>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="actions-row" style="margin-top: 16px;">
+          <button
+            mat-flat-button
+            type="button"
+            class="nowrap-btn"
+            [disabled]="loadingModules() || savingModules()"
+            (click)="saveModules()"
+            data-testid="save-modules-btn"
+          >
+            {{ savingModules() ? 'جاري الحفظ...' : 'حفظ الوحدات' }}
+          </button>
+        </div>
+      </mat-card>
+    }
   }
 </section>

@@ -65,6 +65,16 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: 'المصروفات',
     requiredPermissions: ['expenses.view', 'expenses.create'],
   },
+  {
+    path: '/credit',
+    label: 'الآجل والحسابات',
+    requiredPermissions: ['parties.view', 'credit.collect', 'credit.sell_on_credit'],
+  },
+  {
+    path: '/operations',
+    label: 'التدقيق والمزامنة',
+    requiredPermissions: ['admin.settings'],
+  },
 ];
 
 @Component({

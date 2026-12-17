@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   signal,
@@ -13,8 +14,14 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { AuthService } from '../../core/auth/auth.service';
 import { FIREBASE_GATEWAY } from '../../core/firebase/firebase-gateway';
-import { AddressData, BranchSummary, CompanySummary } from '../../core/models/admin.models';
+import {
+  AddressData,
+  BranchSummary,
+  CompanySummary,
+  MODULE_CATALOG,
+} from '../../core/models/admin.models';
 import { TenantContextService } from '../../core/tenant/tenant-context.service';
 import { mapCallableErrorMessage } from '../../core/utils/callable-errors';
 import { formatBasisPointsForInput, parseBasisPoints } from '../../core/utils/money';
@@ -73,7 +80,18 @@ function buildAddressPayload(raw: {
 export class CompaniesPageComponent {
   private readonly fb = inject(FormBuilder);
   private readonly gateway = inject(FIREBASE_GATEWAY);
+  private readonly authService = inject(AuthService);
   protected readonly tenant = inject(TenantContextService);
+
+  protected readonly moduleCatalog = MODULE_CATALOG;
+  protected readonly isSuperAdmin = computed(
+    () => this.authService.currentClaims()?.sa === true,
+  );
+  protected readonly enabledModules = signal<ReadonlySet<string>>(
+    new Set(['core', 'sync_admin']),
+  );
+  protected readonly loadingModules = signal(false);
+  protected readonly savingModules = signal(false);
 
   protected readonly savingCompany = signal(false);
   protected readonly savingBranch = signal(false);
@@ -115,6 +133,110 @@ export class CompaniesPageComponent {
         untracked(() => this.patchCompanyForm(company));
       }
     });
+
+    effect(() => {
+      const companyId = this.tenant.selectedCompanyId();
+      const sa = this.isSuperAdmin();
+      if (!companyId || !sa) {
+        return;
+      }
+      void untracked(() => this.loadModules(companyId));
+    });
+  }
+
+  protected isModuleEnabled(moduleId: string): boolean {
+    return this.enabledModules().has(moduleId);
+  }
+
+  protected toggleModule(moduleId: string, checked: boolean): void {
+    const def = MODULE_CATALOG.find((m) => m.id === moduleId);
+    if (!def || def.alwaysEnabled) {
+      return;
+    }
+    const next = new Set(this.enabledModules());
+    next.add('core');
+    next.add('sync_admin');
+
+    if (checked) {
+      const enableWithDeps = (id: string) => {
+        if (next.has(id)) return;
+        next.add(id);
+        const mod = MODULE_CATALOG.find((m) => m.id === id);
+        if (mod) {
+          for (const dep of mod.dependencies) {
+            enableWithDeps(dep);
+          }
+        }
+      };
+      enableWithDeps(moduleId);
+    } else {
+      const disableWithDependents = (id: string) => {
+        next.delete(id);
+        for (const mod of MODULE_CATALOG) {
+          if (mod.dependencies.includes(id) && next.has(mod.id)) {
+            disableWithDependents(mod.id);
+          }
+        }
+      };
+      disableWithDependents(moduleId);
+    }
+
+    this.enabledModules.set(next);
+  }
+
+  protected async saveModules(): Promise<void> {
+    const company = this.tenant.activeCompany();
+    if (!company || !this.isSuperAdmin() || this.savingModules()) {
+      return;
+    }
+
+    this.savingModules.set(true);
+    this.errorMessage.set(null);
+    this.statusMessage.set(null);
+
+    try {
+      const modules = Array.from(this.enabledModules()).sort();
+      const result = await this.gateway.setCompanyModules({
+        companyId: company.id,
+        modules,
+      });
+      this.enabledModules.set(new Set(result.modules));
+      if (this.authService.currentClaims()?.cid === company.id) {
+        await this.authService.refreshClaims(company.id).catch(() => null);
+      }
+      await this.tenant.reload();
+      this.statusMessage.set(
+        `تم تحديث الوحدات المفعلة (إصدار الصلاحيات ${result.permissionsVersion}) وتحديث ${result.refreshedUsers} حساب/جهاز.`,
+      );
+    } catch (error) {
+      this.errorMessage.set(mapCallableErrorMessage(error));
+    } finally {
+      this.savingModules.set(false);
+    }
+  }
+
+  private async loadModules(companyId: string): Promise<void> {
+    this.loadingModules.set(true);
+    try {
+      const records = await this.gateway.listCompanyModules(companyId);
+      const set = new Set<string>(['core', 'sync_admin']);
+      if (records.length > 0) {
+        for (const rec of records) {
+          if (rec.enabled) {
+            set.add(rec.id);
+          }
+        }
+      } else {
+        for (const m of this.authService.currentClaims()?.mods ?? []) {
+          set.add(m);
+        }
+      }
+      this.enabledModules.set(set);
+    } catch {
+      // Keep current set on transient failure.
+    } finally {
+      this.loadingModules.set(false);
+    }
   }
 
   protected editBranch(branch: BranchSummary): void {

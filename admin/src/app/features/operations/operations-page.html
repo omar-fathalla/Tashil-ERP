@@ -1,0 +1,311 @@
+<section class="operations-page" dir="rtl">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">التدقيق وصحة المزامنة</h1>
+      <p class="page-subtitle">
+        مراجعة الرسائل المرفوضة ومعالجتها، إعادة تشغيل أخطاء المعالجة، ومتابعة سجل التدقيق.
+      </p>
+    </div>
+
+    <button
+      mat-stroked-button
+      type="button"
+      class="nowrap-btn"
+      [disabled]="loading()"
+      (click)="refresh()"
+    >
+      تحديث
+    </button>
+  </header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="جاري تحميل السجلات" />
+  }
+
+  @if (statusMessage(); as msg) {
+    <div class="feedback-banner feedback-banner--success" role="status">{{ msg }}</div>
+  }
+  @if (errorMessage(); as err) {
+    <div class="feedback-banner feedback-banner--error" role="alert">{{ err }}</div>
+  }
+
+  <div class="summary-grid">
+    <mat-card appearance="outlined" class="summary-card" data-testid="kpi-open-dead-letters">
+      <div class="card-label">رسائل مرفوضة مفتوحة</div>
+      <div class="card-value">{{ openDeadLettersCount() }}</div>
+    </mat-card>
+
+    <mat-card appearance="outlined" class="summary-card" data-testid="kpi-active-failures">
+      <div class="card-label">أخطاء معالجة نشطة</div>
+      <div class="card-value">{{ activeFailuresCount() }}</div>
+    </mat-card>
+
+    <mat-card appearance="outlined" class="summary-card">
+      <div class="card-label">أحداث سجل التدقيق</div>
+      <div class="card-value">{{ auditLogs().length }}</div>
+    </mat-card>
+  </div>
+
+  @if (resolvingDeadLetter(); as target) {
+    <mat-card appearance="outlined" class="panel-card resolve-card" data-testid="resolve-dead-letter-panel">
+      <div class="panel-header">
+        <div>
+          <h2>معالجة الرسالة المرفوضة: {{ target.id }}</h2>
+          <p class="panel-caption">
+            المجموعة: {{ target.collection }} — المستند: {{ target.docId }} — السبب: {{ target.reason }}
+          </p>
+        </div>
+        <button mat-button type="button" class="nowrap-btn" (click)="cancelResolveDeadLetter()">
+          إلغاء
+        </button>
+      </div>
+
+      <div class="resolve-form">
+        <mat-form-field appearance="outline" class="full-span">
+          <mat-label>ملاحظة المعالجة (اختياري)</mat-label>
+          <input
+            matInput
+            [ngModel]="resolutionNote()"
+            (ngModelChange)="resolutionNote.set($event)"
+            placeholder="مثال: تم التحقق من الفاتورة وتأكيد عدم تكرارها"
+            data-testid="resolution-note-input"
+          />
+        </mat-form-field>
+
+        <div class="actions-row">
+          <button
+            mat-flat-button
+            type="button"
+            class="nowrap-btn"
+            [disabled]="busyId() === target.id"
+            (click)="confirmResolveDeadLetter()"
+            data-testid="confirm-resolve-btn"
+          >
+            تأكيد
+          </button>
+        </div>
+      </div>
+    </mat-card>
+  }
+
+  <mat-card appearance="outlined" class="panel-card">
+    <mat-tab-group>
+      <mat-tab [label]="'الرسائل المرفوضة (' + openDeadLettersCount() + ')'">
+        <div class="tab-body">
+          <div class="filters-row">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>الحالة</mat-label>
+              <mat-select [ngModel]="deadLetterFilter()" (ngModelChange)="deadLetterFilter.set($event)">
+                <mat-option value="open">مفتوحة</mat-option>
+                <mat-option value="resolved">تمت المعالجة</mat-option>
+                <mat-option value="all">الكل</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          @if (deadLettersTruncated()) {
+            <div class="feedback-banner feedback-banner--warning">
+              يتم عرض أحدث 200 رسالة مرفوضة فقط.
+            </div>
+          }
+
+          @if (filteredDeadLetters().length === 0) {
+            <p class="empty-note">لا توجد رسائل مرفوضة في هذا التصنيف.</p>
+          } @else {
+            <div class="table-wrap">
+              <table class="data-table" data-testid="dead-letters-table">
+                <thead>
+                  <tr>
+                    <th>الجهاز</th>
+                    <th>المجموعة</th>
+                    <th>المستند</th>
+                    <th>التسلسل</th>
+                    <th>السبب</th>
+                    <th>التاريخ</th>
+                    <th>الحالة</th>
+                    <th>إجراء</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (dl of filteredDeadLetters(); track dl.id) {
+                    <tr>
+                      <td dir="ltr">{{ dl.deviceId }}</td>
+                      <td dir="ltr">{{ dl.collection }}</td>
+                      <td dir="ltr">{{ dl.docId }}</td>
+                      <td dir="ltr">{{ dl.seq }}</td>
+                      <td dir="ltr">{{ dl.reason }}</td>
+                      <td dir="ltr">{{ formatDateTime(dl.createdAtMs) }}</td>
+                      <td>
+                        <span
+                          class="tashil-status-badge"
+                          [class.tashil-status-badge--success]="dl.status === 'resolved'"
+                          [class.tashil-status-badge--warning]="dl.status === 'open'"
+                        >
+                          {{ dl.status === 'resolved' ? 'تمت المعالجة' : 'مفتوحة' }}
+                        </span>
+                        @if (dl.resolutionNote) {
+                          <div class="secondary-note">{{ dl.resolutionNote }}</div>
+                        }
+                      </td>
+                      <td class="row-actions">
+                        @if (dl.status === 'open') {
+                          <button
+                            mat-button
+                            type="button"
+                            class="nowrap-btn"
+                            [disabled]="busyId() === dl.id"
+                            (click)="startResolveDeadLetter(dl)"
+                            [attr.data-testid]="'resolve-dl-' + dl.id"
+                          >
+                            معالجة
+                          </button>
+                        } @else {
+                          <span>—</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab [label]="'أخطاء المعالجة (' + activeFailuresCount() + ')'">
+        <div class="tab-body">
+          <div class="filters-row">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>الحالة</mat-label>
+              <mat-select [ngModel]="failureFilter()" (ngModelChange)="failureFilter.set($event)">
+                <mat-option value="failed">فاشلة</mat-option>
+                <mat-option value="resolved">تم الحل</mat-option>
+                <mat-option value="all">الكل</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          @if (failuresTruncated()) {
+            <div class="feedback-banner feedback-banner--warning">
+              يتم عرض أحدث 200 خطأ معالجة فقط.
+            </div>
+          }
+
+          @if (filteredFailures().length === 0) {
+            <p class="empty-note">لا توجد أخطاء معالجة في هذا التصنيف.</p>
+          } @else {
+            <div class="table-wrap">
+              <table class="data-table" data-testid="projection-failures-table">
+                <thead>
+                  <tr>
+                    <th>المجموعة</th>
+                    <th>المستند</th>
+                    <th>النوع</th>
+                    <th>المحاولات</th>
+                    <th>رسالة الخطأ</th>
+                    <th>آخر فشل</th>
+                    <th>الحالة</th>
+                    <th>إجراء</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (pf of filteredFailures(); track pf.id) {
+                    <tr>
+                      <td dir="ltr">{{ pf.collection }}</td>
+                      <td dir="ltr">{{ pf.docId }}</td>
+                      <td dir="ltr">{{ pf.errorKind }}</td>
+                      <td dir="ltr">{{ pf.attempts }} (+{{ pf.manualRetries }})</td>
+                      <td class="error-cell">{{ pf.errorMessage }}</td>
+                      <td dir="ltr">{{ formatDateTime(pf.lastFailedAtMs) }}</td>
+                      <td>
+                        <span
+                          class="tashil-status-badge"
+                          [class.tashil-status-badge--success]="pf.status === 'resolved'"
+                          [class.tashil-status-badge--warning]="pf.status === 'failed'"
+                        >
+                          {{ pf.status === 'resolved' ? 'تم الحل' : 'فاشلة' }}
+                        </span>
+                      </td>
+                      <td class="row-actions">
+                        @if (pf.status === 'failed') {
+                          <button
+                            mat-button
+                            type="button"
+                            class="nowrap-btn"
+                            [disabled]="busyId() === pf.id"
+                            (click)="handleProjectionFailure(pf, 'retry')"
+                            [attr.data-testid]="'retry-pf-' + pf.id"
+                          >
+                            إعادة
+                          </button>
+                          <button
+                            mat-button
+                            type="button"
+                            class="nowrap-btn"
+                            [disabled]="busyId() === pf.id"
+                            (click)="handleProjectionFailure(pf, 'dismiss')"
+                            [attr.data-testid]="'dismiss-pf-' + pf.id"
+                          >
+                            تجاهل
+                          </button>
+                        } @else {
+                          <span>—</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab [label]="'سجل التدقيق (' + auditLogs().length + ')'">
+        <div class="tab-body">
+          <div class="filters-row">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>بحث بالإجراء أو الهدف</mat-label>
+              <input matInput [ngModel]="auditSearch()" (ngModelChange)="auditSearch.set($event)" />
+            </mat-form-field>
+          </div>
+
+          @if (auditLogsTruncated()) {
+            <div class="feedback-banner feedback-banner--warning">
+              يتم عرض أحدث 200 حدث تدقيق فقط.
+            </div>
+          }
+
+          @if (filteredAuditLogs().length === 0) {
+            <p class="empty-note">لا توجد أحداث في سجل التدقيق.</p>
+          } @else {
+            <div class="table-wrap">
+              <table class="data-table" data-testid="audit-logs-table">
+                <thead>
+                  <tr>
+                    <th>التاريخ</th>
+                    <th>الإجراء</th>
+                    <th>الهدف</th>
+                    <th>الفاعل</th>
+                    <th>التفاصيل</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (log of filteredAuditLogs(); track log.id) {
+                    <tr>
+                      <td dir="ltr">{{ formatDateTime(log.createdAtMs) }}</td>
+                      <td dir="ltr">{{ log.action }}</td>
+                      <td dir="ltr">{{ log.targetType }}/{{ log.targetId }}</td>
+                      <td dir="ltr">{{ log.actorMemberId }}</td>
+                      <td class="details-cell" dir="ltr">{{ formatDetails(log.details) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  </mat-card>
+</section>
